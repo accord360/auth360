@@ -113,9 +113,16 @@ impl KernelError {
             Self::UnavailableCapability(_) => {
                 (StatusCode::NOT_IMPLEMENTED, "CAPABILITY_UNAVAILABLE")
             }
-            Self::Configuration(_) | Self::Internal => {
-                (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR")
-            }
+            Self::Configuration(_) => (StatusCode::SERVICE_UNAVAILABLE, "CONFIGURATION_ERROR"),
+            Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
+        }
+    }
+
+    fn public_message(&self) -> String {
+        match self {
+            Self::Configuration(message) => message.clone(),
+            Self::Internal => "internal server error".into(),
+            other => other.to_string(),
         }
     }
 }
@@ -140,10 +147,7 @@ impl IntoResponse for KernelError {
             } => *current_revision,
             _ => None,
         };
-        let message = match self {
-            Self::Configuration(_) | Self::Internal => "internal server error".to_owned(),
-            other => other.to_string(),
-        };
+        let message = self.public_message();
         (
             status,
             Json(ControlErrorResponse {
@@ -157,5 +161,32 @@ impl IntoResponse for KernelError {
             }),
         )
             .into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use super::KernelError;
+
+    #[test]
+    fn configuration_errors_are_actionable_and_distinct_from_internal_errors() {
+        let configuration = KernelError::configuration("signing backend is unavailable");
+        assert_eq!(
+            configuration.status_and_code(),
+            (StatusCode::SERVICE_UNAVAILABLE, "CONFIGURATION_ERROR")
+        );
+        assert_eq!(
+            configuration.public_message(),
+            "signing backend is unavailable"
+        );
+
+        let internal = KernelError::Internal;
+        assert_eq!(
+            internal.status_and_code(),
+            (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR")
+        );
+        assert_eq!(internal.public_message(), "internal server error");
     }
 }

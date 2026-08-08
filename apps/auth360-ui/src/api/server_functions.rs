@@ -516,18 +516,21 @@ mod backend {
                 });
         }
         let error = response.json::<ControlErrorResponse>().await.ok();
-        let (message, details) = error
-            .map(|response| {
-                let message = response.error.message.clone();
-                let details = serde_json::to_value(response.error).ok();
-                (message, details)
-            })
-            .unwrap_or_else(|| ("Auth360 management API request failed".into(), None));
-        Err(ServerFnError::ServerError {
+        Err(upstream_error(status.as_u16(), error))
+    }
+
+    fn upstream_error(status: u16, error: Option<ControlErrorResponse>) -> ServerFnError {
+        let message = error
+            .map(|response| response.error.message)
+            .unwrap_or_else(|| "Auth360 management API request failed".into());
+        // Dioxus treats `details` as a serialized custom server-function error. These functions
+        // use `ServerFnError` directly, so forwarding a ControlErrorBody here makes the browser
+        // attempt to deserialize that object as ServerFnError and masks the real upstream error.
+        ServerFnError::ServerError {
             message,
-            code: status.as_u16(),
-            details,
-        })
+            code: status,
+            details: None,
+        }
     }
 
     pub fn collection_query(query: &CollectionQuery) -> Vec<(String, String)> {
@@ -569,8 +572,11 @@ mod backend {
     #[cfg(test)]
     mod tests {
         use super::{
-            join_realm_issuer, realm_issuer, validate_configuration, validated_issuer_base,
+            join_realm_issuer, realm_issuer, upstream_error, validate_configuration,
+            validated_issuer_base,
         };
+        use dioxus::prelude::ServerFnError;
+        use shared::{ControlErrorBody, ControlErrorResponse};
 
         #[test]
         fn bootstrap_configuration_is_development_only_and_fails_closed() {
@@ -602,6 +608,30 @@ mod backend {
                 "http://localhost:3001/realms/finsnap-dev"
             );
             assert!(realm_issuer("  ").is_err());
+        }
+
+        #[test]
+        fn upstream_control_errors_do_not_use_typed_error_details() {
+            let error = upstream_error(
+                503,
+                Some(ControlErrorResponse {
+                    error: ControlErrorBody {
+                        code: "CONFIGURATION_ERROR".into(),
+                        message: "signing backend is unavailable".into(),
+                        request_id: None,
+                        field_errors: Vec::new(),
+                        current_revision: None,
+                    },
+                }),
+            );
+            assert_eq!(
+                error,
+                ServerFnError::ServerError {
+                    message: "signing backend is unavailable".into(),
+                    code: 503,
+                    details: None,
+                }
+            );
         }
     }
 }
