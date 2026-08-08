@@ -235,6 +235,7 @@ dependencies = [
  "dioxus-icons",
  "dioxus-primitives",
  "dioxus-ssr",
+ "dotenvy",
  "reqwest",
  "serde",
  "serde_json",

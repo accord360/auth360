@@ -62,6 +62,10 @@ From the workspace root, specify the binary package explicitly:
 dx serve --web --package auth360-ui --port 3000
 ```
 
+In debug builds the UI server loads `apps/auth360-ui/.env` using its manifest
+path, so the same file works whether `dx serve` starts in the UI directory or
+at the workspace root.
+
 The UI environment must set `AUTH360_UI_BOOTSTRAP_MODE=development` and the
 same `AUTH360_BOOTSTRAP_ADMIN_TOKEN` as the API during the development-only
 bootstrap phase. The UI server fails closed when this configuration is absent.

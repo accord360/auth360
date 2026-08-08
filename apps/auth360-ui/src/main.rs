@@ -13,6 +13,9 @@ use shared::{CollectionQuery, ConsoleCapability};
 use state::{CapabilityContext, NotificationContext, RealmContext};
 
 fn main() {
+    #[cfg(all(feature = "server", debug_assertions))]
+    load_development_env();
+
     #[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
     dioxus::fullstack::set_server_url(option_env!("SERVER_URL").unwrap_or("http://localhost:8080"));
 
@@ -21,6 +24,13 @@ fn main() {
 
     #[cfg(not(feature = "server"))]
     dioxus::launch(App);
+}
+
+#[cfg(all(feature = "server", debug_assertions))]
+fn load_development_env() {
+    let _ = dotenvy::dotenv()
+        .map(|_| ())
+        .or_else(|_| dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/.env")));
 }
 
 #[cfg(feature = "server")]
