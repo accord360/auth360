@@ -34,6 +34,19 @@ mod secure_server {
     };
     use tower_http::set_header::SetResponseHeaderLayer;
 
+    const PRODUCTION_CSP: &str = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'";
+    const DEVELOPMENT_CSP: &str = "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'";
+
+    fn content_security_policy() -> &'static str {
+        if cfg!(debug_assertions) {
+            // `dx serve` injects a development-only rebuild toast that imports Inter
+            // from Google Fonts. Release builds keep all style and font sources local.
+            DEVELOPMENT_CSP
+        } else {
+            PRODUCTION_CSP
+        }
+    }
+
     pub fn router(router: Router) -> Router {
         router
             .layer(middleware::from_fn(require_same_origin_mutation))
@@ -44,9 +57,7 @@ mod secure_server {
             ))
             .layer(SetResponseHeaderLayer::overriding(
                 header::CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static(
-                    "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
-                ),
+                HeaderValue::from_static(content_security_policy()),
             ))
             .layer(SetResponseHeaderLayer::overriding(
                 header::X_FRAME_OPTIONS,
@@ -102,7 +113,7 @@ mod secure_server {
 
     #[cfg(test)]
     mod tests {
-        use super::require_same_origin_mutation;
+        use super::{DEVELOPMENT_CSP, PRODUCTION_CSP, require_same_origin_mutation};
         use axum::{
             Router,
             body::Body,
@@ -128,6 +139,22 @@ mod secure_server {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+
+        #[test]
+        fn csp_allows_wasm_without_generic_eval() {
+            for policy in [PRODUCTION_CSP, DEVELOPMENT_CSP] {
+                assert!(policy.contains("'wasm-unsafe-eval'"));
+                assert!(!policy.contains("script-src 'self' 'unsafe-inline' 'unsafe-eval'"));
+            }
+        }
+
+        #[test]
+        fn external_fonts_are_development_only() {
+            assert!(DEVELOPMENT_CSP.contains("https://fonts.googleapis.com"));
+            assert!(DEVELOPMENT_CSP.contains("https://fonts.gstatic.com"));
+            assert!(!PRODUCTION_CSP.contains("https://fonts.googleapis.com"));
+            assert!(!PRODUCTION_CSP.contains("https://fonts.gstatic.com"));
         }
     }
 }
