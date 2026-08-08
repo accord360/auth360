@@ -51,6 +51,7 @@
 - [x] 6.2 Implement the intentionally small Realm creation workflow using existing validated slug, issuer, name, and supported initial security configuration contracts.
 - [x] 6.3 Implement Realm overview/configuration/security/raw views with revision-safe update, trusted issuer metadata, supported token-policy fields, and no invented health or protocol capability.
 - [ ] 6.4 Add tests for valid creation, duplicate/invalid issuer errors, stale revision conflicts, disabled realms, cross-realm state isolation, and forbidden platform operations.
+- [x] 6.5 Derive Realm creation issuers from the BFF's validated Auth360 API base and slug, render the exact value read-only, reject invalid base configuration, and test normalization plus browser-host independence.
 
 ## 7. OAuth Client and Credential Vertical Slice
 

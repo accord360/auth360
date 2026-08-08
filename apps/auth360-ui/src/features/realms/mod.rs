@@ -7,7 +7,9 @@ use shared::{
 };
 
 use crate::{
-    api::server_functions::{create_realm, get_realm, list_realms, update_realm},
+    api::server_functions::{
+        create_realm, get_realm, get_realm_issuer_base, list_realms, update_realm,
+    },
     components::{
         button::Button,
         compositions::{EmptyState, ErrorState, LoadingTable, StatusBadge},
@@ -17,18 +19,23 @@ use crate::{
 
 #[component]
 pub fn RealmsPage() -> Element {
-    let realms = use_server_future(|| {
+    let mut realms = use_server_future(|| {
         list_realms(CollectionQuery {
             limit: Some(50),
             ..Default::default()
         })
     })?;
+    let issuer_base = use_server_future(get_realm_issuer_base)?;
     let navigator = use_navigator();
     let mut creating = use_signal(|| false);
     let mut name = use_signal(String::new);
     let mut slug = use_signal(String::new);
-    let mut issuer = use_signal(String::new);
     let mut mutation_error = use_signal(|| None::<String>);
+    let derived_issuer = issuer_base()
+        .and_then(Result::ok)
+        .map(|base| derive_realm_issuer(&base, &slug()))
+        .unwrap_or_default();
+    let submitted_issuer = derived_issuer.clone();
     rsx! {
         header { class: "page-header",
             div {
@@ -47,12 +54,17 @@ pub fn RealmsPage() -> Element {
                     let input = CreateRealmRequest {
                         slug: slug().trim().into(),
                         name: name().trim().into(),
-                        issuer: issuer().trim().into(),
+                        issuer: submitted_issuer.clone(),
                         security: RealmSecurityConfig::default(),
                     };
                     spawn(async move {
                         match create_realm(input).await {
-                            Ok(realm) => { navigator.push(Route::RealmOverview { realm_id: RealmId(realm.id) }); }
+                            Ok(realm) => {
+                                realms.restart();
+                                creating.set(false);
+                                mutation_error.set(None);
+                                navigator.push(Route::RealmOverview { realm_id: RealmId(realm.id) });
+                            }
                             Err(error) => mutation_error.set(Some(error.to_string())),
                         }
                     });
@@ -60,8 +72,9 @@ pub fn RealmsPage() -> Element {
                     div { class: "form-grid",
                         label { class: "field", span { "Name" } input { class: "text-input", required: true, maxlength: 200, value: name, oninput: move |event| name.set(event.value()) } }
                         label { class: "field", span { "Slug" } input { class: "text-input mono", required: true, placeholder: "agents-prod", value: slug, oninput: move |event| slug.set(event.value()) } }
-                        label { class: "field full", span { "Issuer" } input { class: "text-input mono", required: true, r#type: "url", placeholder: "https://auth.example.com/realms/agents-prod", value: issuer, oninput: move |event| issuer.set(event.value()) } span { class: "field-help", "The issuer is a durable trust identifier. Only local loopback HTTP is accepted in development." } }
+                        label { class: "field full", span { "Issuer" } input { class: "text-input mono", required: true, r#type: "url", readonly: true, placeholder: "Enter a slug to derive the issuer", value: derived_issuer } span { class: "field-help", "Automatically derived from the Auth360 API host and slug. The issuer is a durable trust identifier; only local loopback HTTP is accepted in development." } }
                     }
+                    if let Some(Err(error)) = issuer_base() { p { class: "error-text", role: "alert", "Cannot derive issuer: {error}" } }
                     if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
                     div { class: "form-actions", Button { r#type: "submit", "Create realm" } }
                 }
@@ -152,5 +165,28 @@ fn status_tone(status: LifecycleStatus) -> &'static str {
     match status {
         LifecycleStatus::Active => "success",
         LifecycleStatus::Disabled => "danger",
+    }
+}
+
+fn derive_realm_issuer(base: &str, slug: &str) -> String {
+    let slug = slug.trim();
+    if slug.is_empty() {
+        String::new()
+    } else {
+        format!("{}/realms/{slug}", base.trim_end_matches('/'))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::derive_realm_issuer;
+
+    #[test]
+    fn derives_realm_issuer_from_api_base_and_slug() {
+        assert_eq!(
+            derive_realm_issuer("http://localhost:3001/", " finsnap-dev "),
+            "http://localhost:3001/realms/finsnap-dev"
+        );
+        assert_eq!(derive_realm_issuer("http://localhost:3001", ""), "");
     }
 }

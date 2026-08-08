@@ -26,6 +26,12 @@ Web browsers call same-origin Dioxus server functions. Those functions forward
 domain operations to `API_URL`, so the API service is not responsible for SSR,
 frontend assets, or hydration.
 
+The console also derives new Realm issuers as
+`{API_URL}/realms/{slug}`. `API_URL` must therefore be a valid HTTP(S) URL whose
+host is suitable for durable issuer identifiers. In container deployments, do
+not use a private service-only hostname here if Resource Servers and clients
+must discover the issuer through a different public origin.
+
 ## Local stack
 
 ```sh

@@ -130,6 +130,10 @@ The browser calls same-origin typed server functions. The BFF owns secure operat
 
 Alternative considered: have WASM call `auth360-api` directly. Rejected because it would expose bearer-token lifecycle and cross-origin security to browser code and would bypass the established BFF boundary.
 
+For Realm creation, the BFF exposes a safe, non-secret issuer base derived from its configured Auth360 management API URL. The UI appends `/realms/{slug}`, displays the exact result as a read-only field, and submits it through the existing Realm contract. The browser request Host and forwarded headers are never inputs. The BFF validates and normalizes the configured URL, removes a trailing slash, and fails closed when it cannot provide a valid issuer base. Deployments must therefore configure the API URL with the public origin intended for issued Realm identifiers rather than a private container-only hostname.
+
+Alternative considered: derive the issuer from `window.location` or the incoming request Host. Rejected because the console and API may use different hosts and untrusted proxy headers must not define a durable trust identifier.
+
 ### 4. Treat normal operator authentication as a production prerequisite
 
 The current backend cannot authenticate an operator because it has no User, Session, authorization endpoint, token endpoint, or privileged authorization model. Therefore:

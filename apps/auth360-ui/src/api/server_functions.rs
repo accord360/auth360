@@ -18,6 +18,11 @@ pub async fn get_capabilities() -> Result<CapabilityManifest> {
     Ok(backend::get("/v1/capabilities", &[]).await?)
 }
 
+#[get("/api/management/realm-issuer-base")]
+pub async fn get_realm_issuer_base() -> Result<String> {
+    Ok(backend::realm_issuer_base()?)
+}
+
 #[get("/api/management/realms")]
 pub async fn list_realms(query: CollectionQuery) -> Result<Page<Realm>> {
     Ok(backend::get("/v1/realms", &backend::collection_query(&query)).await?)
@@ -29,7 +34,8 @@ pub async fn get_realm(realm_id: String) -> Result<Realm> {
 }
 
 #[post("/api/management/realms")]
-pub async fn create_realm(input: CreateRealmRequest) -> Result<Realm> {
+pub async fn create_realm(mut input: CreateRealmRequest) -> Result<Realm> {
+    input.issuer = backend::realm_issuer(&input.slug)?;
     Ok(backend::json("POST", "/v1/realms", &input).await?)
 }
 
@@ -367,6 +373,42 @@ mod backend {
         Ok((base.trim_end_matches('/').into(), token))
     }
 
+    pub fn realm_issuer_base() -> ServerFnResult<String> {
+        let (base, _) = configuration()?;
+        validated_issuer_base(&base)
+    }
+
+    pub fn realm_issuer(slug: &str) -> ServerFnResult<String> {
+        let slug = slug.trim();
+        if slug.is_empty() {
+            return Err(fail_closed("Realm slug is required to derive the issuer"));
+        }
+        Ok(join_realm_issuer(&realm_issuer_base()?, slug))
+    }
+
+    fn join_realm_issuer(base: &str, slug: &str) -> String {
+        format!("{}/realms/{}", base.trim_end_matches('/'), slug.trim())
+    }
+
+    fn validated_issuer_base(base: &str) -> ServerFnResult<String> {
+        let mut parsed = reqwest::Url::parse(base)
+            .map_err(|_| fail_closed("API_URL must be a valid absolute HTTP(S) URL"))?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err(fail_closed(
+                "API_URL must be an HTTP(S) origin without credentials, query, or fragment",
+            ));
+        }
+        let path = parsed.path().trim_end_matches('/').to_string();
+        parsed.set_path(&path);
+        Ok(parsed.to_string().trim_end_matches('/').into())
+    }
+
     fn fail_closed(message: &str) -> ServerFnError {
         ServerFnError::ServerError {
             message: message.into(),
@@ -526,7 +568,9 @@ mod backend {
 
     #[cfg(test)]
     mod tests {
-        use super::validate_configuration;
+        use super::{
+            join_realm_issuer, realm_issuer, validate_configuration, validated_issuer_base,
+        };
 
         #[test]
         fn bootstrap_configuration_is_development_only_and_fails_closed() {
@@ -538,6 +582,26 @@ mod backend {
             assert!(
                 validate_configuration("development", "short".into(), "http://api".into()).is_err()
             );
+        }
+
+        #[test]
+        fn issuer_base_is_normalized_and_rejects_unsafe_urls() {
+            assert_eq!(
+                validated_issuer_base("https://auth.example.com/api/").unwrap(),
+                "https://auth.example.com/api"
+            );
+            assert!(validated_issuer_base("https://user@example.com").is_err());
+            assert!(validated_issuer_base("https://auth.example.com?next=evil").is_err());
+            assert!(validated_issuer_base("javascript:alert(1)").is_err());
+        }
+
+        #[test]
+        fn realm_issuer_uses_configured_api_base_and_slug() {
+            assert_eq!(
+                join_realm_issuer("http://localhost:3001/", " finsnap-dev "),
+                "http://localhost:3001/realms/finsnap-dev"
+            );
+            assert!(realm_issuer("  ").is_err());
         }
     }
 }

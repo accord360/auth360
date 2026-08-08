@@ -12,8 +12,16 @@ The console SHALL provide a platform-authorized realm list, intentionally small 
 - **THEN** the console shows each discoverable realm's name, issuer, lifecycle, environment metadata when modeled, and available operational counts without deriving unavailable health data in the browser
 
 #### Scenario: Create a realm
-- **WHEN** an authorized operator submits a valid name, slug or base path, issuer, and supported initial security configuration
-- **THEN** the API creates the realm and the console navigates to its canonical overview
+- **WHEN** an authorized operator enters a valid name and slug and submits supported initial security configuration
+- **THEN** the console displays and submits a read-only issuer derived as `{configured Auth360 API base}/realms/{slug}`, the API validates and creates the realm, and the console navigates to its canonical overview
+
+#### Scenario: Derive the issuer from trusted configuration
+- **WHEN** the console is reached through a browser host or proxy host that differs from the configured Auth360 API base
+- **THEN** Realm creation derives the issuer from the BFF's validated API configuration and never from browser location, Host, or forwarded headers
+
+#### Scenario: Issuer base configuration is invalid
+- **WHEN** the BFF cannot validate a configured Auth360 API base suitable for an issuer
+- **THEN** the creation form fails closed and does not submit a guessed issuer
 
 #### Scenario: Update a stale realm revision
 - **WHEN** another operator changes a realm before a pending form is submitted

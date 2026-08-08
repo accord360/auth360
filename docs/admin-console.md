@@ -71,6 +71,12 @@ credential fails closed. Responses use `no-store`, CSP, framing, MIME-sniffing,
 referrer, and permissions-policy headers. Unsafe requests with a cross-site
 origin or Fetch Metadata signal are rejected.
 
+Realm creation also uses `API_URL` as the trusted issuer base. For example,
+`API_URL=http://localhost:3001` and slug `finsnap-dev` produce the read-only
+issuer `http://localhost:3001/realms/finsnap-dev`. Configure `API_URL` with an
+origin suitable for durable public issuer identifiers; browser Host and
+forwarded headers are not used to derive it.
+
 This mode is not production authentication. Before production enablement:
 
 1. provision the first operator through a dedicated CLI/control-plane process;
