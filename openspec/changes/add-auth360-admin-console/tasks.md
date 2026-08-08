@@ -122,8 +122,8 @@
 
 ## 14. Documentation, Accessibility, and Release Validation
 
-- [ ] 14.1 Update architecture, development, deployment, threat-model, standards/capability, bootstrap, operator-auth, permission, key-rotation, and console runbook documentation with redacted example configuration.
-- [ ] 14.2 Document the final typed route map, backend readiness matrix, Dioxus primitive/composition/visualization tiers, management API contracts, permission-role mapping, and unsupported feature behavior.
+- [x] 14.1 Update architecture, development, deployment, threat-model, standards/capability, bootstrap, operator-auth, permission, key-rotation, and console runbook documentation with redacted example configuration.
+- [x] 14.2 Document the final typed route map, backend readiness matrix, Dioxus primitive/composition/visualization tiers, management API contracts, permission-role mapping, and unsupported feature behavior.
 - [ ] 14.3 Run automated and manual accessibility checks for keyboard-only navigation, focus visibility/return, semantic tables, accessible names, status descriptions, dialogs, reduced motion, contrast, and graph/list parity.
 - [x] 14.4 Run `cargo fmt --all --check`, strict locked Clippy for API/shared and both UI server/web feature builds, PostgreSQL-backed focused and workspace tests, and `wasm32-unknown-unknown` validation.
 - [ ] 14.5 Run the container test profile, validate every maintained Compose profile, build both API and UI images, and exercise the enabled browser end-to-end journeys against real services.

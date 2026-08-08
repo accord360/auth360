@@ -151,3 +151,22 @@ The following console phases are intentionally not implemented by this change:
 Capability discovery keeps these routes absent or visibly unavailable. The
 browser must never fill a missing backend capability by evaluating policy,
 inventing authority, or treating hidden controls as enforcement.
+
+## Planned operator role composition
+
+These names document the production authorization target; they are not active
+bootstrap-mode roles. The separately approved operator-authorization change
+must map each role to explicit permissions and enforce every action in the API.
+
+| Role | Intended boundary |
+| --- | --- |
+| Platform Administrator | Realm creation and platform-wide high-risk operations |
+| Realm Administrator | Administrative control only in assigned Realms |
+| Security Administrator | Policies, authorization, Delegations, key/security configuration, credentials, and audit |
+| Developer | OAuth Clients, Resources, integration configuration, and read-oriented debugging |
+| Agent Operator | Agents, Instances, Delegations, Approvals, and agent operational state |
+| Auditor | Read-only identity, authorization, security, and audit evidence |
+
+There is deliberately no `is_admin` shortcut. Partially authorized pages must
+remain inspectable where read permission exists while unauthorized actions are
+absent or disabled for usability and rejected by the backend for security.
