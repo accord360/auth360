@@ -14,7 +14,9 @@ pub fn DeveloperPage(realm_id: RealmId) -> Element {
     let realm = use_server_future(move || get_realm(id.clone()))?;
     match realm() {
         None => rsx! { LoadingTable { rows: 4 } },
-        Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+        Some(Err(error)) => {
+            rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }
+        }
         Some(Ok(realm)) => rsx! { DeveloperDetails { slug: realm.slug } },
     }
 }
@@ -28,10 +30,10 @@ fn DeveloperDetails(slug: String) -> Element {
         header { class: "page-header", div { h1 { class: "page-title", "Developer" } p { class: "page-description", "Trusted OAuth authorization-server metadata and public JWKS. Token, authorization, revocation, and introspection endpoints are not shown because they are not implemented." } } }
         div { class: "detail-grid",
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "OAuth metadata" } } div { class: "panel-body",
-                match metadata() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { pre { class: "json-inspector", "{raw}" } } } }
+                match metadata() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { pre { class: "json-inspector", "{raw}" } } } }
             } }
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "JWKS" } } div { class: "panel-body",
-                match jwks() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { pre { class: "json-inspector", "{raw}" } } } }
+                match jwks() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { pre { class: "json-inspector", "{raw}" } } } }
             } }
         }
         section { class: "panel", style: "margin-top: 1rem",

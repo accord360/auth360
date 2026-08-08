@@ -4,6 +4,7 @@ use crate::components::alert_dialog::{
     AlertDialog, AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogDescription,
     AlertDialogTitle,
 };
+use crate::components::button::Button;
 
 #[component]
 pub fn StatusBadge(label: String, #[props(default)] tone: String) -> Element {
@@ -58,6 +59,27 @@ pub fn LoadingTable(rows: usize) -> Element {
         div { aria_label: "Loading", aria_live: "polite",
             for index in 0..rows {
                 div { key: "{index}", class: "skeleton-row" }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn CollectionPager(
+    label: String,
+    has_previous: bool,
+    next_cursor: Option<String>,
+    on_previous: EventHandler<MouseEvent>,
+    on_next: EventHandler<String>,
+) -> Element {
+    rsx! {
+        nav { class: "pagination", aria_label: label,
+            span { "Bounded server-backed results" }
+            div { class: "pagination-actions",
+                Button { disabled: !has_previous, onclick: move |event| on_previous.call(event), "Previous" }
+                if let Some(cursor) = next_cursor {
+                    Button { onclick: move |_| on_next.call(cursor.clone()), "Next" }
+                }
             }
         }
     }

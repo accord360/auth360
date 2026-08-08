@@ -2,6 +2,7 @@ use std::{fmt, str::FromStr};
 
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+use url::form_urlencoded;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct RealmId(pub String);
@@ -11,6 +12,104 @@ pub struct ClientId(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ResourceId(pub String);
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct CollectionRouteQuery {
+    pub search: String,
+    pub status: String,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct AuditRouteQuery {
+    pub event_type: String,
+    pub object_type: String,
+    pub object_id: String,
+    pub outcome: String,
+    pub request_id: String,
+    pub trace_id: String,
+    pub from: String,
+    pub until: String,
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AuditEventId(pub String);
+
+fn parse_query(value: &str) -> std::collections::HashMap<String, String> {
+    form_urlencoded::parse(value.as_bytes())
+        .filter(|(key, value)| key.len() <= 32 && value.len() <= 512)
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect()
+}
+
+impl From<&str> for CollectionRouteQuery {
+    fn from(value: &str) -> Self {
+        let mut values = parse_query(value);
+        Self {
+            search: values.remove("search").unwrap_or_default(),
+            status: values.remove("status").unwrap_or_default(),
+            cursor: values.remove("cursor").filter(|value| !value.is_empty()),
+        }
+    }
+}
+
+impl fmt::Display for CollectionRouteQuery {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
+        if !self.search.is_empty() {
+            serializer.append_pair("search", &self.search);
+        }
+        if !self.status.is_empty() {
+            serializer.append_pair("status", &self.status);
+        }
+        if let Some(cursor) = &self.cursor {
+            serializer.append_pair("cursor", cursor);
+        }
+        formatter.write_str(&serializer.finish())
+    }
+}
+
+impl From<&str> for AuditRouteQuery {
+    fn from(value: &str) -> Self {
+        let mut values = parse_query(value);
+        Self {
+            event_type: values.remove("event_type").unwrap_or_default(),
+            object_type: values.remove("object_type").unwrap_or_default(),
+            object_id: values.remove("object_id").unwrap_or_default(),
+            outcome: values.remove("outcome").unwrap_or_default(),
+            request_id: values.remove("request_id").unwrap_or_default(),
+            trace_id: values.remove("trace_id").unwrap_or_default(),
+            from: values.remove("from").unwrap_or_default(),
+            until: values.remove("until").unwrap_or_default(),
+            cursor: values.remove("cursor").filter(|value| !value.is_empty()),
+        }
+    }
+}
+
+impl fmt::Display for AuditRouteQuery {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut serializer = form_urlencoded::Serializer::new(String::new());
+        for (name, value) in [
+            ("event_type", self.event_type.as_str()),
+            ("object_type", self.object_type.as_str()),
+            ("object_id", self.object_id.as_str()),
+            ("outcome", self.outcome.as_str()),
+            ("request_id", self.request_id.as_str()),
+            ("trace_id", self.trace_id.as_str()),
+            ("from", self.from.as_str()),
+            ("until", self.until.as_str()),
+        ] {
+            if !value.is_empty() {
+                serializer.append_pair(name, value);
+            }
+        }
+        if let Some(cursor) = &self.cursor {
+            serializer.append_pair("cursor", cursor);
+        }
+        formatter.write_str(&serializer.finish())
+    }
+}
 
 impl fmt::Display for RealmId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -53,6 +152,23 @@ impl fmt::Display for ResourceId {
     }
 }
 
+impl fmt::Display for AuditEventId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl FromStr for AuditEventId {
+    type Err = &'static str;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value.starts_with("aev_") && value.len() <= 128 {
+            Ok(Self(value.into()))
+        } else {
+            Err("invalid audit event identifier")
+        }
+    }
+}
+
 impl FromStr for ResourceId {
     type Err = &'static str;
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -73,8 +189,11 @@ pub enum Route {
     Realms {},
     #[route("/realms/:realm_id")]
     RealmOverview { realm_id: RealmId },
-    #[route("/realms/:realm_id/clients")]
-    Clients { realm_id: RealmId },
+    #[route("/realms/:realm_id/clients?:..query")]
+    Clients {
+        realm_id: RealmId,
+        query: CollectionRouteQuery,
+    },
     #[route("/realms/:realm_id/clients/:client_id")]
     ClientDetail {
         realm_id: RealmId,
@@ -89,8 +208,16 @@ pub enum Route {
     },
     #[route("/realms/:realm_id/security/keys")]
     SigningKeys { realm_id: RealmId },
-    #[route("/realms/:realm_id/audit")]
-    Audit { realm_id: RealmId },
+    #[route("/realms/:realm_id/audit?:..query")]
+    Audit {
+        realm_id: RealmId,
+        query: AuditRouteQuery,
+    },
+    #[route("/realms/:realm_id/audit/:audit_event_id")]
+    AuditDetail {
+        realm_id: RealmId,
+        audit_event_id: AuditEventId,
+    },
     #[route("/realms/:realm_id/developer")]
     Developer { realm_id: RealmId },
     #[route("/realms/:realm_id/:..segments")]
@@ -126,8 +253,8 @@ pub fn Realms() -> Element {
 }
 
 #[component]
-pub fn Clients(realm_id: RealmId) -> Element {
-    rsx! { crate::features::clients::ClientsPage { realm_id } }
+pub fn Clients(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
+    rsx! { crate::features::clients::ClientsPage { realm_id, query } }
 }
 
 #[component]
@@ -151,8 +278,13 @@ pub fn SigningKeys(realm_id: RealmId) -> Element {
 }
 
 #[component]
-pub fn Audit(realm_id: RealmId) -> Element {
-    rsx! { crate::features::audit::AuditPage { realm_id } }
+pub fn Audit(realm_id: RealmId, query: AuditRouteQuery) -> Element {
+    rsx! { crate::features::audit::AuditPage { realm_id, query } }
+}
+
+#[component]
+pub fn AuditDetail(realm_id: RealmId, audit_event_id: AuditEventId) -> Element {
+    rsx! { crate::features::audit::AuditDetailPage { realm_id, audit_event_id } }
 }
 
 #[component]
@@ -174,7 +306,7 @@ pub fn NotFound(segments: Vec<String>) -> Element {
 mod tests {
     use std::str::FromStr;
 
-    use super::{ClientId, RealmId, ResourceId, Route};
+    use super::{AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route};
 
     #[test]
     fn typed_ids_reject_cross_entity_and_malformed_route_values() {
@@ -191,5 +323,20 @@ mod tests {
             client_id: ClientId("cli_example".into()),
         };
         assert_eq!(route.to_string(), "/realms/rlm_example/clients/cli_example");
+    }
+
+    #[test]
+    fn collection_queries_round_trip_only_supported_fields() {
+        let query = CollectionRouteQuery::from("search=Agent+App&status=active&ignored=secret");
+        assert_eq!(query.search, "Agent App");
+        assert_eq!(query.status, "active");
+        assert_eq!(query.to_string(), "search=Agent+App&status=active");
+
+        let audit = AuditRouteQuery::from("event_type=realm.created&outcome=success");
+        assert_eq!(audit.event_type, "realm.created");
+        assert_eq!(
+            audit.to_string(),
+            "event_type=realm.created&outcome=success"
+        );
     }
 }

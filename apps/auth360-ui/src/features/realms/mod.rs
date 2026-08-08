@@ -65,7 +65,7 @@ pub fn RealmsPage() -> Element {
                                 mutation_error.set(None);
                                 navigator.push(Route::RealmOverview { realm_id: RealmId(realm.id) });
                             }
-                            Err(error) => mutation_error.set(Some(error.to_string())),
+                            Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))),
                         }
                     });
                 },
@@ -84,7 +84,7 @@ pub fn RealmsPage() -> Element {
             div { class: "panel-header", h2 { class: "panel-title", "Configured realms" } }
             match realms() {
                 None => rsx! { LoadingTable { rows: 5 } },
-                Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+                Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                 Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No realms".to_string(), description: "Create the first realm through the control API or the forthcoming validated creation form.".to_string() } },
                 Some(Ok(page)) => rsx! {
                     div { class: "table-wrap",
@@ -114,32 +114,37 @@ pub fn RealmOverviewPage(realm_id: RealmId) -> Element {
     let realm = use_server_future(move || get_realm(id.clone()))?;
     match realm() {
         None => rsx! { LoadingTable { rows: 6 } },
-        Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+        Some(Err(error)) => {
+            rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }
+        }
         Some(Ok(realm)) => rsx! { RealmDetails { realm } },
     }
 }
 
 #[component]
 fn RealmDetails(realm: Realm) -> Element {
+    let mut dirty = use_context::<crate::state::DirtyStateContext>();
+    use_drop(move || dirty.set(false));
     let mut current = use_signal(|| realm.clone());
     let mut editing = use_signal(|| false);
     let mut name = use_signal(|| realm.name.clone());
     let mut access_ttl = use_signal(|| realm.security.access_token_ttl_seconds.to_string());
     let mut mutation_error = use_signal(|| None::<String>);
+    let mut submitting = use_signal(|| false);
     let value = current();
     let raw = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into());
     rsx! {
         header { class: "page-header",
             div { h1 { class: "page-title", "{value.name}" } p { class: "page-description mono", "{value.id}" } }
-            div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } Button { onclick: move |_| editing.set(!editing()), if editing() { "Cancel" } else { "Edit" } } }
+            div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } Button { onclick: move |_| { if editing() { name.set(current().name.clone()); access_ttl.set(current().security.access_token_ttl_seconds.to_string()); dirty.set(false); } editing.set(!editing()); }, if editing() { "Cancel" } else { "Edit" } } }
         }
         if editing() {
             section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Revision-safe update" } }
-                form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let existing = current(); let Ok(ttl) = access_ttl().parse::<u32>() else { mutation_error.set(Some("Access-token TTL must be a number".into())); return; }; let mut security = existing.security.clone(); security.access_token_ttl_seconds = ttl; let id = existing.id.clone(); let input = UpdateRealmRequest { expected_revision: existing.revision, name: name().trim().into(), status: existing.status, security }; spawn(async move { match update_realm(id, input).await { Ok(updated) => { name.set(updated.name.clone()); access_ttl.set(updated.security.access_token_ttl_seconds.to_string()); current.set(updated); editing.set(false); mutation_error.set(None); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); },
-                    div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } } label { class: "field", span { "Access-token TTL (seconds)" } input { class: "text-input", r#type: "number", min: 60, max: 3600, required: true, value: access_ttl, oninput: move |event| access_ttl.set(event.value()) } } }
+                form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let existing = current(); let Ok(ttl) = access_ttl().parse::<u32>() else { mutation_error.set(Some("Access-token TTL must be a number".into())); return; }; let mut security = existing.security.clone(); security.access_token_ttl_seconds = ttl; let id = existing.id.clone(); let input = UpdateRealmRequest { expected_revision: existing.revision, name: name().trim().into(), status: existing.status, security }; submitting.set(true); spawn(async move { match update_realm(id, input).await { Ok(updated) => { name.set(updated.name.clone()); access_ttl.set(updated.security.access_token_ttl_seconds.to_string()); current.set(updated); editing.set(false); mutation_error.set(None); dirty.set(false); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } submitting.set(false); }); },
+                    div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", disabled: submitting(), required: true, value: name, oninput: move |event| { name.set(event.value()); dirty.set(true); } } } label { class: "field", span { "Access-token TTL (seconds)" } input { class: "text-input", disabled: submitting(), r#type: "number", min: 60, max: 3600, required: true, value: access_ttl, oninput: move |event| { access_ttl.set(event.value()); dirty.set(true); } } } }
                     p { class: "field-help", "The update includes the current revision. A concurrent change returns a conflict instead of overwriting security configuration." }
                     if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    div { class: "form-actions", Button { r#type: "submit", "Save realm" } }
+                    div { class: "form-actions", Button { r#type: "submit", disabled: submitting(), if submitting() { "Saving…" } else { "Save realm" } } }
                 }
             }
         }

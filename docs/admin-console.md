@@ -11,11 +11,11 @@ The console exposes only the implemented authorization-kernel capabilities:
 
 | Capability | Management API | Console surface |
 | --- | --- | --- |
-| Realm management | point operations plus `GET /v1/realms` | list and safe detail |
-| OAuth Clients | point operations plus realm collection | list; typed BFF mutation contracts |
-| Resource Servers and scopes | point operations plus realm collection | list; typed BFF mutation contracts |
-| Signing keys | lifecycle mutations plus safe list/get | public metadata list |
-| Security audit | append-only writes plus bounded query | newest-first realm log |
+| Realm management | point operations plus `GET /v1/realms` | list, create, revision-safe configuration, and safe detail |
+| OAuth Clients | point operations plus realm collection | paginated list, detail tabs, exact redirects, allowed scopes, and one-time credentials |
+| Resource Servers and scopes | point operations plus realm collection | list/detail, create/update, owned scopes, and client assignments |
+| Signing keys | lifecycle mutations plus safe list/get | public metadata, staged generation, activation, and retirement |
+| Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
 Users, Sessions, operator roles, authorization decisions, Policies, Agents,
@@ -54,6 +54,44 @@ Current bootstrap access grants the whole existing control surface and has no
 fine-grained permission vocabulary. Production permission prerequisites cannot
 be claimed until the separately approved operator-auth phase implements and
 enforces them in the API.
+
+## Typed route map
+
+The implemented route surface preserves the Realm ID in every realm-owned URL:
+
+```text
+/realms
+/realms/:realm_id
+/realms/:realm_id/clients?search=&status=&cursor=
+/realms/:realm_id/clients/:client_id
+/realms/:realm_id/resources
+/realms/:realm_id/resources/:resource_id
+/realms/:realm_id/security/keys
+/realms/:realm_id/security/keys/:key_id
+/realms/:realm_id/audit?event_type=&object_type=&object_id=&outcome=&request_id=&trace_id=&from=&until=&cursor=
+/realms/:realm_id/audit/:audit_event_id
+/realms/:realm_id/developer
+```
+
+Only the listed, typed query keys are accepted and restored. Cursor values are
+opaque. Changing realm clears realm-owned data, and a dirty form requires an
+explicit discard confirmation before the switch proceeds.
+
+## Operational UI behavior
+
+- Collection pages use bounded server-side queries, semantic tables, stable
+  object IDs, URL-backed filters, and opaque cursor navigation.
+- Security mutations remain pending until the API confirms success. Structured
+  field errors and revision conflicts are rendered from safe API error data;
+  request IDs remain visible for troubleshooting.
+- Confidential Client secrets exist in browser memory only for their one-time
+  creation response and disappear after acknowledgement. Raw views, later
+  reads, audit events, and error output contain metadata only.
+- Client detail separates overview, OAuth settings, access/security, activity,
+  and safe raw data. Activity links to the filtered immutable audit log rather
+  than fabricating a Client activity projection.
+- Audit explanations are deterministic mappings of structured event types.
+  Unknown event types use a neutral fallback and never invoke an LLM.
 
 ## Development bootstrap
 
@@ -97,3 +135,19 @@ This mode is not production authentication. Before production enablement:
 - Authority traces, delegation chains, graphs, and permission matrices remain
   backend-gated domain visualizations and must always have structured textual
   fallbacks.
+
+## Backend readiness gates
+
+The following console phases are intentionally not implemented by this change:
+
+| Gate | Required separately approved backend capability |
+| --- | --- |
+| Production operator access | Users/principals, Authorization Code with PKCE, secure Sessions, operator realm assignments, permission enforcement, and first-operator provisioning |
+| Identity administration | User, Service, Workload, credential metadata, Session, refresh-family, role/grant, and effective-access APIs |
+| Authorization administration | Role, Grant, Policy revision, Relationship, check/explain, approval-obligation, and stored-decision contracts |
+| Agent control plane | Agent Definition/Version/principal, Agent Instance, Workload, Delegation, Approval, termination, and provider-connection contracts |
+| Global search | permission-filtered, realm-aware, bounded multi-entity search |
+
+Capability discovery keeps these routes absent or visibly unavailable. The
+browser must never fill a missing backend capability by evaluating policy,
+inventing authority, or treating hidden controls as enforcement.

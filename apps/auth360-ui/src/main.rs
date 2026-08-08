@@ -6,11 +6,14 @@ mod routes;
 mod state;
 
 use api::server_functions::{get_capabilities, list_realms};
-use components::{button::Button, compositions::StatusBadge};
+use components::{
+    button::Button,
+    compositions::{DestructiveActionDialog, StatusBadge},
+};
 use dioxus::prelude::*;
-use routes::{RealmId, Route};
+use routes::{AuditRouteQuery, CollectionRouteQuery, RealmId, Route};
 use shared::{CollectionQuery, ConsoleCapability};
-use state::{CapabilityContext, NotificationContext, RealmContext};
+use state::{CapabilityContext, DirtyStateContext, NotificationContext, RealmContext};
 
 fn main() {
     #[cfg(all(feature = "server", debug_assertions))]
@@ -243,9 +246,12 @@ fn AppShell() -> Element {
     let mut realm_context = use_signal(|| realm_id.clone().map(RealmId));
     let mut capability_context = use_signal(Vec::new);
     let notification_context = use_signal(Vec::new);
+    let mut dirty_context = use_signal(|| false);
+    let mut pending_realm = use_signal(|| None::<String>);
     use_context_provider(|| RealmContext(realm_context));
     use_context_provider(|| CapabilityContext(capability_context));
     use_context_provider(|| NotificationContext(notification_context));
+    use_context_provider(|| DirtyStateContext(dirty_context));
     use_effect({
         let next_realm = realm_id.clone().map(RealmId);
         move || realm_context.set(next_realm.clone())
@@ -275,6 +281,28 @@ fn AppShell() -> Element {
 
     rsx! {
         div { class: "app-shell",
+            if let Some(target_realm) = pending_realm() {
+                DestructiveActionDialog {
+                    open: true,
+                    on_open_change: move |open: bool| if !open { pending_realm.set(None) },
+                    title: "Discard unsaved changes?".to_string(),
+                    realm: realm_name.clone(),
+                    environment: "development".to_string(),
+                    target_id: target_realm.clone(),
+                    consequence: "Switching trust boundaries discards the current form state. No mutation has been submitted.".to_string(),
+                    confirm_label: "Discard and switch".to_string(),
+                    on_confirm: move |_| {
+                        dirty_context.set(false);
+                        pending_realm.set(None);
+                        if target_realm.starts_with("rlm_") {
+                            navigator.push(Route::RealmOverview { realm_id: RealmId(target_realm.clone()) });
+                        } else {
+                            navigator.push(Route::Realms {});
+                        }
+                        mobile_open.set(false);
+                    },
+                }
+            }
             if mobile_open() {
                 button { class: "mobile-backdrop", aria_label: "Close navigation", onclick: move |_| mobile_open.set(false) }
             }
@@ -294,12 +322,16 @@ fn AppShell() -> Element {
                                 value: realm_id.clone().unwrap_or_default(),
                                 onchange: move |event| {
                                     let value = event.value();
-                                    if value.starts_with("rlm_") {
-                                        navigator.push(Route::RealmOverview { realm_id: RealmId(value) });
+                                    if dirty_context() {
+                                        pending_realm.set(Some(value));
                                     } else {
-                                        navigator.push(Route::Realms {});
+                                        if value.starts_with("rlm_") {
+                                            navigator.push(Route::RealmOverview { realm_id: RealmId(value) });
+                                        } else {
+                                            navigator.push(Route::Realms {});
+                                        }
+                                        mobile_open.set(false);
                                     }
-                                    mobile_open.set(false);
                                 },
                                 option { value: "", "Platform" }
                                 for realm in page.items {
@@ -314,10 +346,10 @@ fn AppShell() -> Element {
                     NavGroup { title: "Platform", links: vec![("Realms".into(), Route::Realms {})] }
                     if let Some(realm_id) = realm_id.clone() {
                         NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] }
-                        NavGroup { title: "Applications", links: vec![("OAuth Clients".into(), Route::Clients { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Applications", links: vec![("OAuth Clients".into(), Route::Clients { realm_id: RealmId(realm_id.clone()), query: CollectionRouteQuery::default() })] }
                         NavGroup { title: "Resources", links: vec![("Resource Servers".into(), Route::Resources { realm_id: RealmId(realm_id.clone()) })] }
                         NavGroup { title: "Security", links: vec![("Signing Keys".into(), Route::SigningKeys { realm_id: RealmId(realm_id.clone()) })] }
-                        NavGroup { title: "Observability", links: vec![("Audit Log".into(), Route::Audit { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Observability", links: vec![("Audit Log".into(), Route::Audit { realm_id: RealmId(realm_id.clone()), query: AuditRouteQuery::default() })] }
                         NavGroup { title: "Developer", links: vec![("Metadata & JWKS".into(), Route::Developer { realm_id: RealmId(realm_id) })] }
                         UnavailableNav { title: "Identities", items: vec!["Users", "Agents", "Services", "Workloads"] }
                         UnavailableNav { title: "Authorization", items: vec!["Roles", "Grants", "Policies", "Explorer"] }
@@ -375,12 +407,13 @@ fn UnavailableNav(title: String, items: Vec<&'static str>) -> Element {
 fn route_realm(route: &Route) -> Option<String> {
     match route {
         Route::RealmOverview { realm_id }
-        | Route::Clients { realm_id }
+        | Route::Clients { realm_id, .. }
         | Route::ClientDetail { realm_id, .. }
         | Route::Resources { realm_id }
         | Route::ResourceDetail { realm_id, .. }
         | Route::SigningKeys { realm_id }
-        | Route::Audit { realm_id }
+        | Route::Audit { realm_id, .. }
+        | Route::AuditDetail { realm_id, .. }
         | Route::Developer { realm_id }
         | Route::RealmNotFound { realm_id, .. } => Some(realm_id.0.clone()),
         _ => None,

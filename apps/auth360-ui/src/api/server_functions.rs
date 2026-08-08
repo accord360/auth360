@@ -338,6 +338,15 @@ pub async fn list_audit_events(
     .await?)
 }
 
+#[get("/api/management/realms/{realm_id}/audit-events/{audit_event_id}")]
+pub async fn get_audit_event(realm_id: String, audit_event_id: String) -> Result<AuditEventRecord> {
+    Ok(backend::call(
+        "GET",
+        &format!("/v1/realms/{realm_id}/audit-events/{audit_event_id}"),
+    )
+    .await?)
+}
+
 #[cfg(feature = "server")]
 mod backend {
     use std::{env, time::Duration};
@@ -485,14 +494,7 @@ mod backend {
         }
         let status = response.status();
         let error = response.json::<ControlErrorResponse>().await.ok();
-        let message = error
-            .map(|response| response.error.message)
-            .unwrap_or_else(|| "Auth360 management API request failed".into());
-        Err(ServerFnError::ServerError {
-            message,
-            code: status.as_u16(),
-            details: None,
-        })
+        Err(upstream_error(status.as_u16(), error))
     }
 
     async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> ServerFnResult<T> {
@@ -521,7 +523,8 @@ mod backend {
 
     fn upstream_error(status: u16, error: Option<ControlErrorResponse>) -> ServerFnError {
         let message = error
-            .map(|response| response.error.message)
+            .and_then(|response| serde_json::to_string(&response.error).ok())
+            .map(|encoded| format!("AUTH360_CONTROL_ERROR:{encoded}"))
             .unwrap_or_else(|| "Auth360 management API request failed".into());
         // Dioxus treats `details` as a serialized custom server-function error. These functions
         // use `ServerFnError` directly, so forwarding a ControlErrorBody here makes the browser
@@ -627,7 +630,7 @@ mod backend {
             assert_eq!(
                 error,
                 ServerFnError::ServerError {
-                    message: "signing backend is unavailable".into(),
+                    message: "AUTH360_CONTROL_ERROR:{\"code\":\"CONFIGURATION_ERROR\",\"message\":\"signing backend is unavailable\"}".into(),
                     code: 503,
                     details: None,
                 }

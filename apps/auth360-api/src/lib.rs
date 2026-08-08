@@ -250,8 +250,8 @@ mod tests {
     use serde_json::{Value, json};
     use shared::{
         AuditEventRecord, AuthorizationServerMetadata, CapabilityManifest, ConsoleCapability,
-        ControlErrorResponse, CreateTodo, CreatedClientSecret, JwkSet, OAuthClient, Page, Realm,
-        ResourceServer, Scope, SigningKeyMetadata, Todo,
+        ControlErrorResponse, CreateTodo, CreatedClientSecret, JwkSet, LifecycleStatus,
+        OAuthClient, Page, Realm, ResourceServer, Scope, SigningKeyMetadata, Todo,
     };
     use sqlx::PgPool;
     use tower::ServiceExt;
@@ -429,6 +429,20 @@ mod tests {
         .await;
         assert_eq!(duplicate.status(), StatusCode::CONFLICT);
 
+        let invalid_issuer = send(
+            &app,
+            Method::POST,
+            "/v1/realms",
+            Some(json!({
+                "slug": "invalid-issuer",
+                "name": "Invalid issuer",
+                "issuer": "http://public.example/realms/invalid-issuer"
+            })),
+            true,
+        )
+        .await;
+        assert_eq!(invalid_issuer.status(), StatusCode::BAD_REQUEST);
+
         let stale = send(
             &app,
             Method::PATCH,
@@ -487,6 +501,24 @@ mod tests {
             .await
             .unwrap();
         assert!(!exists);
+
+        let disabled: Realm = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/v1/realms/{}", realm.id),
+                Some(json!({
+                    "expected_revision": realm.revision,
+                    "name": realm.name,
+                    "status": "disabled",
+                    "security": realm.security
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(disabled.status, LifecycleStatus::Disabled);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -555,6 +587,29 @@ mod tests {
         )
         .await;
         assert!(audit.items.iter().all(|event| event.realm_id == realm_a.id));
+        let event = audit.items.first().expect("client creation is audited");
+        let detail: AuditEventRecord = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/{}/audit-events/{}", realm_a.id, event.id),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail.id, event.id);
+        assert_eq!(detail.realm_id, realm_a.id);
+        let foreign_detail = send(
+            &app,
+            Method::GET,
+            &format!("/v1/realms/{}/audit-events/{}", realm_b.id, event.id),
+            None,
+            true,
+        )
+        .await;
+        assert_eq!(foreign_detail.status(), StatusCode::NOT_FOUND);
         let invalid = send(
             &app,
             Method::GET,

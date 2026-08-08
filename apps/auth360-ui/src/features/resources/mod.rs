@@ -39,7 +39,7 @@ pub fn ResourcesPage(realm_id: RealmId) -> Element {
             div { class: "page-actions", Button { onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create resource" } } }
         }
         if creating() { section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Register resource server" } }
-            form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let realm = create_realm_id.clone(); let input = CreateResourceServerRequest { name: name().trim().into(), audience: audience().trim().into(), token_profile: TokenProfile::Jwt, require_dpop: false }; spawn(async move { match create_resource(realm, input).await { Ok(_) => { creating.set(false); resources.restart(); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); },
+            form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let realm = create_realm_id.clone(); let input = CreateResourceServerRequest { name: name().trim().into(), audience: audience().trim().into(), token_profile: TokenProfile::Jwt, require_dpop: false }; spawn(async move { match create_resource(realm, input).await { Ok(_) => { creating.set(false); resources.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); },
                 div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } } label { class: "field", span { "OAuth audience" } input { class: "text-input mono", required: true, value: audience, oninput: move |event| audience.set(event.value()) } } }
                 if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
                 div { class: "form-actions", Button { r#type: "submit", "Create resource" } }
@@ -48,7 +48,7 @@ pub fn ResourcesPage(realm_id: RealmId) -> Element {
         section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "APIs and services" } }
             match resources() {
                 None => rsx! { LoadingTable { rows: 5 } },
-                Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+                Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                 Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No resource servers".to_string(), description: "Register an API audience before defining scopes.".to_string() } },
                 Some(Ok(page)) => rsx! { div { class: "table-wrap", table { class: "data-table",
                     thead { tr { th { "Resource" } th { "Audience" } th { "Token profile" } th { "DPoP" } th { "Status" } } }
@@ -87,11 +87,13 @@ pub fn ResourceDetailPage(realm_id: RealmId, resource_id: ResourceId) -> Element
     let mut edit_dpop = use_signal(|| false);
     match detail() {
         None => rsx! { LoadingTable { rows: 6 } },
-        Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+        Some(Err(error)) => {
+            rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }
+        }
         Some(Ok(value)) => rsx! {
             header { class: "page-header", div { h1 { class: "page-title", "{value.name}" } p { class: "page-description mono", "{value.id}" } } div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: if value.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } Button { onclick: { let existing_name = value.name.clone(); let existing_dpop = value.require_dpop; move |_| { edit_name.set(existing_name.clone()); edit_dpop.set(existing_dpop); editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit resource" } } } }
             if editing() { section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Resource settings" } }
-                form { class: "panel-body", onsubmit: { let realm = realm.clone(); let resource = resource.clone(); let status = value.status; move |event| { event.prevent_default(); let realm = realm.clone(); let resource = resource.clone(); let input = UpdateResourceServerRequest { name: edit_name().trim().into(), status, require_dpop: edit_dpop() }; spawn(async move { match update_resource(realm, resource, input).await { Ok(_) => { editing.set(false); detail.restart(); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); } },
+                form { class: "panel-body", onsubmit: { let realm = realm.clone(); let resource = resource.clone(); let status = value.status; move |event| { event.prevent_default(); let realm = realm.clone(); let resource = resource.clone(); let input = UpdateResourceServerRequest { name: edit_name().trim().into(), status, require_dpop: edit_dpop() }; spawn(async move { match update_resource(realm, resource, input).await { Ok(_) => { editing.set(false); detail.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
                     div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", required: true, value: edit_name, oninput: move |event| edit_name.set(event.value()) } } label { class: "field", span { "Sender constraint" } select { class: "select-input", value: if edit_dpop() { "required" } else { "optional" }, onchange: move |event| edit_dpop.set(event.value() == "required"), option { value: "optional", "DPoP optional" } option { value: "required", "DPoP required" } } } }
                     div { class: "form-actions", Button { r#type: "submit", "Save resource" } }
                 }
@@ -99,13 +101,13 @@ pub fn ResourceDetailPage(realm_id: RealmId, resource_id: ResourceId) -> Element
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Resource configuration" } } div { class: "panel-body", CopyField { label: "OAuth audience".to_string(), value: value.audience.clone() } } }
             section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Scopes" } }
                 div { class: "panel-body",
-                    form { class: "form-grid", onsubmit: { let realm = realm.clone(); let resource = resource.clone(); move |event| { event.prevent_default(); let realm = realm.clone(); let resource = resource.clone(); let input = CreateScopeRequest { name: name().trim().into(), description: description().trim().into() }; spawn(async move { match create_scope(realm, resource, input).await { Ok(_) => { name.set(String::new()); description.set(String::new()); scopes.restart(); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); } },
+                    form { class: "form-grid", onsubmit: { let realm = realm.clone(); let resource = resource.clone(); move |event| { event.prevent_default(); let realm = realm.clone(); let resource = resource.clone(); let input = CreateScopeRequest { name: name().trim().into(), description: description().trim().into() }; spawn(async move { match create_scope(realm, resource, input).await { Ok(_) => { name.set(String::new()); description.set(String::new()); scopes.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
                         label { class: "field", span { "Scope name" } input { class: "text-input mono", required: true, placeholder: "transactions.read", value: name, oninput: move |event| name.set(event.value()) } }
                         label { class: "field", span { "Description" } input { class: "text-input", required: true, value: description, oninput: move |event| description.set(event.value()) } }
                         div { class: "form-actions full", Button { r#type: "submit", "Create scope" } }
                     }
                     if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    match scopes() { None => rsx! { LoadingTable { rows: 3 } }, Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No scopes defined." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Scope" } th { "Description" } th { "ID" } } } tbody { for scope in values { tr { key: "{scope.id}", td { class: "mono", "{scope.name}" } td { "{scope.description}" } td { class: "mono", "{scope.id}" } } } } } } } }
+                    match scopes() { None => rsx! { LoadingTable { rows: 3 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No scopes defined." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Scope" } th { "Description" } th { "ID" } } } tbody { for scope in values { tr { key: "{scope.id}", td { class: "mono", "{scope.name}" } td { "{scope.description}" } td { class: "mono", "{scope.id}" } } } } } } } }
                 }
             }
         },

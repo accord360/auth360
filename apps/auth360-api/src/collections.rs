@@ -35,6 +35,10 @@ pub fn router() -> Router<AppState> {
             get(get_signing_key),
         )
         .route("/realms/{realm_id}/audit-events", get(list_audit_events))
+        .route(
+            "/realms/{realm_id}/audit-events/{audit_event_id}",
+            get(get_audit_event),
+        )
 }
 
 async fn capabilities() -> Json<CapabilityManifest> {
@@ -504,6 +508,40 @@ struct AuditRow {
     occurred_at: DateTime<Utc>,
 }
 
+impl AuditRow {
+    fn into_model(self) -> AuditEventRecord {
+        AuditEventRecord {
+            id: self.id,
+            realm_id: self.realm_id,
+            event_type: self.event_type,
+            object_type: self.object_type,
+            object_id: self.object_id,
+            outcome: self.outcome,
+            request_id: self.request_id,
+            trace_id: self.trace_id,
+            metadata: self.metadata,
+            occurred_at: timestamp(self.occurred_at),
+        }
+    }
+}
+
+async fn get_audit_event(
+    State(state): State<AppState>,
+    Path((realm_id, audit_event_id)): Path<(String, String)>,
+) -> Result<Json<AuditEventRecord>, KernelError> {
+    let row = sqlx::query_as::<_, AuditRow>(
+        "SELECT id, realm_id, event_type, object_type, object_id, outcome,
+                request_id, trace_id, metadata, occurred_at FROM audit_events
+         WHERE realm_id = $1 AND id = $2",
+    )
+    .bind(realm_id)
+    .bind(audit_event_id)
+    .fetch_optional(state.db())
+    .await?
+    .ok_or_else(|| KernelError::not_found("audit event"))?;
+    Ok(Json(row.into_model()))
+}
+
 async fn list_audit_events(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
@@ -555,21 +593,7 @@ async fn list_audit_events(
     .await?;
     let next_cursor = take_next_cursor(&mut rows, limit, |row| (row.occurred_at, row.id.clone()))?;
     Ok(Json(Page {
-        items: rows
-            .into_iter()
-            .map(|row| AuditEventRecord {
-                id: row.id,
-                realm_id: row.realm_id,
-                event_type: row.event_type,
-                object_type: row.object_type,
-                object_id: row.object_id,
-                outcome: row.outcome,
-                request_id: row.request_id,
-                trace_id: row.trace_id,
-                metadata: row.metadata,
-                occurred_at: timestamp(row.occurred_at),
-            })
-            .collect(),
+        items: rows.into_iter().map(AuditRow::into_model).collect(),
         next_cursor,
     }))
 }

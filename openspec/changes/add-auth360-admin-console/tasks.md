@@ -42,8 +42,8 @@
 - [x] 5.2 Implement `AppShell`, platform/realm navigation, `RealmSwitcher`, environment/status display, operator area, capability-aware navigation, and responsive sidebar behavior using official primitives.
 - [x] 5.3 Implement route-derived `RealmContext`, capability context, notification context, realm-keyed query state, stale-response ownership checks, and safe invalidation on realm or permission changes.
 - [x] 5.4 Implement shared `LoadingState`, `EmptyState`, `ErrorState`, forbidden/unavailable states, `CopyField`, `JsonInspector`, `CodeSnippet`, badges/status components, and request-ID presentation.
-- [ ] 5.5 Implement the reusable server-backed collection pattern with URL-persisted supported filters/sort/page state, stable IDs, pagination, skeletons, bounded results, and accessible table semantics.
-- [ ] 5.6 Implement typed form state, backend field errors, dirty-form navigation protection, revision-conflict handling, disabled/submitting states, and non-optimistic security mutation completion.
+- [x] 5.5 Implement the reusable server-backed collection pattern with URL-persisted supported filters/sort/page state, stable IDs, pagination, skeletons, bounded results, and accessible table semantics.
+- [x] 5.6 Implement typed form state, backend field errors, dirty-form navigation protection, revision-conflict handling, disabled/submitting states, and non-optimistic security mutation completion.
 - [x] 5.7 Implement `DestructiveActionDialog` and high-impact typed confirmation with explicit realm, environment, target ID, downstream consequence, focus management, and permission-aware action rendering.
 - [ ] 5.8 Add component/integration tests for keyboard navigation, focus return, realm switching with dirty state, stale realm data, capability gating, forbidden actions, URL filter restoration, and responsive critical operations.
 
@@ -58,7 +58,7 @@
 ## 7. OAuth Client and Credential Vertical Slice
 
 - [x] 7.1 Implement the paginated OAuth Client list with type, lifecycle, grant, authentication method, PKCE/DPoP posture, stable IDs, and supported filters.
-- [ ] 7.2 Implement Client detail tabs for overview, OAuth settings, exact redirect URIs, authentication, allowed scopes/resources, credential metadata, supported activity placeholders, and raw safe data.
+- [x] 7.2 Implement Client detail tabs for overview, OAuth settings, exact redirect URIs, authentication, allowed scopes/resources, credential metadata, supported activity placeholders, and raw safe data.
 - [x] 7.3 Implement public/confidential Client creation and update forms that enforce current grant/auth-method combinations and never offer secrets for public clients.
 - [x] 7.4 Implement exact redirect URI add/remove with no normalization, wildcard implication, or unsupported native-loopback exception.
 - [x] 7.5 Implement one-time confidential Client secret creation/copy/acknowledgment and individual credential revocation with non-cacheable ephemeral browser state and no later recovery path.
@@ -69,7 +69,7 @@
 - [x] 8.1 Implement Resource Server list/detail/create/update flows with audience, lifecycle, JWT profile, DPoP policy, owned scopes, and supported client-scope relationships.
 - [x] 8.2 Implement Scope create/list and Client allowed-scope assign/remove flows with same-realm enforcement, resource grouping, stable links, and no MCP/tool relabeling before those models exist.
 - [x] 8.3 Implement Signing Key collection/detail, public JWK inspection, staged generation, activation, and retirement confirmations explaining signing, JWKS, and verification-overlap effects.
-- [ ] 8.4 Implement current-schema Audit list/detail with cursor pagination, URL filters, deterministic known-event renderers, neutral unknown-event fallback, raw safe JSON, and no mutation controls.
+- [x] 8.4 Implement current-schema Audit list/detail with cursor pagination, URL filters, deterministic known-event renderers, neutral unknown-event fallback, raw safe JSON, and no mutation controls.
 - [x] 8.5 Implement Developer metadata and JWKS views that derive only trusted advertised fields, render valid empty JWKS, preserve exact copy values, and mark unavailable OAuth/OIDC endpoints explicitly.
 - [x] 8.6 Implement capability-accurate Client quickstart guidance limited to currently implemented endpoints and Rust/Dioxus configuration, with placeholders rather than recoverable secrets.
 - [ ] 8.7 Add end-to-end tests for creating/selecting a Realm, creating a Client, managing exact redirects and one-time credentials, creating a Resource/Scope, assigning access, rotating keys safely, filtering audit, and inspecting metadata/JWKS.

@@ -34,7 +34,7 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
     let realm = realm_id.0.clone();
     rsx! {
         header { class: "page-header", div { h1 { class: "page-title", "Signing Keys" } p { class: "page-description", "Only public key metadata is returned. Private signing material never enters the management response." } }
-            div { class: "page-actions", Button { onclick: { let realm = realm.clone(); move |_| { let realm = realm.clone(); spawn(async move { match create_signing_key(realm, CreateSigningKeyRequest { algorithm: SigningAlgorithm::Es256 }).await { Ok(_) => keys.restart(), Err(error) => mutation_error.set(Some(error.to_string())) } }); } }, "Generate staged ES256 key" } }
+            div { class: "page-actions", Button { onclick: { let realm = realm.clone(); move |_| { let realm = realm.clone(); spawn(async move { match create_signing_key(realm, CreateSigningKeyRequest { algorithm: SigningAlgorithm::Es256 }).await { Ok(_) => keys.restart(), Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } }, "Generate staged ES256 key" } }
         }
         div { class: "alert", "Activation changes signing immediately; previous keys remain published through their verification overlap window." }
         if let Some(key_id) = pending_activation() {
@@ -47,7 +47,7 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
                 target_id: key_id.clone(),
                 consequence: "New tokens will use this key immediately. The current active key becomes retiring and remains in JWKS until its verification window ends.".to_string(),
                 confirm_label: "Activate key".to_string(),
-                on_confirm: { let realm = realm.clone(); let key_id = key_id.clone(); move |_| { let realm = realm.clone(); let key_id = key_id.clone(); spawn(async move { match activate_signing_key(realm, key_id).await { Ok(_) => { pending_activation.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); } },
+                on_confirm: { let realm = realm.clone(); let key_id = key_id.clone(); move |_| { let realm = realm.clone(); let key_id = key_id.clone(); spawn(async move { match activate_signing_key(realm, key_id).await { Ok(_) => { pending_activation.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
             }
         }
         if let Some(key_id) = pending_retirement() {
@@ -60,14 +60,14 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
                 target_id: key_id.clone(),
                 consequence: "The server will retire this key only after its verification overlap has elapsed. Once retired, it is no longer published for active verification.".to_string(),
                 confirm_label: "Retire key".to_string(),
-                on_confirm: { let realm = realm.clone(); let key_id = key_id.clone(); move |_| { let realm = realm.clone(); let key_id = key_id.clone(); spawn(async move { match retire_signing_key(realm, key_id).await { Ok(_) => { pending_retirement.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); } },
+                on_confirm: { let realm = realm.clone(); let key_id = key_id.clone(); move |_| { let realm = realm.clone(); let key_id = key_id.clone(); spawn(async move { match retire_signing_key(realm, key_id).await { Ok(_) => { pending_retirement.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
             }
         }
         if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
         section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Realm key set" } }
             match keys() {
                 None => rsx! { LoadingTable { rows: 4 } },
-                Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+                Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                 Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No signing keys".to_string(), description: "Generate a staged ES256 key, then activate it deliberately.".to_string() } },
                 Some(Ok(page)) => rsx! { div { class: "table-wrap", table { class: "data-table",
                     thead { tr { th { "Key ID" } th { "kid" } th { "Algorithm" } th { "State" } th { "Not before" } th { "Verify until" } th { "Public JWK" } } }

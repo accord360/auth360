@@ -13,6 +13,7 @@ tower-http = { workspace = true, features = ["limit", "set-header"], optional = 
 dotenvy = { version = "0.15", optional = true }
 serde.workspace = true
 serde_json.workspace = true
+url.workspace = true
 uuid.workspace = true
 dioxus-icons = { version = "0.1.0", default-features = false }
 dioxus-primitives = { git = "https://github.com/DioxusLabs/components", version = "0.0.1", default-features = false }
