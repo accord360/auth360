@@ -23,7 +23,7 @@ pub async fn get_realm_issuer_base() -> Result<String> {
     Ok(backend::realm_issuer_base()?)
 }
 
-#[get("/api/management/realms")]
+#[get("/api/management/realms?:query")]
 pub async fn list_realms(query: CollectionQuery) -> Result<Page<Realm>> {
     Ok(backend::get("/v1/realms", &backend::collection_query(&query)).await?)
 }
@@ -44,7 +44,7 @@ pub async fn update_realm(realm_id: String, input: UpdateRealmRequest) -> Result
     Ok(backend::json("PATCH", &format!("/v1/realms/{realm_id}"), &input).await?)
 }
 
-#[get("/api/management/realms/{realm_id}/clients")]
+#[get("/api/management/realms/{realm_id}/clients?:query")]
 pub async fn list_clients(realm_id: String, query: CollectionQuery) -> Result<Page<OAuthClient>> {
     Ok(backend::get(
         &format!("/v1/realms/{realm_id}/clients"),
@@ -155,7 +155,7 @@ pub async fn revoke_client_credential(
     .await?)
 }
 
-#[get("/api/management/realms/{realm_id}/resources")]
+#[get("/api/management/realms/{realm_id}/resources?:query")]
 pub async fn list_resources(
     realm_id: String,
     query: CollectionQuery,
@@ -226,7 +226,7 @@ pub async fn create_scope(
     .await?)
 }
 
-#[get("/api/management/realms/{realm_id}/clients/{client_id}/allowed-scopes")]
+#[get("/api/management/realms/{realm_id}/clients/{client_id}/allowed-scopes?:query")]
 pub async fn list_allowed_scopes(
     realm_id: String,
     client_id: String,
@@ -265,7 +265,7 @@ pub async fn remove_client_scope(
     .await?)
 }
 
-#[get("/api/management/realms/{realm_id}/signing-keys")]
+#[get("/api/management/realms/{realm_id}/signing-keys?:query")]
 pub async fn list_signing_keys(
     realm_id: String,
     query: CollectionQuery,
@@ -326,7 +326,7 @@ pub async fn get_jwks(realm_slug: String) -> Result<JwkSet> {
     Ok(backend::public_get(&format!("/realms/{realm_slug}/jwks.json")).await?)
 }
 
-#[get("/api/management/realms/{realm_id}/audit-events")]
+#[get("/api/management/realms/{realm_id}/audit-events?:query")]
 pub async fn list_audit_events(
     realm_id: String,
     query: AuditEventQuery,
