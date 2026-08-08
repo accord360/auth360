@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 
-use auth360_api::{AppState, app};
+use auth360_api::{AppState, app, config::SecurityConfig};
 use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
@@ -8,15 +8,19 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() {
     if cfg!(debug_assertions) {
-        let _ = dotenvy::dotenv();
+        let _ = dotenvy::dotenv()
+            .map(|_| ())
+            .or_else(|_| dotenvy::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/.env")));
     }
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| "auth360_api=info,tower_http=info".into()),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "auth360_api=info,tower_http=info".into()),
         )
         .init();
 
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let security = SecurityConfig::from_env().expect("invalid auth security configuration");
     let db = PgPoolOptions::new()
         .max_connections(10)
         .connect(&database_url)
@@ -41,7 +45,7 @@ async fn main() {
 
     let url = format!("http://{address}");
     tracing::info!(%address, %url, "server started on {url}");
-    axum::serve(listener, app(AppState::new(db)))
+    axum::serve(listener, app(AppState::from_config(db, security)))
         .with_graceful_shutdown(shutdown_signal())
         .await
         .expect("API server failed");

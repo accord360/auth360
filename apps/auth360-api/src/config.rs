@@ -1,0 +1,212 @@
+use std::{env, fmt, sync::Arc};
+
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use subtle::ConstantTimeEq;
+
+use crate::error::KernelError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeEnvironment {
+    Development,
+    Test,
+    Production,
+}
+
+impl RuntimeEnvironment {
+    pub fn is_local(self) -> bool {
+        matches!(self, Self::Development | Self::Test)
+    }
+}
+
+#[derive(Clone)]
+pub struct SecretString(Arc<str>);
+
+impl SecretString {
+    pub fn new(value: impl Into<String>) -> Result<Self, KernelError> {
+        let value = value.into();
+        if value.len() < 32 {
+            return Err(KernelError::configuration(
+                "administrator credential must contain at least 32 bytes",
+            ));
+        }
+        Ok(Self(Arc::from(value)))
+    }
+
+    pub fn matches(&self, candidate: &[u8]) -> bool {
+        let expected = self.0.as_bytes();
+        expected.len() == candidate.len() && bool::from(expected.ct_eq(candidate))
+    }
+}
+
+impl fmt::Debug for SecretString {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SecretString([REDACTED])")
+    }
+}
+
+#[derive(Clone)]
+pub struct SecretKey(Arc<[u8; 32]>);
+
+impl SecretKey {
+    fn decode(name: &str, value: &str) -> Result<Self, KernelError> {
+        let decoded = URL_SAFE_NO_PAD.decode(value).map_err(|_| {
+            KernelError::configuration(format!("{name} must be unpadded base64url"))
+        })?;
+        let bytes: [u8; 32] = decoded.try_into().map_err(|_| {
+            KernelError::configuration(format!("{name} must decode to exactly 32 bytes"))
+        })?;
+        Ok(Self(Arc::new(bytes)))
+    }
+
+    pub fn expose_to_crypto(&self) -> &[u8; 32] {
+        self.0.as_ref()
+    }
+
+    #[cfg(test)]
+    pub fn for_tests(byte: u8) -> Self {
+        Self(Arc::new([byte; 32]))
+    }
+}
+
+impl fmt::Debug for SecretKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("SecretKey([REDACTED])")
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SecurityConfig {
+    pub environment: RuntimeEnvironment,
+    pub control_enabled: bool,
+    pub bootstrap_admin: Option<SecretString>,
+    pub client_secret_key: Option<SecretKey>,
+    pub development_key_encryption_key: Option<SecretKey>,
+}
+
+impl SecurityConfig {
+    pub fn disabled() -> Self {
+        Self {
+            environment: RuntimeEnvironment::Development,
+            control_enabled: false,
+            bootstrap_admin: None,
+            client_secret_key: None,
+            development_key_encryption_key: None,
+        }
+    }
+
+    pub fn from_env() -> Result<Self, KernelError> {
+        let environment = match env::var("AUTH360_ENV")
+            .unwrap_or_else(|_| "development".into())
+            .as_str()
+        {
+            "development" => RuntimeEnvironment::Development,
+            "test" => RuntimeEnvironment::Test,
+            "production" => RuntimeEnvironment::Production,
+            _ => {
+                return Err(KernelError::configuration(
+                    "AUTH360_ENV must be development, test, or production",
+                ));
+            }
+        };
+        let control_enabled = parse_bool("AUTH360_CONTROL_ENABLED", false)?;
+        let bootstrap_admin = optional_secret("AUTH360_BOOTSTRAP_ADMIN_TOKEN")?
+            .map(SecretString::new)
+            .transpose()?;
+        let client_secret_key = optional_secret("AUTH360_CLIENT_SECRET_KEY")?
+            .map(|value| SecretKey::decode("AUTH360_CLIENT_SECRET_KEY", &value))
+            .transpose()?;
+        let signing_backend = env::var("AUTH360_SIGNING_BACKEND").unwrap_or_else(|_| "none".into());
+        let development_key_encryption_key = match signing_backend.as_str() {
+            "none" => None,
+            "local_dev" if environment.is_local() => {
+                let value = required_secret("AUTH360_DEV_KEY_ENCRYPTION_KEY")?;
+                Some(SecretKey::decode("AUTH360_DEV_KEY_ENCRYPTION_KEY", &value)?)
+            }
+            "local_dev" => {
+                return Err(KernelError::configuration(
+                    "local_dev signing backend is forbidden outside development/test",
+                ));
+            }
+            _ => {
+                return Err(KernelError::configuration(
+                    "AUTH360_SIGNING_BACKEND must be none or local_dev",
+                ));
+            }
+        };
+
+        if control_enabled && bootstrap_admin.is_none() {
+            return Err(KernelError::configuration(
+                "control plane requires AUTH360_BOOTSTRAP_ADMIN_TOKEN",
+            ));
+        }
+        if control_enabled && client_secret_key.is_none() {
+            return Err(KernelError::configuration(
+                "control plane requires AUTH360_CLIENT_SECRET_KEY",
+            ));
+        }
+
+        Ok(Self {
+            environment,
+            control_enabled,
+            bootstrap_admin,
+            client_secret_key,
+            development_key_encryption_key,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn for_tests(token: &str) -> Self {
+        Self {
+            environment: RuntimeEnvironment::Test,
+            control_enabled: true,
+            bootstrap_admin: Some(SecretString::new(token).expect("test token is long enough")),
+            client_secret_key: Some(SecretKey::for_tests(7)),
+            development_key_encryption_key: Some(SecretKey::for_tests(11)),
+        }
+    }
+}
+
+fn parse_bool(name: &str, default: bool) -> Result<bool, KernelError> {
+    match env::var(name) {
+        Ok(value) if value == "true" => Ok(true),
+        Ok(value) if value == "false" => Ok(false),
+        Ok(_) => Err(KernelError::configuration(format!(
+            "{name} must be true or false"
+        ))),
+        Err(env::VarError::NotPresent) => Ok(default),
+        Err(_) => Err(KernelError::configuration(format!(
+            "{name} is not valid Unicode"
+        ))),
+    }
+}
+
+fn optional_secret(name: &str) -> Result<Option<String>, KernelError> {
+    match env::var(name) {
+        Ok(value) if value.is_empty() => Err(KernelError::configuration(format!(
+            "{name} must not be empty when set"
+        ))),
+        Ok(value) => Ok(Some(value)),
+        Err(env::VarError::NotPresent) => Ok(None),
+        Err(_) => Err(KernelError::configuration(format!(
+            "{name} is not valid Unicode"
+        ))),
+    }
+}
+
+fn required_secret(name: &str) -> Result<String, KernelError> {
+    optional_secret(name)?.ok_or_else(|| KernelError::configuration(format!("{name} is required")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SecretKey, SecretString};
+
+    #[test]
+    fn secrets_are_redacted_and_compared_exactly() {
+        let secret = SecretString::new("01234567890123456789012345678901").unwrap();
+        assert!(secret.matches(b"01234567890123456789012345678901"));
+        assert!(!secret.matches(b"01234567890123456789012345678900"));
+        assert!(!format!("{secret:?}").contains("012345"));
+        assert!(!format!("{:?}", SecretKey::for_tests(9)).contains('9'));
+    }
+}

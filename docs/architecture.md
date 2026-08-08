@@ -57,3 +57,28 @@ The containerized UI is the Dioxus-generated server executable plus its `public`
 assets. It does not rely on the API binary to host or render the frontend. The UI
 server needs the API only for domain data, just as a native client needs a remote
 backend.
+
+## Authorization kernel
+
+The API hosts the initial authorization-platform kernel as two separate router
+surfaces in the same modular-monolith process:
+
+```text
+administrator ── bootstrap auth ──► /v1 control routes ──► PostgreSQL
+standards client ──────────────────► metadata/JWKS routes ──► PostgreSQL
+```
+
+Feature modules in `auth360-api` own realm, OAuth client, resource/scope,
+signing-key, discovery, and audit behavior. Database rows, credential verifiers,
+encrypted development key material, and signing interfaces remain API-private.
+Only transport-safe administration contracts are shared.
+
+A realm is the trust boundary. Realm-owned queries include realm context, and
+security relationships also use same-realm database foreign keys. Control
+mutations and their allowlisted audit events commit in one transaction.
+
+Control and protocol routers have distinct middleware so they can be deployed
+separately later. Public metadata derives from configured issuers, never request
+host headers, and advertises only implemented behavior. The local ES256 backend
+is restricted to development/test; production token signing requires a future
+KMS or Vault adapter.

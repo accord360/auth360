@@ -19,6 +19,27 @@ cp apps/auth360-api/.env.example apps/auth360-api/.env
 The API embeds SQL migrations and applies them during startup. You do not need
 to install the SQLx CLI for normal development.
 
+### Local auth-kernel configuration
+
+Control-plane routes are disabled by default. To exercise them, configure:
+
+```sh
+AUTH360_ENV=development
+AUTH360_CONTROL_ENABLED=true
+AUTH360_BOOTSTRAP_ADMIN_TOKEN=<at-least-32-byte-development-secret>
+AUTH360_CLIENT_SECRET_KEY=<unpadded-base64url-encoded-32-byte-key>
+AUTH360_SIGNING_BACKEND=local_dev
+AUTH360_DEV_KEY_ENCRYPTION_KEY=<different-unpadded-base64url-32-byte-key>
+```
+
+Use distinct random keys, not the `.env.example` placeholders. Control requests
+require `Authorization: Bearer <bootstrap token>`. This is a bootstrap mechanism,
+not production administrator identity. Unsafe or missing configuration fails
+closed, and the local signing backend is refused outside development/test.
+
+OAuth metadata and JWKS are public. OIDC discovery returns not found until a
+usable OpenID Provider exists.
+
 ## Development loop
 
 Run the API from the repository root:
@@ -59,6 +80,9 @@ Or run the tests in containers with an ephemeral test database:
 ```sh
 docker compose --profile test run --rm test
 ```
+
+The test container connects to the isolated `postgres-test` service rather than
+the persistent development database.
 
 SQLx creates an isolated database for each `#[sqlx::test]`, applies migrations,
 and removes it after the test. The configured Postgres user therefore needs

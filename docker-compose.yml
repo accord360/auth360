@@ -63,7 +63,7 @@ services:
       sh -c "cargo test --locked --workspace --exclude auth360-ui &&
       cargo check --locked -p auth360-ui --no-default-features --features server"
     environment:
-      DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360_test
+      DATABASE_URL: postgres://postgres:postgres@postgres-test:5432/auth360_test
     volumes:
       - .:/app
       - cargo-registry:/usr/local/cargo/registry

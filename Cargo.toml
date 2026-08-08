@@ -9,14 +9,21 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 axum = { version = "0.8", features = ["macros"] }
+base64 = "0.22"
+chrono = { version = "0.4", features = ["serde"] }
 dioxus = { version = "=0.7.9", features = ["fullstack", "router"] }
+hmac = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
+ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "migrate", "macros"] }
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
-tower-http = { version = "0.6", features = ["trace"] }
+tower-http = { version = "0.6", features = ["sensitive-headers", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-uuid = { version = "1", features = ["serde", "v4", "js"] }
+url = "2"
+uuid = { version = "1", features = ["serde", "v4", "v7", "js"] }
