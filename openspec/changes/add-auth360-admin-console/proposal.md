@@ -1,3 +1,5 @@
+# Add Auth360 Admin Console
+
 ## Why
 
 Auth360 now has an initial realm-scoped authorization kernel, but operators can manage it only through bootstrap-authenticated HTTP calls and cannot safely inspect or follow the identity and authority graph that the platform is intended to own. A Rust/Dioxus administration console is needed to make implemented control-plane capabilities usable now and to provide a coherent, permission-aware surface for identity, authorization, and agent capabilities as their backends become available.

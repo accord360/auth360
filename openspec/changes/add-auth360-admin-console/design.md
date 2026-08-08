@@ -1,3 +1,5 @@
+# Auth360 Admin Console Design
+
 ## Context
 
 See `proposal.md` for motivation and the seven delta specs for the behavioral contract.

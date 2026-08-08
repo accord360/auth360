@@ -1,3 +1,5 @@
+# Auth360 Admin Console Implementation Tasks
+
 ## 1. Baseline and Component Foundation
 
 - [x] 1.1 Reconcile and sync/archive the completed `establish-auth-kernel` change so its realm, client, resource/scope, signing-key, discovery, and audit contracts are the implementation baseline before overlapping API work begins.
