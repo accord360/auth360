@@ -1,0 +1,54 @@
+use std::net::SocketAddr;
+
+use auth360_api::{AppState, app};
+use sqlx::postgres::PgPoolOptions;
+use tokio::net::TcpListener;
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() {
+    if cfg!(debug_assertions) {
+        let _ = dotenvy::dotenv();
+    }
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| "auth360_api=info,tower_http=info".into()),
+        )
+        .init();
+
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let db = PgPoolOptions::new()
+        .max_connections(10)
+        .connect(&database_url)
+        .await
+        .expect("failed to connect to PostgreSQL");
+    sqlx::migrate!("./migrations")
+        .run(&db)
+        .await
+        .expect("failed to run database migrations");
+
+    let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let port = std::env::var("PORT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(3001);
+    let address: SocketAddr = format!("{host}:{port}")
+        .parse()
+        .expect("invalid HOST or PORT");
+    let listener = TcpListener::bind(address)
+        .await
+        .expect("failed to bind API listener");
+
+    let url = format!("http://{address}");
+    tracing::info!(%address, %url, "server started on {url}");
+    axum::serve(listener, app(AppState::new(db)))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+        .expect("API server failed");
+}
+
+async fn shutdown_signal() {
+    tokio::signal::ctrl_c()
+        .await
+        .expect("failed to install Ctrl+C handler");
+}

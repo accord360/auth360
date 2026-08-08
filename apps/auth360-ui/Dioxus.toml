@@ -1,0 +1,21 @@
+[application]
+name = "auth360-ui"
+default_platform = "web"
+
+[web.app]
+title = "Auth360"
+
+[web.watcher]
+reload_html = true
+watch_path = ["src", "assets"]
+
+[web.resource]
+style = []
+script = []
+
+[web.resource.dev]
+script = []
+
+[bundle]
+identifier = "com.example.auth360-ui"
+publisher = "Example"
