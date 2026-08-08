@@ -99,14 +99,20 @@ mod secure_server {
             *request.method(),
             Method::POST | Method::PUT | Method::PATCH | Method::DELETE
         ) {
-            if request
+            let fetch_site = request
                 .headers()
                 .get("sec-fetch-site")
-                .is_some_and(|value| value == "cross-site")
-            {
+                .and_then(|value| value.to_str().ok());
+            if fetch_site == Some("cross-site") {
                 return Err(StatusCode::FORBIDDEN);
             }
-            if let Some(origin) = request.headers().get(header::ORIGIN) {
+
+            // Browsers set this forbidden request header from their computed
+            // request context. It remains accurate when `dx serve` or another
+            // trusted reverse proxy rewrites the inner Host header.
+            if fetch_site != Some("same-origin")
+                && let Some(origin) = request.headers().get(header::ORIGIN)
+            {
                 let origin = origin.to_str().map_err(|_| StatusCode::FORBIDDEN)?;
                 let host = request
                     .headers()
@@ -153,6 +159,43 @@ mod secure_server {
                 .await
                 .unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+
+        #[tokio::test]
+        async fn same_origin_mutations_reach_the_handler() {
+            let app = Router::new()
+                .route("/mutation", post(|| async { StatusCode::NO_CONTENT }))
+                .layer(middleware::from_fn(require_same_origin_mutation));
+            let response = app
+                .oneshot(
+                    Request::post("/mutation")
+                        .header("host", "127.0.0.1:3000")
+                        .header("origin", "http://127.0.0.1:3000")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        }
+
+        #[tokio::test]
+        async fn browser_same_origin_survives_reverse_proxy_host_rewrite() {
+            let app = Router::new()
+                .route("/mutation", post(|| async { StatusCode::NO_CONTENT }))
+                .layer(middleware::from_fn(require_same_origin_mutation));
+            let response = app
+                .oneshot(
+                    Request::post("/mutation")
+                        .header("host", "127.0.0.1:49152")
+                        .header("origin", "http://127.0.0.1:3000")
+                        .header("sec-fetch-site", "same-origin")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::NO_CONTENT);
         }
 
         #[test]
