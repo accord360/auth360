@@ -24,6 +24,12 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360
       RUST_LOG: auth360_api=info,tower_http=info
+      AUTH360_ENV: development
+      AUTH360_CONTROL_ENABLED: "true"
+      AUTH360_BOOTSTRAP_ADMIN_TOKEN: development-only-bootstrap-token-change-me
+      AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      AUTH360_SIGNING_BACKEND: local_dev
+      AUTH360_DEV_KEY_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
     ports:
       - "3001:3001"
     depends_on:
@@ -44,6 +50,8 @@ services:
       API_URL: http://api:3001
       IP: 0.0.0.0
       PORT: 8080
+      AUTH360_UI_BOOTSTRAP_MODE: development
+      AUTH360_BOOTSTRAP_ADMIN_TOKEN: development-only-bootstrap-token-change-me
     ports:
       - "8080:8080"
     depends_on:

@@ -1,122 +1,304 @@
-mod server_functions;
+mod api;
+mod auth;
+mod components;
+mod features;
+mod routes;
+mod state;
 
+use api::server_functions::{get_capabilities, list_realms};
+use components::{button::Button, compositions::StatusBadge};
 use dioxus::prelude::*;
-use server_functions::{create_todo, delete_todo, list_todos, toggle_todo};
+use routes::{RealmId, Route};
+use shared::{CollectionQuery, ConsoleCapability};
+use state::{CapabilityContext, NotificationContext, RealmContext};
 
 fn main() {
     #[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
     dioxus::fullstack::set_server_url(option_env!("SERVER_URL").unwrap_or("http://localhost:8080"));
 
     #[cfg(feature = "server")]
-    dioxus::serve(|| async move { Ok(dioxus::server::router(App)) });
+    dioxus::serve(|| async move { Ok(secure_server::router(dioxus::server::router(App))) });
 
     #[cfg(not(feature = "server"))]
     dioxus::launch(App);
 }
 
-#[component]
-fn App() -> Element {
-    let initial = use_server_future(list_todos)?;
-    let initial_result = initial().unwrap_or_else(|| Ok(Vec::new()));
-    let initial_error = initial_result.as_ref().err().map(ToString::to_string);
-    let initial_todos = initial_result.unwrap_or_default();
+#[cfg(feature = "server")]
+mod secure_server {
+    use axum::{
+        Router,
+        extract::DefaultBodyLimit,
+        http::{HeaderName, HeaderValue, Method, Request, StatusCode, header},
+        middleware::{self, Next},
+        response::Response,
+    };
+    use tower_http::set_header::SetResponseHeaderLayer;
 
-    let mut todos = use_signal(move || initial_todos);
-    let mut title = use_signal(String::new);
-    let mut error = use_signal(move || initial_error);
+    pub fn router(router: Router) -> Router {
+        router
+            .layer(middleware::from_fn(require_same_origin_mutation))
+            .layer(DefaultBodyLimit::max(1024 * 1024))
+            .layer(SetResponseHeaderLayer::overriding(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("no-store"),
+            ))
+            .layer(SetResponseHeaderLayer::overriding(
+                header::CONTENT_SECURITY_POLICY,
+                HeaderValue::from_static(
+                    "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'",
+                ),
+            ))
+            .layer(SetResponseHeaderLayer::overriding(
+                header::X_FRAME_OPTIONS,
+                HeaderValue::from_static("DENY"),
+            ))
+            .layer(SetResponseHeaderLayer::overriding(
+                header::X_CONTENT_TYPE_OPTIONS,
+                HeaderValue::from_static("nosniff"),
+            ))
+            .layer(SetResponseHeaderLayer::overriding(
+                header::REFERRER_POLICY,
+                HeaderValue::from_static("no-referrer"),
+            ))
+            .layer(SetResponseHeaderLayer::overriding(
+                HeaderName::from_static("permissions-policy"),
+                HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+            ))
+    }
 
-    rsx! {
-        document::Title { "Auth360" }
-        document::Meta {
-            name: "description",
-            content: "A server-rendered Dioxus todo application template",
-        }
-        document::Stylesheet { href: asset!("/assets/main.css") }
-
-        main { class: "shell",
-            section { class: "card",
-                p { class: "eyebrow", "DIOXUS SSR TEMPLATE" }
-                h1 { "A tiny todo list" }
-                p { class: "intro",
-                    "Server-rendered on the web, interactive after hydration, and reusable on mobile."
-                }
-
-                form {
-                    class: "new-todo",
-                    onsubmit: move |event| {
-                        event.prevent_default();
-                        let next_title = title().trim().to_owned();
-                        if next_title.is_empty() {
-                            return;
-                        }
-                        spawn(async move {
-                            match create_todo(next_title).await {
-                                Ok(todo) => {
-                                    todos.write().push(todo);
-                                    title.set(String::new());
-                                    error.set(None);
-                                }
-                                Err(cause) => error.set(Some(cause.to_string())),
-                            }
-                        });
-                    },
-                    input {
-                        value: title,
-                        placeholder: "What needs doing?",
-                        aria_label: "Todo title",
-                        oninput: move |event| title.set(event.value()),
-                    }
-                    button { r#type: "submit", "Add todo" }
-                }
-
-                if let Some(message) = error() {
-                    p { class: "error", "{message}" }
-                }
-
-                ul { class: "todos",
-                    for todo in todos() {
-                        li { key: "{todo.id}", class: if todo.completed { "done" } else { "" },
-                            button {
-                                class: "toggle",
-                                aria_label: "Toggle todo",
-                                onclick: move |_| {
-                                    let id = todo.id;
-                                    spawn(async move {
-                                        match toggle_todo(id).await {
-                                            Ok(updated) => {
-                                                if let Some(item) = todos.write().iter_mut().find(|item| item.id == id) {
-                                                    *item = updated;
-                                                }
-                                            }
-                                            Err(cause) => error.set(Some(cause.to_string())),
-                                        }
-                                    });
-                                },
-                                span { class: "check", "✓" }
-                                span { "{todo.title}" }
-                            }
-                            button {
-                                class: "delete",
-                                aria_label: "Delete todo",
-                                onclick: move |_| {
-                                    let id = todo.id;
-                                    spawn(async move {
-                                        match delete_todo(id).await {
-                                            Ok(()) => todos.write().retain(|item| item.id != id),
-                                            Err(cause) => error.set(Some(cause.to_string())),
-                                        }
-                                    });
-                                },
-                                "Remove"
-                            }
-                        }
-                    }
-                }
-
-                if todos().is_empty() {
-                    p { class: "empty", "Nothing here yet. Add the first item." }
+    async fn require_same_origin_mutation(
+        request: Request<axum::body::Body>,
+        next: Next,
+    ) -> Result<Response, StatusCode> {
+        if matches!(
+            *request.method(),
+            Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+        ) {
+            if request
+                .headers()
+                .get("sec-fetch-site")
+                .is_some_and(|value| value == "cross-site")
+            {
+                return Err(StatusCode::FORBIDDEN);
+            }
+            if let Some(origin) = request.headers().get(header::ORIGIN) {
+                let origin = origin.to_str().map_err(|_| StatusCode::FORBIDDEN)?;
+                let host = request
+                    .headers()
+                    .get(header::HOST)
+                    .and_then(|value| value.to_str().ok())
+                    .ok_or(StatusCode::FORBIDDEN)?;
+                let matches_host = origin
+                    .strip_prefix("https://")
+                    .or_else(|| origin.strip_prefix("http://"))
+                    .is_some_and(|authority| authority == host);
+                if !matches_host {
+                    return Err(StatusCode::FORBIDDEN);
                 }
             }
         }
+        Ok(next.run(request).await)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::require_same_origin_mutation;
+        use axum::{
+            Router,
+            body::Body,
+            http::{Request, StatusCode},
+            middleware,
+            routing::post,
+        };
+        use tower::ServiceExt;
+
+        #[tokio::test]
+        async fn cross_site_mutations_fail_closed() {
+            let app = Router::new()
+                .route("/mutation", post(|| async { StatusCode::NO_CONTENT }))
+                .layer(middleware::from_fn(require_same_origin_mutation));
+            let response = app
+                .oneshot(
+                    Request::post("/mutation")
+                        .header("host", "console.example")
+                        .header("origin", "https://attacker.example")
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        }
+    }
+}
+
+#[component]
+fn App() -> Element {
+    rsx! {
+        document::Title { "Auth360 Admin Console" }
+        document::Meta { name: "description", content: "Realm-aware security control plane for Auth360" }
+        document::Stylesheet { href: asset!("/assets/dx-components-theme.css") }
+        document::Stylesheet { href: asset!("/assets/main.css") }
+        Router::<Route> {}
+    }
+}
+
+#[component]
+fn AppShell() -> Element {
+    let mut mobile_open = use_signal(|| false);
+    let capabilities = use_server_future(get_capabilities)?;
+    let realms = use_server_future(|| {
+        list_realms(CollectionQuery {
+            limit: Some(100),
+            ..Default::default()
+        })
+    })?;
+    let current = use_route::<Route>();
+    let navigator = use_navigator();
+    let realm_id = route_realm(&current);
+    let mut realm_context = use_signal(|| realm_id.clone().map(RealmId));
+    let mut capability_context = use_signal(Vec::new);
+    let notification_context = use_signal(Vec::new);
+    use_context_provider(|| RealmContext(realm_context));
+    use_context_provider(|| CapabilityContext(capability_context));
+    use_context_provider(|| NotificationContext(notification_context));
+    use_effect({
+        let next_realm = realm_id.clone().map(RealmId);
+        move || realm_context.set(next_realm.clone())
+    });
+    use_effect(move || {
+        let next = capabilities()
+            .and_then(Result::ok)
+            .map(|manifest| manifest.capabilities)
+            .unwrap_or_default();
+        capability_context.set(next);
+    });
+    let realm_page = realms().and_then(Result::ok);
+    let realm_name = realm_page
+        .clone()
+        .and_then(|page| {
+            page.items
+                .into_iter()
+                .find(|realm| Some(&realm.id) == realm_id.as_ref())
+        })
+        .map(|realm| realm.name)
+        .unwrap_or_else(|| realm_id.clone().unwrap_or_else(|| "Platform".into()));
+    let supports = |capability| {
+        capabilities()
+            .and_then(Result::ok)
+            .is_some_and(|manifest| manifest.supports(capability))
+    };
+
+    rsx! {
+        div { class: "app-shell",
+            if mobile_open() {
+                button { class: "mobile-backdrop", aria_label: "Close navigation", onclick: move |_| mobile_open.set(false) }
+            }
+            aside { class: "sidebar", "data-open": mobile_open(),
+                Link { class: "brand", to: Route::Home {}, onclick: move |_| mobile_open.set(false),
+                    span { class: "brand-mark", "A" }
+                    span { class: "brand-copy", strong { "Auth360" } span { "Security control plane" } }
+                }
+                div { class: "realm-context",
+                    p { class: "realm-context-label", "Current trust boundary" }
+                    div { class: "realm-context-value", "{realm_name}" }
+                    if let Some(page) = realm_page.clone() {
+                        label { class: "field", style: "margin-top: .55rem",
+                            span { class: "field-help", "Switch realm" }
+                            select {
+                                class: "select-input",
+                                value: realm_id.clone().unwrap_or_default(),
+                                onchange: move |event| {
+                                    let value = event.value();
+                                    if value.starts_with("rlm_") {
+                                        navigator.push(Route::RealmOverview { realm_id: RealmId(value) });
+                                    } else {
+                                        navigator.push(Route::Realms {});
+                                    }
+                                    mobile_open.set(false);
+                                },
+                                option { value: "", "Platform" }
+                                for realm in page.items {
+                                    option { key: "{realm.id}", value: "{realm.id}", "{realm.name}" }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "environment-badge", span { class: "environment-dot" } "Development bootstrap" }
+                }
+                nav { class: "nav", aria_label: "Console navigation",
+                    NavGroup { title: "Platform", links: vec![("Realms".into(), Route::Realms {})] }
+                    if let Some(realm_id) = realm_id.clone() {
+                        NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Applications", links: vec![("OAuth Clients".into(), Route::Clients { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Resources", links: vec![("Resource Servers".into(), Route::Resources { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Security", links: vec![("Signing Keys".into(), Route::SigningKeys { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Observability", links: vec![("Audit Log".into(), Route::Audit { realm_id: RealmId(realm_id.clone()) })] }
+                        NavGroup { title: "Developer", links: vec![("Metadata & JWKS".into(), Route::Developer { realm_id: RealmId(realm_id) })] }
+                        UnavailableNav { title: "Identities", items: vec!["Users", "Agents", "Services", "Workloads"] }
+                        UnavailableNav { title: "Authorization", items: vec!["Roles", "Grants", "Policies", "Explorer"] }
+                        UnavailableNav { title: "Agent Access", items: vec!["Delegations", "Approvals", "Executions"] }
+                    }
+                }
+            }
+            main { class: "app-main",
+                header { class: "topbar",
+                    div { class: "topbar-actions",
+                        Button { class: "mobile-nav-toggle", aria_label: "Open navigation", onclick: move |_| mobile_open.set(true), "Menu" }
+                        span { class: "breadcrumb", "Auth360 / {realm_name}" }
+                    }
+                    div { class: "operator",
+                        StatusBadge { label: if supports(ConsoleCapability::RealmManagement) { "Kernel connected".to_string() } else { "Unavailable".to_string() }, tone: if supports(ConsoleCapability::RealmManagement) { "success".to_string() } else { "danger".to_string() } }
+                        span { class: "operator-avatar", "B" }
+                        span { class: "operator-copy", "Bootstrap operator" }
+                    }
+                }
+                div { class: "content", Outlet::<Route> {} }
+            }
+        }
+    }
+}
+
+#[component]
+fn NavGroup(title: String, links: Vec<(String, Route)>) -> Element {
+    rsx! {
+        section { class: "nav-group",
+            h2 { class: "nav-group-title", "{title}" }
+            ul { class: "nav-list", for (label, route) in links { li { Link { class: "nav-link", to: route, "{label}" } } } }
+        }
+    }
+}
+
+#[component]
+fn UnavailableNav(title: String, items: Vec<&'static str>) -> Element {
+    rsx! {
+        section { class: "nav-group",
+            h2 { class: "nav-group-title", "{title}" }
+            ul { class: "nav-list",
+                for item in items {
+                    li {
+                        span { class: "nav-link", "data-unavailable": "true", aria_disabled: "true",
+                            "{item}"
+                            span { class: "nav-meta", "Unavailable" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn route_realm(route: &Route) -> Option<String> {
+    match route {
+        Route::RealmOverview { realm_id }
+        | Route::Clients { realm_id }
+        | Route::ClientDetail { realm_id, .. }
+        | Route::Resources { realm_id }
+        | Route::ResourceDetail { realm_id, .. }
+        | Route::SigningKeys { realm_id }
+        | Route::Audit { realm_id }
+        | Route::Developer { realm_id }
+        | Route::RealmNotFound { realm_id, .. } => Some(realm_id.0.clone()),
+        _ => None,
     }
 }

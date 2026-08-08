@@ -1,0 +1,156 @@
+//! Realm collection, creation, overview, and revision-safe configuration.
+
+use dioxus::prelude::*;
+use shared::{
+    CollectionQuery, CreateRealmRequest, LifecycleStatus, Realm, RealmSecurityConfig,
+    UpdateRealmRequest,
+};
+
+use crate::{
+    api::server_functions::{create_realm, get_realm, list_realms, update_realm},
+    components::{
+        button::Button,
+        compositions::{EmptyState, ErrorState, LoadingTable, StatusBadge},
+    },
+    routes::{RealmId, Route},
+};
+
+#[component]
+pub fn RealmsPage() -> Element {
+    let realms = use_server_future(|| {
+        list_realms(CollectionQuery {
+            limit: Some(50),
+            ..Default::default()
+        })
+    })?;
+    let navigator = use_navigator();
+    let mut creating = use_signal(|| false);
+    let mut name = use_signal(String::new);
+    let mut slug = use_signal(String::new);
+    let mut issuer = use_signal(String::new);
+    let mut mutation_error = use_signal(|| None::<String>);
+    rsx! {
+        header { class: "page-header",
+            div {
+                h1 { class: "page-title", "Realms" }
+                p { class: "page-description", "Logical authorization servers and trust boundaries. Aggregate identity counts are intentionally unavailable until their backend models exist." }
+            }
+            div { class: "page-actions",
+                Button { onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create realm" } }
+            }
+        }
+        if creating() {
+            section { class: "panel", style: "margin-bottom: 1rem",
+                div { class: "panel-header", h2 { class: "panel-title", "New realm" } }
+                form { class: "panel-body", onsubmit: move |event| {
+                    event.prevent_default();
+                    let input = CreateRealmRequest {
+                        slug: slug().trim().into(),
+                        name: name().trim().into(),
+                        issuer: issuer().trim().into(),
+                        security: RealmSecurityConfig::default(),
+                    };
+                    spawn(async move {
+                        match create_realm(input).await {
+                            Ok(realm) => { navigator.push(Route::RealmOverview { realm_id: RealmId(realm.id) }); }
+                            Err(error) => mutation_error.set(Some(error.to_string())),
+                        }
+                    });
+                },
+                    div { class: "form-grid",
+                        label { class: "field", span { "Name" } input { class: "text-input", required: true, maxlength: 200, value: name, oninput: move |event| name.set(event.value()) } }
+                        label { class: "field", span { "Slug" } input { class: "text-input mono", required: true, placeholder: "agents-prod", value: slug, oninput: move |event| slug.set(event.value()) } }
+                        label { class: "field full", span { "Issuer" } input { class: "text-input mono", required: true, r#type: "url", placeholder: "https://auth.example.com/realms/agents-prod", value: issuer, oninput: move |event| issuer.set(event.value()) } span { class: "field-help", "The issuer is a durable trust identifier. Only local loopback HTTP is accepted in development." } }
+                    }
+                    if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
+                    div { class: "form-actions", Button { r#type: "submit", "Create realm" } }
+                }
+            }
+        }
+        section { class: "panel",
+            div { class: "panel-header", h2 { class: "panel-title", "Configured realms" } }
+            match realms() {
+                None => rsx! { LoadingTable { rows: 5 } },
+                Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+                Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No realms".to_string(), description: "Create the first realm through the control API or the forthcoming validated creation form.".to_string() } },
+                Some(Ok(page)) => rsx! {
+                    div { class: "table-wrap",
+                        table { class: "data-table",
+                            thead { tr { th { "Name" } th { "Issuer" } th { "Status" } th { "Revision" } } }
+                            tbody {
+                                for realm in page.items {
+                                    tr { key: "{realm.id}",
+                                        td { Link { class: "entity-link", to: Route::RealmOverview { realm_id: RealmId(realm.id.clone()) }, "{realm.name}" } div { class: "mono", "{realm.id}" } }
+                                        td { class: "mono", "{realm.issuer}" }
+                                        td { StatusBadge { label: format!("{:?}", realm.status), tone: status_tone(realm.status).to_string() } }
+                                        td { "{realm.revision}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[component]
+pub fn RealmOverviewPage(realm_id: RealmId) -> Element {
+    let id = realm_id.0.clone();
+    let realm = use_server_future(move || get_realm(id.clone()))?;
+    match realm() {
+        None => rsx! { LoadingTable { rows: 6 } },
+        Some(Err(error)) => rsx! { ErrorState { message: error.to_string(), request_id: None } },
+        Some(Ok(realm)) => rsx! { RealmDetails { realm } },
+    }
+}
+
+#[component]
+fn RealmDetails(realm: Realm) -> Element {
+    let mut current = use_signal(|| realm.clone());
+    let mut editing = use_signal(|| false);
+    let mut name = use_signal(|| realm.name.clone());
+    let mut access_ttl = use_signal(|| realm.security.access_token_ttl_seconds.to_string());
+    let mut mutation_error = use_signal(|| None::<String>);
+    let value = current();
+    let raw = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into());
+    rsx! {
+        header { class: "page-header",
+            div { h1 { class: "page-title", "{value.name}" } p { class: "page-description mono", "{value.id}" } }
+            div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } Button { onclick: move |_| editing.set(!editing()), if editing() { "Cancel" } else { "Edit" } } }
+        }
+        if editing() {
+            section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Revision-safe update" } }
+                form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let existing = current(); let Ok(ttl) = access_ttl().parse::<u32>() else { mutation_error.set(Some("Access-token TTL must be a number".into())); return; }; let mut security = existing.security.clone(); security.access_token_ttl_seconds = ttl; let id = existing.id.clone(); let input = UpdateRealmRequest { expected_revision: existing.revision, name: name().trim().into(), status: existing.status, security }; spawn(async move { match update_realm(id, input).await { Ok(updated) => { name.set(updated.name.clone()); access_ttl.set(updated.security.access_token_ttl_seconds.to_string()); current.set(updated); editing.set(false); mutation_error.set(None); }, Err(error) => mutation_error.set(Some(error.to_string())) } }); },
+                    div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } } label { class: "field", span { "Access-token TTL (seconds)" } input { class: "text-input", r#type: "number", min: 60, max: 3600, required: true, value: access_ttl, oninput: move |event| access_ttl.set(event.value()) } } }
+                    p { class: "field-help", "The update includes the current revision. A concurrent change returns a conflict instead of overwriting security configuration." }
+                    if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
+                    div { class: "form-actions", Button { r#type: "submit", "Save realm" } }
+                }
+            }
+        }
+        div { class: "detail-grid",
+            section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Configuration" } }
+                div { class: "panel-body", dl { class: "definition-list",
+                    dt { "Issuer" } dd { class: "mono", "{value.issuer}" }
+                    dt { "Slug" } dd { "{value.slug}" }
+                    dt { "Revision" } dd { "{value.revision}" }
+                    dt { "Access-token TTL" } dd { "{value.security.access_token_ttl_seconds} seconds" }
+                    dt { "Agent-token TTL" } dd { "{value.security.agent_token_ttl_seconds} seconds" }
+                    dt { "OIDC" } dd { if value.security.oidc_enabled { "Configured (not advertised until implemented)" } else { "Disabled" } }
+                } }
+            }
+            section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Safe raw data" } }
+                div { class: "panel-body", pre { class: "json-inspector", "{raw}" } }
+            }
+        }
+    }
+}
+
+fn status_tone(status: LifecycleStatus) -> &'static str {
+    match status {
+        LifecycleStatus::Active => "success",
+        LifecycleStatus::Disabled => "danger",
+    }
+}

@@ -52,8 +52,19 @@ Run the Dioxus SSR server and web client with hot reload in another terminal:
 
 ```sh
 cd apps/auth360-ui
+cp .env.example .env
 dx serve --web
 ```
+
+From the workspace root, specify the binary package explicitly:
+
+```sh
+dx serve --web --package auth360-ui --port 3000
+```
+
+The UI environment must set `AUTH360_UI_BOOTSTRAP_MODE=development` and the
+same `AUTH360_BOOTSTRAP_ADMIN_TOKEN` as the API during the development-only
+bootstrap phase. The UI server fails closed when this configuration is absent.
 
 The default addresses are:
 

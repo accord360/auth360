@@ -1,4 +1,5 @@
 mod audit;
+mod collections;
 pub mod config;
 mod control;
 mod discovery;
@@ -98,10 +99,9 @@ pub fn app(state: AppState) -> Router {
         .merge(discovery::router());
 
     if state.security.control_enabled {
-        let protected = control::router().route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            control::require_admin,
-        ));
+        let protected = control::router().merge(collections::router()).route_layer(
+            middleware::from_fn_with_state(state.clone(), control::require_admin),
+        );
         router = router.nest("/v1", protected);
     }
 
@@ -249,7 +249,8 @@ mod tests {
     use serde::de::DeserializeOwned;
     use serde_json::{Value, json};
     use shared::{
-        AuthorizationServerMetadata, CreateTodo, CreatedClientSecret, JwkSet, OAuthClient, Realm,
+        AuditEventRecord, AuthorizationServerMetadata, CapabilityManifest, ConsoleCapability,
+        ControlErrorResponse, CreateTodo, CreatedClientSecret, JwkSet, OAuthClient, Page, Realm,
         ResourceServer, Scope, SigningKeyMetadata, Todo,
     };
     use sqlx::PgPool;
@@ -319,6 +320,25 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::CREATED);
         decode(response).await
+    }
+
+    #[tokio::test]
+    async fn capability_discovery_is_authenticated_and_explicit() {
+        let app = test_app(
+            sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgres://postgres:postgres@localhost/auth360")
+                .unwrap(),
+        );
+        let denied = send(&app, Method::GET, "/v1/capabilities", None, false).await;
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+        let response = send(&app, Method::GET, "/v1/capabilities", None, true).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let manifest: CapabilityManifest = decode(response).await;
+        assert!(manifest.supports(ConsoleCapability::RealmManagement));
+        assert!(manifest.supports(ConsoleCapability::SecurityAuditQuery));
+        assert!(!manifest.supports(ConsoleCapability::PrincipalManagement));
+        assert!(!manifest.supports(ConsoleCapability::AgentRegistry));
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -423,6 +443,8 @@ mod tests {
         )
         .await;
         assert_eq!(stale.status(), StatusCode::CONFLICT);
+        let stale_error: ControlErrorResponse = decode(stale).await;
+        assert_eq!(stale_error.error.current_revision, Some(realm.revision));
 
         let audit_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM audit_events")
             .fetch_one(&pool)
@@ -465,6 +487,83 @@ mod tests {
             .await
             .unwrap();
         assert!(!exists);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn kernel_collections_are_bounded_stable_and_realm_scoped(pool: PgPool) {
+        let app = test_app(pool);
+        let realm_a = create_realm(&app, "collection-a").await;
+        let realm_b = create_realm(&app, "collection-b").await;
+
+        let first: Page<Realm> =
+            decode(send(&app, Method::GET, "/v1/realms?limit=1", None, true).await).await;
+        assert_eq!(first.items.len(), 1);
+        let cursor = first.next_cursor.expect("a second realm produces a cursor");
+        let second: Page<Realm> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms?limit=1&cursor={cursor}"),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second.items.len(), 1);
+        assert_ne!(first.items[0].id, second.items[0].id);
+
+        let client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/{}/clients", realm_a.id),
+                Some(json!({
+                    "name": "Scoped client",
+                    "client_type": "public",
+                    "token_endpoint_auth_method": "none",
+                    "grant_types": ["authorization_code"]
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let clients: Page<OAuthClient> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/{}/clients", realm_b.id),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert!(clients.items.is_empty());
+        assert!(!clients.items.iter().any(|item| item.id == client.id));
+
+        let audit: Page<AuditEventRecord> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/{}/audit-events?limit=10", realm_a.id),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert!(audit.items.iter().all(|event| event.realm_id == realm_a.id));
+        let invalid = send(
+            &app,
+            Method::GET,
+            &format!("/v1/realms/{}/audit-events?outcome=allowed", realm_a.id),
+            None,
+            true,
+        )
+        .await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
     }
 
     #[sqlx::test(migrations = "./migrations")]

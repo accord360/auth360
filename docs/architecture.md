@@ -17,29 +17,23 @@ apps/auth360-ui  ───────► packages/shared ◄────── 
 - `api` owns domain HTTP routes, persistence, and database migrations.
 - `ui` owns presentation plus an independent Dioxus server for SSR and server functions.
 - The UI never imports the API crate. The shared contract is their only compile-time coupling.
-- The UI server acts as a small backend-for-frontend (BFF); it forwards Todo operations to the API.
+- The UI server acts as a small backend-for-frontend (BFF); it forwards typed
+  management operations to the API without exposing server credentials.
 
-## Current vertical slice
+## Admin-console vertical slice
 
-The Todo example demonstrates the minimum useful flow:
+The current console uses this flow:
 
 ```text
 Dioxus page → typed server function → UI server → Axum API → SQLx/PostgreSQL
-            ←────── shared Todo data ──────────────────────────
+            ←── transport-safe management contracts ──────────
 ```
 
-API routes (port 3001):
-
-- `GET /health`
-- `GET /api/todos`
-- `POST /api/todos`
-- `PATCH /api/todos/{id}/toggle`
-- `DELETE /api/todos/{id}`
-
-The UI server (port 8080) exposes matching server-function routes plus `/health`.
-On web, `use_server_future` resolves Todo data before the initial HTML is sent
-and Dioxus serializes that result for hydration. On mobile and desktop, SSR does
-not apply; the same function call is sent to the configured UI server URL.
+The realm-aware UI exposes only capabilities advertised by the API. Current
+collections cover realms, clients, resource servers, signing keys, and audit
+events; public developer views cover metadata and JWKS. Future identity,
+authorization, and agent domains remain visibly unavailable. See
+`docs/admin-console.md` for the readiness and query matrix.
 
 ## Growing the template
 

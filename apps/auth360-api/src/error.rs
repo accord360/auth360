@@ -3,18 +3,28 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{ControlErrorBody, ControlErrorResponse};
+use shared::{ControlErrorBody, ControlErrorResponse, FieldError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum KernelError {
-    #[error("{0}")]
-    Validation(String),
+    #[error("{message}")]
+    Validation {
+        message: String,
+        field_errors: Vec<FieldError>,
+    },
     #[error("{0}")]
     Unauthorized(String),
     #[error("{0}")]
     NotFound(String),
     #[error("{0}")]
-    Conflict(String),
+    Forbidden(String),
+    #[error("{message}")]
+    Conflict {
+        message: String,
+        current_revision: Option<i64>,
+    },
+    #[error("{0}")]
+    UnavailableCapability(String),
     #[error("{0}")]
     Configuration(String),
     #[error("internal server error")]
@@ -23,7 +33,22 @@ pub enum KernelError {
 
 impl KernelError {
     pub fn validation(message: impl Into<String>) -> Self {
-        Self::Validation(message.into())
+        Self::Validation {
+            message: message.into(),
+            field_errors: Vec::new(),
+        }
+    }
+
+    pub fn field_validation(field: impl Into<String>, message: impl Into<String>) -> Self {
+        let message = message.into();
+        Self::Validation {
+            message: "request validation failed".into(),
+            field_errors: vec![FieldError {
+                field: field.into(),
+                code: "INVALID_VALUE".into(),
+                message,
+            }],
+        }
     }
 
     pub fn unauthorized() -> Self {
@@ -34,8 +59,28 @@ impl KernelError {
         Self::NotFound(format!("{resource} not found"))
     }
 
+    pub fn forbidden() -> Self {
+        Self::Forbidden("operator is not permitted to perform this action".into())
+    }
+
     pub fn conflict(message: impl Into<String>) -> Self {
-        Self::Conflict(message.into())
+        Self::Conflict {
+            message: message.into(),
+            current_revision: None,
+        }
+    }
+
+    pub fn revision_conflict(message: impl Into<String>, current_revision: i64) -> Self {
+        Self::Conflict {
+            message: message.into(),
+            current_revision: Some(current_revision),
+        }
+    }
+
+    pub fn unavailable_capability(capability: &str) -> Self {
+        Self::UnavailableCapability(format!(
+            "capability `{capability}` is not available in this deployment"
+        ))
     }
 
     pub fn configuration(message: impl Into<String>) -> Self {
@@ -60,10 +105,14 @@ impl KernelError {
 
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
-            Self::Validation(_) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
+            Self::Validation { .. } => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
+            Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),
             Self::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
-            Self::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
+            Self::Conflict { .. } => (StatusCode::CONFLICT, "CONFLICT"),
+            Self::UnavailableCapability(_) => {
+                (StatusCode::NOT_IMPLEMENTED, "CAPABILITY_UNAVAILABLE")
+            }
             Self::Configuration(_) | Self::Internal => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR")
             }
@@ -81,6 +130,16 @@ impl From<sqlx::Error> for KernelError {
 impl IntoResponse for KernelError {
     fn into_response(self) -> Response {
         let (status, code) = self.status_and_code();
+        let field_errors = match &self {
+            Self::Validation { field_errors, .. } => field_errors.clone(),
+            _ => Vec::new(),
+        };
+        let current_revision = match &self {
+            Self::Conflict {
+                current_revision, ..
+            } => *current_revision,
+            _ => None,
+        };
         let message = match self {
             Self::Configuration(_) | Self::Internal => "internal server error".to_owned(),
             other => other.to_string(),
@@ -92,6 +151,8 @@ impl IntoResponse for KernelError {
                     code: code.into(),
                     message,
                     request_id: None,
+                    field_errors,
+                    current_revision,
                 },
             }),
         )

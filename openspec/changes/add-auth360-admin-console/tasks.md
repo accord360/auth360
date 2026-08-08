@@ -1,0 +1,128 @@
+## 1. Baseline and Component Foundation
+
+- [x] 1.1 Reconcile and sync/archive the completed `establish-auth-kernel` change so its realm, client, resource/scope, signing-key, discovery, and audit contracts are the implementation baseline before overlapping API work begins.
+- [x] 1.2 Reconfirm the pinned Dioxus/Dioxus CLI version and inspect the official component registry source, licenses, SSR/hydration behavior, keyboard behavior, and wasm compatibility for the selected primitives.
+- [x] 1.3 Add the minimum official Dioxus Components with `dx components add` for shell navigation, forms, status, loading, notifications, pagination, and confirmation; record their pinned source and avoid unused primitives.
+- [x] 1.4 Replace the Todo-oriented CSS with documented UI tokens and desktop-first shell styles covering light/dark contrast, visible focus, dense tables, forms, reduced motion, and responsive inspection/revocation.
+- [x] 1.5 Create the UI feature/module boundaries for routes, shell, BFF API, auth/session, shared state, primitive components, Auth360 compositions, authority visualizations, and feature pages without adding an API-crate dependency.
+- [x] 1.6 Add component-level tests for the selected official primitives' critical keyboard/focus behavior and run both Dioxus server and wasm feature checks.
+
+## 2. Management Contracts and Capability Discovery
+
+- [x] 2.1 Define transport-safe pagination, filter, structured field-error, conflict-revision, capability, operator-context, and permission DTOs in `auth360-shared`, including serialization and redaction tests.
+- [x] 2.2 Define the initial server capability vocabulary for implemented point APIs, new kernel collections, public metadata/JWKS, audit queries, and unavailable future domains without treating feature flags as permissions.
+- [x] 2.3 Add a capability-discovery endpoint and typed UI server function that reports deployable API readiness without advertising nonexistent Users, Sessions, authorization, Agent, Delegation, Approval, connection, or decision capabilities.
+- [x] 2.4 Extend structured API/BFF errors to preserve safe codes, request IDs, field errors, current revisions, forbidden/not-found policy, unavailable-capability state, and upstream transport failures.
+- [x] 2.5 Add contract and HTTP tests proving capability/version skew fails closed, unknown fields do not broaden behavior, and secrets never enter errors or `Debug` output.
+
+## 3. Current-Kernel Collection and Audit APIs
+
+- [x] 3.1 Add bounded, deterministically ordered Realm collection queries and indexes/projections required by the realm list, excluding unsupported aggregate counts and environment fields until modeled.
+- [x] 3.2 Add realm-scoped bounded OAuth Client collection queries with allowlisted filters and non-enumerating cross-realm behavior.
+- [x] 3.3 Add realm-scoped bounded Resource Server collection queries plus Client allowed-scope queries needed by current Client and Resource details.
+- [x] 3.4 Add realm-scoped Signing Key list/get operations that return public metadata only and preserve staged/active/retiring/retired lifecycle semantics.
+- [x] 3.5 Add cursor-paginated audit queries over only the fields stored by the current schema, ordered by `(occurred_at, id)`, with allowlisted filters and immutable results.
+- [x] 3.6 Add SQLx and HTTP tests for page stability, filter validation, same-realm predicates, foreign-realm non-disclosure, empty results, public-key-only output, and audit redaction.
+- [x] 3.7 Add management API documentation for every new query, cursor/filter contract, capability flag, permission prerequisite, and unsupported projection.
+
+## 4. Secure BFF and Development Bootstrap Mode
+
+- [x] 4.1 Replace Todo server functions with a typed management BFF client that centralizes API URL configuration, bounded response handling, status/error mapping, request correlation, and server-only credential forwarding.
+- [x] 4.2 Add an explicitly development/bootstrap-only BFF configuration that reads the existing bootstrap bearer on the server and never serializes it into SSR data, hydration state, URLs, logs, or browser storage.
+- [x] 4.3 Add authenticated-page cache controls, CSP, framing protection, referrer/content-type policies, request limits, and secure response headers compatible with Dioxus SSR/hydration and selected components.
+- [x] 4.4 Add same-origin and CSRF enforcement for cookie-authenticated server functions, with test-only session fixtures until normal Auth360 operator sessions become available.
+- [x] 4.5 Add integration tests proving missing/unsafe bootstrap configuration fails closed, browser payloads contain no bearer credential, cross-site mutations fail, and safe request IDs survive BFF errors.
+- [x] 4.6 Document that development bootstrap forwarding is not production authentication and provide the CLI/control-plane first-operator handoff and bootstrap-disable runbook dependency.
+
+## 5. Typed Routes, Shell, and Shared Operational UI
+
+- [x] 5.1 Add strongly typed platform and realm route enums with nested layouts, canonical deep links, route-parameter newtypes, not-found handling, and SSR/hydration tests.
+- [x] 5.2 Implement `AppShell`, platform/realm navigation, `RealmSwitcher`, environment/status display, operator area, capability-aware navigation, and responsive sidebar behavior using official primitives.
+- [x] 5.3 Implement route-derived `RealmContext`, capability context, notification context, realm-keyed query state, stale-response ownership checks, and safe invalidation on realm or permission changes.
+- [x] 5.4 Implement shared `LoadingState`, `EmptyState`, `ErrorState`, forbidden/unavailable states, `CopyField`, `JsonInspector`, `CodeSnippet`, badges/status components, and request-ID presentation.
+- [ ] 5.5 Implement the reusable server-backed collection pattern with URL-persisted supported filters/sort/page state, stable IDs, pagination, skeletons, bounded results, and accessible table semantics.
+- [ ] 5.6 Implement typed form state, backend field errors, dirty-form navigation protection, revision-conflict handling, disabled/submitting states, and non-optimistic security mutation completion.
+- [x] 5.7 Implement `DestructiveActionDialog` and high-impact typed confirmation with explicit realm, environment, target ID, downstream consequence, focus management, and permission-aware action rendering.
+- [ ] 5.8 Add component/integration tests for keyboard navigation, focus return, realm switching with dirty state, stale realm data, capability gating, forbidden actions, URL filter restoration, and responsive critical operations.
+
+## 6. Realm Administration Vertical Slice
+
+- [x] 6.1 Implement the platform-authorized Realm list with bounded API data, issuer/status/revision metadata, honest unavailable aggregates, creation access, and operational empty/error states.
+- [x] 6.2 Implement the intentionally small Realm creation workflow using existing validated slug, issuer, name, and supported initial security configuration contracts.
+- [x] 6.3 Implement Realm overview/configuration/security/raw views with revision-safe update, trusted issuer metadata, supported token-policy fields, and no invented health or protocol capability.
+- [ ] 6.4 Add tests for valid creation, duplicate/invalid issuer errors, stale revision conflicts, disabled realms, cross-realm state isolation, and forbidden platform operations.
+
+## 7. OAuth Client and Credential Vertical Slice
+
+- [x] 7.1 Implement the paginated OAuth Client list with type, lifecycle, grant, authentication method, PKCE/DPoP posture, stable IDs, and supported filters.
+- [ ] 7.2 Implement Client detail tabs for overview, OAuth settings, exact redirect URIs, authentication, allowed scopes/resources, credential metadata, supported activity placeholders, and raw safe data.
+- [x] 7.3 Implement public/confidential Client creation and update forms that enforce current grant/auth-method combinations and never offer secrets for public clients.
+- [x] 7.4 Implement exact redirect URI add/remove with no normalization, wildcard implication, or unsupported native-loopback exception.
+- [x] 7.5 Implement one-time confidential Client secret creation/copy/acknowledgment and individual credential revocation with non-cacheable ephemeral browser state and no later recovery path.
+- [ ] 7.6 Add tests for Client validation, exact redirect differences, permission denial, one-time secret disappearance, no secret in SSR/log/error/raw output, overlapping credentials, and targeted revocation.
+
+## 8. Resource, Scope, Key, Audit, and Developer Vertical Slices
+
+- [x] 8.1 Implement Resource Server list/detail/create/update flows with audience, lifecycle, JWT profile, DPoP policy, owned scopes, and supported client-scope relationships.
+- [x] 8.2 Implement Scope create/list and Client allowed-scope assign/remove flows with same-realm enforcement, resource grouping, stable links, and no MCP/tool relabeling before those models exist.
+- [x] 8.3 Implement Signing Key collection/detail, public JWK inspection, staged generation, activation, and retirement confirmations explaining signing, JWKS, and verification-overlap effects.
+- [ ] 8.4 Implement current-schema Audit list/detail with cursor pagination, URL filters, deterministic known-event renderers, neutral unknown-event fallback, raw safe JSON, and no mutation controls.
+- [x] 8.5 Implement Developer metadata and JWKS views that derive only trusted advertised fields, render valid empty JWKS, preserve exact copy values, and mark unavailable OAuth/OIDC endpoints explicitly.
+- [x] 8.6 Implement capability-accurate Client quickstart guidance limited to currently implemented endpoints and Rust/Dioxus configuration, with placeholders rather than recoverable secrets.
+- [ ] 8.7 Add end-to-end tests for creating/selecting a Realm, creating a Client, managing exact redirects and one-time credentials, creating a Resource/Scope, assigning access, rotating keys safely, filtering audit, and inspecting metadata/JWKS.
+
+## 9. Production Operator Authentication and Authorization Dependency Gate
+
+- [ ] 9.1 Confirm a separately approved backend change has implemented User/principal authentication, Authorization Code plus PKCE, secure Sessions, operator role/grant assignments, action-level management authorization, and auditable first-operator provisioning before enabling this phase.
+- [ ] 9.2 Register the console as an Auth360 confidential web/BFF OAuth Client with exact redirect URIs and implement allowlisted login/callback/logout behavior using server-side credential and Session storage.
+- [ ] 9.3 Implement `OperatorContext` loading for identity, realm assignments, effective permissions, and capability revisions, and replace development bootstrap forwarding as the normal console path.
+- [ ] 9.4 Enforce the explicit permission vocabulary on every existing management handler and add role-composition fixtures for Platform Administrator, Realm Administrator, Security Administrator, Developer, Agent Operator, and Auditor without `is_admin`.
+- [ ] 9.5 Add tests proving button hiding is not enforcement, read-only roles cannot mutate, realm assignments constrain discovery/action, permission revocation invalidates stale UI context, and bootstrap can be disabled after verified normal login.
+- [ ] 9.6 Complete security review for session fixation, redirect validation, CSRF, cookie flags, CSP, clickjacking, credential leakage, cross-realm actions, and admin mutation audit before production enablement.
+
+## 10. Conventional Identity and Session UI Dependency Gate
+
+- [ ] 10.1 Confirm separately approved Principal/User/Service/Workload, credential metadata, Session, refresh-family, role/grant/effective-access, and lifecycle APIs exist before enabling their routes.
+- [ ] 10.2 Implement permission-filtered User collection and User 360 detail for profile, credentials, roles, direct Grants, server-derived effective access, Relationships, Sessions, owned Agents, Delegations, activity, and safe raw data.
+- [ ] 10.3 Implement distinct Service Account and Workload Identity collection/detail experiences without treating either as an OAuth Client or Agent.
+- [ ] 10.4 Implement bounded Session collection/detail and exact one/all Session revocation flows without presenting Sessions as access tokens or inventing a JWT browser.
+- [ ] 10.5 Add end-to-end and security tests for User management, partial authorization, effective-access links, Session revocation consequences, secret exclusion, and unsupported field/capability behavior.
+
+## 11. Authorization Administration and Explainability Dependency Gate
+
+- [ ] 11.1 Confirm separately approved Role, Grant, Policy revision, Relationship, effective-access, authorization check/explain, Approval obligation, and stored-decision contracts exist before enabling this phase.
+- [ ] 11.2 Implement separate Role, Grant, Policy, and Relationship list/detail/manage experiences, using read/explain-only Policy presentation when safe editing is not supported.
+- [ ] 11.3 Implement `PrincipalPicker`, `ResourcePicker`, `ScopePicker`, grouped `EffectiveAccessSummary`, and bounded `PermissionMatrix` from typed server evidence with accessible structured fallbacks.
+- [ ] 11.4 Implement Authorization Explorer inputs and server-authoritative ALLOW/DENY/APPROVAL_REQUIRED results without browser-side policy evaluation or sensitive context in URLs/logs.
+- [ ] 11.5 Implement deterministic `AuthorizationDecisionTrace` and stored decision list/detail with Policy/Delegation revisions, partial-evidence labeling, historical/current distinction, and related-object links.
+- [ ] 11.6 Add tests for role/grant/relationship distinction, Policy edit gating, denied and approval-required traces, unknown trace steps, partial explanations, bounded matrices, and API-enforced simulation permissions.
+- [ ] 11.7 Add end-to-end journeys for assigning/revoking access, inspecting effective authority, evaluating an authorization question, and comparing a historical decision with a current check.
+
+## 12. Agent Identity, Delegation, Approval, and Connection Dependency Gates
+
+- [ ] 12.1 Confirm separately approved Agent Definition/Version/principal, Agent Instance, Workload, execution lineage, Delegation, Approval, runtime termination, identity-provider, and credential-provider APIs exist before enabling each corresponding route group.
+- [ ] 12.2 Implement distinct Agent collection/detail, Agent Version, Agent Instance, and Workload views with owner, lifecycle, declared tools, server-derived authority, execution lineage, and safe raw metadata.
+- [ ] 12.3 Implement separate revoke-authority and terminate-execution flows with independent permissions, consequences, states, and audit evidence.
+- [ ] 12.4 Implement Delegation collection/detail, parent/child structured chain, bounded SVG/CSS graph enhancement, subset-invariant communication, constraints/expiry/depth, and consequence-aware revocation.
+- [ ] 12.5 Implement Approval queue/detail and approve/deny workflows bound to canonical payload/revision, offering only backend-supported approval scopes.
+- [ ] 12.6 Implement separate Identity Provider and Credential Provider connection lists/details with health, safe scope/principal/Agent metadata, reconnect/revoke actions, and no long-lived credential exposure.
+- [ ] 12.7 Add component/property tests for Delegation chain/graph parity, Agent/Client/Workload distinctions, declared-tool versus effective-authority labeling, payload-change rejection, bounded graph expansion, and textual fallbacks.
+- [ ] 12.8 Add end-to-end journeys for Agent inspection, Instance lineage, authority revocation versus termination, Delegation lineage/revocation, Approval approve/deny, and connection inspection once each backend exists.
+
+## 13. Global Search, Advanced Developer Tools, and Scale
+
+- [ ] 13.1 Confirm a separately approved permission-filtered, realm-aware multi-entity search API exists before enabling global search across typed IDs, names, and emails.
+- [ ] 13.2 Implement keyboard-first grouped global search/command navigation with canonical links, realm preservation, platform-scope permission checks, bounded results, and no action authorization bypass.
+- [ ] 13.3 Add a safe management/API explorer only for documented advertised operations, reusing domain confirmations for mutations and excluding credentials and secret payloads from history.
+- [ ] 13.4 Profile large audit/decision pages and authority graphs; add virtualization, lazy detail tabs, bounded raw JSON, cache revisions, and server-backed expansion only where measurement justifies them.
+- [ ] 13.5 Test efficient realm switching, stale-cache invalidation, cursor traversal under concurrent inserts, bounded graph rendering, and responsive shell readiness with representative operational data volumes.
+
+## 14. Documentation, Accessibility, and Release Validation
+
+- [ ] 14.1 Update architecture, development, deployment, threat-model, standards/capability, bootstrap, operator-auth, permission, key-rotation, and console runbook documentation with redacted example configuration.
+- [ ] 14.2 Document the final typed route map, backend readiness matrix, Dioxus primitive/composition/visualization tiers, management API contracts, permission-role mapping, and unsupported feature behavior.
+- [ ] 14.3 Run automated and manual accessibility checks for keyboard-only navigation, focus visibility/return, semantic tables, accessible names, status descriptions, dialogs, reduced motion, contrast, and graph/list parity.
+- [x] 14.4 Run `cargo fmt --all --check`, strict locked Clippy for API/shared and both UI server/web feature builds, PostgreSQL-backed focused and workspace tests, and `wasm32-unknown-unknown` validation.
+- [ ] 14.5 Run the container test profile, validate every maintained Compose profile, build both API and UI images, and exercise the enabled browser end-to-end journeys against real services.
+- [ ] 14.6 Run secret-scanning/security regression checks, inspect SSR/hydration payloads and browser storage/logs, verify action-level denial and cross-realm safeguards, and record all environment-dependent checks honestly.
+- [x] 14.7 Run `openspec validate add-auth360-admin-console --strict`, reconcile implementation and documentation drift, and leave every backend-gated task incomplete until its separately approved capability and validation evidence exist.

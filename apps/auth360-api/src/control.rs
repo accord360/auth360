@@ -215,12 +215,13 @@ async fn update_realm(
     .fetch_optional(&mut *transaction)
     .await?;
     let Some(row) = row else {
-        let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realms WHERE id = $1)")
-            .bind(&realm_id)
-            .fetch_one(&mut *transaction)
-            .await?;
-        return Err(if exists {
-            KernelError::conflict("realm revision is stale")
+        let current_revision: Option<i64> =
+            sqlx::query_scalar("SELECT config_revision FROM realms WHERE id = $1")
+                .bind(&realm_id)
+                .fetch_optional(&mut *transaction)
+                .await?;
+        return Err(if let Some(current_revision) = current_revision {
+            KernelError::revision_conflict("realm revision is stale", current_revision)
         } else {
             KernelError::not_found("realm")
         });

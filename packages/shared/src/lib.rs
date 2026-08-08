@@ -29,6 +29,163 @@ pub struct ControlErrorBody {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub field_errors: Vec<FieldError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_revision: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldError {
+    pub field: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
+impl<T> Page<T> {
+    pub fn empty() -> Self {
+        Self {
+            items: Vec::new(),
+            next_cursor: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CollectionQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct AuditEventQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub event_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_type: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsoleCapability {
+    RealmManagement,
+    OAuthClientManagement,
+    ResourceScopeManagement,
+    SigningKeyManagement,
+    AuthorizationServerMetadata,
+    Jwks,
+    SecurityAuditQuery,
+    OperatorAuthentication,
+    PrincipalManagement,
+    SessionManagement,
+    AuthorizationManagement,
+    AuthorizationExplain,
+    AuthorizationDecisionLog,
+    AgentRegistry,
+    AgentExecution,
+    DelegationManagement,
+    ApprovalManagement,
+    IdentityProviderConnections,
+    CredentialProviderConnections,
+    GlobalSearch,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CapabilityManifest {
+    pub api_version: String,
+    pub capabilities: Vec<ConsoleCapability>,
+}
+
+impl CapabilityManifest {
+    pub fn supports(&self, capability: ConsoleCapability) -> bool {
+        self.capabilities.contains(&capability)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConsolePermission {
+    PlatformManage,
+    RealmRead,
+    RealmManage,
+    UserRead,
+    UserManage,
+    AgentRead,
+    AgentManage,
+    ServiceRead,
+    ServiceManage,
+    WorkloadRead,
+    WorkloadManage,
+    ClientRead,
+    ClientManage,
+    ResourceRead,
+    ResourceManage,
+    RoleRead,
+    RoleManage,
+    GrantRead,
+    GrantManage,
+    PolicyRead,
+    PolicyManage,
+    RelationshipRead,
+    RelationshipManage,
+    DelegationRead,
+    DelegationManage,
+    DelegationRevoke,
+    ApprovalRead,
+    ApprovalManage,
+    SessionRead,
+    SessionRevoke,
+    AuditRead,
+    AuthorizationDecisionRead,
+    KeysRead,
+    KeysRotate,
+    ConnectionRead,
+    ConnectionManage,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperatorAccessMode {
+    DevelopmentBootstrap,
+    OperatorSession,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorContext {
+    pub mode: OperatorAccessMode,
+    pub principal_id: Option<String>,
+    pub display_name: String,
+    pub realm_ids: Vec<String>,
+    pub permissions: Vec<ConsolePermission>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -298,9 +455,26 @@ pub struct JwkSet {
     pub keys: Vec<serde_json::Value>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuditEventRecord {
+    pub id: String,
+    pub realm_id: String,
+    pub event_type: String,
+    pub object_type: String,
+    pub object_id: String,
+    pub outcome: String,
+    pub request_id: Option<String>,
+    pub trace_id: Option<String>,
+    pub metadata: serde_json::Value,
+    pub occurred_at: String,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CreatedClientSecret, RealmSecurityConfig};
+    use super::{
+        CapabilityManifest, ConsoleCapability, ControlErrorResponse, CreatedClientSecret, Page,
+        RealmSecurityConfig,
+    };
 
     #[test]
     fn defaults_keep_oidc_disabled_and_rotation_enabled() {
@@ -318,5 +492,34 @@ mod tests {
         let debug = format!("{value:?}");
         assert!(!debug.contains("top-secret"));
         assert!(debug.contains("REDACTED"));
+    }
+
+    #[test]
+    fn capability_manifest_is_explicit_and_unknown_values_fail_closed() {
+        let manifest: CapabilityManifest = serde_json::from_str(
+            r#"{"api_version":"v1","capabilities":["realm_management","jwks"]}"#,
+        )
+        .unwrap();
+        assert!(manifest.supports(ConsoleCapability::RealmManagement));
+        assert!(!manifest.supports(ConsoleCapability::AgentRegistry));
+
+        let unknown = serde_json::from_str::<CapabilityManifest>(
+            r#"{"api_version":"v1","capabilities":["future_super_admin"]}"#,
+        );
+        assert!(unknown.is_err());
+    }
+
+    #[test]
+    fn pages_and_extended_errors_remain_backward_compatible() {
+        let page = Page::<String>::empty();
+        assert!(page.items.is_empty());
+        assert!(page.next_cursor.is_none());
+
+        let error: ControlErrorResponse = serde_json::from_str(
+            r#"{"error":{"code":"NOT_FOUND","message":"not found","request_id":null}}"#,
+        )
+        .unwrap();
+        assert!(error.error.field_errors.is_empty());
+        assert_eq!(error.error.current_revision, None);
     }
 }
