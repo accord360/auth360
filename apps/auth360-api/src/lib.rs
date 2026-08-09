@@ -5,6 +5,8 @@ mod control;
 mod discovery;
 mod domain;
 mod error;
+mod operator;
+mod protocol;
 mod signing;
 
 use std::{iter, sync::Arc};
@@ -96,13 +98,29 @@ pub fn app(state: AppState) -> Router {
         .route("/api/todos", get(list_todos).post(create_todo))
         .route("/api/todos/{id}/toggle", patch(toggle_todo))
         .route("/api/todos/{id}", delete(delete_todo))
-        .merge(discovery::router());
+        .merge(discovery::router())
+        .merge(protocol::router());
 
     if state.security.control_enabled {
-        let protected = control::router().merge(collections::router()).route_layer(
-            middleware::from_fn_with_state(state.clone(), control::require_admin),
-        );
+        let management = control::router()
+            .merge(collections::router())
+            .merge(operator::management_router());
+        let protected =
+            if state.security.operator_access_enabled || state.security.legacy_bootstrap_enabled {
+                management.route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    operator::require_management,
+                ))
+            } else {
+                management.route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    control::require_admin,
+                ))
+            };
         router = router.nest("/v1", protected);
+        if state.security.operator_access_enabled {
+            router = router.merge(operator::initialization_router());
+        }
     }
 
     router
@@ -243,15 +261,21 @@ mod tests {
     use axum::{
         Router,
         body::{Body, to_bytes},
-        http::{Method, Request, StatusCode},
+        http::{Method, Request, StatusCode, header},
         response::Response,
+    };
+    use base64::{
+        Engine,
+        engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     };
     use serde::de::DeserializeOwned;
     use serde_json::{Value, json};
+    use sha2::{Digest, Sha256};
     use shared::{
-        AuditEventRecord, AuthorizationServerMetadata, CapabilityManifest, ConsoleCapability,
-        ControlErrorResponse, CreateTodo, CreatedClientSecret, JwkSet, LifecycleStatus,
-        OAuthClient, Page, Realm, RedirectUri, ResourceServer, Scope, SigningKeyMetadata, Todo,
+        AuditEventRecord, AuthorizationServerMetadata, BootstrapHandoff, CapabilityManifest,
+        ConsoleCapability, ControlErrorResponse, CreateTodo, CreatedClientSecret,
+        InteractionCompletion, JwkSet, LifecycleStatus, OAuthClient, OperatorContext, Page, Realm,
+        RedirectUri, ResourceServer, Scope, SigningKeyMetadata, Todo, TokenResponse,
     };
     use sqlx::PgPool;
     use tower::ServiceExt;
@@ -296,6 +320,30 @@ mod tests {
             .unwrap()
     }
 
+    async fn send_bearer(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+        token: &str,
+    ) -> Response {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("authorization", format!("Bearer {token}"));
+        let body = match body {
+            Some(value) => {
+                builder = builder.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&value).unwrap())
+            }
+            None => Body::empty(),
+        };
+        app.clone()
+            .oneshot(builder.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
     async fn decode<T: DeserializeOwned>(response: Response) -> T {
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
@@ -322,13 +370,77 @@ mod tests {
         decode(response).await
     }
 
-    #[tokio::test]
-    async fn capability_discovery_is_authenticated_and_explicit() {
-        let app = test_app(
-            sqlx::postgres::PgPoolOptions::new()
-                .connect_lazy("postgres://postgres:postgres@localhost/auth360")
-                .unwrap(),
-        );
+    async fn issue_role_token(
+        pool: &PgPool,
+        state: &AppState,
+        label: &str,
+        role_id: &str,
+        realm_id: Option<&str>,
+    ) -> (String, String, String) {
+        let operator_id = format!("opr_{label}");
+        let session_id = format!("ses_{label}");
+        let token_id = format!("atk_{label}");
+        let assignment_id = format!("ora_{label}");
+        let token = format!("atk.{label}.01234567890123456789012345678901");
+        let session_secret = format!("ses.{label}.01234567890123456789012345678901");
+        let revision: i64 =
+            sqlx::query_scalar("SELECT revision FROM authorization_state WHERE singleton=TRUE")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        sqlx::query(
+            "INSERT INTO operator_principals(id,login_name,display_name)
+             VALUES($1,$2,$3)",
+        )
+        .bind(&operator_id)
+        .bind(format!("{label}.operator"))
+        .bind(format!("{label} operator"))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO operator_role_assignments(id,operator_id,role_id,realm_id)
+             VALUES($1,$2,$3,$4)",
+        )
+        .bind(assignment_id)
+        .bind(&operator_id)
+        .bind(role_id)
+        .bind(realm_id)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO operator_sessions(id,operator_id,client_id,realm_id,session_verifier,
+             authorization_revision,expires_at)
+             VALUES($1,$2,'cli_console','rlm_control',$3,$4,NOW()+INTERVAL '1 hour')",
+        )
+        .bind(&session_id)
+        .bind(&operator_id)
+        .bind(super::operator::verifier(state, session_secret.as_bytes()).unwrap())
+        .bind(revision)
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO operator_access_tokens(id,token_verifier,session_id,operator_id,client_id,
+             audience,authorization_revision,session_revision,scopes,expires_at)
+             VALUES($1,$2,$3,$4,'cli_console','auth360-management',$5,1,
+               ARRAY['auth360.management'],NOW()+INTERVAL '10 minutes')",
+        )
+        .bind(token_id)
+        .bind(super::operator::verifier(state, token.as_bytes()).unwrap())
+        .bind(&session_id)
+        .bind(&operator_id)
+        .bind(revision)
+        .execute(pool)
+        .await
+        .unwrap();
+        (operator_id, session_id, token)
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn capability_discovery_is_authenticated_and_explicit(pool: PgPool) {
+        let app = test_app(pool);
         let denied = send(&app, Method::GET, "/v1/capabilities", None, false).await;
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
 
@@ -337,8 +449,25 @@ mod tests {
         let manifest: CapabilityManifest = decode(response).await;
         assert!(manifest.supports(ConsoleCapability::RealmManagement));
         assert!(manifest.supports(ConsoleCapability::SecurityAuditQuery));
+        assert!(manifest.supports(ConsoleCapability::OperatorAuthentication));
         assert!(!manifest.supports(ConsoleCapability::PrincipalManagement));
         assert!(!manifest.supports(ConsoleCapability::AgentRegistry));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn legacy_control_auth_supplies_management_context(pool: PgPool) {
+        let mut security = SecurityConfig::for_tests(ADMIN_TOKEN);
+        security.operator_access_enabled = false;
+        security.legacy_bootstrap_enabled = false;
+        let app = app(AppState::from_config(pool, security));
+
+        let realm = create_realm(&app, "legacy-control").await;
+        let response = send(&app, Method::GET, "/v1/realms?limit=100", None, true).await;
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let realms: Page<Realm> = decode(response).await;
+        assert_eq!(realms.items.len(), 1);
+        assert_eq!(realms.items[0].id, realm.id);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1603,5 +1732,791 @@ mod tests {
         )
         .await;
         assert_eq!(disabled_metadata.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn operator_access_schema_is_verifier_only_scoped_and_seeded(pool: PgPool) {
+        let roles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM operator_roles WHERE built_in")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let permissions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM management_permissions")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(roles, 6);
+        assert_eq!(permissions, 36);
+
+        let indexes: Vec<String> = sqlx::query_scalar(
+            "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()
+             AND indexname IN ('authorization_codes_expiry_idx','access_tokens_active_idx',
+               'refresh_tokens_active_idx','operator_sessions_active_idx') ORDER BY indexname",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(indexes.len(), 4);
+
+        let forbidden_secret_columns: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM information_schema.columns
+             WHERE table_schema=current_schema()
+               AND table_name IN ('oauth_authorization_codes','operator_access_tokens',
+                 'operator_refresh_tokens','oauth_authorization_interactions')
+               AND column_name IN ('code','access_token','refresh_token','interaction')",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(forbidden_secret_columns, 0);
+
+        sqlx::query(
+            "INSERT INTO realms(id,slug,name,issuer,security_config)
+             VALUES('rlm_a','a','Realm A','http://localhost:3001/realms/a','{}'),
+                   ('rlm_b','b','Realm B','http://localhost:3001/realms/b','{}')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_clients(id,realm_id,name,client_type,token_endpoint_auth_method,grant_types)
+             VALUES('cli_b','rlm_b','B','confidential','client_secret_basic',ARRAY['authorization_code'])",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO operator_principals(id,login_name,display_name)
+             VALUES('opr_schema','schema.admin','Schema Admin')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let cross_realm_session = sqlx::query(
+            "INSERT INTO operator_sessions(id,operator_id,client_id,realm_id,session_verifier,
+             authorization_revision,expires_at)
+             VALUES('ses_cross','opr_schema','cli_b','rlm_a',$1,1,NOW()+INTERVAL '1 hour')",
+        )
+        .bind(vec![7_u8; 32])
+        .execute(&pool)
+        .await;
+        assert!(cross_realm_session.is_err());
+
+        let realm_role_at_platform = sqlx::query(
+            "INSERT INTO operator_role_assignments(id,operator_id,role_id,realm_id)
+             VALUES('ora_bad','opr_schema','rol_auditor',NULL)",
+        )
+        .execute(&pool)
+        .await;
+        assert!(realm_role_at_platform.is_err());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn first_operator_oauth_refresh_logout_and_audit_journey(pool: PgPool) {
+        sqlx::query(
+            "INSERT INTO realms(id,slug,name,issuer,security_config)
+             VALUES('rlm_control','control','Control Realm',
+               'http://localhost:3001/realms/control',$1)",
+        )
+        .bind(serde_json::to_value(shared::RealmSecurityConfig::default()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let app = test_app(pool.clone());
+        let client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_control/clients",
+                Some(json!({
+                    "name": "Auth360 console BFF",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["authorization_code", "refresh_token"]
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let redirect_uri = "http://localhost:3000/auth/callback";
+        let redirect_response = send(
+            &app,
+            Method::POST,
+            &format!("/v1/realms/rlm_control/clients/{}/redirect-uris", client.id),
+            Some(json!({ "redirect_uri": redirect_uri })),
+            true,
+        )
+        .await;
+        assert_eq!(redirect_response.status(), StatusCode::CREATED);
+        let created_secret: CreatedClientSecret = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/rlm_control/clients/{}/credentials", client.id),
+                Some(json!({ "expires_at": null })),
+                true,
+            )
+            .await,
+        )
+        .await;
+
+        let initialized_response = send(
+            &app,
+            Method::POST,
+            "/operator-access/initialize",
+            Some(json!({
+                "login_name": "Root.Operator",
+                "display_name": "Root Operator",
+                "password": "correct horse battery staple"
+            })),
+            true,
+        )
+        .await;
+        assert_eq!(initialized_response.status(), StatusCode::CREATED);
+        let initialized: BootstrapHandoff = decode(initialized_response).await;
+        assert_eq!(initialized.operator.login_name, "root.operator");
+        assert!(initialized.completed);
+
+        let metadata: AuthorizationServerMetadata = decode(
+            send(
+                &app,
+                Method::GET,
+                "/.well-known/oauth-authorization-server/realms/control",
+                None,
+                false,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            metadata.authorization_endpoint.as_deref(),
+            Some("http://localhost:3001/realms/control/oauth2/authorize")
+        );
+        assert_eq!(
+            metadata.token_endpoint.as_deref(),
+            Some("http://localhost:3001/realms/control/oauth2/token")
+        );
+        assert_eq!(metadata.code_challenge_methods_supported, vec!["S256"]);
+
+        let duplicate = send(
+            &app,
+            Method::POST,
+            "/operator-access/initialize",
+            Some(json!({
+                "login_name": "second.operator",
+                "display_name": "Second Operator",
+                "password": "another correct horse battery"
+            })),
+            true,
+        )
+        .await;
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        let verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let state_value = "state-value-with-128-bits-minimum";
+        let mut authorization_url =
+            url::Url::parse("http://localhost/realms/control/oauth2/authorize").unwrap();
+        authorization_url
+            .query_pairs_mut()
+            .append_pair("client_id", &client.id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("response_type", "code")
+            .append_pair("scope", "openid auth360.management offline_access")
+            .append_pair("state", state_value)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256");
+
+        let mut confused_redirect = authorization_url.clone();
+        confused_redirect
+            .query_pairs_mut()
+            .clear()
+            .append_pair("client_id", &client.id)
+            .append_pair("redirect_uri", "http://localhost:3000/auth/callback/")
+            .append_pair("response_type", "code")
+            .append_pair("scope", "auth360.management offline_access")
+            .append_pair("state", state_value)
+            .append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256");
+        let confused_uri = format!(
+            "{}?{}",
+            confused_redirect.path(),
+            confused_redirect.query().unwrap()
+        );
+        let confused = app
+            .clone()
+            .oneshot(Request::get(&confused_uri).body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(confused.status(), StatusCode::BAD_REQUEST);
+        assert!(confused.headers().get(header::LOCATION).is_none());
+
+        let authorization_uri = format!(
+            "{}?{}",
+            authorization_url.path(),
+            authorization_url.query().unwrap()
+        );
+        let authorization = app
+            .clone()
+            .oneshot(
+                Request::get(&authorization_uri)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(authorization.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            authorization.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store"
+        );
+        let login_location = authorization
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        let interaction = url::Url::parse(login_location)
+            .unwrap()
+            .query_pairs()
+            .find_map(|(key, value)| (key == "interaction").then(|| value.into_owned()))
+            .unwrap();
+
+        let basic = STANDARD.encode(format!("{}:{}", client.id, created_secret.secret));
+        for _ in 0..5 {
+            let rejected = app
+                .clone()
+                .oneshot(
+                    Request::post("/realms/control/oauth2/interactions/authenticate")
+                        .header("authorization", format!("Basic {basic}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(
+                            serde_json::to_vec(&json!({
+                                "interaction": interaction.clone(),
+                                "login_name": "root.operator",
+                                "password": "definitely the wrong password"
+                            }))
+                            .unwrap(),
+                        ))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+            let rejected_body = to_bytes(rejected.into_body(), usize::MAX).await.unwrap();
+            assert!(
+                !String::from_utf8(rejected_body.to_vec())
+                    .unwrap()
+                    .contains("definitely the wrong password")
+            );
+        }
+        let attempts: i32 = sqlx::query_scalar("SELECT attempts FROM operator_auth_attempts")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(attempts, 5);
+        sqlx::query(
+            "UPDATE operator_auth_attempts SET attempts=0,blocked_until=NULL,window_started_at=NOW()",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let completion_response = app
+            .clone()
+            .oneshot(
+                Request::post("/realms/control/oauth2/interactions/authenticate")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&json!({
+                            "interaction": interaction,
+                            "login_name": "ROOT.OPERATOR",
+                            "password": "correct horse battery staple"
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(completion_response.status(), StatusCode::OK);
+        let completion: InteractionCompletion = decode(completion_response).await;
+        let completion_url = url::Url::parse(&completion.redirect_uri).unwrap();
+        assert_eq!(
+            completion_url
+                .query_pairs()
+                .find_map(|(key, value)| (key == "state").then(|| value.into_owned()))
+                .as_deref(),
+            Some(state_value)
+        );
+        let code = completion_url
+            .query_pairs()
+            .find_map(|(key, value)| (key == "code").then(|| value.into_owned()))
+            .unwrap();
+
+        let code_form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "authorization_code")
+            .append_pair("code", &code)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("code_verifier", verifier)
+            .finish();
+        let wrong_verifier_form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "authorization_code")
+            .append_pair("code", &code)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair(
+                "code_verifier",
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~",
+            )
+            .finish();
+        let wrong_verifier = app
+            .clone()
+            .oneshot(
+                Request::post("/realms/control/oauth2/token")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(wrong_verifier_form))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(wrong_verifier.status(), StatusCode::BAD_REQUEST);
+        let exchange = || {
+            app.clone().oneshot(
+                Request::post("/realms/control/oauth2/token")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(code_form.clone()))
+                    .unwrap(),
+            )
+        };
+        let (first_exchange, second_exchange) = tokio::join!(exchange(), exchange());
+        let first_exchange = first_exchange.unwrap();
+        let second_exchange = second_exchange.unwrap();
+        let (token_response, replayed_code) = if first_exchange.status() == StatusCode::OK {
+            (first_exchange, second_exchange)
+        } else {
+            (second_exchange, first_exchange)
+        };
+        assert_eq!(token_response.status(), StatusCode::OK);
+        assert_eq!(replayed_code.status(), StatusCode::BAD_REQUEST);
+        let tokens: TokenResponse = decode(token_response).await;
+        assert!(!format!("{tokens:?}").contains(&tokens.access_token.0));
+
+        let context_response = app
+            .clone()
+            .oneshot(
+                Request::get("/v1/operator-context")
+                    .header("authorization", format!("Bearer {}", tokens.access_token.0))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(context_response.status(), StatusCode::OK);
+        let operator_context: OperatorContext = decode(context_response).await;
+        assert_eq!(
+            operator_context.principal_id,
+            Some(initialized.operator.id.clone())
+        );
+        assert!(operator_context.realm_ids.contains(&"rlm_control".into()));
+
+        let managed_realm_response = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/realms")
+                    .header("authorization", format!("Bearer {}", tokens.access_token.0))
+                    .header("x-request-id", "operator-journey-1")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&realm_body("operator-managed")).unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(managed_realm_response.status(), StatusCode::CREATED);
+        let managed_realm: Realm = decode(managed_realm_response).await;
+        let actor: (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT actor_operator_id,correlation_id FROM audit_events
+             WHERE realm_id=$1 AND event_type='realm.created'",
+        )
+        .bind(&managed_realm.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(actor.0.as_deref(), Some(initialized.operator.id.as_str()));
+        assert_eq!(actor.1.as_deref(), Some("operator-journey-1"));
+
+        let disabled = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/operator-access/bootstrap/disable")
+                    .header("authorization", format!("Bearer {}", tokens.access_token.0))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(disabled.status(), StatusCode::OK);
+        assert_eq!(
+            send(&app, Method::GET, "/v1/capabilities", None, true)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let refresh_form = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("grant_type", "refresh_token")
+            .append_pair("refresh_token", &tokens.refresh_token.0)
+            .finish();
+        let refresh = || {
+            app.clone().oneshot(
+                Request::post("/realms/control/oauth2/token")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .body(Body::from(refresh_form.clone()))
+                    .unwrap(),
+            )
+        };
+        let (first_refresh, second_refresh) = tokio::join!(refresh(), refresh());
+        let first_refresh = first_refresh.unwrap();
+        let second_refresh = second_refresh.unwrap();
+        let (refreshed_response, replayed_refresh) = if first_refresh.status() == StatusCode::OK {
+            (first_refresh, second_refresh)
+        } else {
+            (second_refresh, first_refresh)
+        };
+        assert_eq!(refreshed_response.status(), StatusCode::OK);
+        assert_eq!(replayed_refresh.status(), StatusCode::BAD_REQUEST);
+        let refreshed: TokenResponse = decode(refreshed_response).await;
+        let replay_body = to_bytes(replayed_refresh.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let replay_text = String::from_utf8(replay_body.to_vec()).unwrap();
+        assert!(!replay_text.contains(&tokens.refresh_token.0));
+        assert!(!replay_text.contains(&refreshed.refresh_token.0));
+
+        let logout = app
+            .clone()
+            .oneshot(
+                Request::post("/v1/operator-session/logout")
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", refreshed.access_token.0),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(logout.status(), StatusCode::OK);
+        let after_logout = app
+            .clone()
+            .oneshot(
+                Request::get("/v1/operator-context")
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", refreshed.access_token.0),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_logout.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn first_operator_initialization_is_atomic_under_race(pool: PgPool) {
+        sqlx::query(
+            "INSERT INTO realms(id,slug,name,issuer,security_config)
+             VALUES('rlm_control','control','Control Realm',
+               'http://localhost:3001/realms/control',$1)",
+        )
+        .bind(serde_json::to_value(shared::RealmSecurityConfig::default()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let app = test_app(pool.clone());
+        let initialize = |login: &'static str| {
+            let app = app.clone();
+            async move {
+                send(
+                    &app,
+                    Method::POST,
+                    "/operator-access/initialize",
+                    Some(json!({
+                        "login_name": login,
+                        "display_name": login,
+                        "password": "correct horse battery staple"
+                    })),
+                    true,
+                )
+                .await
+                .status()
+            }
+        };
+        let (first, second) = tokio::join!(initialize("race.one"), initialize("race.two"));
+        assert!(
+            (first == StatusCode::CREATED && second == StatusCode::CONFLICT)
+                || (first == StatusCode::CONFLICT && second == StatusCode::CREATED)
+        );
+        let operators: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM operator_principals")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let assignments: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM operator_role_assignments")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let audits: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM audit_events WHERE event_type='operator.bootstrap.completed'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((operators, assignments, audits), (1, 1, 1));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn built_in_roles_enforce_exact_platform_and_realm_actions(pool: PgPool) {
+        let security = serde_json::to_value(shared::RealmSecurityConfig::default()).unwrap();
+        sqlx::query(
+            "INSERT INTO realms(id,slug,name,issuer,security_config) VALUES
+             ('rlm_control','control','Control','http://localhost:3001/realms/control',$1),
+             ('rlm_a','realm-a','Realm A','http://localhost:3001/realms/realm-a',$1),
+             ('rlm_b','realm-b','Realm B','http://localhost:3001/realms/realm-b',$1)",
+        )
+        .bind(security)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_clients(id,realm_id,name,client_type,token_endpoint_auth_method,grant_types)
+             VALUES('cli_console','rlm_control','Console','confidential','client_secret_basic',
+               ARRAY['authorization_code','refresh_token'])",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let state = AppState::from_config(pool.clone(), SecurityConfig::for_tests(ADMIN_TOKEN));
+        let app = app(state.clone());
+
+        let (_, _, platform) = issue_role_token(
+            &pool,
+            &state,
+            "platform",
+            "rol_platform_administrator",
+            None,
+        )
+        .await;
+        let (_, _, realm_admin) = issue_role_token(
+            &pool,
+            &state,
+            "realm_admin",
+            "rol_realm_administrator",
+            Some("rlm_a"),
+        )
+        .await;
+        let (_, _, security_admin) = issue_role_token(
+            &pool,
+            &state,
+            "security_admin",
+            "rol_security_administrator",
+            Some("rlm_a"),
+        )
+        .await;
+        let (developer_id, _, developer) =
+            issue_role_token(&pool, &state, "developer", "rol_developer", Some("rlm_a")).await;
+        let (_, _, agent) = issue_role_token(
+            &pool,
+            &state,
+            "agent",
+            "rol_agent_operator",
+            Some("rlm_control"),
+        )
+        .await;
+        let (_, auditor_session, auditor) =
+            issue_role_token(&pool, &state, "auditor", "rol_auditor", Some("rlm_a")).await;
+
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                "/v1/realms",
+                Some(realm_body("platform-created")),
+                &platform,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+
+        let visible: Page<Realm> =
+            decode(send_bearer(&app, Method::GET, "/v1/realms?limit=50", None, &realm_admin).await)
+                .await;
+        assert_eq!(
+            visible
+                .items
+                .iter()
+                .map(|realm| realm.id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["rlm_a"]
+        );
+        assert_eq!(
+            send_bearer(&app, Method::GET, "/v1/realms/rlm_b", None, &realm_admin,)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_a/clients",
+                Some(json!({
+                    "name": "Realm app",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["client_credentials"]
+                })),
+                &realm_admin,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_a/resource-servers",
+                Some(json!({ "name": "Developer API", "audience": "https://dev.example/api" })),
+                &developer,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::PATCH,
+                "/v1/realms/rlm_a",
+                Some(json!({
+                    "expected_revision": 1,
+                    "name": "Changed by developer",
+                    "status": "active",
+                    "security": shared::RealmSecurityConfig::default()
+                })),
+                &developer,
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        assert_eq!(
+            send_bearer(&app, Method::GET, "/v1/realms/rlm_a", None, &auditor)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_a/clients",
+                Some(json!({
+                    "name": "Forbidden auditor app",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["client_credentials"]
+                })),
+                &auditor,
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::GET,
+                "/v1/realms/rlm_a/audit-events",
+                None,
+                &security_admin,
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_a/signing-keys",
+                Some(json!({ "algorithm": "es256" })),
+                &security_admin,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+
+        assert_eq!(
+            send_bearer(&app, Method::GET, "/v1/agents", None, &agent)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                &format!("/v1/operator-sessions/{auditor_session}/revoke"),
+                None,
+                &agent,
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send_bearer(&app, Method::GET, "/v1/realms/rlm_a", None, &auditor)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        assert_eq!(
+            send_bearer(
+                &app,
+                Method::POST,
+                &format!("/v1/operators/{developer_id}/disable"),
+                None,
+                &platform,
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send_bearer(&app, Method::GET, "/v1/realms/rlm_a", None, &developer)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send_bearer(&app, Method::GET, "/v1/operator-context", None, &platform)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
     }
 }

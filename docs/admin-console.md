@@ -18,10 +18,13 @@ The console exposes only the implemented authorization-kernel capabilities:
 | Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
-Users, Sessions, operator roles, authorization decisions, Policies, Agents,
-Agent Instances, Workloads, Delegations, Approvals, connections, MCP tools, and
-global search are unavailable. Their navigation is visibly disabled and no
-browser-side substitute is used.
+The API now implements operator authentication, revocable operator Sessions,
+explicit built-in roles/Realm assignments, and action-level management
+authorization. The current console does not yet implement their login,
+callback, cookie, or session-management presentation, so those routes remain
+backend-gated in the UI. General Users, authorization decisions, Policies,
+Agents, Agent Instances, Workloads, Delegations, Approvals, connections, MCP
+tools, and global search remain unavailable.
 
 ## Capability discovery
 
@@ -50,10 +53,10 @@ not returned. Audit results contain only fields already stored by the immutable
 kernel schema. Signing-key responses contain `public_jwk` and lifecycle
 metadata, never encrypted private material.
 
-Current bootstrap access grants the whole existing control surface and has no
-fine-grained permission vocabulary. Production permission prerequisites cannot
-be claimed until the separately approved operator-auth phase implements and
-enforces them in the API.
+Normal operator access now uses the permission matrix documented in
+[`operator-access.md`](operator-access.md). Legacy bootstrap grants the existing
+control surface only during an explicit development transition and stops after
+irreversible handoff disablement.
 
 ## Typed route map
 
@@ -121,15 +124,17 @@ set `AUTH360_PUBLIC_API_URL` to the operator-facing origin. It defaults to
 hostname in place makes Realm creation fail closed rather than mint an
 unresolvable issuer.
 
-This mode is not production authentication. Before production enablement:
+This mode is not production authentication. The backend prerequisite now
+supports the following handoff; the follow-up console phase must perform its
+BFF/browser portions:
 
-1. provision the first operator through a dedicated CLI/control-plane process;
-2. implement User authentication, Authorization Code with PKCE, server-side
-   Sessions, realm assignments, roles/grants, and action-level API enforcement;
-3. register the console as an exact-redirect OAuth Client;
+1. configure the control Realm and register the confidential console Client
+   with its exact callback;
+2. provision the first operator through the bounded initialization endpoint;
+3. implement the console BFF login/callback/logout and server-side token store;
 4. verify an operator can log in and perform an audited authorized operation;
-5. unset bootstrap mode and the bootstrap bearer on both deployables;
-6. verify bootstrap requests fail and normal operator access still works.
+5. irreversibly disable bootstrap and unset bootstrap mode on the UI;
+6. verify the former bearer fails and normal operator access still works.
 
 ## Component tiers
 
@@ -148,7 +153,7 @@ The following console phases are intentionally not implemented by this change:
 
 | Gate | Required separately approved backend capability |
 | --- | --- |
-| Production operator access | Users/principals, Authorization Code with PKCE, secure Sessions, operator realm assignments, permission enforcement, and first-operator provisioning |
+| Production operator access UI | Backend prerequisite is implemented; console still needs BFF login/callback/logout, server-side token storage, secure cookies, and browser/CSRF validation |
 | Identity administration | User, Service, Workload, credential metadata, Session, refresh-family, role/grant, and effective-access APIs |
 | Authorization administration | Role, Grant, Policy revision, Relationship, check/explain, approval-obligation, and stored-decision contracts |
 | Agent control plane | Agent Definition/Version/principal, Agent Instance, Workload, Delegation, Approval, termination, and provider-connection contracts |
@@ -182,11 +187,12 @@ where a static check is meaningful — notably that a destructive dialog is neve
 mounted already-open and that a confirm handler never reads back the pending
 signal it is about to clear.
 
-## Planned operator role composition
+## Operator role composition
 
-These names document the production authorization target; they are not active
-bootstrap-mode roles. The separately approved operator-authorization change
-must map each role to explicit permissions and enforce every action in the API.
+These active backend roles are composed from explicit permissions and enforced
+by the API. The UI may use returned effective permissions only for presentation.
+The exact endpoint prerequisites and complete compositions are documented in
+[`operator-access.md`](operator-access.md).
 
 | Role | Intended boundary |
 | --- | --- |

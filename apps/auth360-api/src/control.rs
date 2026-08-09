@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, State},
     http::{Request, StatusCode, header},
     middleware::Next,
@@ -30,6 +30,7 @@ use crate::{
         validate_slug,
     },
     error::KernelError,
+    operator::{ManagementContext, require_permission_in_transaction},
 };
 
 pub fn router() -> Router<AppState> {
@@ -86,7 +87,7 @@ pub fn router() -> Router<AppState> {
 
 pub async fn require_admin(
     State(state): State<AppState>,
-    request: Request<axum::body::Body>,
+    mut request: Request<axum::body::Body>,
     next: Next,
 ) -> Result<Response, KernelError> {
     let Some(expected) = state.security().bootstrap_admin.as_ref() else {
@@ -104,6 +105,21 @@ pub async fn require_admin(
     if !expected.matches(candidate.as_bytes()) {
         return Err(KernelError::unauthorized());
     }
+    let correlation_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty() && value.len() <= 128)
+        .map(str::to_owned);
+    request.extensions_mut().insert(ManagementContext {
+        operator_id: None,
+        session_id: None,
+        client_id: None,
+        authorization_revision: 0,
+        session_revision: 0,
+        legacy_bootstrap: true,
+        correlation_id,
+    });
     Ok(next.run(request).await)
 }
 
@@ -139,6 +155,7 @@ impl RealmRow {
 
 async fn create_realm(
     State(state): State<AppState>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<CreateRealmRequest>,
 ) -> Result<(StatusCode, Json<Realm>), KernelError> {
     validate_slug(&input.slug)?;
@@ -147,6 +164,7 @@ async fn create_realm(
     validate_security_config(&input.security)?;
     let id = new_id("rlm");
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "platform_manage", None).await?;
     let row = sqlx::query_as::<_, RealmRow>(
         "INSERT INTO realms (id, slug, name, issuer, security_config)
          VALUES ($1, $2, $3, $4, $5)
@@ -161,7 +179,7 @@ async fn create_realm(
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| KernelError::from_write(error, "realm slug or issuer already exists"))?;
-    audit::append(
+    audit::append_with_actor(
         &mut transaction,
         AuditEvent {
             realm_id: &id,
@@ -174,6 +192,7 @@ async fn create_realm(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await?;
     transaction.commit().await?;
@@ -192,6 +211,7 @@ async fn get_realm(
 async fn update_realm(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<UpdateRealmRequest>,
 ) -> Result<Json<Realm>, KernelError> {
     let name = validate_name(&input.name)?;
@@ -199,6 +219,8 @@ async fn update_realm(
     let status = lifecycle_value(input.status);
     let security = serde_json::to_value(&input.security).map_err(|_| KernelError::Internal)?;
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "realm_manage", Some(&realm_id))
+        .await?;
     let row = sqlx::query_as::<_, RealmRow>(
         "UPDATE realms
          SET name = $3, status = $4, security_config = $5,
@@ -226,7 +248,7 @@ async fn update_realm(
             KernelError::not_found("realm")
         });
     };
-    audit::append(
+    audit::append_with_actor(
         &mut transaction,
         AuditEvent {
             realm_id: &realm_id,
@@ -239,6 +261,7 @@ async fn update_realm(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await?;
     transaction.commit().await?;
@@ -293,11 +316,14 @@ impl ClientRow {
 async fn create_client(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<CreateOAuthClientRequest>,
 ) -> Result<(StatusCode, Json<OAuthClient>), KernelError> {
     let name = validate_client(&input)?;
     let id = new_id("cli");
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, ClientRow>(
         "INSERT INTO oauth_clients
@@ -318,6 +344,7 @@ async fn create_client(
     .map_err(|error| KernelError::from_write(error, "client already exists"))?;
     append_named_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.created",
         "client",
@@ -340,11 +367,14 @@ async fn get_client(
 async fn update_client(
     State(state): State<AppState>,
     Path((realm_id, client_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<UpdateOAuthClientRequest>,
 ) -> Result<Json<OAuthClient>, KernelError> {
     let name = validate_name(&input.name)?;
     let status = lifecycle_value(input.status);
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let row = sqlx::query_as::<_, ClientRow>(
         "UPDATE oauth_clients
          SET name = $3, status = $4, require_dpop = $5, updated_at = NOW()
@@ -360,7 +390,7 @@ async fn update_client(
     .fetch_optional(&mut *transaction)
     .await?
     .ok_or_else(|| KernelError::not_found("client"))?;
-    audit::append(
+    audit::append_with_actor(
         &mut transaction,
         AuditEvent {
             realm_id: &realm_id,
@@ -373,6 +403,7 @@ async fn update_client(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await?;
     transaction.commit().await?;
@@ -418,11 +449,14 @@ impl From<RedirectRow> for RedirectUri {
 async fn add_redirect_uri(
     State(state): State<AppState>,
     Path((realm_id, client_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<AddRedirectUriRequest>,
 ) -> Result<(StatusCode, Json<RedirectUri>), KernelError> {
     validate_redirect_uri(&input.redirect_uri)?;
     let id = new_id("rdu");
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let row = sqlx::query_as::<_, RedirectRow>(
         "INSERT INTO client_redirect_uris (id, realm_id, client_id, redirect_uri)
          VALUES ($1, $2, $3, $4)
@@ -437,6 +471,7 @@ async fn add_redirect_uri(
     .map_err(|error| KernelError::from_write(error, "redirect URI already registered"))?;
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.redirect_uri.added",
         "redirect_uri",
@@ -468,8 +503,11 @@ async fn list_redirect_uris(
 async fn remove_redirect_uri(
     State(state): State<AppState>,
     Path((realm_id, client_id, redirect_id)): Path<(String, String, String)>,
+    Extension(context): Extension<ManagementContext>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let result = sqlx::query(
         "DELETE FROM client_redirect_uris
          WHERE realm_id = $1 AND client_id = $2 AND id = $3",
@@ -484,6 +522,7 @@ async fn remove_redirect_uri(
     }
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.redirect_uri.removed",
         "redirect_uri",
@@ -521,6 +560,7 @@ impl CredentialRow {
 async fn create_client_secret(
     State(state): State<AppState>,
     Path((realm_id, client_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<CreateClientSecretRequest>,
 ) -> Result<(StatusCode, Json<CreatedClientSecret>), KernelError> {
     let client = fetch_client(state.db(), &realm_id, &client_id).await?;
@@ -536,6 +576,8 @@ async fn create_client_secret(
     let secret = format!("{id}.{}", URL_SAFE_NO_PAD.encode(random));
     let verifier = client_secret_verifier(&state, secret.as_bytes())?;
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let row = sqlx::query_as::<_, CredentialRow>(
         "INSERT INTO client_credentials
          (id, realm_id, client_id, secret_verifier, expires_at)
@@ -552,6 +594,7 @@ async fn create_client_secret(
     .map_err(|error| KernelError::from_write(error, "credential already exists"))?;
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.credential.created",
         "client_credential",
@@ -593,8 +636,11 @@ async fn list_client_credentials(
 async fn revoke_client_credential(
     State(state): State<AppState>,
     Path((realm_id, client_id, credential_id)): Path<(String, String, String)>,
+    Extension(context): Extension<ManagementContext>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let result = sqlx::query(
         "UPDATE client_credentials
          SET status = 'disabled', revoked_at = COALESCE(revoked_at, NOW())
@@ -610,6 +656,7 @@ async fn revoke_client_credential(
     }
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.credential.revoked",
         "client_credential",
@@ -692,12 +739,20 @@ impl ResourceRow {
 async fn create_resource_server(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<CreateResourceServerRequest>,
 ) -> Result<(StatusCode, Json<ResourceServer>), KernelError> {
     let name = validate_name(&input.name)?;
     validate_audience(&input.audience)?;
     let id = new_id("res");
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(
+        &mut transaction,
+        &context,
+        "resource_manage",
+        Some(&realm_id),
+    )
+    .await?;
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, ResourceRow>(
         "INSERT INTO resource_servers
@@ -716,6 +771,7 @@ async fn create_resource_server(
     .map_err(|error| KernelError::from_write(error, "resource audience already exists"))?;
     append_named_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "resource_server.created",
         "resource_server",
@@ -738,11 +794,19 @@ async fn get_resource_server(
 async fn update_resource_server(
     State(state): State<AppState>,
     Path((realm_id, resource_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<UpdateResourceServerRequest>,
 ) -> Result<Json<ResourceServer>, KernelError> {
     let name = validate_name(&input.name)?;
     let status = lifecycle_value(input.status);
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(
+        &mut transaction,
+        &context,
+        "resource_manage",
+        Some(&realm_id),
+    )
+    .await?;
     let row = sqlx::query_as::<_, ResourceRow>(
         "UPDATE resource_servers
          SET name = $3, status = $4, require_dpop = $5, updated_at = NOW()
@@ -760,6 +824,7 @@ async fn update_resource_server(
     .ok_or_else(|| KernelError::not_found("resource server"))?;
     append_named_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "resource_server.updated",
         "resource_server",
@@ -814,6 +879,7 @@ impl From<ScopeRow> for Scope {
 async fn create_scope(
     State(state): State<AppState>,
     Path((realm_id, resource_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<CreateScopeRequest>,
 ) -> Result<(StatusCode, Json<Scope>), KernelError> {
     validate_scope_name(&input.name)?;
@@ -825,6 +891,13 @@ async fn create_scope(
     }
     let id = new_id("scp");
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(
+        &mut transaction,
+        &context,
+        "resource_manage",
+        Some(&realm_id),
+    )
+    .await?;
     let row = sqlx::query_as::<_, ScopeRow>(
         "INSERT INTO scopes (id, realm_id, resource_server_id, name, description)
          VALUES ($1, $2, $3, $4, $5)
@@ -840,6 +913,7 @@ async fn create_scope(
     .map_err(|error| KernelError::from_write(error, "scope already exists"))?;
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "scope.created",
         "scope",
@@ -871,8 +945,11 @@ async fn list_scopes(
 async fn allow_client_scope(
     State(state): State<AppState>,
     Path((realm_id, client_id, scope_id)): Path<(String, String, String)>,
+    Extension(context): Extension<ManagementContext>,
 ) -> Result<(StatusCode, Json<ClientAllowedScope>), KernelError> {
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let created_at: DateTime<Utc> = sqlx::query_scalar(
         "INSERT INTO client_allowed_scopes (realm_id, client_id, scope_id)
          VALUES ($1, $2, $3)
@@ -888,6 +965,7 @@ async fn allow_client_scope(
     .map_err(|error| KernelError::from_write(error, "client or scope not found"))?;
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.scope.allowed",
         "client",
@@ -909,8 +987,11 @@ async fn allow_client_scope(
 async fn remove_client_scope(
     State(state): State<AppState>,
     Path((realm_id, client_id, scope_id)): Path<(String, String, String)>,
+    Extension(context): Extension<ManagementContext>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "client_manage", Some(&realm_id))
+        .await?;
     let result = sqlx::query(
         "DELETE FROM client_allowed_scopes
          WHERE realm_id = $1 AND client_id = $2 AND scope_id = $3",
@@ -925,6 +1006,7 @@ async fn remove_client_scope(
     }
     append_related_audit(
         &mut transaction,
+        &context,
         &realm_id,
         "client.scope.removed",
         "client",
@@ -974,6 +1056,7 @@ impl SigningKeyRow {
 async fn create_signing_key(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
+    Extension(context): Extension<ManagementContext>,
     Json(input): Json<CreateSigningKeyRequest>,
 ) -> Result<(StatusCode, Json<SigningKeyMetadata>), KernelError> {
     if input.algorithm != SigningAlgorithm::Es256 {
@@ -986,6 +1069,8 @@ async fn create_signing_key(
     let kid = new_id("kid");
     let generated = backend.generate_es256(&kid)?;
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "keys_rotate", Some(&realm_id))
+        .await?;
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, SigningKeyRow>(
         "INSERT INTO signing_keys
@@ -1005,7 +1090,7 @@ async fn create_signing_key(
     .fetch_one(&mut *transaction)
     .await
     .map_err(|error| KernelError::from_write(error, "signing key already exists"))?;
-    audit::append(
+    audit::append_with_actor(
         &mut transaction,
         AuditEvent {
             realm_id: &realm_id,
@@ -1018,6 +1103,7 @@ async fn create_signing_key(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await?;
     transaction.commit().await?;
@@ -1027,8 +1113,11 @@ async fn create_signing_key(
 async fn activate_signing_key(
     State(state): State<AppState>,
     Path((realm_id, key_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
 ) -> Result<Json<SigningKeyMetadata>, KernelError> {
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "keys_rotate", Some(&realm_id))
+        .await?;
     lock_realm(&mut transaction, &realm_id).await?;
     let status: Option<String> = sqlx::query_scalar(
         "SELECT status FROM signing_keys WHERE realm_id = $1 AND id = $2 FOR UPDATE",
@@ -1066,7 +1155,7 @@ async fn activate_signing_key(
     .fetch_one(&mut *transaction)
     .await?;
     increment_key_revision(&mut transaction, &realm_id).await?;
-    audit::append(
+    audit::append_with_actor(
         &mut transaction,
         AuditEvent {
             realm_id: &realm_id,
@@ -1079,6 +1168,7 @@ async fn activate_signing_key(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await?;
     transaction.commit().await?;
@@ -1088,8 +1178,11 @@ async fn activate_signing_key(
 async fn retire_signing_key(
     State(state): State<AppState>,
     Path((realm_id, key_id)): Path<(String, String)>,
+    Extension(context): Extension<ManagementContext>,
 ) -> Result<Json<SigningKeyMetadata>, KernelError> {
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "keys_rotate", Some(&realm_id))
+        .await?;
     lock_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, SigningKeyRow>(
         "UPDATE signing_keys SET status = 'retired'
@@ -1117,7 +1210,7 @@ async fn retire_signing_key(
         });
     };
     increment_key_revision(&mut transaction, &realm_id).await?;
-    audit::append(
+    audit::append_with_actor(
         &mut transaction,
         AuditEvent {
             realm_id: &realm_id,
@@ -1130,6 +1223,7 @@ async fn retire_signing_key(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await?;
     transaction.commit().await?;
@@ -1178,13 +1272,14 @@ async fn increment_key_revision(
 
 async fn append_named_audit(
     transaction: &mut Transaction<'_, Postgres>,
+    context: &ManagementContext,
     realm_id: &str,
     event_type: &str,
     object_type: &str,
     object_id: &str,
     name: &str,
 ) -> Result<(), KernelError> {
-    audit::append(
+    audit::append_with_actor(
         transaction,
         AuditEvent {
             realm_id,
@@ -1196,19 +1291,21 @@ async fn append_named_audit(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await
 }
 
 async fn append_related_audit(
     transaction: &mut Transaction<'_, Postgres>,
+    context: &ManagementContext,
     realm_id: &str,
     event_type: &str,
     object_type: &str,
     object_id: &str,
     related_id: &str,
 ) -> Result<(), KernelError> {
-    audit::append(
+    audit::append_with_actor(
         transaction,
         AuditEvent {
             realm_id,
@@ -1220,6 +1317,7 @@ async fn append_related_audit(
                 ..AuditMetadata::default()
             },
         },
+        context.audit_actor(),
     )
     .await
 }

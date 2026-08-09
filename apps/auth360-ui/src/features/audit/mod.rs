@@ -191,6 +191,10 @@ mod tests {
             outcome: "success".into(),
             request_id: None,
             trace_id: None,
+            actor_operator_id: None,
+            actor_session_id: None,
+            actor_client_id: None,
+            correlation_id: None,
             metadata: json!({}),
             occurred_at: "now".into(),
         }

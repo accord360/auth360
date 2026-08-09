@@ -11,7 +11,9 @@ docker build -f apps/auth360-ui/Dockerfile -t auth360-ui .
 ```
 
 The API image expects `DATABASE_URL` at runtime. Optional settings are `HOST`,
-`PORT`, and `RUST_LOG`.
+`PORT`, and `RUST_LOG`. Enabling the production control plane additionally
+requires the fail-closed operator configuration and staged first-operator
+handoff in [`operator-access.md`](operator-access.md).
 
 The UI image contains the Dioxus SSR server executable and its web assets.
 `API_URL` is runtime configuration for the UI server:
@@ -69,3 +71,9 @@ docker compose down --volumes
 - Run at least two API replicas only after migrations are safe to execute concurrently.
 - Deploy the digest-pinned images produced by the release workflow; see
   [`ci-cd.md`](ci-cd.md) for registry and GitOps configuration.
+- Do not enable `AUTH360_LEGACY_BOOTSTRAP_ENABLED`; production startup rejects
+  it. Verify normal login and an attributed mutation before irreversibly
+  disabling bootstrap, and never use rollback to restore the old bearer.
+- Keep opaque access/refresh tokens and console Client credentials in the BFF's
+  server-side session store. They must not enter browser storage, URLs, SSR
+  payloads, or container logs.

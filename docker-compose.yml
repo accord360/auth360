@@ -30,6 +30,10 @@ services:
       AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AUTH360_SIGNING_BACKEND: local_dev
       AUTH360_DEV_KEY_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
+      # Enable only after following docs/operator-access.md and supplying the
+      # control Realm, console login URL, audience, and credential pepper.
+      AUTH360_OPERATOR_ACCESS_ENABLED: "false"
+      AUTH360_LEGACY_BOOTSTRAP_ENABLED: "false"
     ports:
       - "3001:3001"
     depends_on:

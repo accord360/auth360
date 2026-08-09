@@ -32,7 +32,9 @@ Dioxus page → typed server function → UI server → Axum API → SQLx/Postgr
 The realm-aware UI exposes only capabilities advertised by the API. Current
 collections cover realms, clients, resource servers, signing keys, and audit
 events; public developer views cover metadata and JWKS. Future identity,
-authorization, and agent domains remain visibly unavailable. See
+authorization-policy, and agent domains remain visibly unavailable. The API
+now provides the operator-authentication prerequisite, but the console's
+login/callback credential storage remains a follow-up. See
 `docs/admin-console.md` for the readiness and query matrix.
 
 ## Growing the template
@@ -54,12 +56,14 @@ backend.
 
 ## Authorization kernel
 
-The API hosts the initial authorization-platform kernel as two separate router
+The API hosts the authorization-platform kernel as three separate router
 surfaces in the same modular-monolith process:
 
 ```text
-administrator ── bootstrap auth ──► /v1 control routes ──► PostgreSQL
-standards client ──────────────────► metadata/JWKS routes ──► PostgreSQL
+operator/BFF ── opaque management token ──► /v1 control routes ──► PostgreSQL
+console BFF ── Authorization Code + PKCE ─► Realm OAuth routes ──► PostgreSQL
+standards client ─────────────────────────► metadata/JWKS routes ──► PostgreSQL
+initializer ── one-time bootstrap bearer ► initialization route ─► PostgreSQL
 ```
 
 Feature modules in `auth360-api` own realm, OAuth client, resource/scope,
@@ -71,8 +75,12 @@ A realm is the trust boundary. Realm-owned queries include realm context, and
 security relationships also use same-realm database foreign keys. Control
 mutations and their allowlisted audit events commit in one transaction.
 
-Control and protocol routers have distinct middleware so they can be deployed
-separately later. Public metadata derives from configured issuers, never request
-host headers, and advertises only implemented behavior. The local ES256 backend
-is restricted to development/test; production token signing requires a future
-KMS or Vault adapter.
+Control, OAuth protocol, initialization, and public-discovery routers have
+distinct middleware so they can be deployed separately later. Management
+handlers resolve explicit platform/Realm permissions and repeat authorization
+inside mutation transactions. Public metadata derives from configured issuers,
+never request host headers, and advertises only implemented behavior. Operator
+access uses opaque verifier-backed tokens, so it does not depend on the local
+ES256 signing backend. That signing backend remains development/test-only for
+other protocol work. See [`operator-access.md`](operator-access.md) for the
+session, role, bootstrap, and endpoint-permission model.

@@ -172,6 +172,289 @@ pub enum ConsolePermission {
     ConnectionManage,
 }
 
+impl ConsolePermission {
+    pub const ALL: [Self; 36] = [
+        Self::PlatformManage,
+        Self::RealmRead,
+        Self::RealmManage,
+        Self::UserRead,
+        Self::UserManage,
+        Self::AgentRead,
+        Self::AgentManage,
+        Self::ServiceRead,
+        Self::ServiceManage,
+        Self::WorkloadRead,
+        Self::WorkloadManage,
+        Self::ClientRead,
+        Self::ClientManage,
+        Self::ResourceRead,
+        Self::ResourceManage,
+        Self::RoleRead,
+        Self::RoleManage,
+        Self::GrantRead,
+        Self::GrantManage,
+        Self::PolicyRead,
+        Self::PolicyManage,
+        Self::RelationshipRead,
+        Self::RelationshipManage,
+        Self::DelegationRead,
+        Self::DelegationManage,
+        Self::DelegationRevoke,
+        Self::ApprovalRead,
+        Self::ApprovalManage,
+        Self::SessionRead,
+        Self::SessionRevoke,
+        Self::AuditRead,
+        Self::AuthorizationDecisionRead,
+        Self::KeysRead,
+        Self::KeysRotate,
+        Self::ConnectionRead,
+        Self::ConnectionManage,
+    ];
+
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::PlatformManage => "platform_manage",
+            Self::RealmRead => "realm_read",
+            Self::RealmManage => "realm_manage",
+            Self::UserRead => "user_read",
+            Self::UserManage => "user_manage",
+            Self::AgentRead => "agent_read",
+            Self::AgentManage => "agent_manage",
+            Self::ServiceRead => "service_read",
+            Self::ServiceManage => "service_manage",
+            Self::WorkloadRead => "workload_read",
+            Self::WorkloadManage => "workload_manage",
+            Self::ClientRead => "client_read",
+            Self::ClientManage => "client_manage",
+            Self::ResourceRead => "resource_read",
+            Self::ResourceManage => "resource_manage",
+            Self::RoleRead => "role_read",
+            Self::RoleManage => "role_manage",
+            Self::GrantRead => "grant_read",
+            Self::GrantManage => "grant_manage",
+            Self::PolicyRead => "policy_read",
+            Self::PolicyManage => "policy_manage",
+            Self::RelationshipRead => "relationship_read",
+            Self::RelationshipManage => "relationship_manage",
+            Self::DelegationRead => "delegation_read",
+            Self::DelegationManage => "delegation_manage",
+            Self::DelegationRevoke => "delegation_revoke",
+            Self::ApprovalRead => "approval_read",
+            Self::ApprovalManage => "approval_manage",
+            Self::SessionRead => "session_read",
+            Self::SessionRevoke => "session_revoke",
+            Self::AuditRead => "audit_read",
+            Self::AuthorizationDecisionRead => "authorization_decision_read",
+            Self::KeysRead => "keys_read",
+            Self::KeysRotate => "keys_rotate",
+            Self::ConnectionRead => "connection_read",
+            Self::ConnectionManage => "connection_manage",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuiltInOperatorRole {
+    PlatformAdministrator,
+    RealmAdministrator,
+    SecurityAdministrator,
+    Developer,
+    AgentOperator,
+    Auditor,
+}
+
+impl BuiltInOperatorRole {
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::PlatformAdministrator => "platform_administrator",
+            Self::RealmAdministrator => "realm_administrator",
+            Self::SecurityAdministrator => "security_administrator",
+            Self::Developer => "developer",
+            Self::AgentOperator => "agent_operator",
+            Self::Auditor => "auditor",
+        }
+    }
+
+    pub const fn permissions(self) -> &'static [ConsolePermission] {
+        use ConsolePermission as Permission;
+
+        match self {
+            Self::PlatformAdministrator => &ConsolePermission::ALL,
+            Self::RealmAdministrator => &[
+                Permission::RealmRead,
+                Permission::RealmManage,
+                Permission::ClientRead,
+                Permission::ClientManage,
+                Permission::ResourceRead,
+                Permission::ResourceManage,
+                Permission::KeysRead,
+                Permission::AuditRead,
+            ],
+            Self::SecurityAdministrator => &[
+                Permission::RealmRead,
+                Permission::RoleRead,
+                Permission::RoleManage,
+                Permission::SessionRead,
+                Permission::SessionRevoke,
+                Permission::AuditRead,
+                Permission::KeysRead,
+                Permission::KeysRotate,
+            ],
+            Self::Developer => &[
+                Permission::RealmRead,
+                Permission::ClientRead,
+                Permission::ClientManage,
+                Permission::ResourceRead,
+                Permission::ResourceManage,
+            ],
+            Self::AgentOperator => &[
+                Permission::RealmRead,
+                Permission::AgentRead,
+                Permission::AgentManage,
+                Permission::SessionRead,
+                Permission::SessionRevoke,
+            ],
+            Self::Auditor => &[
+                Permission::RealmRead,
+                Permission::ClientRead,
+                Permission::ResourceRead,
+                Permission::RoleRead,
+                Permission::SessionRead,
+                Permission::AuditRead,
+                Permission::KeysRead,
+            ],
+        }
+    }
+
+    pub const fn permits_platform_scope(self) -> bool {
+        matches!(self, Self::PlatformAdministrator)
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SecretInput(pub String);
+
+impl std::fmt::Debug for SecretInput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SecretInput([REDACTED])")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InitializeOperatorRequest {
+    pub login_name: String,
+    pub display_name: String,
+    pub password: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorPrincipal {
+    pub id: String,
+    pub login_name: String,
+    pub display_name: String,
+    pub status: LifecycleStatus,
+    pub revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorSessionSummary {
+    pub id: String,
+    pub operator_id: String,
+    pub client_id: String,
+    pub realm_id: String,
+    pub revision: i64,
+    pub expires_at: String,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorRoleSummary {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub version: i64,
+    pub built_in: bool,
+    pub permits_platform_scope: bool,
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorRoleAssignment {
+    pub id: String,
+    pub operator_id: String,
+    pub role_id: String,
+    pub realm_id: Option<String>,
+    pub created_at: String,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EffectivePermission {
+    pub permission: ConsolePermission,
+    pub realm_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BootstrapHandoff {
+    pub operator: OperatorPrincipal,
+    pub completed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthenticateInteractionRequest {
+    pub interaction: SecretInput,
+    pub login_name: String,
+    pub password: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InteractionCompletion {
+    pub redirect_uri: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OAuthErrorResponse {
+    pub error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenRequest {
+    pub grant_type: String,
+    #[serde(default)]
+    pub code: Option<SecretInput>,
+    #[serde(default)]
+    pub redirect_uri: Option<String>,
+    #[serde(default)]
+    pub code_verifier: Option<SecretInput>,
+    #[serde(default)]
+    pub refresh_token: Option<SecretInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenResponse {
+    pub access_token: SecretInput,
+    pub token_type: String,
+    pub expires_in: u32,
+    pub refresh_token: SecretInput,
+    pub scope: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutResult {
+    pub logged_out: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorRealmAccess {
+    pub realm_id: String,
+    pub permissions: Vec<ConsolePermission>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OperatorAccessMode {
@@ -186,6 +469,14 @@ pub struct OperatorContext {
     pub display_name: String,
     pub realm_ids: Vec<String>,
     pub permissions: Vec<ConsolePermission>,
+    #[serde(default)]
+    pub realms: Vec<OperatorRealmAccess>,
+    #[serde(default)]
+    pub capability_revision: i64,
+    #[serde(default)]
+    pub authorization_revision: i64,
+    #[serde(default)]
+    pub session_revision: i64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -448,6 +739,18 @@ pub struct SigningKeyMetadata {
 pub struct AuthorizationServerMetadata {
     pub issuer: String,
     pub jwks_uri: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub authorization_endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token_endpoint: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub response_types_supported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grant_types_supported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code_challenge_methods_supported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub token_endpoint_auth_methods_supported: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -465,6 +768,14 @@ pub struct AuditEventRecord {
     pub outcome: String,
     pub request_id: Option<String>,
     pub trace_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor_operator_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor_session_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor_client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correlation_id: Option<String>,
     pub metadata: serde_json::Value,
     pub occurred_at: String,
 }
@@ -472,8 +783,8 @@ pub struct AuditEventRecord {
 #[cfg(test)]
 mod tests {
     use super::{
-        CapabilityManifest, ConsoleCapability, ControlErrorResponse, CreatedClientSecret, Page,
-        RealmSecurityConfig,
+        BuiltInOperatorRole, CapabilityManifest, ConsoleCapability, ConsolePermission,
+        ControlErrorResponse, CreatedClientSecret, Page, RealmSecurityConfig, SecretInput,
     };
 
     #[test]
@@ -492,6 +803,33 @@ mod tests {
         let debug = format!("{value:?}");
         assert!(!debug.contains("top-secret"));
         assert!(debug.contains("REDACTED"));
+    }
+
+    #[test]
+    fn operator_secrets_are_redacted_and_role_compositions_are_explicit() {
+        let secret = SecretInput("operator-password".into());
+        assert_eq!(
+            serde_json::to_string(&secret).unwrap(),
+            "\"operator-password\""
+        );
+        assert!(!format!("{secret:?}").contains("operator-password"));
+
+        assert_eq!(
+            BuiltInOperatorRole::PlatformAdministrator.permissions(),
+            &ConsolePermission::ALL
+        );
+        assert!(BuiltInOperatorRole::PlatformAdministrator.permits_platform_scope());
+        assert!(!BuiltInOperatorRole::Auditor.permits_platform_scope());
+        assert!(
+            BuiltInOperatorRole::Auditor
+                .permissions()
+                .contains(&ConsolePermission::AuditRead)
+        );
+        assert!(
+            !BuiltInOperatorRole::Auditor
+                .permissions()
+                .contains(&ConsolePermission::RealmManage)
+        );
     }
 
     #[test]

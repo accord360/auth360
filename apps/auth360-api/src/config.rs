@@ -2,6 +2,7 @@ use std::{env, fmt, sync::Arc};
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use subtle::ConstantTimeEq;
+use url::Url;
 
 use crate::error::KernelError;
 
@@ -81,6 +82,16 @@ pub struct SecurityConfig {
     pub bootstrap_admin: Option<SecretString>,
     pub client_secret_key: Option<SecretKey>,
     pub development_key_encryption_key: Option<SecretKey>,
+    pub operator_access_enabled: bool,
+    pub operator_realm_id: Option<String>,
+    pub console_login_url: Option<Url>,
+    pub management_audience: Option<String>,
+    pub authorization_code_ttl_seconds: u32,
+    pub access_token_ttl_seconds: u32,
+    pub refresh_token_ttl_seconds: u32,
+    pub session_ttl_seconds: u32,
+    pub credential_pepper: Option<SecretKey>,
+    pub legacy_bootstrap_enabled: bool,
 }
 
 impl SecurityConfig {
@@ -91,6 +102,16 @@ impl SecurityConfig {
             bootstrap_admin: None,
             client_secret_key: None,
             development_key_encryption_key: None,
+            operator_access_enabled: false,
+            operator_realm_id: None,
+            console_login_url: None,
+            management_audience: None,
+            authorization_code_ttl_seconds: 60,
+            access_token_ttl_seconds: 600,
+            refresh_token_ttl_seconds: 86_400,
+            session_ttl_seconds: 28_800,
+            credential_pepper: None,
+            legacy_bootstrap_enabled: false,
         }
     }
 
@@ -109,6 +130,8 @@ impl SecurityConfig {
             }
         };
         let control_enabled = parse_bool("AUTH360_CONTROL_ENABLED", false)?;
+        let operator_access_enabled = parse_bool("AUTH360_OPERATOR_ACCESS_ENABLED", false)?;
+        let legacy_bootstrap_enabled = parse_bool("AUTH360_LEGACY_BOOTSTRAP_ENABLED", false)?;
         let bootstrap_admin = optional_secret("AUTH360_BOOTSTRAP_ADMIN_TOKEN")?
             .map(SecretString::new)
             .transpose()?;
@@ -133,25 +156,129 @@ impl SecurityConfig {
                 ));
             }
         };
+        let operator_realm_id = optional_secret("AUTH360_OPERATOR_REALM_ID")?;
+        let console_login_url = optional_secret("AUTH360_CONSOLE_LOGIN_URL")?
+            .map(|value| {
+                Url::parse(&value).map_err(|_| {
+                    KernelError::configuration("AUTH360_CONSOLE_LOGIN_URL must be an absolute URL")
+                })
+            })
+            .transpose()?;
+        let management_audience = optional_secret("AUTH360_MANAGEMENT_AUDIENCE")?;
+        let authorization_code_ttl_seconds =
+            parse_u32("AUTH360_AUTHORIZATION_CODE_TTL_SECONDS", 60, 30, 300)?;
+        let access_token_ttl_seconds =
+            parse_u32("AUTH360_ACCESS_TOKEN_TTL_SECONDS", 600, 60, 3600)?;
+        let refresh_token_ttl_seconds =
+            parse_u32("AUTH360_REFRESH_TOKEN_TTL_SECONDS", 86_400, 300, 2_592_000)?;
+        let session_ttl_seconds = parse_u32("AUTH360_SESSION_TTL_SECONDS", 28_800, 300, 604_800)?;
+        let credential_pepper = optional_secret("AUTH360_OPERATOR_CREDENTIAL_PEPPER")?
+            .map(|value| SecretKey::decode("AUTH360_OPERATOR_CREDENTIAL_PEPPER", &value))
+            .transpose()?;
 
-        if control_enabled && bootstrap_admin.is_none() {
-            return Err(KernelError::configuration(
-                "control plane requires AUTH360_BOOTSTRAP_ADMIN_TOKEN",
-            ));
-        }
-        if control_enabled && client_secret_key.is_none() {
-            return Err(KernelError::configuration(
-                "control plane requires AUTH360_CLIENT_SECRET_KEY",
-            ));
-        }
-
-        Ok(Self {
+        let config = Self {
             environment,
             control_enabled,
             bootstrap_admin,
             client_secret_key,
             development_key_encryption_key,
-        })
+            operator_access_enabled,
+            operator_realm_id,
+            console_login_url,
+            management_audience,
+            authorization_code_ttl_seconds,
+            access_token_ttl_seconds,
+            refresh_token_ttl_seconds,
+            session_ttl_seconds,
+            credential_pepper,
+            legacy_bootstrap_enabled,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    fn validate(&self) -> Result<(), KernelError> {
+        if self.control_enabled && self.client_secret_key.is_none() {
+            return Err(KernelError::configuration(
+                "control plane requires AUTH360_CLIENT_SECRET_KEY",
+            ));
+        }
+        if self.control_enabled
+            && self.environment == RuntimeEnvironment::Production
+            && !self.operator_access_enabled
+        {
+            return Err(KernelError::configuration(
+                "production control plane requires operator access",
+            ));
+        }
+        if self.control_enabled && self.bootstrap_admin.is_none() && !self.operator_access_enabled {
+            return Err(KernelError::configuration(
+                "control plane requires AUTH360_BOOTSTRAP_ADMIN_TOKEN",
+            ));
+        }
+        if self.legacy_bootstrap_enabled && self.environment == RuntimeEnvironment::Production {
+            return Err(KernelError::configuration(
+                "legacy broad bootstrap is forbidden in production",
+            ));
+        }
+        if self.legacy_bootstrap_enabled
+            && (!self.control_enabled || self.bootstrap_admin.is_none())
+        {
+            return Err(KernelError::configuration(
+                "legacy bootstrap requires the control plane and bootstrap credential",
+            ));
+        }
+        if !self.operator_access_enabled {
+            return Ok(());
+        }
+        if !self.control_enabled {
+            return Err(KernelError::configuration(
+                "operator access requires the control plane",
+            ));
+        }
+        let realm_id = self.operator_realm_id.as_deref().unwrap_or_default();
+        let audience = self.management_audience.as_deref().unwrap_or_default();
+        if !realm_id.starts_with("rlm_")
+            || realm_id.len() > 128
+            || audience.is_empty()
+            || audience.len() > 256
+            || audience.chars().any(char::is_whitespace)
+            || self.console_login_url.is_none()
+            || self.credential_pepper.is_none()
+        {
+            return Err(KernelError::configuration(
+                "operator access requires a valid control realm, console login URL, management audience, and credential pepper",
+            ));
+        }
+        if !(30..=300).contains(&self.authorization_code_ttl_seconds)
+            || !(60..=3_600).contains(&self.access_token_ttl_seconds)
+            || !(300..=2_592_000).contains(&self.refresh_token_ttl_seconds)
+            || !(300..=604_800).contains(&self.session_ttl_seconds)
+            || self.access_token_ttl_seconds > self.session_ttl_seconds
+        {
+            return Err(KernelError::configuration(
+                "operator access lifetimes are outside their bounded ranges",
+            ));
+        }
+        let login_url = self.console_login_url.as_ref().expect("checked above");
+        let secure = login_url.scheme() == "https"
+            || (self.environment.is_local()
+                && login_url.scheme() == "http"
+                && matches!(
+                    login_url.host_str(),
+                    Some("localhost" | "127.0.0.1" | "::1")
+                ));
+        if !secure
+            || login_url.host_str().is_none()
+            || login_url.fragment().is_some()
+            || !login_url.username().is_empty()
+            || login_url.password().is_some()
+        {
+            return Err(KernelError::configuration(
+                "console login URL must be trusted HTTPS (or loopback HTTP locally) without userinfo or fragment",
+            ));
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -162,8 +289,38 @@ impl SecurityConfig {
             bootstrap_admin: Some(SecretString::new(token).expect("test token is long enough")),
             client_secret_key: Some(SecretKey::for_tests(7)),
             development_key_encryption_key: Some(SecretKey::for_tests(11)),
+            operator_access_enabled: true,
+            operator_realm_id: Some("rlm_control".into()),
+            console_login_url: Some(Url::parse("http://localhost:3000/login").unwrap()),
+            management_audience: Some("auth360-management".into()),
+            authorization_code_ttl_seconds: 60,
+            access_token_ttl_seconds: 600,
+            refresh_token_ttl_seconds: 86_400,
+            session_ttl_seconds: 28_800,
+            credential_pepper: Some(SecretKey::for_tests(13)),
+            legacy_bootstrap_enabled: true,
         }
     }
+}
+
+fn parse_u32(name: &str, default: u32, minimum: u32, maximum: u32) -> Result<u32, KernelError> {
+    let value = match env::var(name) {
+        Ok(value) => value
+            .parse::<u32>()
+            .map_err(|_| KernelError::configuration(format!("{name} must be an integer")))?,
+        Err(env::VarError::NotPresent) => default,
+        Err(_) => {
+            return Err(KernelError::configuration(format!(
+                "{name} is not valid Unicode"
+            )));
+        }
+    };
+    if !(minimum..=maximum).contains(&value) {
+        return Err(KernelError::configuration(format!(
+            "{name} must be between {minimum} and {maximum}"
+        )));
+    }
+    Ok(value)
 }
 
 fn parse_bool(name: &str, default: bool) -> Result<bool, KernelError> {
@@ -199,7 +356,9 @@ fn required_secret(name: &str) -> Result<String, KernelError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SecretKey, SecretString};
+    use url::Url;
+
+    use super::{RuntimeEnvironment, SecretKey, SecretString, SecurityConfig};
 
     #[test]
     fn secrets_are_redacted_and_compared_exactly() {
@@ -208,5 +367,45 @@ mod tests {
         assert!(!secret.matches(b"01234567890123456789012345678900"));
         assert!(!format!("{secret:?}").contains("012345"));
         assert!(!format!("{:?}", SecretKey::for_tests(9)).contains('9'));
+    }
+
+    #[test]
+    fn operator_access_configuration_fails_closed() {
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        assert!(config.validate().is_ok());
+
+        config.environment = RuntimeEnvironment::Production;
+        config.legacy_bootstrap_enabled = true;
+        assert!(config.validate().is_err());
+
+        config.environment = RuntimeEnvironment::Development;
+        config.legacy_bootstrap_enabled = false;
+        config.console_login_url = Some(Url::parse("http://console.example/login").unwrap());
+        assert!(config.validate().is_err());
+
+        config.console_login_url = Some(Url::parse("http://localhost:3000/login").unwrap());
+        config.credential_pepper = None;
+        assert!(config.validate().is_err());
+
+        config.credential_pepper = Some(SecretKey::for_tests(13));
+        config.access_token_ttl_seconds = config.session_ttl_seconds + 1;
+        assert!(config.validate().is_err());
+
+        config.access_token_ttl_seconds = 600;
+        config.operator_realm_id = Some("wrong".into());
+        assert!(config.validate().is_err());
+
+        config.operator_realm_id = Some("rlm_control".into());
+        config.bootstrap_admin = None;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn production_control_plane_requires_operator_access() {
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        config.environment = RuntimeEnvironment::Production;
+        config.operator_access_enabled = false;
+        config.legacy_bootstrap_enabled = false;
+        assert!(config.validate().is_err());
     }
 }

@@ -1,5 +1,5 @@
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::{Path, Query, State},
     routing::get,
 };
@@ -14,7 +14,7 @@ use shared::{
 };
 use sqlx::FromRow;
 
-use crate::{AppState, error::KernelError};
+use crate::{AppState, error::KernelError, operator::ManagementContext};
 
 const DEFAULT_LIMIT: i64 = 25;
 const MAX_LIMIT: i64 = 100;
@@ -41,18 +41,26 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-async fn capabilities() -> Json<CapabilityManifest> {
+async fn capabilities(State(state): State<AppState>) -> Json<CapabilityManifest> {
+    let mut capabilities = vec![
+        ConsoleCapability::RealmManagement,
+        ConsoleCapability::OAuthClientManagement,
+        ConsoleCapability::ResourceScopeManagement,
+        ConsoleCapability::SigningKeyManagement,
+        ConsoleCapability::AuthorizationServerMetadata,
+        ConsoleCapability::Jwks,
+        ConsoleCapability::SecurityAuditQuery,
+    ];
+    if state.security().operator_access_enabled {
+        capabilities.extend([
+            ConsoleCapability::OperatorAuthentication,
+            ConsoleCapability::SessionManagement,
+            ConsoleCapability::AuthorizationManagement,
+        ]);
+    }
     Json(CapabilityManifest {
         api_version: "v1".into(),
-        capabilities: vec![
-            ConsoleCapability::RealmManagement,
-            ConsoleCapability::OAuthClientManagement,
-            ConsoleCapability::ResourceScopeManagement,
-            ConsoleCapability::SigningKeyManagement,
-            ConsoleCapability::AuthorizationServerMetadata,
-            ConsoleCapability::Jwks,
-            ConsoleCapability::SecurityAuditQuery,
-        ],
+        capabilities,
     })
 }
 
@@ -173,6 +181,7 @@ impl RealmRow {
 
 async fn list_realms(
     State(state): State<AppState>,
+    Extension(context): Extension<ManagementContext>,
     Query(query): Query<CollectionQuery>,
 ) -> Result<Json<Page<Realm>>, KernelError> {
     let limit = page_limit(query.limit)?;
@@ -186,13 +195,21 @@ async fn list_realms(
          WHERE ($1::TEXT IS NULL OR status = $1)
            AND ($2::TEXT IS NULL OR name ILIKE $2 OR slug ILIKE $2 OR id ILIKE $2)
            AND ($3::TIMESTAMPTZ IS NULL OR (created_at, id) > ($3, $4))
+           AND ($5::BOOLEAN OR EXISTS(
+             SELECT 1 FROM operator_role_assignments a
+             JOIN operator_role_permissions rp ON rp.role_id=a.role_id
+             WHERE a.operator_id=$6 AND a.revoked_at IS NULL
+               AND rp.permission_code='realm_read'
+               AND (a.realm_id IS NULL OR a.realm_id=realms.id)))
          ORDER BY created_at, id
-         LIMIT $5",
+         LIMIT $7",
     )
     .bind(status)
     .bind(search)
     .bind(cursor_time)
     .bind(cursor_id)
+    .bind(context.legacy_bootstrap)
+    .bind(context.operator_id.as_deref())
     .bind(limit + 1)
     .fetch_all(state.db())
     .await?;
@@ -504,6 +521,10 @@ struct AuditRow {
     outcome: String,
     request_id: Option<String>,
     trace_id: Option<String>,
+    actor_operator_id: Option<String>,
+    actor_session_id: Option<String>,
+    actor_client_id: Option<String>,
+    correlation_id: Option<String>,
     metadata: Value,
     occurred_at: DateTime<Utc>,
 }
@@ -519,6 +540,10 @@ impl AuditRow {
             outcome: self.outcome,
             request_id: self.request_id,
             trace_id: self.trace_id,
+            actor_operator_id: self.actor_operator_id,
+            actor_session_id: self.actor_session_id,
+            actor_client_id: self.actor_client_id,
+            correlation_id: self.correlation_id,
             metadata: self.metadata,
             occurred_at: timestamp(self.occurred_at),
         }
@@ -531,7 +556,8 @@ async fn get_audit_event(
 ) -> Result<Json<AuditEventRecord>, KernelError> {
     let row = sqlx::query_as::<_, AuditRow>(
         "SELECT id, realm_id, event_type, object_type, object_id, outcome,
-                request_id, trace_id, metadata, occurred_at FROM audit_events
+                request_id, trace_id, actor_operator_id, actor_session_id,
+                actor_client_id, correlation_id, metadata, occurred_at FROM audit_events
          WHERE realm_id = $1 AND id = $2",
     )
     .bind(realm_id)
@@ -564,7 +590,8 @@ async fn list_audit_events(
     let trace_id = bounded_filter("trace_id", query.trace_id, 128)?;
     let mut rows = sqlx::query_as::<_, AuditRow>(
         "SELECT id, realm_id, event_type, object_type, object_id, outcome,
-                request_id, trace_id, metadata, occurred_at FROM audit_events
+                request_id, trace_id, actor_operator_id, actor_session_id,
+                actor_client_id, correlation_id, metadata, occurred_at FROM audit_events
          WHERE realm_id = $1
            AND ($2::TEXT IS NULL OR event_type = $2)
            AND ($3::TEXT IS NULL OR object_type = $3)

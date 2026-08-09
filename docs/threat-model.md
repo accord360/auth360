@@ -22,6 +22,12 @@
 | Threat | Control |
 | --- | --- |
 | Unauthenticated trust-root mutation | Control router is disabled by default and requires constant-time bootstrap bearer verification |
+| Permanent broad bootstrap authority | Bootstrap can create only the first operator, is development-transition-only for broad forwarding, and becomes irreversibly disabled |
+| Operator password disclosure/cracking | Argon2id with random salt and deployment pepper; bounded login/source fingerprints; non-enumerating throttled errors; no credential logging |
+| Authorization-code interception/replay | Confidential exact Client, exact redirect, unpredictable state, mandatory S256 PKCE, short verifier-only single-use code |
+| Refresh-token replay | One-time verifier-backed rotation; replay revokes the complete family atomically |
+| Session fixation or stale privilege | Authentication creates an unrelated random session; token lookup checks active operator/session, audience, and current authorization/session revisions |
+| Cross-Realm operator privilege | Explicit permission bundles and platform/Realm assignments; handler action descriptors; transaction-time authorization recheck |
 | Authorization-header disclosure | Header is marked sensitive before tracing; secret wrappers redact debug output |
 | Realm boundary bypass | Realm-filtered queries, composite same-realm foreign keys, and non-enumerating errors |
 | Host-header issuer poisoning | Discovery derives public URIs from the stored issuer |
@@ -40,16 +46,15 @@
 
 ## Residual risks and release limits
 
-The bootstrap bearer credential is weaker than privileged identity, step-up,
-and fine-grained administrator authorization. Local signing is not production
-key custody. Until both are replaced, this kernel is suitable only for
-development and controlled internal bootstrapping.
+Local operator passwords remain weaker than MFA or passkeys, and the current
+authentication throttle is process/database policy rather than a distributed
+edge control. Local signing is not production key custody. Operator access uses
+opaque tokens and therefore does not depend on that signing fallback.
 
-No authentication/token protocol exists yet. Later changes must add parser
-fuzzing, JWT negative corpora, replay/race tests, and external conformance suites
-alongside the relevant endpoints.
-
-Production console use is also blocked until a separately approved change adds
-normal operator authentication, secure Sessions, realm assignments, explicit
-permissions, and action-level API authorization. Hiding a control in the UI is
-never accepted as enforcement.
+The Authorization Code backend, secure server-side Sessions, Realm assignments,
+explicit permissions, revision invalidation, and action-level enforcement now
+exist. Production console use remains blocked until the separately approved UI
+phase stores tokens server-side, implements login/callback/logout cookies and
+CSRF boundaries, and proves browser storage/SSR/log exclusion. Hiding a control
+in the UI is never accepted as enforcement. Future protocol expansion still
+requires parser fuzzing and external conformance suites for each added feature.

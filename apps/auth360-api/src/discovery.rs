@@ -38,9 +38,33 @@ async fn authorization_server_metadata(
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
     let issuer = realm.issuer.trim_end_matches('/').to_owned();
+    let operator_enabled = state.security().operator_access_enabled
+        && state.security().operator_realm_id.as_deref() == Some(realm.id.as_str());
     let metadata = AuthorizationServerMetadata {
         issuer: issuer.clone(),
         jwks_uri: format!("{issuer}/jwks.json"),
+        authorization_endpoint: operator_enabled.then(|| format!("{issuer}/oauth2/authorize")),
+        token_endpoint: operator_enabled.then(|| format!("{issuer}/oauth2/token")),
+        response_types_supported: if operator_enabled {
+            vec!["code".into()]
+        } else {
+            Vec::new()
+        },
+        grant_types_supported: if operator_enabled {
+            vec!["authorization_code".into(), "refresh_token".into()]
+        } else {
+            Vec::new()
+        },
+        code_challenge_methods_supported: if operator_enabled {
+            vec!["S256".into()]
+        } else {
+            Vec::new()
+        },
+        token_endpoint_auth_methods_supported: if operator_enabled {
+            vec!["client_secret_basic".into()]
+        } else {
+            Vec::new()
+        },
     };
     Ok((
         cache_headers(format!(
