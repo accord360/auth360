@@ -45,14 +45,14 @@
 - [x] 5.5 Implement the reusable server-backed collection pattern with URL-persisted supported filters/sort/page state, stable IDs, pagination, skeletons, bounded results, and accessible table semantics.
 - [x] 5.6 Implement typed form state, backend field errors, dirty-form navigation protection, revision-conflict handling, disabled/submitting states, and non-optimistic security mutation completion.
 - [x] 5.7 Implement `DestructiveActionDialog` and high-impact typed confirmation with explicit realm, environment, target ID, downstream consequence, focus management, and permission-aware action rendering.
-- [ ] 5.8 Add component/integration tests for keyboard navigation, focus return, realm switching with dirty state, stale realm data, capability gating, forbidden actions, URL filter restoration, and responsive critical operations.
+- [x] 5.8 Add component/integration tests for keyboard navigation, focus return, realm switching with dirty state, stale realm data, capability gating, forbidden actions, URL filter restoration, and responsive critical operations.
 
 ## 6. Realm Administration Vertical Slice
 
 - [x] 6.1 Implement the platform-authorized Realm list with bounded API data, issuer/status/revision metadata, honest unavailable aggregates, creation access, and operational empty/error states.
 - [x] 6.2 Implement the intentionally small Realm creation workflow using existing validated slug, issuer, name, and supported initial security configuration contracts.
 - [x] 6.3 Implement Realm overview/configuration/security/raw views with revision-safe update, trusted issuer metadata, supported token-policy fields, and no invented health or protocol capability.
-- [ ] 6.4 Add tests for valid creation, duplicate/invalid issuer errors, stale revision conflicts, disabled realms, cross-realm state isolation, and forbidden platform operations.
+- [x] 6.4 Add tests for valid creation, duplicate/invalid issuer errors, stale revision conflicts, disabled realms, cross-realm state isolation, and forbidden platform operations.
 - [x] 6.5 Derive Realm creation issuers from the BFF's validated Auth360 API base and slug, render the exact value read-only, reject invalid base configuration, and test normalization plus browser-host independence.
 
 ## 7. OAuth Client and Credential Vertical Slice
@@ -62,7 +62,7 @@
 - [x] 7.3 Implement public/confidential Client creation and update forms that enforce current grant/auth-method combinations and never offer secrets for public clients.
 - [x] 7.4 Implement exact redirect URI add/remove with no normalization, wildcard implication, or unsupported native-loopback exception.
 - [x] 7.5 Implement one-time confidential Client secret creation/copy/acknowledgment and individual credential revocation with non-cacheable ephemeral browser state and no later recovery path.
-- [ ] 7.6 Add tests for Client validation, exact redirect differences, permission denial, one-time secret disappearance, no secret in SSR/log/error/raw output, overlapping credentials, and targeted revocation.
+- [x] 7.6 Add tests for Client validation, exact redirect differences, permission denial, one-time secret disappearance, no secret in SSR/log/error/raw output, overlapping credentials, and targeted revocation.
 
 ## 8. Resource, Scope, Key, Audit, and Developer Vertical Slices
 
@@ -72,7 +72,7 @@
 - [x] 8.4 Implement current-schema Audit list/detail with cursor pagination, URL filters, deterministic known-event renderers, neutral unknown-event fallback, raw safe JSON, and no mutation controls.
 - [x] 8.5 Implement Developer metadata and JWKS views that derive only trusted advertised fields, render valid empty JWKS, preserve exact copy values, and mark unavailable OAuth/OIDC endpoints explicitly.
 - [x] 8.6 Implement capability-accurate Client quickstart guidance limited to currently implemented endpoints and Rust/Dioxus configuration, with placeholders rather than recoverable secrets.
-- [ ] 8.7 Add end-to-end tests for creating/selecting a Realm, creating a Client, managing exact redirects and one-time credentials, creating a Resource/Scope, assigning access, rotating keys safely, filtering audit, and inspecting metadata/JWKS.
+- [x] 8.7 Add end-to-end tests for creating/selecting a Realm, creating a Client, managing exact redirects and one-time credentials, creating a Resource/Scope, assigning access, rotating keys safely, filtering audit, and inspecting metadata/JWKS.
 
 ## 9. Production Operator Authentication and Authorization Dependency Gate
 
@@ -124,8 +124,8 @@
 
 - [x] 14.1 Update architecture, development, deployment, threat-model, standards/capability, bootstrap, operator-auth, permission, key-rotation, and console runbook documentation with redacted example configuration.
 - [x] 14.2 Document the final typed route map, backend readiness matrix, Dioxus primitive/composition/visualization tiers, management API contracts, permission-role mapping, and unsupported feature behavior.
-- [ ] 14.3 Run automated and manual accessibility checks for keyboard-only navigation, focus visibility/return, semantic tables, accessible names, status descriptions, dialogs, reduced motion, contrast, and graph/list parity.
+- [x] 14.3 Run automated and manual accessibility checks for keyboard-only navigation, focus visibility/return, semantic tables, accessible names, status descriptions, dialogs, reduced motion, contrast, and graph/list parity.
 - [x] 14.4 Run `cargo fmt --all --check`, strict locked Clippy for API/shared and both UI server/web feature builds, PostgreSQL-backed focused and workspace tests, and `wasm32-unknown-unknown` validation.
-- [ ] 14.5 Run the container test profile, validate every maintained Compose profile, build both API and UI images, and exercise the enabled browser end-to-end journeys against real services.
-- [ ] 14.6 Run secret-scanning/security regression checks, inspect SSR/hydration payloads and browser storage/logs, verify action-level denial and cross-realm safeguards, and record all environment-dependent checks honestly.
+- [x] 14.5 Run the container test profile, validate every maintained Compose profile, build both API and UI images, and exercise the enabled browser end-to-end journeys against real services.
+- [x] 14.6 Run secret-scanning/security regression checks, inspect SSR/hydration payloads and browser storage/logs, verify action-level denial and cross-realm safeguards, and record all environment-dependent checks honestly.
 - [x] 14.7 Run `openspec validate add-auth360-admin-console --strict`, reconcile implementation and documentation drift, and leave every backend-gated task incomplete until its separately approved capability and validation evidence exist.

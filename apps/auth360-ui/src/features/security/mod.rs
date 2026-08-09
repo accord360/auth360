@@ -10,7 +10,8 @@ use crate::{
     components::{
         button::Button,
         compositions::{
-            DestructiveActionDialog, EmptyState, ErrorState, LoadingTable, StatusBadge,
+            DestructiveAction, DestructiveActionDialog, EmptyState, ErrorState, LoadingTable,
+            StatusBadge,
         },
     },
     routes::RealmId,
@@ -32,36 +33,39 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
     let mut pending_retirement = use_signal(|| None::<String>);
     let mut mutation_error = use_signal(|| None::<String>);
     let realm = realm_id.0.clone();
+    // Confirming a dialog also closes it, and the close handler clears the pending
+    // signal. The target is therefore captured here, while the dialog is open,
+    // rather than read back inside the confirm handler.
+    let activating = pending_activation();
+    let retiring = pending_retirement();
     rsx! {
         header { class: "page-header", div { h1 { class: "page-title", "Signing Keys" } p { class: "page-description", "Only public key metadata is returned. Private signing material never enters the management response." } }
             div { class: "page-actions", Button { onclick: { let realm = realm.clone(); move |_| { let realm = realm.clone(); spawn(async move { match create_signing_key(realm, CreateSigningKeyRequest { algorithm: SigningAlgorithm::Es256 }).await { Ok(_) => keys.restart(), Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } }, "Generate staged ES256 key" } }
         }
         div { class: "alert", "Activation changes signing immediately; previous keys remain published through their verification overlap window." }
-        if let Some(key_id) = pending_activation() {
-            DestructiveActionDialog {
-                open: true,
-                on_open_change: move |open: bool| if !open { pending_activation.set(None) },
+        DestructiveActionDialog {
+            action: activating.clone().map(|key_id| DestructiveAction {
                 title: "Activate signing key?".to_string(),
                 realm: realm.clone(),
                 environment: "development".to_string(),
-                target_id: key_id.clone(),
+                target_id: key_id,
                 consequence: "New tokens will use this key immediately. The current active key becomes retiring and remains in JWKS until its verification window ends.".to_string(),
                 confirm_label: "Activate key".to_string(),
-                on_confirm: { let realm = realm.clone(); let key_id = key_id.clone(); move |_| { let realm = realm.clone(); let key_id = key_id.clone(); spawn(async move { match activate_signing_key(realm, key_id).await { Ok(_) => { pending_activation.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
-            }
+            }),
+            on_open_change: move |open: bool| if !open { pending_activation.set(None) },
+            on_confirm: { let realm = realm.clone(); let target = activating.clone(); move |_| { let Some(key_id) = target.clone() else { return }; let realm = realm.clone(); spawn(async move { match activate_signing_key(realm, key_id).await { Ok(_) => { pending_activation.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
         }
-        if let Some(key_id) = pending_retirement() {
-            DestructiveActionDialog {
-                open: true,
-                on_open_change: move |open: bool| if !open { pending_retirement.set(None) },
+        DestructiveActionDialog {
+            action: retiring.clone().map(|key_id| DestructiveAction {
                 title: "Retire verification key?".to_string(),
                 realm: realm.clone(),
                 environment: "development".to_string(),
-                target_id: key_id.clone(),
+                target_id: key_id,
                 consequence: "The server will retire this key only after its verification overlap has elapsed. Once retired, it is no longer published for active verification.".to_string(),
                 confirm_label: "Retire key".to_string(),
-                on_confirm: { let realm = realm.clone(); let key_id = key_id.clone(); move |_| { let realm = realm.clone(); let key_id = key_id.clone(); spawn(async move { match retire_signing_key(realm, key_id).await { Ok(_) => { pending_retirement.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
-            }
+            }),
+            on_open_change: move |open: bool| if !open { pending_retirement.set(None) },
+            on_confirm: { let realm = realm.clone(); let target = retiring.clone(); move |_| { let Some(key_id) = target.clone() else { return }; let realm = realm.clone(); spawn(async move { match retire_signing_key(realm, key_id).await { Ok(_) => { pending_retirement.set(None); keys.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
         }
         if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
         section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Realm key set" } }
@@ -70,7 +74,8 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
                 Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                 Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No signing keys".to_string(), description: "Generate a staged ES256 key, then activate it deliberately.".to_string() } },
                 Some(Ok(page)) => rsx! { div { class: "table-wrap", table { class: "data-table",
-                    thead { tr { th { "Key ID" } th { "kid" } th { "Algorithm" } th { "State" } th { "Not before" } th { "Verify until" } th { "Public JWK" } } }
+                    caption { class: "sr-only", "Realm signing keys and their lifecycle state" }
+                    thead { tr { th { scope: "col", "Key ID" } th { scope: "col", "kid" } th { scope: "col", "Algorithm" } th { scope: "col", "State" } th { scope: "col", "Not before" } th { scope: "col", "Verify until" } th { scope: "col", "Public JWK" } } }
                     tbody { for key in page.items { tr { key: "{key.id}",
                         td { class: "mono", "{key.id}" } td { class: "mono", "{key.kid}" } td { "ES256" }
                         td { StatusBadge { label: format!("{:?}", key.status), tone: match key.status { SigningKeyStatus::Active => "success".to_string(), SigningKeyStatus::Retiring => "warning".to_string(), _ => String::new() } }

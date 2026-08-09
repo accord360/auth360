@@ -251,7 +251,7 @@ mod tests {
     use shared::{
         AuditEventRecord, AuthorizationServerMetadata, CapabilityManifest, ConsoleCapability,
         ControlErrorResponse, CreateTodo, CreatedClientSecret, JwkSet, LifecycleStatus,
-        OAuthClient, Page, Realm, ResourceServer, Scope, SigningKeyMetadata, Todo,
+        OAuthClient, Page, Realm, RedirectUri, ResourceServer, Scope, SigningKeyMetadata, Todo,
     };
     use sqlx::PgPool;
     use tower::ServiceExt;
@@ -519,6 +519,623 @@ mod tests {
         )
         .await;
         assert_eq!(disabled.status, LifecycleStatus::Disabled);
+    }
+
+    /// The console's first usable operator journey, in the order the BFF issues it:
+    /// select a realm, register a Client, manage its exact redirects and one-time
+    /// credentials, publish a Resource and Scope, grant access, rotate a signing key,
+    /// then read the resulting audit trail and public metadata back.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_operator_can_complete_the_enabled_console_journey(pool: PgPool) {
+        let state = AppState::from_config(pool, SecurityConfig::for_tests(ADMIN_TOKEN));
+        let app = app(state.clone());
+
+        let manifest: CapabilityManifest =
+            decode(send(&app, Method::GET, "/v1/capabilities", None, true).await).await;
+        assert!(manifest.supports(ConsoleCapability::RealmManagement));
+
+        // 1. Create a realm, then select it the way the shell's realm switcher does.
+        let realm = create_realm(&app, "journey").await;
+        let realms: Page<Realm> =
+            decode(send(&app, Method::GET, "/v1/realms?limit=50", None, true).await).await;
+        assert!(realms.items.iter().any(|item| item.id == realm.id));
+        let selected: Realm = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/{}", realm.id),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(selected.issuer, realm.issuer);
+
+        // 2. Register a confidential OAuth Client and find it through the list the
+        //    Clients page renders.
+        let client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/{}/clients", realm.id),
+                Some(json!({
+                    "name": "Journey backend",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["client_credentials"]
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let filtered: Page<OAuthClient> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/{}/clients?search=Journey&limit=25", realm.id),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered.items.len(), 1);
+        assert_eq!(filtered.items[0].id, client.id);
+
+        // 3. Manage exact redirect URIs.
+        let redirects_uri = format!(
+            "/v1/realms/{}/clients/{}/redirect-uris",
+            realm.id, client.id
+        );
+        let redirect: RedirectUri = decode(
+            send(
+                &app,
+                Method::POST,
+                &redirects_uri,
+                Some(json!({ "redirect_uri": "https://journey.example/callback" })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(redirect.redirect_uri, "https://journey.example/callback");
+        assert_eq!(
+            send(
+                &app,
+                Method::DELETE,
+                &format!("{redirects_uri}/{}", redirect.id),
+                None,
+                true
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+
+        // 4. Issue a one-time credential, prove it authenticates, then revoke it.
+        let credentials_uri = format!("/v1/realms/{}/clients/{}/credentials", realm.id, client.id);
+        let created: CreatedClientSecret = decode(
+            send(
+                &app,
+                Method::POST,
+                &credentials_uri,
+                Some(json!({ "expires_at": null })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            verify_client_secret(&state, &realm.id, &created.secret)
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::DELETE,
+                &format!("{credentials_uri}/{}", created.credential.id),
+                None,
+                true
+            )
+            .await
+            .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert!(
+            !verify_client_secret(&state, &realm.id, &created.secret)
+                .await
+                .unwrap()
+        );
+
+        // 5. Publish a Resource Server and a Scope it owns.
+        let resource: ResourceServer = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/{}/resource-servers", realm.id),
+                Some(json!({ "name": "Journey API", "audience": "https://journey.example/api" })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let scope: Scope = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/v1/realms/{}/resource-servers/{}/scopes",
+                    realm.id, resource.id
+                ),
+                Some(json!({ "name": "journey.read", "description": "Read journey data" })),
+                true,
+            )
+            .await,
+        )
+        .await;
+
+        // 6. Grant the Client access to that Scope, then withdraw it.
+        let assignment_uri = format!(
+            "/v1/realms/{}/clients/{}/allowed-scopes/{}",
+            realm.id, client.id, scope.id
+        );
+        assert_eq!(
+            send(&app, Method::PUT, &assignment_uri, None, true)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let allowed: Page<shared::ClientAllowedScope> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!(
+                    "/v1/realms/{}/clients/{}/allowed-scopes",
+                    realm.id, client.id
+                ),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(allowed.items.len(), 1);
+        assert_eq!(allowed.items[0].scope_id, scope.id);
+        assert_eq!(
+            send(&app, Method::DELETE, &assignment_uri, None, true)
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+
+        // 7. Rotate a signing key: stage, inspect public metadata, then activate.
+        let keys_uri = format!("/v1/realms/{}/signing-keys", realm.id);
+        let staged: SigningKeyMetadata = decode(
+            send(
+                &app,
+                Method::POST,
+                &keys_uri,
+                Some(json!({ "algorithm": "es256" })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let fetched: SigningKeyMetadata = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("{keys_uri}/{}", staged.id),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(fetched.kid, staged.kid);
+        assert!(
+            serde_json::to_string(&fetched)
+                .unwrap()
+                .find("\"d\":")
+                .is_none()
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("{keys_uri}/{}/activate", staged.id),
+                None,
+                true
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let listed_keys: Page<SigningKeyMetadata> =
+            decode(send(&app, Method::GET, &keys_uri, None, true).await).await;
+        assert!(listed_keys.items.iter().any(|key| key.id == staged.id));
+
+        // 8. Filter the audit log the way the Audit page's URL state does, and page it.
+        let audit_uri = format!("/v1/realms/{}/audit-events", realm.id);
+        let client_events: Page<AuditEventRecord> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!(
+                    "{audit_uri}?object_type=client&object_id={}&limit=25",
+                    client.id
+                ),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert!(!client_events.items.is_empty());
+        assert!(
+            client_events
+                .items
+                .iter()
+                .all(|event| event.object_id == client.id && event.realm_id == realm.id)
+        );
+
+        let first: Page<AuditEventRecord> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("{audit_uri}?limit=2"),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first.items.len(), 2);
+        let cursor = first
+            .next_cursor
+            .expect("the journey produced more than one page of evidence");
+        let second: Page<AuditEventRecord> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("{audit_uri}?limit=2&cursor={cursor}"),
+                None,
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert!(
+            second
+                .items
+                .iter()
+                .all(|event| !first.items.iter().any(|seen| seen.id == event.id))
+        );
+
+        // 9. Inspect the public metadata and JWKS the Developer page renders.
+        let metadata: AuthorizationServerMetadata = decode(
+            send(
+                &app,
+                Method::GET,
+                "/.well-known/oauth-authorization-server/realms/journey",
+                None,
+                false,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(metadata.issuer, realm.issuer);
+        assert_eq!(metadata.jwks_uri, format!("{}/jwks.json", realm.issuer));
+
+        let jwks: JwkSet =
+            decode(send(&app, Method::GET, "/realms/journey/jwks.json", None, false).await).await;
+        assert_eq!(jwks.keys.len(), 1);
+        let published = serde_json::to_string(&jwks).unwrap();
+        assert!(published.contains(&staged.kid));
+        assert!(!published.contains("\"d\":"));
+        assert!(!published.contains(&created.secret));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn realm_state_is_isolated_and_platform_operations_stay_guarded(pool: PgPool) {
+        let app = test_app(pool.clone());
+        let realm_a = create_realm(&app, "isolation-a").await;
+        let realm_b = create_realm(&app, "isolation-b").await;
+
+        let client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/{}/clients", realm_a.id),
+                Some(json!({
+                    "name": "Owned by A",
+                    "client_type": "public",
+                    "token_endpoint_auth_method": "none",
+                    "grant_types": ["authorization_code"]
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let resource: ResourceServer = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/{}/resource-servers", realm_a.id),
+                Some(json!({ "name": "Owned by A", "audience": "https://a.example/api" })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let key: SigningKeyMetadata = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/{}/signing-keys", realm_a.id),
+                Some(json!({ "algorithm": "es256" })),
+                true,
+            )
+            .await,
+        )
+        .await;
+
+        // A console route that substitutes another realm must not reach realm A's
+        // objects, and must not distinguish them from objects that never existed.
+        for uri in [
+            format!("/v1/realms/{}/clients/{}", realm_b.id, client.id),
+            format!("/v1/realms/{}/resource-servers/{}", realm_b.id, resource.id),
+            format!("/v1/realms/{}/signing-keys/{}", realm_b.id, key.id),
+        ] {
+            let foreign = send(&app, Method::GET, &uri, None, true).await;
+            assert_eq!(foreign.status(), StatusCode::NOT_FOUND, "{uri}");
+            let missing = send(
+                &app,
+                Method::GET,
+                &uri.replace(&realm_b.id, "rlm_absent"),
+                None,
+                true,
+            )
+            .await;
+            assert_eq!(missing.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+
+        // Disabling a realm is a lifecycle change, not a deletion: it stays listed
+        // with honest status while stopping public advertisement.
+        let disabled: Realm = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/v1/realms/{}", realm_a.id),
+                Some(json!({
+                    "expected_revision": realm_a.revision,
+                    "name": realm_a.name,
+                    "status": "disabled",
+                    "security": realm_a.security
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(disabled.status, LifecycleStatus::Disabled);
+        assert_eq!(disabled.revision, realm_a.revision + 1);
+
+        let listed: Page<Realm> =
+            decode(send(&app, Method::GET, "/v1/realms?limit=50", None, true).await).await;
+        let stored = listed
+            .items
+            .iter()
+            .find(|item| item.id == realm_a.id)
+            .expect("a disabled realm remains visible to platform operators");
+        assert_eq!(stored.status, LifecycleStatus::Disabled);
+        assert_eq!(
+            send(
+                &app,
+                Method::GET,
+                "/.well-known/oauth-authorization-server/realms/isolation-a",
+                None,
+                false
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        // Platform operations are unreachable, not merely unauthenticated, when the
+        // deployment has not enabled the control plane at all.
+        let without_control = super::app(AppState::new(pool));
+        for (method, uri) in [
+            (Method::GET, "/v1/realms"),
+            (Method::POST, "/v1/realms"),
+            (Method::GET, "/v1/capabilities"),
+        ] {
+            let response = send(&without_control, method, uri, None, true).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn client_administration_validates_input_and_never_discloses_secrets(pool: PgPool) {
+        let app = test_app(pool);
+        let realm = create_realm(&app, "client-safety").await;
+        let clients_uri = format!("/v1/realms/{}/clients", realm.id);
+
+        // A public client can never be offered or assigned a secret-bearing method.
+        let public_with_secret = send(
+            &app,
+            Method::POST,
+            &clients_uri,
+            Some(json!({
+                "name": "Impossible",
+                "client_type": "public",
+                "token_endpoint_auth_method": "client_secret_basic",
+                "grant_types": ["authorization_code"]
+            })),
+            true,
+        )
+        .await;
+        assert_eq!(public_with_secret.status(), StatusCode::BAD_REQUEST);
+
+        let legacy_grant = send(
+            &app,
+            Method::POST,
+            &clients_uri,
+            Some(json!({
+                "name": "Legacy",
+                "client_type": "confidential",
+                "token_endpoint_auth_method": "client_secret_basic",
+                "grant_types": ["implicit"]
+            })),
+            true,
+        )
+        .await;
+        assert_eq!(legacy_grant.status(), StatusCode::BAD_REQUEST);
+
+        let confidential_body = json!({
+            "name": "Backend",
+            "client_type": "confidential",
+            "token_endpoint_auth_method": "client_secret_basic",
+            "grant_types": ["client_credentials"]
+        });
+        let unauthenticated = send(
+            &app,
+            Method::POST,
+            &clients_uri,
+            Some(confidential_body.clone()),
+            false,
+        )
+        .await;
+        assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+
+        let client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                &clients_uri,
+                Some(confidential_body),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let public_client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                &clients_uri,
+                Some(json!({
+                    "name": "Browser app",
+                    "client_type": "public",
+                    "token_endpoint_auth_method": "none",
+                    "grant_types": ["authorization_code"]
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert!(public_client.require_pkce);
+
+        // Redirect URIs differing only by a trailing slash are separate exact values,
+        // so removing one must leave the other matching.
+        let redirects_uri = format!(
+            "/v1/realms/{}/clients/{}/redirect-uris",
+            realm.id, client.id
+        );
+        let mut registered = Vec::new();
+        for uri in [
+            "https://app.example/callback",
+            "https://app.example/callback/",
+        ] {
+            let created: RedirectUri = decode(
+                send(
+                    &app,
+                    Method::POST,
+                    &redirects_uri,
+                    Some(json!({ "redirect_uri": uri })),
+                    true,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(created.redirect_uri, uri, "exact values are not normalized");
+            registered.push(created);
+        }
+        let removed = send(
+            &app,
+            Method::DELETE,
+            &format!("{redirects_uri}/{}", registered[0].id),
+            None,
+            true,
+        )
+        .await;
+        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+        let remaining: Vec<RedirectUri> =
+            decode(send(&app, Method::GET, &redirects_uri, None, true).await).await;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].redirect_uri, "https://app.example/callback/");
+
+        // A public client has no credential path at all.
+        let public_secret = send(
+            &app,
+            Method::POST,
+            &format!(
+                "/v1/realms/{}/clients/{}/credentials",
+                realm.id, public_client.id
+            ),
+            Some(json!({ "expires_at": null })),
+            true,
+        )
+        .await;
+        assert_eq!(public_secret.status(), StatusCode::BAD_REQUEST);
+
+        // The one-time secret exists only in the creation response. It must not
+        // reappear in the client projection, its metadata, or any error body.
+        let credentials_uri = format!("/v1/realms/{}/clients/{}/credentials", realm.id, client.id);
+        let created: CreatedClientSecret = decode(
+            send(
+                &app,
+                Method::POST,
+                &credentials_uri,
+                Some(json!({ "expires_at": null })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let secret = created.secret.clone();
+        assert!(!secret.is_empty());
+        assert!(!format!("{created:?}").contains(&secret));
+
+        for uri in [
+            credentials_uri.clone(),
+            format!("/v1/realms/{}/clients/{}", realm.id, client.id),
+            format!("/v1/realms/{}/audit-events?limit=50", realm.id),
+        ] {
+            let response = send(&app, Method::GET, &uri, None, true).await;
+            let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert!(
+                !String::from_utf8_lossy(&bytes).contains(&secret),
+                "{uri} disclosed a client secret"
+            );
+        }
+
+        let conflict = send(
+            &app,
+            Method::DELETE,
+            &format!("{credentials_uri}/crd_absent"),
+            None,
+            true,
+        )
+        .await;
+        assert_eq!(conflict.status(), StatusCode::NOT_FOUND);
+        let bytes = to_bytes(conflict.into_body(), usize::MAX).await.unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains(&secret));
     }
 
     #[sqlx::test(migrations = "./migrations")]

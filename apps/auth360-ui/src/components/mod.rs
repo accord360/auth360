@@ -8,8 +8,127 @@ pub mod button;
 #[cfg(test)]
 mod tests {
     use dioxus::prelude::*;
+    use shared::ConsoleCapability;
 
-    use super::{button::Button, compositions::StatusBadge};
+    use super::{
+        button::Button,
+        compositions::{CollectionPager, LoadingTable, StatusBadge, UnavailableState},
+        tabs::{TabContent, TabList, TabTrigger, Tabs},
+    };
+    use crate::state::CapabilityContext;
+
+    fn render(app: fn() -> Element) -> String {
+        let mut dom = VirtualDom::new(app);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
+    #[test]
+    fn unavailable_capabilities_render_as_inert_navigation_not_actionable_controls() {
+        let html = render(|| {
+            rsx! {
+                crate::UnavailableNav { title: "Identities".to_string(), items: vec!["Users", "Agents"] }
+            }
+        });
+        assert!(html.contains("aria-disabled=\"true\""));
+        assert!(html.contains("Unavailable"));
+        // A missing backend capability must not be reachable by keyboard or pointer.
+        assert!(!html.contains("<a"));
+        assert!(!html.contains("<button"));
+    }
+
+    #[test]
+    fn capability_context_gates_domains_the_server_does_not_implement() {
+        #[component]
+        fn CapabilityGatedSection(capability: ConsoleCapability, name: String) -> Element {
+            let capabilities = use_context::<CapabilityContext>();
+            if capabilities.supports(capability) {
+                rsx! { Button { "Manage {name}" } }
+            } else {
+                rsx! { UnavailableState { capability: name } }
+            }
+        }
+
+        #[component]
+        fn Harness() -> Element {
+            let capabilities = use_signal(|| vec![ConsoleCapability::RealmManagement]);
+            use_context_provider(|| CapabilityContext(capabilities));
+            rsx! {
+                CapabilityGatedSection { capability: ConsoleCapability::RealmManagement, name: "Realms".to_string() }
+                CapabilityGatedSection { capability: ConsoleCapability::AgentRegistry, name: "Agents".to_string() }
+            }
+        }
+
+        let html = render(|| rsx! { Harness {} });
+        assert!(html.contains("Manage Realms"));
+        assert!(html.contains("Agents is not implemented by this Auth360 deployment."));
+        assert!(!html.contains("Manage Agents"));
+    }
+
+    #[test]
+    fn pagination_reflects_server_supplied_cursors_only() {
+        let first_page = render(|| {
+            rsx! {
+                CollectionPager {
+                    label: "OAuth Client pages".to_string(),
+                    has_previous: false,
+                    next_cursor: None,
+                    on_previous: move |_| {},
+                    on_next: move |_: String| {},
+                }
+            }
+        });
+        assert!(first_page.contains("aria-label=\"OAuth Client pages\""));
+        assert!(first_page.contains("disabled=true"));
+        assert!(!first_page.contains("Next"));
+
+        let middle_page = render(|| {
+            rsx! {
+                CollectionPager {
+                    label: "OAuth Client pages".to_string(),
+                    has_previous: true,
+                    next_cursor: Some("opaque-cursor".to_string()),
+                    on_previous: move |_| {},
+                    on_next: move |_: String| {},
+                }
+            }
+        });
+        assert!(middle_page.contains("Next"));
+        assert!(!middle_page.contains("disabled=true"));
+        // Cursors stay server-owned; they are never rendered as operator-facing state.
+        assert!(!middle_page.contains("opaque-cursor"));
+    }
+
+    #[test]
+    fn detail_tabs_expose_accessible_tablist_semantics() {
+        let html = render(|| {
+            rsx! {
+                Tabs { default_value: "overview", horizontal: true,
+                    TabList {
+                        TabTrigger { value: "overview", index: 0usize, "Overview" }
+                        TabTrigger { value: "raw", index: 1usize, "Raw" }
+                    }
+                    TabContent { value: "overview", index: 0usize, "Overview panel" }
+                }
+            }
+        });
+        assert!(html.contains("role=\"tablist\""));
+        assert!(html.contains("role=\"tab\""));
+        assert!(html.contains("role=\"tabpanel\""));
+        assert!(html.contains("aria-selected=true"));
+        assert!(html.contains("aria-selected=false"));
+        assert!(html.contains("data-orientation=\"horizontal\""));
+        // Roving tabindex is assigned when items register on mount, so keyboard
+        // traversal itself is verified in the browser accessibility pass.
+    }
+
+    #[test]
+    fn loading_states_are_announced_politely_instead_of_faking_empty_results() {
+        let html = render(|| rsx! { LoadingTable { rows: 3 } });
+        assert!(html.contains("aria-live=\"polite\""));
+        assert!(html.contains("aria-label=\"Loading\""));
+        assert_eq!(html.matches("skeleton-row").count(), 3);
+    }
 
     #[test]
     fn button_keeps_native_keyboard_activation_semantics_and_accessible_name() {

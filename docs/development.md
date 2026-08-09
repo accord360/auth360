@@ -53,7 +53,7 @@ Run the Dioxus SSR server and web client with hot reload in another terminal:
 ```sh
 cd apps/auth360-ui
 cp .env.example .env
-dx serve --web
+dx serve --web --port 3000
 ```
 
 From the workspace root, specify the binary package explicitly:
@@ -74,7 +74,7 @@ The default addresses are:
 
 | Service | Address |
 | --- | --- |
-| UI dev server | `http://localhost:8080` |
+| UI dev server | `http://localhost:3000` |
 | API | `http://localhost:3001` |
 | PostgreSQL | `postgres://postgres:postgres@localhost:5432/auth360` |
 
@@ -84,11 +84,17 @@ With a local PostgreSQL instance running and `DATABASE_URL` set:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
-cargo check -p auth360-ui --target wasm32-unknown-unknown
-cargo check -p auth360-ui --no-default-features --features server
+cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings
+cargo test --locked --workspace --exclude auth360-ui
+cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
+cargo test --locked -p auth360-ui --no-default-features --features server
+cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
 ```
+
+These are the commands CI runs. The UI crate is excluded from the workspace
+commands and checked separately because its `server` and `web` features have
+different dependency and `cfg` surfaces; a single default-feature build would
+cover neither.
 
 Or run the tests in containers with an ephemeral test database:
 

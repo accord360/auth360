@@ -111,18 +111,43 @@ pub fn CodeSnippet(code: String, language: String) -> Element {
     rsx! { div { class: "code-snippet", "data-language": language, pre { code { "{code}" } } } }
 }
 
+/// The consequence copy shown before a high-impact or hard-to-reverse action.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DestructiveAction {
+    pub title: String,
+    pub realm: String,
+    pub environment: String,
+    pub target_id: String,
+    pub consequence: String,
+    pub confirm_label: String,
+}
+
+/// Confirmation for a destructive action. `action` is `None` while nothing is
+/// pending, which is also what closes the dialog.
+///
+/// The dialog stays mounted and is driven by `open` rather than being mounted
+/// already-open. The underlying primitive injects its focus-trap script when its
+/// root mounts and arms the trap from an effect keyed on `open`; mounting an
+/// already-open dialog therefore runs that effect before the deferred script has
+/// loaded and never re-runs it, leaving the dialog untrapped, unfocused, and
+/// unable to restore focus on dismissal.
 #[component]
 pub fn DestructiveActionDialog(
-    open: bool,
+    action: Option<DestructiveAction>,
     on_open_change: EventHandler<bool>,
-    title: String,
-    realm: String,
-    environment: String,
-    target_id: String,
-    consequence: String,
-    confirm_label: String,
     on_confirm: EventHandler<MouseEvent>,
 ) -> Element {
+    let open = action.is_some();
+    let action = action.unwrap_or_default();
+    let DestructiveAction {
+        title,
+        realm,
+        environment,
+        target_id,
+        consequence,
+        confirm_label,
+    } = action;
+
     rsx! {
         AlertDialog { open, on_open_change: move |value| on_open_change.call(value),
             AlertDialogTitle { "{title}" }

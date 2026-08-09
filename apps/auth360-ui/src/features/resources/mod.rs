@@ -51,7 +51,8 @@ pub fn ResourcesPage(realm_id: RealmId) -> Element {
                 Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                 Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No resource servers".to_string(), description: "Register an API audience before defining scopes.".to_string() } },
                 Some(Ok(page)) => rsx! { div { class: "table-wrap", table { class: "data-table",
-                    thead { tr { th { "Resource" } th { "Audience" } th { "Token profile" } th { "DPoP" } th { "Status" } } }
+                    caption { class: "sr-only", "Resource Servers in this realm" }
+                    thead { tr { th { scope: "col", "Resource" } th { scope: "col", "Audience" } th { scope: "col", "Token profile" } th { scope: "col", "DPoP" } th { scope: "col", "Status" } } }
                     tbody { for resource in page.items { tr { key: "{resource.id}",
                         td { Link { class: "entity-link", to: Route::ResourceDetail { realm_id: realm_id.clone(), resource_id: ResourceId(resource.id.clone()) }, "{resource.name}" } div { class: "mono", "{resource.id}" } }
                         td { class: "mono", "{resource.audience}" }
@@ -107,7 +108,7 @@ pub fn ResourceDetailPage(realm_id: RealmId, resource_id: ResourceId) -> Element
                         div { class: "form-actions full", Button { r#type: "submit", "Create scope" } }
                     }
                     if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    match scopes() { None => rsx! { LoadingTable { rows: 3 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No scopes defined." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Scope" } th { "Description" } th { "ID" } } } tbody { for scope in values { tr { key: "{scope.id}", td { class: "mono", "{scope.name}" } td { "{scope.description}" } td { class: "mono", "{scope.id}" } } } } } } } }
+                    match scopes() { None => rsx! { LoadingTable { rows: 3 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No scopes defined." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", caption { class: "sr-only", "Scopes owned by this Resource Server" } thead { tr { th { scope: "col", "Scope" } th { scope: "col", "Description" } th { scope: "col", "ID" } } } tbody { for scope in values { tr { key: "{scope.id}", td { class: "mono", "{scope.name}" } td { "{scope.description}" } td { class: "mono", "{scope.id}" } } } } } } } }
                 }
             }
         },

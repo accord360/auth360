@@ -8,7 +8,7 @@ mod state;
 use api::server_functions::{get_capabilities, list_realms};
 use components::{
     button::Button,
-    compositions::{DestructiveActionDialog, StatusBadge},
+    compositions::{DestructiveAction, DestructiveActionDialog, StatusBadge},
 };
 use dioxus::prelude::*;
 use routes::{AuditRouteQuery, CollectionRouteQuery, RealmId, Route};
@@ -20,7 +20,7 @@ fn main() {
     load_development_env();
 
     #[cfg(all(not(feature = "server"), any(feature = "desktop", feature = "mobile")))]
-    dioxus::fullstack::set_server_url(option_env!("SERVER_URL").unwrap_or("http://localhost:8080"));
+    dioxus::fullstack::set_server_url(option_env!("SERVER_URL").unwrap_or("http://localhost:3000"));
 
     #[cfg(feature = "server")]
     dioxus::serve(|| async move { Ok(secure_server::router(dioxus::server::router(App))) });
@@ -248,6 +248,9 @@ fn AppShell() -> Element {
     let notification_context = use_signal(Vec::new);
     let mut dirty_context = use_signal(|| false);
     let mut pending_realm = use_signal(|| None::<String>);
+    // Captured while the dialog is open: confirming closes it, and the close
+    // handler clears the signal before the confirm handler would read it.
+    let switching_to = pending_realm();
     use_context_provider(|| RealmContext(realm_context));
     use_context_provider(|| CapabilityContext(capability_context));
     use_context_provider(|| NotificationContext(notification_context));
@@ -281,27 +284,24 @@ fn AppShell() -> Element {
 
     rsx! {
         div { class: "app-shell",
-            if let Some(target_realm) = pending_realm() {
-                DestructiveActionDialog {
-                    open: true,
-                    on_open_change: move |open: bool| if !open { pending_realm.set(None) },
+            DestructiveActionDialog {
+                action: switching_to.clone().map(|target_realm| DestructiveAction {
                     title: "Discard unsaved changes?".to_string(),
                     realm: realm_name.clone(),
                     environment: "development".to_string(),
-                    target_id: target_realm.clone(),
+                    target_id: target_realm,
                     consequence: "Switching trust boundaries discards the current form state. No mutation has been submitted.".to_string(),
                     confirm_label: "Discard and switch".to_string(),
-                    on_confirm: move |_| {
+                }),
+                on_open_change: move |open: bool| if !open { pending_realm.set(None) },
+                on_confirm: move |_| {
+                    if let Some(target_realm) = switching_to.clone() {
                         dirty_context.set(false);
                         pending_realm.set(None);
-                        if target_realm.starts_with("rlm_") {
-                            navigator.push(Route::RealmOverview { realm_id: RealmId(target_realm.clone()) });
-                        } else {
-                            navigator.push(Route::Realms {});
-                        }
+                        navigator.push(realm_route(&target_realm));
                         mobile_open.set(false);
-                    },
-                }
+                    }
+                },
             }
             if mobile_open() {
                 button { class: "mobile-backdrop", aria_label: "Close navigation", onclick: move |_| mobile_open.set(false) }
@@ -320,16 +320,10 @@ fn AppShell() -> Element {
                             select {
                                 class: "select-input",
                                 value: realm_id.clone().unwrap_or_default(),
-                                onchange: move |event| {
-                                    let value = event.value();
-                                    if dirty_context() {
-                                        pending_realm.set(Some(value));
-                                    } else {
-                                        if value.starts_with("rlm_") {
-                                            navigator.push(Route::RealmOverview { realm_id: RealmId(value) });
-                                        } else {
-                                            navigator.push(Route::Realms {});
-                                        }
+                                onchange: move |event| match realm_switch(dirty_context(), event.value()) {
+                                    RealmSwitch::Confirm(target) => pending_realm.set(Some(target)),
+                                    RealmSwitch::Navigate(target) => {
+                                        navigator.push(realm_route(&target));
                                         mobile_open.set(false);
                                     }
                                 },
@@ -404,6 +398,34 @@ fn UnavailableNav(title: String, items: Vec<&'static str>) -> Element {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum RealmSwitch {
+    /// The trust boundary can change immediately.
+    Navigate(String),
+    /// An unsaved form owns the current realm, so the operator confirms first.
+    Confirm(String),
+}
+
+/// A realm switch changes the target of every subsequent read and mutation, so a
+/// dirty form is never carried across the boundary without an explicit decision.
+fn realm_switch(dirty: bool, target: String) -> RealmSwitch {
+    if dirty {
+        RealmSwitch::Confirm(target)
+    } else {
+        RealmSwitch::Navigate(target)
+    }
+}
+
+fn realm_route(target: &str) -> Route {
+    if target.starts_with("rlm_") {
+        Route::RealmOverview {
+            realm_id: RealmId(target.to_owned()),
+        }
+    } else {
+        Route::Realms {}
+    }
+}
+
 fn route_realm(route: &Route) -> Option<String> {
     match route {
         Route::RealmOverview { realm_id }
@@ -417,5 +439,236 @@ fn route_realm(route: &Route) -> Option<String> {
         | Route::Developer { realm_id }
         | Route::RealmNotFound { realm_id, .. } => Some(realm_id.0.clone()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod shell_tests {
+    use super::{RealmSwitch, realm_route, realm_switch, route_realm};
+    use crate::routes::{
+        AuditEventId, AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route,
+    };
+
+    const STYLESHEET: &str = include_str!("../assets/main.css");
+
+    fn realm() -> RealmId {
+        RealmId("rlm_example".into())
+    }
+
+    #[test]
+    fn every_realm_owned_route_supplies_its_realm_for_cache_keys_and_links() {
+        let realm_routes = [
+            Route::RealmOverview { realm_id: realm() },
+            Route::Clients {
+                realm_id: realm(),
+                query: CollectionRouteQuery::default(),
+            },
+            Route::ClientDetail {
+                realm_id: realm(),
+                client_id: ClientId("cli_example".into()),
+            },
+            Route::Resources { realm_id: realm() },
+            Route::ResourceDetail {
+                realm_id: realm(),
+                resource_id: ResourceId("res_example".into()),
+            },
+            Route::SigningKeys { realm_id: realm() },
+            Route::Audit {
+                realm_id: realm(),
+                query: AuditRouteQuery::default(),
+            },
+            Route::AuditDetail {
+                realm_id: realm(),
+                audit_event_id: AuditEventId("aev_example".into()),
+            },
+            Route::Developer { realm_id: realm() },
+            Route::RealmNotFound {
+                realm_id: realm(),
+                segments: vec!["users".into()],
+            },
+        ];
+        for route in realm_routes {
+            assert_eq!(
+                route_realm(&route).as_deref(),
+                Some("rlm_example"),
+                "{route} must carry its realm"
+            );
+        }
+
+        assert_eq!(route_realm(&Route::Home {}), None);
+        assert_eq!(route_realm(&Route::Realms {}), None);
+        assert_eq!(
+            route_realm(&Route::NotFound {
+                segments: vec!["nope".into()]
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn realm_switching_navigates_to_a_typed_route_instead_of_mutating_ambient_state() {
+        assert_eq!(
+            realm_switch(false, "rlm_other".into()),
+            RealmSwitch::Navigate("rlm_other".into())
+        );
+        assert!(matches!(
+            realm_route("rlm_other"),
+            Route::RealmOverview { realm_id } if realm_id.0 == "rlm_other"
+        ));
+        // The "Platform" option and any unparseable value fall back to the platform
+        // scope rather than fabricating a realm-owned route.
+        assert!(matches!(realm_route(""), Route::Realms {}));
+        assert!(matches!(realm_route("not-a-realm-id"), Route::Realms {}));
+    }
+
+    #[test]
+    fn a_dirty_form_defers_the_realm_switch_to_an_explicit_confirmation() {
+        assert_eq!(
+            realm_switch(true, "rlm_other".into()),
+            RealmSwitch::Confirm("rlm_other".into()),
+            "a dirty form must not switch trust boundaries silently"
+        );
+    }
+
+    #[test]
+    fn critical_operations_stay_reachable_on_small_screens() {
+        let small_screen = STYLESHEET
+            .split("@media (max-width: 42rem)")
+            .nth(1)
+            .expect("the console defines a small-screen breakpoint");
+
+        // Navigation collapses behind a labelled toggle rather than disappearing.
+        assert!(STYLESHEET.contains(".mobile-nav-toggle { display: none; }"));
+        assert!(STYLESHEET.contains(".mobile-nav-toggle { display: inline-flex; }"));
+
+        // Dense tables scroll inside their wrapper instead of clipping revocation controls.
+        assert!(STYLESHEET.contains(".table-wrap { overflow-x: auto; }"));
+
+        for critical in [
+            ".page-actions",
+            ".form-actions",
+            ".pagination",
+            ".table-wrap",
+            ".data-table",
+        ] {
+            assert!(
+                !small_screen.contains(&format!("{critical} {{ display: none")),
+                "{critical} must remain usable on small screens"
+            );
+        }
+
+        assert!(STYLESHEET.contains("@media (prefers-reduced-motion: reduce)"));
+        assert!(STYLESHEET.contains(":focus-visible"));
+    }
+
+    /// A dense operational table is only navigable with a screen reader when each
+    /// header announces the column it governs, so no `th` may ship without `scope`.
+    #[test]
+    fn every_data_table_header_declares_its_scope() {
+        const FEATURES: [(&str, &str); 5] = [
+            ("realms", include_str!("features/realms/mod.rs")),
+            ("clients", include_str!("features/clients/mod.rs")),
+            ("resources", include_str!("features/resources/mod.rs")),
+            ("security", include_str!("features/security/mod.rs")),
+            ("audit", include_str!("features/audit/mod.rs")),
+        ];
+
+        for (feature, source) in FEATURES {
+            let headers = source.matches("th {").count();
+            let scoped = source.matches("th { scope:").count();
+            assert_eq!(
+                headers,
+                scoped,
+                "{feature} renders {} table header(s) without `scope`",
+                headers - scoped
+            );
+            if headers > 0 {
+                assert!(
+                    source.contains("caption { class: \"sr-only\""),
+                    "{feature} renders a data table without a caption"
+                );
+            }
+        }
+    }
+
+    /// The alert-dialog primitive injects its focus-trap script when its root
+    /// mounts and arms the trap from an effect keyed on `open`. A dialog that is
+    /// mounted already-open therefore never gets a trap, never receives focus,
+    /// and never restores it — so every call site must keep the dialog mounted
+    /// and drive it through the optional `action` payload.
+    #[test]
+    fn destructive_dialogs_are_driven_by_state_not_conditionally_mounted() {
+        const CALL_SITES: [(&str, &str); 4] = [
+            ("app shell", include_str!("main.rs")),
+            ("clients", include_str!("features/clients/mod.rs")),
+            ("security", include_str!("features/security/mod.rs")),
+            (
+                "compositions",
+                include_str!("components/compositions/mod.rs"),
+            ),
+        ];
+
+        // Assembled at runtime so these assertions do not match their own source.
+        let hardcoded_open = format!("{}{}", "open", ": true");
+        let call_site = format!("{}{}", "DestructiveActionDialog", " {");
+
+        for (name, source) in CALL_SITES {
+            assert!(
+                !source.contains(&hardcoded_open),
+                "{name} mounts a dialog already-open, which silently disables its focus trap"
+            );
+            for call in source.split(call_site.as_str()).skip(1) {
+                let props = &call[..call.len().min(120)];
+                assert!(
+                    props.contains("action:"),
+                    "{name} renders a destructive dialog without the optional `action` payload"
+                );
+            }
+        }
+    }
+
+    /// Confirming a destructive dialog also closes it, and the close handler
+    /// clears the pending signal. A confirm handler that reads that signal back
+    /// therefore sees `None` and silently performs no mutation, so the target
+    /// must be captured while the dialog is still open.
+    #[test]
+    fn destructive_confirm_handlers_do_not_read_back_the_pending_signal() {
+        const CALL_SITES: [(&str, &str); 3] = [
+            ("app shell", include_str!("main.rs")),
+            ("clients", include_str!("features/clients/mod.rs")),
+            ("security", include_str!("features/security/mod.rs")),
+        ];
+        let handler = format!("{}{}", "on_confirm", ":");
+
+        for (name, source) in CALL_SITES {
+            for body in source.split(handler.as_str()).skip(1) {
+                let window = &body[..body.len().min(500)];
+                for (offset, _) in window.match_indices("pending_") {
+                    let rest = &window[offset..];
+                    let end = rest
+                        .find(|c: char| !c.is_alphanumeric() && c != '_')
+                        .unwrap_or(rest.len());
+                    assert!(
+                        !rest[end..].starts_with("()"),
+                        "{name} reads `{}` inside a confirm handler, which races the dialog close",
+                        &rest[..end]
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn screen_reader_only_content_is_hidden_visually_but_not_from_assistive_technology() {
+        let rule = STYLESHEET
+            .lines()
+            .find(|line| line.starts_with(".sr-only {"))
+            .expect("markup uses `sr-only`, so the stylesheet must define it");
+        assert!(rule.contains("position: absolute"));
+        assert!(rule.contains("clip-path: inset(50%)"));
+        // `display: none` and `visibility: hidden` remove the node from the
+        // accessibility tree, which would defeat the purpose.
+        assert!(!rule.contains("display: none"));
+        assert!(!rule.contains("visibility: hidden"));
     }
 }

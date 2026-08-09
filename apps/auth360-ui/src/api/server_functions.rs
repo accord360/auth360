@@ -382,9 +382,16 @@ mod backend {
         Ok((base.trim_end_matches('/').into(), token))
     }
 
+    /// The origin that becomes part of every new Realm's durable issuer identifier.
+    ///
+    /// It defaults to the management API URL, but a deployment that reaches the API
+    /// over a private network (a Compose service name, a cluster-internal Service)
+    /// must publish the operator-facing origin instead, or every issuer it mints
+    /// would name a host no relying party can resolve.
     pub fn realm_issuer_base() -> ServerFnResult<String> {
         let (base, _) = configuration()?;
-        validated_issuer_base(&base)
+        let public = env::var("AUTH360_PUBLIC_API_URL").unwrap_or(base);
+        validated_issuer_base(&public)
     }
 
     pub fn realm_issuer(slug: &str) -> ServerFnResult<String> {
@@ -611,6 +618,19 @@ mod backend {
                 "http://localhost:3001/realms/finsnap-dev"
             );
             assert!(realm_issuer("  ").is_err());
+        }
+
+        #[test]
+        fn a_private_api_host_never_becomes_a_public_realm_issuer() {
+            // A container-internal call target is not resolvable by relying parties,
+            // so a deployment publishes its operator-facing origin separately.
+            let internal = validated_issuer_base("http://api:3001").unwrap();
+            let published = validated_issuer_base("http://localhost:3001").unwrap();
+            assert_ne!(internal, published);
+            assert_eq!(
+                join_realm_issuer(&published, "finsnap-dev"),
+                "http://localhost:3001/realms/finsnap-dev"
+            );
         }
 
         #[test]

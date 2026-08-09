@@ -89,7 +89,8 @@ pub fn RealmsPage() -> Element {
                 Some(Ok(page)) => rsx! {
                     div { class: "table-wrap",
                         table { class: "data-table",
-                            thead { tr { th { "Name" } th { "Issuer" } th { "Status" } th { "Revision" } } }
+                            caption { class: "sr-only", "Configured Auth360 realms" }
+                            thead { tr { th { scope: "col", "Name" } th { scope: "col", "Issuer" } th { scope: "col", "Status" } th { scope: "col", "Revision" } } }
                             tbody {
                                 for realm in page.items {
                                     tr { key: "{realm.id}",
@@ -184,7 +185,38 @@ fn derive_realm_issuer(base: &str, slug: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::derive_realm_issuer;
+    use dioxus::prelude::*;
+    use shared::{LifecycleStatus, Realm, RealmSecurityConfig};
+
+    use super::{RealmDetails, derive_realm_issuer};
+    use crate::state::DirtyStateContext;
+
+    fn realm(status: LifecycleStatus) -> Realm {
+        Realm {
+            id: "rlm_example".into(),
+            slug: "agents-prod".into(),
+            name: "Agents Production".into(),
+            issuer: "https://auth.example/realms/agents-prod".into(),
+            status,
+            security: RealmSecurityConfig::default(),
+            revision: 4,
+            created_at: "2026-01-01T00:00:00Z".into(),
+            updated_at: "2026-02-01T00:00:00Z".into(),
+        }
+    }
+
+    fn render(realm: Realm) -> String {
+        #[component]
+        fn Harness(realm: Realm) -> Element {
+            let dirty = use_signal(|| false);
+            use_context_provider(|| DirtyStateContext(dirty));
+            rsx! { RealmDetails { realm } }
+        }
+
+        let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { realm });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
 
     #[test]
     fn derives_realm_issuer_from_api_base_and_slug() {
@@ -193,5 +225,60 @@ mod tests {
             "http://localhost:3001/realms/finsnap-dev"
         );
         assert_eq!(derive_realm_issuer("http://localhost:3001", ""), "");
+    }
+
+    #[test]
+    fn realm_configuration_shows_trusted_metadata_and_the_revision_it_will_submit() {
+        let html = render(realm(LifecycleStatus::Active));
+        assert!(html.contains("https://auth.example/realms/agents-prod"));
+        assert!(html.contains("Agents Production"));
+        assert!(html.contains("rlm_example"));
+        // The revision is visible because the update is revision-checked, not last-write-wins.
+        assert!(html.contains(">4<"));
+        assert!(html.contains("data-tone=\"success\""));
+    }
+
+    #[test]
+    fn a_disabled_realm_reads_as_disabled_rather_than_missing() {
+        let html = render(realm(LifecycleStatus::Disabled));
+        assert!(html.contains("Disabled"));
+        assert!(html.contains("data-tone=\"danger\""));
+        assert!(html.contains("https://auth.example/realms/agents-prod"));
+    }
+
+    #[test]
+    fn realm_views_report_only_modelled_fields_and_invent_no_aggregates() {
+        let html = render(realm(LifecycleStatus::Active));
+        for invented in ["Users", "Clients:", "Health", "Environment", "Sessions"] {
+            assert!(
+                !html.contains(invented),
+                "the realm view must not advertise an unmodelled `{invented}` projection"
+            );
+        }
+
+        // The raw inspector renders the transport contract verbatim, so its field set
+        // is the guard against an unreviewed field reaching operators.
+        let serialized = serde_json::to_value(realm(LifecycleStatus::Active)).unwrap();
+        let mut fields: Vec<&str> = serialized
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        fields.sort_unstable();
+        assert_eq!(
+            fields,
+            [
+                "created_at",
+                "id",
+                "issuer",
+                "name",
+                "revision",
+                "security",
+                "slug",
+                "status",
+                "updated_at"
+            ]
+        );
     }
 }

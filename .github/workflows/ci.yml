@@ -74,6 +74,11 @@ jobs:
       - name: Lint Dioxus SSR server
         run: cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
 
+      # The console's route, state, security, and component tests only compile
+      # under the server feature, so they need their own run.
+      - name: Test Dioxus SSR server
+        run: cargo test --locked -p auth360-ui --no-default-features --features server
+
       - name: Lint Dioxus web client
         run: cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
 

@@ -67,7 +67,6 @@ The implemented route surface preserves the Realm ID in every realm-owned URL:
 /realms/:realm_id/resources
 /realms/:realm_id/resources/:resource_id
 /realms/:realm_id/security/keys
-/realms/:realm_id/security/keys/:key_id
 /realms/:realm_id/audit?event_type=&object_type=&object_id=&outcome=&request_id=&trace_id=&from=&until=&cursor=
 /realms/:realm_id/audit/:audit_event_id
 /realms/:realm_id/developer
@@ -109,11 +108,18 @@ credential fails closed. Responses use `no-store`, CSP, framing, MIME-sniffing,
 referrer, and permissions-policy headers. Unsafe requests with a cross-site
 origin or Fetch Metadata signal are rejected.
 
-Realm creation also uses `API_URL` as the trusted issuer base. For example,
-`API_URL=http://localhost:3001` and slug `finsnap-dev` produce the read-only
-issuer `http://localhost:3001/realms/finsnap-dev`. Configure `API_URL` with an
-origin suitable for durable public issuer identifiers; browser Host and
-forwarded headers are not used to derive it.
+Realm creation also derives the trusted issuer base from server configuration.
+For example, `API_URL=http://localhost:3001` and slug `finsnap-dev` produce the
+read-only issuer `http://localhost:3001/realms/finsnap-dev`. Browser Host and
+forwarded headers are never used to derive it.
+
+A Realm issuer is a durable public identifier, so it must name an origin relying
+parties can resolve. When the UI server reaches the API over a private network —
+a Compose service name such as `http://api:3001`, or a cluster-internal Service —
+set `AUTH360_PUBLIC_API_URL` to the operator-facing origin. It defaults to
+`API_URL`. The API rejects a non-HTTPS, non-loopback issuer, so leaving a private
+hostname in place makes Realm creation fail closed rather than mint an
+unresolvable issuer.
 
 This mode is not production authentication. Before production enablement:
 
@@ -151,6 +157,30 @@ The following console phases are intentionally not implemented by this change:
 Capability discovery keeps these routes absent or visibly unavailable. The
 browser must never fill a missing backend capability by evaluating policy,
 inventing authority, or treating hidden controls as enforcement.
+
+## Validation status
+
+Recorded honestly: a check is listed as verified only where it actually ran.
+
+| Check | Status |
+| --- | --- |
+| `cargo fmt --all --check`, workspace Clippy, both UI feature Clippy builds | verified |
+| PostgreSQL-backed API/shared tests, plus the `test` Compose profile against its isolated database | verified |
+| `wasm32-unknown-unknown` build of the `web` feature | verified |
+| Every maintained Compose profile (`apps`, `test`, `app_deps`, `full`) | verified |
+| API and UI container images built and run together | verified |
+| Console journey (realm, Client, exact redirects, one-time credential, Resource/Scope, access grant, key rotation, audit filter, metadata/JWKS) driven through the running UI BFF against the real API and database | verified |
+| Secret scanning of tracked files and history; SSR payload, container log, and browser-storage-sink inspection; unauthenticated denial; cross-site mutation rejection; cross-realm non-disclosure | verified |
+| Accessibility, static markup: single `h1`, heading order, landmarks, `scope`-bearing table headers, table captions | verified |
+| Accessibility, hydrated browser: keyboard-only traversal of every route, focus indicator on every stop, roving tab stops and arrow/Home/End traversal, dialog focus trap and focus return, WCAG AA contrast in light and dark, reduced motion, accessible names from Chrome's accessibility tree | verified |
+| Browser-driven end-to-end journey with real clicks and keystrokes, plus live `localStorage`/`sessionStorage`/cookie inspection | verified |
+
+The browser checks are driven over the Chrome DevTools Protocol from a scratchpad
+script; no browser-automation dependency is added to the repository. They are not
+part of CI, so the behaviours they proved are additionally guarded by unit tests
+where a static check is meaningful — notably that a destructive dialog is never
+mounted already-open and that a confirm handler never reads back the pending
+signal it is about to clear.
 
 ## Planned operator role composition
 

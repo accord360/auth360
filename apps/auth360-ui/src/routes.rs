@@ -339,4 +339,39 @@ mod tests {
             "event_type=realm.created&outcome=success"
         );
     }
+
+    #[test]
+    fn deep_linked_filter_state_is_restored_for_every_supported_audit_field() {
+        let canonical = "event_type=client.created&object_type=client&object_id=cli_1\
+&outcome=success&request_id=req_1&trace_id=trc_1&from=2026-01-01T00%3A00%3A00Z\
+&until=2026-02-01T00%3A00%3A00Z&cursor=opaque";
+        let restored = AuditRouteQuery::from(canonical);
+
+        assert_eq!(restored.object_id, "cli_1");
+        assert_eq!(restored.from, "2026-01-01T00:00:00Z");
+        assert_eq!(restored.cursor.as_deref(), Some("opaque"));
+        assert_eq!(restored.to_string(), canonical);
+        assert_eq!(
+            AuditRouteQuery::from(restored.to_string().as_str()),
+            restored
+        );
+    }
+
+    #[test]
+    fn unsupported_and_oversized_query_values_never_reach_the_management_api() {
+        // An unmodelled filter must not survive the round trip as if it were honoured.
+        let injected = CollectionRouteQuery::from("search=app&realm_id=rlm_other&limit=10000");
+        assert_eq!(injected.search, "app");
+        assert_eq!(injected.to_string(), "search=app");
+
+        let oversized = format!("search={}", "a".repeat(513));
+        assert!(
+            CollectionRouteQuery::from(oversized.as_str())
+                .search
+                .is_empty()
+        );
+
+        let empty_cursor = CollectionRouteQuery::from("cursor=");
+        assert_eq!(empty_cursor.cursor, None);
+    }
 }

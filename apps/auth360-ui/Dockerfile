@@ -28,7 +28,7 @@ RUN apt-get update \
 COPY --from=builder /app/target/dx/auth360-ui/release/web/server /usr/local/app/server
 COPY --from=builder /app/target/dx/auth360-ui/release/web/public /usr/local/app/public
 WORKDIR /usr/local/app
-ENV IP=0.0.0.0 PORT=8080 API_URL=http://api:3001
-EXPOSE 8080
+ENV IP=0.0.0.0 PORT=3000 API_URL=http://api:3001
+EXPOSE 3000
 USER 65532:65532
 ENTRYPOINT ["./server"]

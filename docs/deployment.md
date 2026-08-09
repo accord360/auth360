@@ -17,7 +17,7 @@ The UI image contains the Dioxus SSR server executable and its web assets.
 `API_URL` is runtime configuration for the UI server:
 
 ```sh
-docker run --rm -p 8080:8080 \
+docker run --rm -p 3000:3000 \
   -e API_URL=https://api.example.com \
   auth360-ui
 ```
@@ -26,11 +26,18 @@ Web browsers call same-origin Dioxus server functions. Those functions forward
 domain operations to `API_URL`, so the API service is not responsible for SSR,
 frontend assets, or hydration.
 
-The console also derives new Realm issuers as
-`{API_URL}/realms/{slug}`. `API_URL` must therefore be a valid HTTP(S) URL whose
-host is suitable for durable issuer identifiers. In container deployments, do
-not use a private service-only hostname here if Resource Servers and clients
-must discover the issuer through a different public origin.
+The console also derives new Realm issuers as `{issuer base}/realms/{slug}`. The
+issuer base is `AUTH360_PUBLIC_API_URL` when set and `API_URL` otherwise, and
+must be a valid HTTP(S) URL whose host is suitable for durable issuer
+identifiers.
+
+When the UI server reaches the API over a private network, these two values
+differ and both must be set. The `apps` Compose profile is the reference case:
+the UI calls `API_URL=http://api:3001` inside the Compose network but publishes
+`AUTH360_PUBLIC_API_URL=http://localhost:3001`, the origin operators and relying
+parties actually resolve. Leaving only a private hostname configured makes Realm
+creation fail closed — the API rejects a non-HTTPS, non-loopback issuer — rather
+than minting an issuer nobody can discover.
 
 ## Local stack
 
