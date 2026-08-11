@@ -27,7 +27,7 @@ require PKCE. Discovery for that Realm advertises:
 Other Realms do not advertise these features. Authorization requests accept
 only exact registered redirects, an allowlisted scope set, a bounded state, and
 an S256 challenge. The API redirects to `AUTH360_CONSOLE_LOGIN_URL` with an
-opaque, short-lived interaction handle. The future BFF submits that handle and
+opaque, short-lived interaction handle. The BFF submits that handle and
 operator credential server-to-server at
 `{issuer}/oauth2/interactions/authenticate` using the confidential Client.
 
@@ -43,6 +43,27 @@ Protocol responses use `Cache-Control: no-store`, bounded request bodies, safe
 OAuth error codes, and redacted secret wrappers. Login attempts are keyed by
 bounded login/source fingerprints, limited to five attempts per five-minute
 window, and never persist the presented password or raw authorization header.
+
+## Console BFF session vault
+
+The production console adds four confidential-Client-authenticated API
+operations under `/operator-console/sessions`: `start`, `complete`, `resolve`,
+and `revoke`. Start stores the PKCE verifier as short-lived AES-256-GCM
+ciphertext authenticated with the pending-attempt ID; pending handle and state
+are stored only as keyed verifiers. Complete locks and deletes the attempt before
+code exchange, then creates an unrelated console handle and CSRF value whose
+plaintext exists only in HttpOnly cookies. Resolve requires both the console
+Client credential and cookie handle, verifies current operator/Session and
+authorization revisions, and issues a short-lived management credential held by
+the UI server for one upstream request. Revoke requires the session-bound CSRF
+value and revokes the underlying operator Session and refresh family.
+
+Allowed browser return targets are local `/`, `/realms`, or `/realms/...`
+paths. The callback must be the exact registered URL ending in
+`/auth/callback`. Production cookies are `Secure`, `HttpOnly`, `SameSite=Lax`,
+`no-store`, and bounded by the API session expiry. Loopback HTTP omits `Secure`
+only for local development. The cookie handle is not accepted as a management
+Bearer token, and access/refresh-token plaintext is never persisted by the UI.
 
 ## Roles, permissions, and endpoint prerequisites
 
@@ -132,6 +153,18 @@ values decode to exactly 32 bytes.
 | `AUTH360_REFRESH_TOKEN_TTL_SECONDS` | 300–2,592,000 |
 | `AUTH360_SESSION_TTL_SECONDS` | 300–604,800 |
 | `AUTH360_LEGACY_BOOTSTRAP_ENABLED` | development transition only; forbidden in production |
+| `AUTH360_CONSOLE_SESSION_VAULT_ENABLED` | explicit `true` after operator access is configured |
+| `AUTH360_CONSOLE_SESSION_KEY` | separate 32-byte unpadded base64url AES key |
+| `AUTH360_CONSOLE_LOGIN_TTL_SECONDS` | 60–600 |
+| `AUTH360_CONSOLE_SESSION_TTL_SECONDS` | 300–604,800 and no longer than operator Session TTL |
+| `AUTH360_CONSOLE_ACCESS_TOKEN_TTL_SECONDS` | 30–300 and no longer than normal access-token TTL |
+
+The UI server uses `AUTH360_UI_ACCESS_MODE=operator`, `API_URL`,
+`AUTH360_CONSOLE_CLIENT_ID`, `AUTH360_CONSOLE_CLIENT_SECRET`,
+`AUTH360_CONSOLE_CALLBACK_URL`, and `AUTH360_OPERATOR_REALM_SLUG`. The callback
+URL must exactly match the Client registration and use trusted HTTPS outside
+loopback development. UI and API replicas share PostgreSQL-backed state; do not
+use UI-process memory as a session store.
 
 Readiness remains database health at `/health`; an enabled but missing/disabled
 control Realm causes protocol routes to fail closed and discovery to omit the
@@ -148,9 +181,14 @@ denials use allowlisted identifiers only. Passwords, credential verifiers,
 interaction handles, codes, access/refresh tokens, cookies, private keys, and
 raw authorization headers are forbidden from audit metadata, errors, and logs.
 
-To contain an incident, disable the operator or revoke its exact/all sessions,
-then rotate the console Client secret and operator credential pepper through a
-reviewed deployment procedure if exposure is suspected. Pepper rotation
+To contain an incident, disable the operator or revoke its exact/all sessions.
+Rotate the confidential console Client with overlapping credentials, deploy the
+new credential to every UI replica, then revoke the old credential. Replacing
+`AUTH360_CLIENT_SECRET_KEY` invalidates stored console handles and other opaque
+token verifiers. Replacing `AUTH360_CONSOLE_SESSION_KEY` makes outstanding
+pending logins unreadable, so either drain their at-most-ten-minute lifetime or
+accept that users must restart login. Rotate the operator credential pepper
+through a reviewed deployment procedure if exposure is suspected. Pepper rotation
 invalidates existing password verification and therefore requires a planned
 credential reprovisioning path; it is not an online recovery endpoint in this
 slice.
@@ -179,5 +217,6 @@ Validated on 2026-08-09 against the pinned Rust 1.96.1 toolchain:
 
 This satisfies the backend prerequisite referenced by
 `add-auth360-admin-console` task 9.1 using a bounded operator principal (not a
-general customer User). It does not complete or enable the later console
-login/callback/cookie work, and it does not mark that UI task complete.
+general customer User). The console login/callback/cookie and API-owned vault
+are implemented by the active `add-auth360-admin-console` change; its current
+validation evidence is recorded in [`admin-console.md`](admin-console.md).

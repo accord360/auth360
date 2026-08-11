@@ -13,6 +13,10 @@ pub struct AuditMetadata {
     pub algorithm: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub related_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<i64>,
 }
 
 pub struct AuditEvent<'a> {

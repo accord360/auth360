@@ -3,9 +3,13 @@ use shared::{
     AddRedirectUriRequest, AuditEventQuery, AuditEventRecord, AuthorizationServerMetadata,
     CapabilityManifest, ClientAllowedScope, ClientCredentialMetadata, CollectionQuery,
     CreateClientSecretRequest, CreateOAuthClientRequest, CreateRealmRequest,
-    CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest, CreatedClientSecret,
-    JwkSet, OAuthClient, Page, Realm, RedirectUri, ResourceServer, Scope, SigningKeyMetadata,
-    UpdateOAuthClientRequest, UpdateRealmRequest, UpdateResourceServerRequest,
+    CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
+    CreateUserIdentifierRequest, CreateUserRequest, CreatedClientSecret, JwkSet, OAuthClient,
+    OperatorContext, Page, PasswordCredentialSummary, Realm, RedirectUri,
+    RemoveUserIdentifierRequest, ResourceServer, RevokeUserCredentialRequest, Scope,
+    SetUserPasswordRequest, SigningKeyMetadata, UpdateOAuthClientRequest, UpdateRealmRequest,
+    UpdateResourceServerRequest, UpdateUserIdentifierRequest, UpdateUserRequest,
+    UserCollectionQuery, UserDetail, UserLifecycleRequest, UserSummary,
 };
 
 #[get("/health")]
@@ -16,6 +20,11 @@ pub async fn health() -> Result<String> {
 #[get("/api/management/capabilities")]
 pub async fn get_capabilities() -> Result<CapabilityManifest> {
     Ok(backend::get("/v1/capabilities", &[]).await?)
+}
+
+#[get("/api/management/operator-context")]
+pub async fn get_operator_context() -> Result<OperatorContext> {
+    Ok(backend::get("/v1/operator-context", &[]).await?)
 }
 
 #[get("/api/management/realm-issuer-base")]
@@ -347,25 +356,210 @@ pub async fn get_audit_event(realm_id: String, audit_event_id: String) -> Result
     .await?)
 }
 
+#[get("/api/management/realms/{realm_id}/users?:query")]
+pub async fn list_users(realm_id: String, query: UserCollectionQuery) -> Result<Page<UserSummary>> {
+    let page: Page<UserSummary> = backend::get(
+        &format!("/v1/realms/{realm_id}/users"),
+        &backend::user_query(&query),
+    )
+    .await?;
+    if page.items.iter().any(|user| user.realm_id != realm_id) {
+        return Err(ServerFnError::new("User response crossed the selected Realm").into());
+    }
+    Ok(page)
+}
+
+#[get("/api/management/realms/{realm_id}/users/{user_id}")]
+pub async fn get_user(realm_id: String, user_id: String) -> Result<UserDetail> {
+    let user: UserDetail =
+        backend::get(&format!("/v1/realms/{realm_id}/users/{user_id}"), &[]).await?;
+    ensure_user_realm(&realm_id, &user)?;
+    Ok(user)
+}
+
+#[post("/api/management/realms/{realm_id}/users")]
+pub async fn create_user(realm_id: String, input: CreateUserRequest) -> Result<UserDetail> {
+    let user: UserDetail =
+        backend::json("POST", &format!("/v1/realms/{realm_id}/users"), &input).await?;
+    ensure_user_realm(&realm_id, &user)?;
+    Ok(user)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}")]
+pub async fn update_user(
+    realm_id: String,
+    user_id: String,
+    input: UpdateUserRequest,
+) -> Result<UserDetail> {
+    let user: UserDetail = backend::json(
+        "PATCH",
+        &format!("/v1/realms/{realm_id}/users/{user_id}"),
+        &input,
+    )
+    .await?;
+    ensure_user_realm(&realm_id, &user)?;
+    Ok(user)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/disable")]
+pub async fn disable_user(
+    realm_id: String,
+    user_id: String,
+    input: UserLifecycleRequest,
+) -> Result<UserDetail> {
+    user_action(&realm_id, &user_id, "disable", &input).await
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/enable")]
+pub async fn enable_user(
+    realm_id: String,
+    user_id: String,
+    input: UserLifecycleRequest,
+) -> Result<UserDetail> {
+    user_action(&realm_id, &user_id, "enable", &input).await
+}
+
+#[cfg(feature = "server")]
+async fn user_action(
+    realm_id: &str,
+    user_id: &str,
+    action: &str,
+    input: &UserLifecycleRequest,
+) -> Result<UserDetail> {
+    let user: UserDetail = backend::json(
+        "POST",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/{action}"),
+        input,
+    )
+    .await?;
+    ensure_user_realm(realm_id, &user)?;
+    Ok(user)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/identifiers")]
+pub async fn add_user_identifier(
+    realm_id: String,
+    user_id: String,
+    input: CreateUserIdentifierRequest,
+) -> Result<UserDetail> {
+    let user: UserDetail = backend::json(
+        "POST",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/identifiers"),
+        &input,
+    )
+    .await?;
+    ensure_user_realm(&realm_id, &user)?;
+    Ok(user)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}")]
+pub async fn update_user_identifier(
+    realm_id: String,
+    user_id: String,
+    identifier_id: String,
+    input: UpdateUserIdentifierRequest,
+) -> Result<UserDetail> {
+    let user: UserDetail = backend::json(
+        "PATCH",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}"),
+        &input,
+    )
+    .await?;
+    ensure_user_realm(&realm_id, &user)?;
+    Ok(user)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}/remove")]
+pub async fn remove_user_identifier(
+    realm_id: String,
+    user_id: String,
+    identifier_id: String,
+    input: RemoveUserIdentifierRequest,
+) -> Result<UserDetail> {
+    let user: UserDetail = backend::json(
+        "DELETE",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}"),
+        &input,
+    )
+    .await?;
+    ensure_user_realm(&realm_id, &user)?;
+    Ok(user)
+}
+
+#[get("/api/management/realms/{realm_id}/users/{user_id}/credentials")]
+pub async fn list_user_credentials(
+    realm_id: String,
+    user_id: String,
+) -> Result<Vec<PasswordCredentialSummary>> {
+    let credentials: Vec<PasswordCredentialSummary> = backend::get(
+        &format!("/v1/realms/{realm_id}/users/{user_id}/credentials"),
+        &[],
+    )
+    .await?;
+    if credentials.iter().any(|item| item.user_id != user_id) {
+        return Err(ServerFnError::new("Credential response crossed the selected User").into());
+    }
+    Ok(credentials)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/password")]
+pub async fn set_user_password(
+    realm_id: String,
+    user_id: String,
+    input: SetUserPasswordRequest,
+) -> Result<PasswordCredentialSummary> {
+    let credential: PasswordCredentialSummary = backend::json(
+        "POST",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/password"),
+        &input,
+    )
+    .await?;
+    if credential.user_id != user_id {
+        return Err(ServerFnError::new("Credential response crossed the selected User").into());
+    }
+    Ok(credential)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/credentials/{credential_id}/revoke")]
+pub async fn revoke_user_credential(
+    realm_id: String,
+    user_id: String,
+    credential_id: String,
+    input: RevokeUserCredentialRequest,
+) -> Result<PasswordCredentialSummary> {
+    let credential: PasswordCredentialSummary = backend::json(
+        "DELETE",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/credentials/{credential_id}"),
+        &input,
+    )
+    .await?;
+    if credential.user_id != user_id {
+        return Err(ServerFnError::new("Credential response crossed the selected User").into());
+    }
+    Ok(credential)
+}
+
+#[cfg(feature = "server")]
+fn ensure_user_realm(realm_id: &str, user: &UserDetail) -> Result<()> {
+    if user.realm_id == realm_id {
+        Ok(())
+    } else {
+        Err(ServerFnError::new("User response crossed the selected Realm").into())
+    }
+}
+
 #[cfg(feature = "server")]
 mod backend {
     use std::{env, time::Duration};
 
     use dioxus::prelude::{ServerFnError, ServerFnResult};
     use serde::{Serialize, de::DeserializeOwned};
-    use shared::{AuditEventQuery, CollectionQuery, ControlErrorResponse};
+    use shared::{
+        AuditEventQuery, CollectionQuery, ControlErrorResponse, PrincipalStatus,
+        UserCollectionQuery,
+    };
 
-    const DEFAULT_API_URL: &str = "http://localhost:3001";
-
-    fn configuration() -> ServerFnResult<(String, String)> {
-        let mode = env::var("AUTH360_UI_BOOTSTRAP_MODE")
-            .map_err(|_| fail_closed("AUTH360_UI_BOOTSTRAP_MODE is required"))?;
-        let token = env::var("AUTH360_BOOTSTRAP_ADMIN_TOKEN")
-            .map_err(|_| fail_closed("development bootstrap credential is not configured"))?;
-        let base = env::var("API_URL").unwrap_or_else(|_| DEFAULT_API_URL.into());
-        validate_configuration(&mode, token, base)
-    }
-
+    #[cfg(test)]
     fn validate_configuration(
         mode: &str,
         token: String,
@@ -389,7 +583,7 @@ mod backend {
     /// must publish the operator-facing origin instead, or every issuer it mints
     /// would name a host no relying party can resolve.
     pub fn realm_issuer_base() -> ServerFnResult<String> {
-        let (base, _) = configuration()?;
+        let base = crate::auth::server::api_base()?;
         let public = env::var("AUTH360_PUBLIC_API_URL").unwrap_or(base);
         validated_issuer_base(&public)
     }
@@ -445,7 +639,7 @@ mod backend {
         path: &str,
         query: &[(String, String)],
     ) -> ServerFnResult<T> {
-        let (base, token) = configuration()?;
+        let (base, token) = crate::auth::server::management_credential().await?;
         let request = client()?
             .get(format!("{base}{path}"))
             .bearer_auth(token)
@@ -454,7 +648,7 @@ mod backend {
     }
 
     pub async fn public_get<T: DeserializeOwned>(path: &str) -> ServerFnResult<T> {
-        let base = env::var("API_URL").unwrap_or_else(|_| DEFAULT_API_URL.into());
+        let base = crate::auth::server::api_base()?;
         send(client()?.get(format!("{}{path}", base.trim_end_matches('/')))).await
     }
 
@@ -463,7 +657,7 @@ mod backend {
         path: &str,
         body: &impl Serialize,
     ) -> ServerFnResult<T> {
-        let (base, token) = configuration()?;
+        let (base, token) = crate::auth::server::management_credential().await?;
         let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(ServerFnError::new)?;
         let request = client()?
             .request(method, format!("{base}{path}"))
@@ -473,7 +667,7 @@ mod backend {
     }
 
     pub async fn call<T: DeserializeOwned>(method: &str, path: &str) -> ServerFnResult<T> {
-        let (base, token) = configuration()?;
+        let (base, token) = crate::auth::server::management_credential().await?;
         let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(ServerFnError::new)?;
         send(
             client()?
@@ -484,7 +678,7 @@ mod backend {
     }
 
     pub async fn empty(method: &str, path: &str) -> ServerFnResult<()> {
-        let (base, token) = configuration()?;
+        let (base, token) = crate::auth::server::management_credential().await?;
         let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(ServerFnError::new)?;
         let response = client()?
             .request(method, format!("{base}{path}"))
@@ -564,6 +758,24 @@ mod backend {
         push(&mut values, "trace_id", query.trace_id.as_ref());
         push(&mut values, "from", query.from.as_ref());
         push(&mut values, "until", query.until.as_ref());
+        values
+    }
+
+    pub fn user_query(query: &UserCollectionQuery) -> Vec<(String, String)> {
+        let mut values = Vec::new();
+        push(&mut values, "cursor", query.cursor.as_ref());
+        push_number(&mut values, "limit", query.limit);
+        if let Some(status) = query.status {
+            values.push((
+                "status".into(),
+                match status {
+                    PrincipalStatus::Active => "active",
+                    PrincipalStatus::Disabled => "disabled",
+                }
+                .into(),
+            ));
+        }
+        push(&mut values, "email", query.email.as_ref());
         values
     }
 
@@ -661,8 +873,8 @@ mod backend {
 
 #[cfg(all(test, feature = "server"))]
 mod tests {
-    use super::backend::{audit_query, collection_query};
-    use shared::{AuditEventQuery, CollectionQuery};
+    use super::backend::{audit_query, collection_query, user_query};
+    use shared::{AuditEventQuery, CollectionQuery, PrincipalStatus, UserCollectionQuery};
 
     #[test]
     fn query_encoding_only_forwards_allowlisted_fields() {
@@ -679,5 +891,15 @@ mod tests {
             ..AuditEventQuery::default()
         });
         assert_eq!(audit, vec![("event_type".into(), "realm.created".into())]);
+
+        let users = user_query(&UserCollectionQuery {
+            status: Some(PrincipalStatus::Active),
+            email: Some("Ada@example.test".into()),
+            limit: Some(10),
+            ..UserCollectionQuery::default()
+        });
+        assert_eq!(users.len(), 3);
+        assert!(users.contains(&("status".into(), "active".into())));
+        assert!(users.contains(&("email".into(), "Ada@example.test".into())));
     }
 }

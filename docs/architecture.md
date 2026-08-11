@@ -32,10 +32,12 @@ Dioxus page → typed server function → UI server → Axum API → SQLx/Postgr
 The realm-aware UI exposes only capabilities advertised by the API. Current
 collections cover realms, clients, resource servers, signing keys, and audit
 events; public developer views cover metadata and JWKS. Future identity,
-authorization-policy, and agent domains remain visibly unavailable. The API
-now provides the operator-authentication prerequisite, but the console's
-login/callback credential storage remains a follow-up. See
-`docs/admin-console.md` for the readiness and query matrix.
+authorization-policy, and agent domains remain visibly unavailable. Production
+console login is now a complete BFF slice: the browser holds only opaque
+pending-login and console-session cookies, while the API owns encrypted pending
+PKCE, verifier-only session records, operator Session binding, and request-local
+management-token issuance. See `docs/admin-console.md` for the readiness and
+query matrix.
 
 ## Growing the template
 
@@ -62,6 +64,7 @@ surfaces in the same modular-monolith process:
 ```text
 operator/BFF ── opaque management token ──► /v1 control routes ──► PostgreSQL
 console BFF ── Authorization Code + PKCE ─► Realm OAuth routes ──► PostgreSQL
+browser ── opaque HttpOnly handle ─► console BFF ── Client auth + handle ─► API vault
 standards client ─────────────────────────► metadata/JWKS routes ──► PostgreSQL
 initializer ── one-time bootstrap bearer ► initialization route ─► PostgreSQL
 ```
@@ -84,3 +87,10 @@ access uses opaque verifier-backed tokens, so it does not depend on the local
 ES256 signing backend. That signing backend remains development/test-only for
 other protocol work. See [`operator-access.md`](operator-access.md) for the
 session, role, bootstrap, and endpoint-permission model.
+
+The session vault lives in PostgreSQL rather than UI-process memory. Every UI
+replica authenticates as the same registered confidential console Client and
+resolves a cookie handle through the API. API replicas must share the same
+verifier and vault-encryption keys. Established browser sessions survive UI/API
+restarts and replica changes; no OAuth token plaintext is stored in the UI
+process or browser.

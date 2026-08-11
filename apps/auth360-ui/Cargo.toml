@@ -11,6 +11,10 @@ reqwest = { workspace = true, optional = true }
 axum = { workspace = true, optional = true }
 tower-http = { workspace = true, features = ["limit", "set-header"], optional = true }
 dotenvy = { version = "0.15", optional = true }
+base64 = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+chrono = { workspace = true, optional = true }
 serde.workspace = true
 serde_json.workspace = true
 url.workspace = true
@@ -23,7 +27,7 @@ default = ["web"]
 web = ["dioxus/web"]
 desktop = ["dioxus/desktop"]
 mobile = ["dioxus/mobile"]
-server = ["dioxus/server", "dep:reqwest", "dep:axum", "dep:tower-http", "dep:dotenvy"]
+server = ["dioxus/server", "dep:reqwest", "dep:axum", "dep:tower-http", "dep:dotenvy", "dep:base64", "dep:ring", "dep:sha2", "dep:chrono"]
 
 [dev-dependencies]
 dioxus-ssr = "0.7.9"

@@ -2,8 +2,9 @@
 
 use dioxus::prelude::*;
 use shared::{
-    AddRedirectUriRequest, ClientAuthMethod, CollectionQuery, CreateClientSecretRequest,
-    CreateOAuthClientRequest, LifecycleStatus, OAuthClientType, UpdateOAuthClientRequest,
+    AddRedirectUriRequest, ClientAuthMethod, CollectionQuery, ConsolePermission,
+    CreateClientSecretRequest, CreateOAuthClientRequest, LifecycleStatus, OAuthClientType,
+    UpdateOAuthClientRequest,
 };
 
 use crate::{
@@ -26,6 +27,10 @@ use crate::{
 
 #[component]
 pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
+    let can_manage =
+        try_consume_context::<crate::state::OperatorStateContext>().is_some_and(|operator| {
+            operator.permits(ConsolePermission::ClientManage, Some(&realm_id.0))
+        });
     let id = realm_id.0.clone();
     let initial_search = query.search.clone();
     let initial_status = query.status.clone();
@@ -59,9 +64,9 @@ pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
     let realm_for_create = realm_id.0.clone();
     rsx! {
         header { class: "page-header", div { h1 { class: "page-title", "OAuth Clients" } p { class: "page-description", "Software registrations remain distinct from Users, Agents, Services, and Workloads." } }
-            div { class: "page-actions", Button { onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create client" } } }
+            if can_manage { div { class: "page-actions", Button { onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create client" } } } }
         }
-        if creating() {
+        if can_manage && creating() {
             section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Register OAuth client" } }
                 form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let realm_id = realm_for_create.clone(); let input = CreateOAuthClientRequest {
                     name: name().trim().into(),
@@ -112,6 +117,10 @@ pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
 
 #[component]
 pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
+    let can_manage =
+        try_consume_context::<crate::state::OperatorStateContext>().is_some_and(|operator| {
+            operator.permits(ConsolePermission::ClientManage, Some(&realm_id.0))
+        });
     let mut dirty = use_context::<crate::state::DirtyStateContext>();
     use_drop(move || dirty.set(false));
     let realm = realm_id.0.clone();
@@ -175,7 +184,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                 .and_then(Result::ok)
                 .map(|page| page.items.len());
             rsx! {
-                header { class: "page-header", div { h1 { class: "page-title", "{client_record.name}" } p { class: "page-description mono", "{client_record.id}" } } div { class: "page-actions", StatusBadge { label: format!("{:?}", client_record.status), tone: if client_record.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } Button { onclick: { let current_name = client_record.name.clone(); let current_dpop = client_record.require_dpop; move |_| { edit_name.set(current_name.clone()); edit_dpop.set(current_dpop); if editing() { dirty.set(false); } editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit client" } } } }
+                header { class: "page-header", div { h1 { class: "page-title", "{client_record.name}" } p { class: "page-description mono", "{client_record.id}" } } div { class: "page-actions", StatusBadge { label: format!("{:?}", client_record.status), tone: if client_record.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } if can_manage { Button { onclick: { let current_name = client_record.name.clone(); let current_dpop = client_record.require_dpop; move |_| { edit_name.set(current_name.clone()); edit_dpop.set(current_dpop); if editing() { dirty.set(false); } editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit client" } } } } }
                 Tabs { default_value: "overview", horizontal: true,
                     TabList {
                         TabTrigger { value: "overview", index: 0usize, "Overview" }
@@ -191,7 +200,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                     TabContent { value: "raw", index: 4usize, JsonInspector { value: safe_raw, label: "Safe OAuth Client JSON".to_string() } }
                 }
                 DestructiveActionDialog {
-                    action: removing.clone().map(|(kind, target_id)| DestructiveAction {
+                    action: can_manage.then(|| removing.clone()).flatten().map(|(kind, target_id)| DestructiveAction {
                         title: if kind == "credential" { "Revoke client credential?".to_string() } else { format!("Remove {kind}?") },
                         realm: realm.clone(),
                         environment: "development".to_string(),
@@ -202,7 +211,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                     on_open_change: move |open: bool| if !open { pending_removal.set(None) },
                     on_confirm: { let realm = realm.clone(); let client = client.clone(); let target = removing.clone(); move |_| { let Some((kind, target_id)) = target.clone() else { return }; let realm = realm.clone(); let client = client.clone(); spawn(async move { let result = match kind.as_str() { "credential" => revoke_client_credential(realm, client, target_id).await, "redirect URI" => remove_redirect_uri(realm, client, target_id).await, _ => remove_client_scope(realm, client, target_id).await }; match result { Ok(()) => { pending_removal.set(None); redirects.restart(); credentials.restart(); allowed_scopes.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
                 }
-                if editing() { section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Client settings" } }
+                if can_manage && editing() { section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Client settings" } }
                     form { class: "panel-body", onsubmit: { let realm = realm.clone(); let client = client.clone(); let status = client_record.status; move |event| { event.prevent_default(); let realm = realm.clone(); let client = client.clone(); let input = UpdateOAuthClientRequest { name: edit_name().trim().into(), status, require_dpop: edit_dpop() }; submitting.set(true); spawn(async move { match update_client(realm, client, input).await { Ok(_) => { editing.set(false); dirty.set(false); client_data.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } submitting.set(false); }); } },
                         div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", disabled: submitting(), required: true, value: edit_name, oninput: move |event| { edit_name.set(event.value()); dirty.set(true); } } } label { class: "field", span { "Sender constraint" } select { class: "select-input", disabled: submitting(), value: if edit_dpop() { "required" } else { "optional" }, onchange: move |event| { edit_dpop.set(event.value() == "required"); dirty.set(true); }, option { value: "optional", "DPoP optional" } option { value: "required", "DPoP required" } } } }
                         div { class: "form-actions", Button { r#type: "submit", disabled: submitting(), if submitting() { "Saving…" } else { "Save client" } } }
@@ -220,31 +229,31 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                 }
                 section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Exact redirect URIs" } }
                     div { class: "panel-body",
-                        form { class: "toolbar", onsubmit: { let realm = realm.clone(); let client = client.clone(); move |event| { event.prevent_default(); let realm = realm.clone(); let client = client.clone(); let value = redirect().trim().to_string(); spawn(async move { match add_redirect_uri(realm, client, AddRedirectUriRequest { redirect_uri: value }).await { Ok(_) => { redirect.set(String::new()); redirects.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
+                        if can_manage { form { class: "toolbar", onsubmit: { let realm = realm.clone(); let client = client.clone(); move |event| { event.prevent_default(); let realm = realm.clone(); let client = client.clone(); let value = redirect().trim().to_string(); spawn(async move { match add_redirect_uri(realm, client, AddRedirectUriRequest { redirect_uri: value }).await { Ok(_) => { redirect.set(String::new()); redirects.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
                             input { class: "text-input", style: "flex: 1", r#type: "url", required: true, placeholder: "https://app.example/callback", value: redirect, oninput: move |event| redirect.set(event.value()) }
                             Button { r#type: "submit", "Add exact URI" }
-                        }
-                        match redirects() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No redirect URIs registered." } }, Some(Ok(values)) => rsx! { ul { for value in values { li { class: "copy-field", span { class: "mono copy-value", "{value.redirect_uri}" } Button { onclick: { let id = value.id.clone(); move |_| pending_removal.set(Some(("redirect URI".into(), id.clone()))) }, "Remove" } } } } } }
+                        } }
+                        match redirects() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No redirect URIs registered." } }, Some(Ok(values)) => rsx! { ul { for value in values { li { class: "copy-field", span { class: "mono copy-value", "{value.redirect_uri}" } if can_manage { Button { onclick: { let id = value.id.clone(); move |_| pending_removal.set(Some(("redirect URI".into(), id.clone()))) }, "Remove" } } } } } } }
                     }
                 }
                 section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Credentials" }
-                    if is_confidential { Button { onclick: { let realm = realm.clone(); let client = client.clone(); move |_| { let realm = realm.clone(); let client = client.clone(); spawn(async move { match create_client_secret(realm, client, CreateClientSecretRequest { expires_at: None }).await { Ok(created) => { secret.set(OneTimeSecret::new(created.secret)); credentials.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } }, "Create secret" } }
+                    if can_manage && is_confidential { Button { onclick: { let realm = realm.clone(); let client = client.clone(); move |_| { let realm = realm.clone(); let client = client.clone(); spawn(async move { match create_client_secret(realm, client, CreateClientSecretRequest { expires_at: None }).await { Ok(created) => { secret.set(OneTimeSecret::new(created.secret)); credentials.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } }, "Create secret" } }
                 }
                     div { class: "panel-body",
                         if let Some(value) = secret().expose() { div { class: "alert", "data-tone": "warning", strong { "Copy this secret now. It cannot be retrieved again." } CopyField { label: "One-time client secret".to_string(), value: value.to_string() } Button { onclick: move |_| secret.write().acknowledge(), "I have stored it safely" } } }
                         if !is_confidential { p { class: "field-help", "Public clients never receive client secrets." } }
-                        match credentials() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No credential metadata." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", caption { class: "sr-only", "Client credential metadata" } thead { tr { th { scope: "col", "Credential ID" } th { scope: "col", "Status" } th { scope: "col", "Created" } th { scope: "col", "Expires" } th { scope: "col", "Action" } } } tbody { for value in values { tr { key: "{value.id}", td { class: "mono", "{value.id}" } td { "{value.status:?}" } td { "{value.created_at}" } td { if let Some(expires) = value.expires_at { "{expires}" } else { "—" } } td { if value.status == LifecycleStatus::Active { Button { onclick: { let id = value.id.clone(); move |_| pending_removal.set(Some(("credential".into(), id.clone()))) }, "Revoke" } } else { "—" } } } } } } } } }
+                        match credentials() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No credential metadata." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", caption { class: "sr-only", "Client credential metadata" } thead { tr { th { scope: "col", "Credential ID" } th { scope: "col", "Status" } th { scope: "col", "Created" } th { scope: "col", "Expires" } th { scope: "col", "Action" } } } tbody { for value in values { tr { key: "{value.id}", td { class: "mono", "{value.id}" } td { "{value.status:?}" } td { "{value.created_at}" } td { if let Some(expires) = value.expires_at { "{expires}" } else { "—" } } td { if can_manage && value.status == LifecycleStatus::Active { Button { onclick: { let id = value.id.clone(); move |_| pending_removal.set(Some(("credential".into(), id.clone()))) }, "Revoke" } } else { "—" } } } } } } } } }
                         if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
                     }
                 }
                 section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Allowed scopes" } }
                     div { class: "panel-body",
-                        form { class: "toolbar", onsubmit: { let realm = realm.clone(); let client = client.clone(); move |event| { event.prevent_default(); let realm = realm.clone(); let client = client.clone(); let scope = scope_id().trim().to_string(); spawn(async move { match allow_client_scope(realm, client, scope).await { Ok(_) => { scope_id.set(String::new()); allowed_scopes.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
+                        if can_manage { form { class: "toolbar", onsubmit: { let realm = realm.clone(); let client = client.clone(); move |event| { event.prevent_default(); let realm = realm.clone(); let client = client.clone(); let scope = scope_id().trim().to_string(); spawn(async move { match allow_client_scope(realm, client, scope).await { Ok(_) => { scope_id.set(String::new()); allowed_scopes.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
                             input { class: "text-input mono", style: "flex: 1", required: true, placeholder: "scp_…", value: scope_id, oninput: move |event| scope_id.set(event.value()) }
                             Button { r#type: "submit", "Allow scope" }
-                        }
+                        } }
                         p { class: "field-help", "Assignments are same-realm enforced. Use the Resource Server detail to inspect stable scope IDs." }
-                        match allowed_scopes() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(page)) if page.items.is_empty() => rsx! { p { class: "field-help", "No scopes are allowed for this client." } }, Some(Ok(page)) => rsx! { ul { for value in page.items { li { class: "copy-field", span { class: "mono copy-value", "{value.scope_id}" } Button { onclick: { let id = value.scope_id.clone(); move |_| pending_removal.set(Some(("scope assignment".into(), id.clone()))) }, "Remove" } } } } } }
+                        match allowed_scopes() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(page)) if page.items.is_empty() => rsx! { p { class: "field-help", "No scopes are allowed for this client." } }, Some(Ok(page)) => rsx! { ul { for value in page.items { li { class: "copy-field", span { class: "mono copy-value", "{value.scope_id}" } if can_manage { Button { onclick: { let id = value.scope_id.clone(); move |_| pending_removal.set(Some(("scope assignment".into(), id.clone()))) }, "Remove" } } } } } } }
                     }
                 }
             }

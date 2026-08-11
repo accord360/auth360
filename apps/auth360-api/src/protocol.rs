@@ -408,7 +408,7 @@ async fn token(
     }
 }
 
-async fn exchange_code(
+pub(crate) async fn exchange_code(
     state: &AppState,
     client_id: &str,
     input: TokenRequest,
@@ -567,7 +567,61 @@ async fn issue_tokens(
     })
 }
 
-async fn authenticate_client(state: &AppState, headers: &HeaderMap) -> Result<String, KernelError> {
+pub(crate) async fn issue_console_access_token(
+    state: &AppState,
+    operator_id: &str,
+    session_id: &str,
+    client_id: &str,
+) -> Result<SecretInput, KernelError> {
+    let mut transaction = state.db().begin().await?;
+    let (authorization_revision, session_revision): (i64, i64) = sqlx::query_as(
+        "SELECT s.authorization_revision,s.revision
+         FROM operator_sessions s
+         JOIN operator_principals o ON o.id=s.operator_id
+         JOIN authorization_state a ON a.singleton=TRUE
+         WHERE s.id=$1 AND s.operator_id=$2 AND s.client_id=$3
+           AND s.revoked_at IS NULL AND s.expires_at>NOW() AND o.status='active'
+           AND s.authorization_revision=a.revision",
+    )
+    .bind(session_id)
+    .bind(operator_id)
+    .bind(client_id)
+    .fetch_optional(&mut *transaction)
+    .await?
+    .ok_or_else(KernelError::unauthorized)?;
+    let access = random_secret(state, "atk")?;
+    let audience = state
+        .security()
+        .management_audience
+        .as_deref()
+        .ok_or_else(|| KernelError::configuration("management audience is unavailable"))?;
+    sqlx::query(
+        "INSERT INTO operator_access_tokens
+         (id,token_verifier,session_id,operator_id,client_id,audience,authorization_revision,session_revision,scopes,expires_at)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,ARRAY['auth360.management'],NOW()+make_interval(secs=>$9))",
+    )
+    .bind(new_id("atk"))
+    .bind(verifier(state, access.as_bytes())?)
+    .bind(session_id)
+    .bind(operator_id)
+    .bind(client_id)
+    .bind(audience)
+    .bind(authorization_revision)
+    .bind(session_revision)
+    .bind(
+        i32::try_from(state.security().console_access_token_ttl_seconds)
+            .map_err(|_| KernelError::Internal)?,
+    )
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(SecretInput(access))
+}
+
+pub(crate) async fn authenticate_client(
+    state: &AppState,
+    headers: &HeaderMap,
+) -> Result<String, KernelError> {
     let encoded = headers
         .get(header::AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

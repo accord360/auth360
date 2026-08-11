@@ -1,0 +1,588 @@
+use std::{env, time::Duration};
+
+use axum::{
+    Form, Router,
+    extract::Query,
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use chrono::{DateTime, Utc};
+use dioxus::prelude::{ServerFnError, ServerFnResult};
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use shared::{
+    AuthenticateInteractionRequest, CompleteConsoleLoginRequest, ConsoleLoginStart,
+    ConsoleSessionEstablished, ConsoleSessionResolution, InteractionCompletion,
+    ResolveConsoleSessionRequest, RevokeConsoleSessionRequest, SecretInput,
+    StartConsoleLoginRequest,
+};
+
+const DEFAULT_API_URL: &str = "http://localhost:3001";
+const SESSION_COOKIE: &str = "auth360_session";
+const PENDING_COOKIE: &str = "auth360_pending";
+const CSRF_COOKIE: &str = "auth360_csrf";
+
+#[derive(Clone)]
+pub(crate) enum AccessConfig {
+    Bootstrap { base: String, token: String },
+    Operator(OperatorConfig),
+}
+
+#[derive(Clone)]
+pub(crate) struct OperatorConfig {
+    pub base: String,
+    pub client_id: String,
+    pub client_secret: String,
+    pub callback_url: String,
+    pub realm_slug: String,
+    pub secure_cookies: bool,
+}
+
+pub(crate) fn access_config() -> ServerFnResult<AccessConfig> {
+    let mode = env::var("AUTH360_UI_ACCESS_MODE").unwrap_or_else(|_| {
+        if env::var("AUTH360_UI_BOOTSTRAP_MODE").is_ok() {
+            "development_bootstrap".into()
+        } else {
+            "operator".into()
+        }
+    });
+    let base = env::var("API_URL")
+        .unwrap_or_else(|_| DEFAULT_API_URL.into())
+        .trim_end_matches('/')
+        .to_owned();
+    validate_http_url(&base, "API_URL")?;
+    match mode.as_str() {
+        "development_bootstrap" => {
+            let environment = env::var("AUTH360_UI_BOOTSTRAP_MODE")
+                .map_err(|_| fail_closed("AUTH360_UI_BOOTSTRAP_MODE is required"))?;
+            let token = env::var("AUTH360_BOOTSTRAP_ADMIN_TOKEN")
+                .map_err(|_| fail_closed("development bootstrap credential is not configured"))?;
+            if !matches!(environment.as_str(), "development" | "test") || token.len() < 32 {
+                return Err(fail_closed(
+                    "development bootstrap configuration is invalid",
+                ));
+            }
+            Ok(AccessConfig::Bootstrap { base, token })
+        }
+        "operator" => {
+            let client_id = required("AUTH360_CONSOLE_CLIENT_ID")?;
+            let client_secret = required("AUTH360_CONSOLE_CLIENT_SECRET")?;
+            let callback_url = required("AUTH360_CONSOLE_CALLBACK_URL")?;
+            let realm_slug = required("AUTH360_OPERATOR_REALM_SLUG")?;
+            let callback = validate_http_url(&callback_url, "AUTH360_CONSOLE_CALLBACK_URL")?;
+            if !client_id.starts_with("cli_")
+                || client_id.len() > 128
+                || client_secret.len() < 32
+                || realm_slug.is_empty()
+                || realm_slug.len() > 63
+                || callback.path() != "/auth/callback"
+                || callback.query().is_some()
+            {
+                return Err(fail_closed("operator console configuration is invalid"));
+            }
+            let secure_cookies = callback.scheme() == "https";
+            Ok(AccessConfig::Operator(OperatorConfig {
+                base,
+                client_id,
+                client_secret,
+                callback_url,
+                realm_slug,
+                secure_cookies,
+            }))
+        }
+        _ => Err(fail_closed(
+            "AUTH360_UI_ACCESS_MODE must be development_bootstrap or operator",
+        )),
+    }
+}
+
+fn required(name: &str) -> ServerFnResult<String> {
+    env::var(name)
+        .ok()
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| fail_closed(&format!("{name} is required")))
+}
+
+fn validate_http_url(value: &str, name: &str) -> ServerFnResult<reqwest::Url> {
+    let parsed = reqwest::Url::parse(value)
+        .map_err(|_| fail_closed(&format!("{name} must be an absolute HTTP(S) URL")))?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        return Err(fail_closed(&format!("{name} is not a trusted HTTP(S) URL")));
+    }
+    Ok(parsed)
+}
+
+pub(crate) fn api_base() -> ServerFnResult<String> {
+    match access_config()? {
+        AccessConfig::Bootstrap { base, .. } => Ok(base),
+        AccessConfig::Operator(config) => Ok(config.base),
+    }
+}
+
+pub(crate) async fn management_credential() -> ServerFnResult<(String, String)> {
+    match access_config()? {
+        AccessConfig::Bootstrap { base, token } => Ok((base, token)),
+        AccessConfig::Operator(config) => {
+            let headers: HeaderMap = dioxus::fullstack::FullstackContext::extract().await?;
+            let handle = cookie(&headers, SESSION_COOKIE)
+                .ok_or_else(|| unauthenticated("operator session is required"))?;
+            let resolution: ConsoleSessionResolution = match api_json(
+                &config,
+                "/operator-console/sessions/resolve",
+                &ResolveConsoleSessionRequest {
+                    session_handle: SecretInput(handle),
+                },
+            )
+            .await
+            {
+                Ok(resolution) => resolution,
+                Err(error) => {
+                    if matches!(&error, ServerFnError::ServerError { code: 401, .. })
+                        && let Some(context) = dioxus::fullstack::FullstackContext::current()
+                    {
+                        context.add_response_header(
+                            header::SET_COOKIE,
+                            expired_cookie_value(SESSION_COOKIE, config.secure_cookies),
+                        );
+                    }
+                    return Err(error);
+                }
+            };
+            Ok((config.base, resolution.access_token.0))
+        }
+    }
+}
+
+pub(crate) fn router(router: Router) -> Router {
+    router
+        .route("/auth/start", get(start_login))
+        .route("/login", get(login_page))
+        .route("/auth/authenticate", post(authenticate))
+        .route("/auth/callback", get(callback))
+        .route("/logout", get(logout_page))
+        .route("/auth/logout", post(logout))
+}
+
+#[derive(Deserialize)]
+struct StartQuery {
+    return_to: Option<String>,
+}
+
+async fn start_login(Query(query): Query<StartQuery>) -> Result<Response, StatusCode> {
+    let config = operator_config()?;
+    let state = random_secret()?;
+    let pkce = random_secret()?;
+    let start: ConsoleLoginStart = api_json(
+        &config,
+        "/operator-console/sessions/start",
+        &StartConsoleLoginRequest {
+            state: SecretInput(state),
+            pkce_verifier: SecretInput(pkce),
+            redirect_uri: config.callback_url.clone(),
+            return_to: query.return_to.unwrap_or_else(|| "/".into()),
+        },
+    )
+    .await
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut response = Redirect::temporary(&start.authorization_url).into_response();
+    append_cookie(
+        &mut response,
+        PENDING_COOKIE,
+        &start.pending_handle.0,
+        i64::from(start.expires_in),
+        true,
+        config.secure_cookies,
+    )?;
+    Ok(response)
+}
+
+#[derive(Deserialize)]
+struct LoginQuery {
+    interaction: Option<String>,
+}
+
+async fn login_page(Query(query): Query<LoginQuery>) -> Result<Html<String>, StatusCode> {
+    let interaction = query
+        .interaction
+        .filter(|value| valid_secret(value, "int"))
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    Ok(Html(format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Sign in to Auth360</title></head><body><main><h1>Sign in to Auth360</h1><form method=\"post\" action=\"/auth/authenticate\"><input type=\"hidden\" name=\"interaction\" value=\"{interaction}\"><label>Login name <input name=\"login_name\" autocomplete=\"username\" required maxlength=\"64\"></label><label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required maxlength=\"1024\"></label><button type=\"submit\">Sign in</button></form></main></body></html>"
+    )))
+}
+
+#[derive(Deserialize)]
+struct LoginForm {
+    interaction: String,
+    login_name: String,
+    password: String,
+}
+
+async fn authenticate(Form(form): Form<LoginForm>) -> Result<Redirect, StatusCode> {
+    if !valid_secret(&form.interaction, "int")
+        || !(3..=64).contains(&form.login_name.len())
+        || form.password.is_empty()
+        || form.password.len() > 1024
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let config = operator_config()?;
+    let completion: InteractionCompletion = api_json(
+        &config,
+        &format!(
+            "/realms/{}/oauth2/interactions/authenticate",
+            config.realm_slug
+        ),
+        &AuthenticateInteractionRequest {
+            interaction: SecretInput(form.interaction),
+            login_name: form.login_name,
+            password: SecretInput(form.password),
+        },
+    )
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    validate_callback_redirect(&config.callback_url, &completion.redirect_uri)?;
+    Ok(Redirect::to(&completion.redirect_uri))
+}
+
+#[derive(Deserialize)]
+struct CallbackQuery {
+    code: String,
+    state: String,
+}
+
+async fn callback(
+    headers: HeaderMap,
+    Query(query): Query<CallbackQuery>,
+) -> Result<Response, StatusCode> {
+    if !valid_secret(&query.code, "cod") || !valid_secret_value(&query.state) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let pending = cookie(&headers, PENDING_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
+    let config = operator_config()?;
+    let established: ConsoleSessionEstablished = api_json(
+        &config,
+        "/operator-console/sessions/complete",
+        &CompleteConsoleLoginRequest {
+            pending_handle: SecretInput(pending),
+            state: SecretInput(query.state),
+            code: SecretInput(query.code),
+        },
+    )
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    validate_return_to(&established.return_to)?;
+    let max_age = session_cookie_max_age(&established.expires_at)?;
+    let mut response = Redirect::to(&established.return_to).into_response();
+    append_cookie(
+        &mut response,
+        SESSION_COOKIE,
+        &established.session_handle.0,
+        max_age,
+        true,
+        config.secure_cookies,
+    )?;
+    append_cookie(
+        &mut response,
+        CSRF_COOKIE,
+        &established.csrf_token.0,
+        max_age,
+        true,
+        config.secure_cookies,
+    )?;
+    clear_cookie(&mut response, PENDING_COOKIE, config.secure_cookies)?;
+    Ok(response)
+}
+
+async fn logout_page(headers: HeaderMap) -> Result<Html<String>, StatusCode> {
+    let csrf = cookie(&headers, CSRF_COOKIE)
+        .filter(|value| valid_secret(value, "csrf"))
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    Ok(Html(format!(
+        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Sign out of Auth360</title></head><body><main><h1>Sign out?</h1><form method=\"post\" action=\"/auth/logout\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button type=\"submit\">Sign out</button></form><a href=\"/\">Cancel</a></main></body></html>"
+    )))
+}
+
+#[derive(Deserialize)]
+struct LogoutForm {
+    csrf_token: String,
+}
+
+async fn logout(headers: HeaderMap, Form(form): Form<LogoutForm>) -> Result<Response, StatusCode> {
+    let session = cookie(&headers, SESSION_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
+    let cookie_csrf = cookie(&headers, CSRF_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
+    if form.csrf_token != cookie_csrf || !valid_secret(&form.csrf_token, "csrf") {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let config = operator_config()?;
+    let _: shared::LogoutResult = api_json(
+        &config,
+        "/operator-console/sessions/revoke",
+        &RevokeConsoleSessionRequest {
+            session_handle: SecretInput(session),
+            csrf_token: SecretInput(form.csrf_token),
+        },
+    )
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let mut response = Redirect::to("/").into_response();
+    clear_cookie(&mut response, SESSION_COOKIE, config.secure_cookies)?;
+    clear_cookie(&mut response, CSRF_COOKIE, config.secure_cookies)?;
+    Ok(response)
+}
+
+fn operator_config() -> Result<OperatorConfig, StatusCode> {
+    match access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        AccessConfig::Operator(config) => Ok(config),
+        AccessConfig::Bootstrap { .. } => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+fn random_secret() -> Result<String, StatusCode> {
+    let mut bytes = [0_u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn valid_secret(value: &str, prefix: &str) -> bool {
+    value
+        .strip_prefix(prefix)
+        .and_then(|value| value.strip_prefix('_'))
+        .is_some_and(valid_secret_value)
+}
+
+fn valid_secret_value(value: &str) -> bool {
+    (16..=512).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+fn validate_return_to(value: &str) -> Result<(), StatusCode> {
+    let path = value.split(['?', '#']).next().unwrap_or(value);
+    if value.starts_with('/')
+        && !value.starts_with("//")
+        && !value.contains(['\n', '\r', '\\'])
+        && (path == "/" || path == "/realms" || path.starts_with("/realms/"))
+    {
+        Ok(())
+    } else {
+        Err(StatusCode::BAD_REQUEST)
+    }
+}
+
+fn validate_callback_redirect(expected: &str, actual: &str) -> Result<(), StatusCode> {
+    let expected = reqwest::Url::parse(expected).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let actual = reqwest::Url::parse(actual).map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let query = actual.query_pairs().collect::<Vec<_>>();
+    let same_target = expected.scheme() == actual.scheme()
+        && expected.host_str() == actual.host_str()
+        && expected.port_or_known_default() == actual.port_or_known_default()
+        && expected.path() == actual.path()
+        && actual.fragment().is_none()
+        && query.iter().filter(|(name, _)| name == "code").count() == 1
+        && query.iter().filter(|(name, _)| name == "state").count() == 1
+        && query
+            .iter()
+            .all(|(name, _)| matches!(name.as_ref(), "code" | "state"));
+    if same_target {
+        Ok(())
+    } else {
+        Err(StatusCode::BAD_GATEWAY)
+    }
+}
+
+fn session_cookie_max_age(expires_at: &str) -> Result<i64, StatusCode> {
+    let expires_at = DateTime::parse_from_rfc3339(expires_at)
+        .map_err(|_| StatusCode::BAD_GATEWAY)?
+        .with_timezone(&Utc);
+    let seconds = (expires_at - Utc::now()).num_seconds();
+    if (1..=604_800).contains(&seconds) {
+        Ok(seconds)
+    } else {
+        Err(StatusCode::BAD_GATEWAY)
+    }
+}
+
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .filter_map(|part| part.trim().split_once('='))
+        .find_map(|(cookie_name, value)| (cookie_name == name).then(|| value.to_owned()))
+}
+
+fn append_cookie(
+    response: &mut Response,
+    name: &str,
+    value: &str,
+    max_age: i64,
+    http_only: bool,
+    secure: bool,
+) -> Result<(), StatusCode> {
+    if !valid_secret_value(value) && !value.starts_with("csrf_") {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let mut cookie = format!("{name}={value}; Path=/; SameSite=Lax; Max-Age={max_age}");
+    if http_only {
+        cookie.push_str("; HttpOnly");
+    }
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+    );
+    Ok(())
+}
+
+fn clear_cookie(response: &mut Response, name: &str, secure: bool) -> Result<(), StatusCode> {
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, expired_cookie_value(name, secure));
+    Ok(())
+}
+
+fn expired_cookie_value(name: &str, secure: bool) -> HeaderValue {
+    let mut cookie = format!("{name}=; Path=/; SameSite=Lax; Max-Age=0; HttpOnly");
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    HeaderValue::from_str(&cookie).expect("fixed cookie name and attributes are valid")
+}
+
+async fn api_json<T: DeserializeOwned>(
+    config: &OperatorConfig,
+    path: &str,
+    body: &impl Serialize,
+) -> ServerFnResult<T> {
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(ServerFnError::new)?
+        .post(format!("{}{path}", config.base))
+        .basic_auth(&config.client_id, Some(&config.client_secret))
+        .json(body)
+        .send()
+        .await
+        .map_err(|_| fail_closed("Auth360 operator API is unavailable"))?;
+    if !response.status().is_success() {
+        return Err(unauthenticated("operator request was rejected"));
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| fail_closed("Auth360 operator API returned an invalid response"))
+}
+
+fn fail_closed(message: &str) -> ServerFnError {
+    ServerFnError::ServerError {
+        message: message.into(),
+        code: 503,
+        details: None,
+    }
+}
+
+fn unauthenticated(message: &str) -> ServerFnError {
+    ServerFnError::ServerError {
+        message: message.into(),
+        code: 401,
+        details: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        SESSION_COOKIE, append_cookie, expired_cookie_value, session_cookie_max_age,
+        validate_callback_redirect, validate_return_to,
+    };
+    use axum::{body::Body, http::header, response::Response};
+    use chrono::{Duration, SecondsFormat, Utc};
+
+    #[test]
+    fn return_targets_are_local() {
+        assert!(validate_return_to("/").is_ok());
+        assert!(validate_return_to("/realms/rlm_example").is_ok());
+        assert!(validate_return_to("//attacker.example").is_err());
+        assert!(validate_return_to("/login").is_err());
+    }
+
+    #[test]
+    fn callback_redirect_is_exact_except_for_code_and_state_query() {
+        assert!(
+            validate_callback_redirect(
+                "https://console.example/auth/callback",
+                "https://console.example/auth/callback?code=cod_value&state=state_value"
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_callback_redirect(
+                "https://console.example/auth/callback",
+                "https://attacker.example/auth/callback?code=x&state=y"
+            )
+            .is_err()
+        );
+        assert!(
+            validate_callback_redirect(
+                "https://console.example/auth/callback",
+                "https://console.example/auth/callback?code=x&state=y&state=z"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn session_cookie_lifetime_is_bounded_by_server_expiry() {
+        let expiry = (Utc::now() + Duration::minutes(5)).to_rfc3339_opts(SecondsFormat::Secs, true);
+        let max_age = session_cookie_max_age(&expiry).unwrap();
+        assert!((298..=300).contains(&max_age));
+        assert!(session_cookie_max_age("not-a-timestamp").is_err());
+        let too_long = (Utc::now() + Duration::days(8)).to_rfc3339();
+        assert!(session_cookie_max_age(&too_long).is_err());
+    }
+
+    #[test]
+    fn production_session_cookie_is_secure_http_only_and_same_site() {
+        let mut response = Response::new(Body::empty());
+        append_cookie(
+            &mut response,
+            SESSION_COOKIE,
+            "cbs_abcdefghijklmnopqrstuvwxyz0123456789",
+            300,
+            true,
+            true,
+        )
+        .unwrap();
+        let cookie = response
+            .headers()
+            .get(header::SET_COOKIE)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(cookie.contains("HttpOnly"));
+        assert!(cookie.contains("SameSite=Lax"));
+        assert!(cookie.contains("Secure"));
+        assert!(cookie.contains("Max-Age=300"));
+        assert!(
+            expired_cookie_value(SESSION_COOKIE, true)
+                .to_str()
+                .unwrap()
+                .contains("Max-Age=0; HttpOnly; Secure")
+        );
+    }
+}

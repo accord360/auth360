@@ -28,6 +28,12 @@ Web browsers call same-origin Dioxus server functions. Those functions forward
 domain operations to `API_URL`, so the API service is not responsible for SSR,
 frontend assets, or hydration.
 
+Production UI instances also require `AUTH360_UI_ACCESS_MODE=operator`, the
+confidential console Client ID/secret, its exact public callback URL, and the
+operator Realm slug. The API requires its vault flag and a separate 32-byte
+pending-login encryption key. Complete redacted examples are committed in both
+application `.env.example` files.
+
 The console also derives new Realm issuers as `{issuer base}/realms/{slug}`. The
 issuer base is `AUTH360_PUBLIC_API_URL` when set and `API_URL` otherwise, and
 must be a valid HTTP(S) URL whose host is suitable for durable issuer
@@ -74,6 +80,12 @@ docker compose down --volumes
 - Do not enable `AUTH360_LEGACY_BOOTSTRAP_ENABLED`; production startup rejects
   it. Verify normal login and an attributed mutation before irreversibly
   disabling bootstrap, and never use rollback to restore the old bearer.
-- Keep opaque access/refresh tokens and console Client credentials in the BFF's
-  server-side session store. They must not enter browser storage, URLs, SSR
-  payloads, or container logs.
+- Keep the console Client credential in deployment secret storage. The browser
+  receives only verifier-backed HttpOnly handles; OAuth codes, PKCE material,
+  access tokens, and refresh tokens must not enter browser storage, SSR payloads,
+  or container logs.
+- All UI replicas must use the same confidential Client configuration. All API
+  replicas must use the same `AUTH360_CLIENT_SECRET_KEY` and
+  `AUTH360_CONSOLE_SESSION_KEY` and share PostgreSQL. Rolling restarts preserve
+  established sessions. Rotate the console Client with overlapping credentials;
+  drain the short pending-login TTL before replacing the vault encryption key.

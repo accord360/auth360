@@ -1,7 +1,9 @@
 //! Signing-key lifecycle and supported realm security policy presentation.
 
 use dioxus::prelude::*;
-use shared::{CollectionQuery, CreateSigningKeyRequest, SigningAlgorithm, SigningKeyStatus};
+use shared::{
+    CollectionQuery, ConsolePermission, CreateSigningKeyRequest, SigningAlgorithm, SigningKeyStatus,
+};
 
 use crate::{
     api::server_functions::{
@@ -19,6 +21,8 @@ use crate::{
 
 #[component]
 pub fn SigningKeysPage(realm_id: RealmId) -> Element {
+    let can_rotate = try_consume_context::<crate::state::OperatorStateContext>()
+        .is_some_and(|operator| operator.permits(ConsolePermission::KeysRotate, Some(&realm_id.0)));
     let id = realm_id.0.clone();
     let mut keys = use_server_future(move || {
         list_signing_keys(
@@ -40,7 +44,7 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
     let retiring = pending_retirement();
     rsx! {
         header { class: "page-header", div { h1 { class: "page-title", "Signing Keys" } p { class: "page-description", "Only public key metadata is returned. Private signing material never enters the management response." } }
-            div { class: "page-actions", Button { onclick: { let realm = realm.clone(); move |_| { let realm = realm.clone(); spawn(async move { match create_signing_key(realm, CreateSigningKeyRequest { algorithm: SigningAlgorithm::Es256 }).await { Ok(_) => keys.restart(), Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } }, "Generate staged ES256 key" } }
+            if can_rotate { div { class: "page-actions", Button { onclick: { let realm = realm.clone(); move |_| { let realm = realm.clone(); spawn(async move { match create_signing_key(realm, CreateSigningKeyRequest { algorithm: SigningAlgorithm::Es256 }).await { Ok(_) => keys.restart(), Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } }, "Generate staged ES256 key" } } }
         }
         div { class: "alert", "Activation changes signing immediately; previous keys remain published through their verification overlap window." }
         DestructiveActionDialog {
@@ -79,8 +83,8 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
                     tbody { for key in page.items { tr { key: "{key.id}",
                         td { class: "mono", "{key.id}" } td { class: "mono", "{key.kid}" } td { "ES256" }
                         td { StatusBadge { label: format!("{:?}", key.status), tone: match key.status { SigningKeyStatus::Active => "success".to_string(), SigningKeyStatus::Retiring => "warning".to_string(), _ => String::new() } }
-                            if key.status == SigningKeyStatus::Staged { Button { onclick: { let id = key.id.clone(); move |_| pending_activation.set(Some(id.clone())) }, "Activate" } }
-                            if key.status == SigningKeyStatus::Retiring { Button { onclick: { let key_id = key.id.clone(); move |_| pending_retirement.set(Some(key_id.clone())) }, "Retire after overlap" } }
+                            if can_rotate && key.status == SigningKeyStatus::Staged { Button { onclick: { let id = key.id.clone(); move |_| pending_activation.set(Some(id.clone())) }, "Activate" } }
+                            if can_rotate && key.status == SigningKeyStatus::Retiring { Button { onclick: { let key_id = key.id.clone(); move |_| pending_retirement.set(Some(key_id.clone())) }, "Retire after overlap" } }
                         }
                         td { "{key.not_before}" }
                         td { if let Some(verify_until) = key.verify_until { "{verify_until}" } else { "—" } }

@@ -27,6 +27,9 @@
 | Authorization-code interception/replay | Confidential exact Client, exact redirect, unpredictable state, mandatory S256 PKCE, short verifier-only single-use code |
 | Refresh-token replay | One-time verifier-backed rotation; replay revokes the complete family atomically |
 | Session fixation or stale privilege | Authentication creates an unrelated random session; token lookup checks active operator/session, audience, and current authorization/session revisions |
+| Browser cookie theft | Cookie contains only a keyed-verifier handle; vault resolution also requires confidential Client authentication, current operator/Session revisions, and an active server-side record |
+| Pending PKCE disclosure or replay | API stores the verifier only as short-lived AES-256-GCM ciphertext bound to the attempt ID; handle/state are verifier-only and completion deletes the attempt before exchange |
+| Cross-site logout/mutation | Same-origin/Fetch Metadata checks plus a session-bound CSRF verifier protect cookie-authenticated POST routes; cookies are HttpOnly, SameSite, bounded, and Secure outside loopback development |
 | Cross-Realm operator privilege | Explicit permission bundles and platform/Realm assignments; handler action descriptors; transaction-time authorization recheck |
 | Authorization-header disclosure | Header is marked sensitive before tracing; secret wrappers redact debug output |
 | Realm boundary bypass | Realm-filtered queries, composite same-realm foreign keys, and non-enumerating errors |
@@ -51,10 +54,11 @@ authentication throttle is process/database policy rather than a distributed
 edge control. Local signing is not production key custody. Operator access uses
 opaque tokens and therefore does not depend on that signing fallback.
 
-The Authorization Code backend, secure server-side Sessions, Realm assignments,
-explicit permissions, revision invalidation, and action-level enforcement now
-exist. Production console use remains blocked until the separately approved UI
-phase stores tokens server-side, implements login/callback/logout cookies and
-CSRF boundaries, and proves browser storage/SSR/log exclusion. Hiding a control
-in the UI is never accepted as enforcement. Future protocol expansion still
-requires parser fuzzing and external conformance suites for each added feature.
+The Authorization Code backend, API-owned console vault, secure server-side
+Sessions, login/callback/logout cookies, Realm assignments, revision
+invalidation, and action-level enforcement now exist. Residual risks include
+local password authentication without MFA, deployment compromise of the
+confidential Client/vault keys, and database growth from short-lived token
+verifiers until operational cleanup is added. Hiding a control in the UI is
+never accepted as enforcement. Future protocol expansion still requires parser
+fuzzing and external conformance suites for each added feature.

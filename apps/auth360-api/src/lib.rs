@@ -1,11 +1,14 @@
 mod audit;
 mod collections;
 pub mod config;
+mod console_session;
 mod control;
 mod discovery;
 mod domain;
 mod error;
+mod identity;
 mod operator;
+mod password;
 mod protocol;
 mod signing;
 
@@ -105,6 +108,11 @@ pub fn app(state: AppState) -> Router {
         let management = control::router()
             .merge(collections::router())
             .merge(operator::management_router());
+        let management = if state.security.principal_identity_enabled {
+            management.merge(identity::router())
+        } else {
+            management
+        };
         let protected =
             if state.security.operator_access_enabled || state.security.legacy_bootstrap_enabled {
                 management.route_layer(middleware::from_fn_with_state(
@@ -120,6 +128,9 @@ pub fn app(state: AppState) -> Router {
         router = router.nest("/v1", protected);
         if state.security.operator_access_enabled {
             router = router.merge(operator::initialization_router());
+            if state.security.console_session_vault_enabled {
+                router = router.merge(console_session::router());
+            }
         }
     }
 
@@ -273,9 +284,12 @@ mod tests {
     use sha2::{Digest, Sha256};
     use shared::{
         AuditEventRecord, AuthorizationServerMetadata, BootstrapHandoff, CapabilityManifest,
-        ConsoleCapability, ControlErrorResponse, CreateTodo, CreatedClientSecret,
-        InteractionCompletion, JwkSet, LifecycleStatus, OAuthClient, OperatorContext, Page, Realm,
-        RedirectUri, ResourceServer, Scope, SigningKeyMetadata, Todo, TokenResponse,
+        CompleteConsoleLoginRequest, ConsoleCapability, ConsoleLoginStart, ConsolePermission,
+        ConsoleSessionEstablished, ConsoleSessionResolution, ControlErrorResponse, CreateTodo,
+        CreatedClientSecret, InteractionCompletion, JwkSet, LifecycleStatus, OAuthClient,
+        OperatorContext, Page, Realm, RedirectUri, ResolveConsoleSessionRequest, ResourceServer,
+        RevokeConsoleSessionRequest, Scope, SecretInput, SigningKeyMetadata,
+        StartConsoleLoginRequest, Todo, TokenResponse,
     };
     use sqlx::PgPool;
     use tower::ServiceExt;
@@ -450,6 +464,9 @@ mod tests {
         assert!(manifest.supports(ConsoleCapability::RealmManagement));
         assert!(manifest.supports(ConsoleCapability::SecurityAuditQuery));
         assert!(manifest.supports(ConsoleCapability::OperatorAuthentication));
+        assert!(manifest.supports(ConsoleCapability::UserRead));
+        assert!(manifest.supports(ConsoleCapability::UserManagement));
+        assert!(manifest.supports(ConsoleCapability::UserPasswordCredentials));
         assert!(!manifest.supports(ConsoleCapability::PrincipalManagement));
         assert!(!manifest.supports(ConsoleCapability::AgentRegistry));
     }
@@ -1745,7 +1762,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(roles, 6);
-        assert_eq!(permissions, 36);
+        assert_eq!(permissions as usize, ConsolePermission::ALL.len());
 
         let indexes: Vec<String> = sqlx::query_scalar(
             "SELECT indexname FROM pg_indexes WHERE schemaname=current_schema()
@@ -2227,6 +2244,378 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(after_logout.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn console_session_vault_is_client_bound_verifier_only_and_revocable(pool: PgPool) {
+        sqlx::query(
+            "INSERT INTO realms(id,slug,name,issuer,security_config)
+             VALUES('rlm_control','control','Control Realm',
+               'http://localhost:3001/realms/control',$1)",
+        )
+        .bind(serde_json::to_value(shared::RealmSecurityConfig::default()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let app = test_app(pool.clone());
+        let client: OAuthClient = decode(
+            send(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_control/clients",
+                Some(json!({
+                    "name": "Auth360 console BFF",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["authorization_code", "refresh_token"]
+                })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        let redirect_uri = "http://localhost:3000/auth/callback";
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/rlm_control/clients/{}/redirect-uris", client.id),
+                Some(json!({ "redirect_uri": redirect_uri })),
+                true,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        let created_secret: CreatedClientSecret = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/rlm_control/clients/{}/credentials", client.id),
+                Some(json!({ "expires_at": null })),
+                true,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                "/operator-access/initialize",
+                Some(json!({
+                    "login_name": "vault.operator",
+                    "display_name": "Vault Operator",
+                    "password": "correct horse battery staple"
+                })),
+                true,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+
+        let basic = STANDARD.encode(format!("{}:{}", client.id, created_secret.secret));
+        let state_value = "state_value_12345678901234567890";
+        let pkce = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
+        let start_response = app
+            .clone()
+            .oneshot(
+                Request::post("/operator-console/sessions/start")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&StartConsoleLoginRequest {
+                            state: SecretInput(state_value.into()),
+                            pkce_verifier: SecretInput(pkce.into()),
+                            redirect_uri: redirect_uri.into(),
+                            return_to: "/realms".into(),
+                        })
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(start_response.status(), StatusCode::OK);
+        let start: ConsoleLoginStart = decode(start_response).await;
+        assert!(!format!("{start:?}").contains(&start.pending_handle.0));
+        let encrypted_pkce: Vec<u8> =
+            sqlx::query_scalar("SELECT pkce_ciphertext FROM console_login_attempts")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(
+            !encrypted_pkce
+                .windows(pkce.len())
+                .any(|window| window == pkce.as_bytes())
+        );
+
+        let authorization_url = url::Url::parse(&start.authorization_url).unwrap();
+        let authorization_uri = format!(
+            "{}?{}",
+            authorization_url.path(),
+            authorization_url.query().unwrap()
+        );
+        let authorization = app
+            .clone()
+            .oneshot(
+                Request::get(&authorization_uri)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(authorization.status(), StatusCode::SEE_OTHER);
+        let interaction = url::Url::parse(
+            authorization
+                .headers()
+                .get(header::LOCATION)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap()
+        .query_pairs()
+        .find_map(|(name, value)| (name == "interaction").then(|| value.into_owned()))
+        .unwrap();
+        let interaction_response = app
+            .clone()
+            .oneshot(
+                Request::post("/realms/control/oauth2/interactions/authenticate")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        serde_json::to_vec(&json!({
+                            "interaction": interaction,
+                            "login_name": "vault.operator",
+                            "password": "correct horse battery staple"
+                        }))
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(interaction_response.status(), StatusCode::OK);
+        let interaction_completion: InteractionCompletion = decode(interaction_response).await;
+        let callback = url::Url::parse(&interaction_completion.redirect_uri).unwrap();
+        let code = callback
+            .query_pairs()
+            .find_map(|(name, value)| (name == "code").then(|| value.into_owned()))
+            .unwrap();
+        let pending = start.pending_handle.0.clone();
+        let completion_body = CompleteConsoleLoginRequest {
+            pending_handle: SecretInput(pending.clone()),
+            state: SecretInput(state_value.into()),
+            code: SecretInput(code.clone()),
+        };
+        let mismatched_state = CompleteConsoleLoginRequest {
+            pending_handle: SecretInput(pending.clone()),
+            state: SecretInput("different_state_12345678901234567890".into()),
+            code: SecretInput(code.clone()),
+        };
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::post("/operator-console/sessions/complete")
+                        .header("authorization", format!("Basic {basic}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::to_vec(&mismatched_state).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM console_login_attempts")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1,
+            "a state mismatch must not reveal or consume the pending attempt"
+        );
+        let complete_request = || {
+            Request::post("/operator-console/sessions/complete")
+                .header("authorization", format!("Basic {basic}"))
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&completion_body).unwrap()))
+                .unwrap()
+        };
+        let complete_response = app.clone().oneshot(complete_request()).await.unwrap();
+        assert_eq!(complete_response.status(), StatusCode::OK);
+        let established: ConsoleSessionEstablished = decode(complete_response).await;
+        assert_eq!(established.return_to, "/realms");
+        assert_ne!(established.session_handle.0, pending);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM console_login_attempts")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            app.clone()
+                .oneshot(complete_request())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let direct_bearer = app
+            .clone()
+            .oneshot(
+                Request::get("/v1/operator-context")
+                    .header(
+                        "authorization",
+                        format!("Bearer {}", established.session_handle.0),
+                    )
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(direct_bearer.status(), StatusCode::UNAUTHORIZED);
+        let resolve_body = ResolveConsoleSessionRequest {
+            session_handle: established.session_handle.clone(),
+        };
+        let no_client = app
+            .clone()
+            .oneshot(
+                Request::post("/operator-console/sessions/resolve")
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&resolve_body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(no_client.status(), StatusCode::UNAUTHORIZED);
+        let resolved_response = app
+            .clone()
+            .oneshot(
+                Request::post("/operator-console/sessions/resolve")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&resolve_body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resolved_response.status(), StatusCode::OK);
+        let resolved: ConsoleSessionResolution = decode(resolved_response).await;
+        assert_eq!(resolved.expires_in, 60);
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::get("/v1/operator-context")
+                        .header(
+                            "authorization",
+                            format!("Bearer {}", resolved.access_token.0),
+                        )
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+
+        sqlx::query("UPDATE console_bff_sessions SET expires_at=NOW()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::post("/operator-console/sessions/resolve")
+                        .header("authorization", format!("Basic {basic}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::to_vec(&resolve_body).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        sqlx::query("UPDATE console_bff_sessions SET expires_at=NOW()+INTERVAL '5 minutes'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        sqlx::query("UPDATE operator_principals SET status='disabled'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::post("/operator-console/sessions/resolve")
+                        .header("authorization", format!("Basic {basic}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::to_vec(&resolve_body).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        sqlx::query("UPDATE operator_principals SET status='active'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE authorization_state SET revision=revision+1 WHERE singleton=TRUE")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            app.clone()
+                .oneshot(
+                    Request::post("/operator-console/sessions/resolve")
+                        .header("authorization", format!("Basic {basic}"))
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::to_vec(&resolve_body).unwrap()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        let revoke_body = RevokeConsoleSessionRequest {
+            session_handle: established.session_handle.clone(),
+            csrf_token: established.csrf_token.clone(),
+        };
+        let revoked = app
+            .clone()
+            .oneshot(
+                Request::post("/operator-console/sessions/revoke")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&revoke_body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(revoked.status(), StatusCode::OK);
+        let after_revoke = app
+            .clone()
+            .oneshot(
+                Request::post("/operator-console/sessions/resolve")
+                    .header("authorization", format!("Basic {basic}"))
+                    .header("content-type", "application/json")
+                    .body(Body::from(serde_json::to_vec(&resolve_body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(after_revoke.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test(migrations = "./migrations")]

@@ -1,7 +1,7 @@
 #![allow(dead_code)]
 
 use dioxus::prelude::*;
-use shared::{ConsoleCapability, ControlErrorBody, FieldError};
+use shared::{ConsoleCapability, ConsolePermission, ControlErrorBody, FieldError, OperatorContext};
 
 use crate::routes::RealmId;
 
@@ -14,6 +14,26 @@ pub struct CapabilityContext(pub Signal<Vec<ConsoleCapability>>);
 impl CapabilityContext {
     pub fn supports(&self, capability: ConsoleCapability) -> bool {
         (self.0)().contains(&capability)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct OperatorStateContext(pub Signal<Option<OperatorContext>>);
+
+impl OperatorStateContext {
+    pub fn permits(&self, permission: ConsolePermission, realm_id: Option<&str>) -> bool {
+        let Some(context) = (self.0)() else {
+            return false;
+        };
+        if context.permissions.contains(&permission) {
+            return true;
+        }
+        realm_id.is_some_and(|realm_id| {
+            context
+                .realms
+                .iter()
+                .any(|realm| realm.realm_id == realm_id && realm.permissions.contains(&permission))
+        })
     }
 }
 

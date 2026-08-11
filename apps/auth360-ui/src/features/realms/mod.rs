@@ -2,8 +2,8 @@
 
 use dioxus::prelude::*;
 use shared::{
-    CollectionQuery, CreateRealmRequest, LifecycleStatus, Realm, RealmSecurityConfig,
-    UpdateRealmRequest,
+    CollectionQuery, ConsolePermission, CreateRealmRequest, LifecycleStatus, Realm,
+    RealmSecurityConfig, UpdateRealmRequest,
 };
 
 use crate::{
@@ -19,6 +19,8 @@ use crate::{
 
 #[component]
 pub fn RealmsPage() -> Element {
+    let can_create = try_consume_context::<crate::state::OperatorStateContext>()
+        .is_some_and(|operator| operator.permits(ConsolePermission::PlatformManage, None));
     let mut realms = use_server_future(|| {
         list_realms(CollectionQuery {
             limit: Some(50),
@@ -42,11 +44,11 @@ pub fn RealmsPage() -> Element {
                 h1 { class: "page-title", "Realms" }
                 p { class: "page-description", "Logical authorization servers and trust boundaries. Aggregate identity counts are intentionally unavailable until their backend models exist." }
             }
-            div { class: "page-actions",
+            if can_create { div { class: "page-actions",
                 Button { onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create realm" } }
-            }
+            } }
         }
-        if creating() {
+        if can_create && creating() {
             section { class: "panel", style: "margin-bottom: 1rem",
                 div { class: "panel-header", h2 { class: "panel-title", "New realm" } }
                 form { class: "panel-body", onsubmit: move |event| {
@@ -124,6 +126,8 @@ pub fn RealmOverviewPage(realm_id: RealmId) -> Element {
 
 #[component]
 fn RealmDetails(realm: Realm) -> Element {
+    let can_manage = try_consume_context::<crate::state::OperatorStateContext>()
+        .is_some_and(|operator| operator.permits(ConsolePermission::RealmManage, Some(&realm.id)));
     let mut dirty = use_context::<crate::state::DirtyStateContext>();
     use_drop(move || dirty.set(false));
     let mut current = use_signal(|| realm.clone());
@@ -137,9 +141,9 @@ fn RealmDetails(realm: Realm) -> Element {
     rsx! {
         header { class: "page-header",
             div { h1 { class: "page-title", "{value.name}" } p { class: "page-description mono", "{value.id}" } }
-            div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } Button { onclick: move |_| { if editing() { name.set(current().name.clone()); access_ttl.set(current().security.access_token_ttl_seconds.to_string()); dirty.set(false); } editing.set(!editing()); }, if editing() { "Cancel" } else { "Edit" } } }
+            div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } if can_manage { Button { onclick: move |_| { if editing() { name.set(current().name.clone()); access_ttl.set(current().security.access_token_ttl_seconds.to_string()); dirty.set(false); } editing.set(!editing()); }, if editing() { "Cancel" } else { "Edit" } } } }
         }
-        if editing() {
+        if can_manage && editing() {
             section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Revision-safe update" } }
                 form { class: "panel-body", onsubmit: move |event| { event.prevent_default(); let existing = current(); let Ok(ttl) = access_ttl().parse::<u32>() else { mutation_error.set(Some("Access-token TTL must be a number".into())); return; }; let mut security = existing.security.clone(); security.access_token_ttl_seconds = ttl; let id = existing.id.clone(); let input = UpdateRealmRequest { expected_revision: existing.revision, name: name().trim().into(), status: existing.status, security }; submitting.set(true); spawn(async move { match update_realm(id, input).await { Ok(updated) => { name.set(updated.name.clone()); access_ttl.set(updated.security.access_token_ttl_seconds.to_string()); current.set(updated); editing.set(false); mutation_error.set(None); dirty.set(false); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } submitting.set(false); }); },
                     div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", disabled: submitting(), required: true, value: name, oninput: move |event| { name.set(event.value()); dirty.set(true); } } } label { class: "field", span { "Access-token TTL (seconds)" } input { class: "text-input", disabled: submitting(), r#type: "number", min: 60, max: 3600, required: true, value: access_ttl, oninput: move |event| { access_ttl.set(event.value()); dirty.set(true); } } } }

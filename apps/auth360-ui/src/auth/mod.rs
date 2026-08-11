@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+#[cfg(feature = "server")]
+pub(crate) mod server;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsoleAccessMode {
     DevelopmentBootstrap,

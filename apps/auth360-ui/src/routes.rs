@@ -13,6 +13,9 @@ pub struct ClientId(pub String);
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ResourceId(pub String);
 
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct UserId(pub String);
+
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct CollectionRouteQuery {
     pub search: String,
@@ -152,6 +155,27 @@ impl fmt::Display for ResourceId {
     }
 }
 
+impl fmt::Display for UserId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl FromStr for UserId {
+    type Err = &'static str;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let suffix = value.strip_prefix("usr_");
+        if suffix.is_some_and(|suffix| {
+            suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+        }) {
+            Ok(Self(value.into()))
+        } else {
+            Err("invalid User identifier")
+        }
+    }
+}
+
 impl fmt::Display for AuditEventId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
@@ -199,6 +223,13 @@ pub enum Route {
         realm_id: RealmId,
         client_id: ClientId,
     },
+    #[route("/realms/:realm_id/users?:..query")]
+    Users {
+        realm_id: RealmId,
+        query: CollectionRouteQuery,
+    },
+    #[route("/realms/:realm_id/users/:user_id")]
+    UserDetail { realm_id: RealmId, user_id: UserId },
     #[route("/realms/:realm_id/resources")]
     Resources { realm_id: RealmId },
     #[route("/realms/:realm_id/resources/:resource_id")]
@@ -263,6 +294,16 @@ pub fn ClientDetail(realm_id: RealmId, client_id: ClientId) -> Element {
 }
 
 #[component]
+pub fn Users(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
+    rsx! { crate::features::users::UsersPage { realm_id, query } }
+}
+
+#[component]
+pub fn UserDetail(realm_id: RealmId, user_id: UserId) -> Element {
+    rsx! { crate::features::users::UserDetailPage { realm_id, user_id } }
+}
+
+#[component]
 pub fn Resources(realm_id: RealmId) -> Element {
     rsx! { crate::features::resources::ResourcesPage { realm_id } }
 }
@@ -306,7 +347,9 @@ pub fn NotFound(segments: Vec<String>) -> Element {
 mod tests {
     use std::str::FromStr;
 
-    use super::{AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route};
+    use super::{
+        AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route, UserId,
+    };
 
     #[test]
     fn typed_ids_reject_cross_entity_and_malformed_route_values() {
@@ -314,6 +357,8 @@ mod tests {
         assert!(RealmId::from_str("cli_example").is_err());
         assert!(ClientId::from_str("cli_example").is_ok());
         assert!(ResourceId::from_str("res_example").is_ok());
+        assert!(UserId::from_str("usr_0123456789abcdef0123456789abcdef").is_ok());
+        assert!(UserId::from_str("opr_0123456789abcdef0123456789abcdef").is_err());
     }
 
     #[test]
@@ -323,6 +368,14 @@ mod tests {
             client_id: ClientId("cli_example".into()),
         };
         assert_eq!(route.to_string(), "/realms/rlm_example/clients/cli_example");
+        let user = Route::UserDetail {
+            realm_id: RealmId("rlm_example".into()),
+            user_id: UserId("usr_0123456789abcdef0123456789abcdef".into()),
+        };
+        assert_eq!(
+            user.to_string(),
+            "/realms/rlm_example/users/usr_0123456789abcdef0123456789abcdef"
+        );
     }
 
     #[test]

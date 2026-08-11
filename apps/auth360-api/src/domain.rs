@@ -66,6 +66,79 @@ pub fn validate_name(name: &str) -> Result<String, KernelError> {
     Ok(trimmed.to_owned())
 }
 
+pub fn validate_user_id(value: &str) -> Result<(), KernelError> {
+    let suffix = value.strip_prefix("usr_");
+    if suffix.is_some_and(|suffix| {
+        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }) {
+        Ok(())
+    } else {
+        Err(KernelError::not_found("user"))
+    }
+}
+
+pub fn normalize_email(value: &str) -> Result<(String, String), KernelError> {
+    let display = value.trim();
+    if !(3..=320).contains(&display.len()) || !display.is_ascii() {
+        return Err(KernelError::field_validation(
+            "email",
+            "email must be a 3-320 byte ASCII address",
+        ));
+    }
+    let mut parts = display.split('@');
+    let local = parts.next().unwrap_or_default();
+    let domain = parts.next().unwrap_or_default();
+    if parts.next().is_some()
+        || local.is_empty()
+        || local.len() > 64
+        || domain.is_empty()
+        || domain.len() > 255
+        || local.starts_with('.')
+        || local.ends_with('.')
+        || local.contains("..")
+        || !local.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || matches!(
+                    byte,
+                    b'.' | b'!'
+                        | b'#'
+                        | b'$'
+                        | b'%'
+                        | b'&'
+                        | b'\''
+                        | b'*'
+                        | b'+'
+                        | b'-'
+                        | b'/'
+                        | b'='
+                        | b'?'
+                        | b'^'
+                        | b'_'
+                        | b'`'
+                        | b'{'
+                        | b'|'
+                        | b'}'
+                        | b'~'
+                )
+        })
+        || !domain.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+    {
+        return Err(KernelError::field_validation(
+            "email",
+            "email has an unsupported ASCII address form",
+        ));
+    }
+    Ok((display.to_owned(), display.to_ascii_lowercase()))
+}
+
 pub fn validate_issuer(issuer: &str, environment: RuntimeEnvironment) -> Result<Url, KernelError> {
     let url = Url::parse(issuer)
         .map_err(|_| KernelError::validation("issuer must be an absolute URL"))?;
@@ -219,8 +292,8 @@ mod tests {
     };
 
     use super::{
-        RuntimeEnvironment, validate_client, validate_issuer, validate_redirect_uri,
-        validate_security_config,
+        RuntimeEnvironment, normalize_email, validate_client, validate_issuer,
+        validate_redirect_uri, validate_security_config, validate_user_id,
     };
 
     #[test]
@@ -286,5 +359,26 @@ mod tests {
             ..valid
         };
         assert!(validate_client(&unsupported).is_err());
+    }
+
+    #[test]
+    fn user_ids_and_emails_are_deterministic_and_conservative() {
+        assert!(validate_user_id("usr_0123456789abcdef0123456789abcdef").is_ok());
+        assert!(validate_user_id("opr_0123456789abcdef0123456789abcdef").is_err());
+        assert_eq!(
+            normalize_email(" Person.Name+tag@Example.COM ").unwrap(),
+            (
+                "Person.Name+tag@Example.COM".into(),
+                "person.name+tag@example.com".into()
+            )
+        );
+        assert_ne!(
+            normalize_email("person.name@example.com").unwrap().1,
+            normalize_email("personname@example.com").unwrap().1
+        );
+        assert!(normalize_email("two@@example.com").is_err());
+        assert!(normalize_email("ü@example.com").is_err());
+        assert!(normalize_email("a..b@example.com").is_err());
+        assert!(normalize_email(&format!("{}@example.com", "a".repeat(65))).is_err());
     }
 }

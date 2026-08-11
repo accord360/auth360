@@ -91,7 +91,14 @@ pub struct SecurityConfig {
     pub refresh_token_ttl_seconds: u32,
     pub session_ttl_seconds: u32,
     pub credential_pepper: Option<SecretKey>,
+    pub principal_identity_enabled: bool,
+    pub user_credential_pepper: Option<SecretKey>,
     pub legacy_bootstrap_enabled: bool,
+    pub console_session_vault_enabled: bool,
+    pub console_session_key: Option<SecretKey>,
+    pub console_login_ttl_seconds: u32,
+    pub console_session_ttl_seconds: u32,
+    pub console_access_token_ttl_seconds: u32,
 }
 
 impl SecurityConfig {
@@ -111,7 +118,14 @@ impl SecurityConfig {
             refresh_token_ttl_seconds: 86_400,
             session_ttl_seconds: 28_800,
             credential_pepper: None,
+            principal_identity_enabled: false,
+            user_credential_pepper: None,
             legacy_bootstrap_enabled: false,
+            console_session_vault_enabled: false,
+            console_session_key: None,
+            console_login_ttl_seconds: 300,
+            console_session_ttl_seconds: 28_800,
+            console_access_token_ttl_seconds: 60,
         }
     }
 
@@ -175,6 +189,21 @@ impl SecurityConfig {
         let credential_pepper = optional_secret("AUTH360_OPERATOR_CREDENTIAL_PEPPER")?
             .map(|value| SecretKey::decode("AUTH360_OPERATOR_CREDENTIAL_PEPPER", &value))
             .transpose()?;
+        let principal_identity_enabled = parse_bool("AUTH360_PRINCIPAL_IDENTITY_ENABLED", false)?;
+        let user_credential_pepper = optional_secret("AUTH360_USER_CREDENTIAL_PEPPER")?
+            .map(|value| SecretKey::decode("AUTH360_USER_CREDENTIAL_PEPPER", &value))
+            .transpose()?;
+        let console_session_vault_enabled =
+            parse_bool("AUTH360_CONSOLE_SESSION_VAULT_ENABLED", false)?;
+        let console_session_key = optional_secret("AUTH360_CONSOLE_SESSION_KEY")?
+            .map(|value| SecretKey::decode("AUTH360_CONSOLE_SESSION_KEY", &value))
+            .transpose()?;
+        let console_login_ttl_seconds =
+            parse_u32("AUTH360_CONSOLE_LOGIN_TTL_SECONDS", 300, 60, 600)?;
+        let console_session_ttl_seconds =
+            parse_u32("AUTH360_CONSOLE_SESSION_TTL_SECONDS", 28_800, 300, 604_800)?;
+        let console_access_token_ttl_seconds =
+            parse_u32("AUTH360_CONSOLE_ACCESS_TOKEN_TTL_SECONDS", 60, 30, 300)?;
 
         let config = Self {
             environment,
@@ -191,7 +220,14 @@ impl SecurityConfig {
             refresh_token_ttl_seconds,
             session_ttl_seconds,
             credential_pepper,
+            principal_identity_enabled,
+            user_credential_pepper,
             legacy_bootstrap_enabled,
+            console_session_vault_enabled,
+            console_session_key,
+            console_login_ttl_seconds,
+            console_session_ttl_seconds,
+            console_access_token_ttl_seconds,
         };
         config.validate()?;
         Ok(config)
@@ -228,6 +264,18 @@ impl SecurityConfig {
                 "legacy bootstrap requires the control plane and bootstrap credential",
             ));
         }
+        if self.console_session_vault_enabled && !self.operator_access_enabled {
+            return Err(KernelError::configuration(
+                "console session vault requires operator access",
+            ));
+        }
+        if self.principal_identity_enabled
+            && (!self.control_enabled || self.user_credential_pepper.is_none())
+        {
+            return Err(KernelError::configuration(
+                "principal identity requires the control plane and AUTH360_USER_CREDENTIAL_PEPPER",
+            ));
+        }
         if !self.operator_access_enabled {
             return Ok(());
         }
@@ -258,6 +306,18 @@ impl SecurityConfig {
         {
             return Err(KernelError::configuration(
                 "operator access lifetimes are outside their bounded ranges",
+            ));
+        }
+        if self.console_session_vault_enabled
+            && (self.console_session_key.is_none()
+                || !(60..=600).contains(&self.console_login_ttl_seconds)
+                || !(300..=604_800).contains(&self.console_session_ttl_seconds)
+                || self.console_session_ttl_seconds > self.session_ttl_seconds
+                || !(30..=300).contains(&self.console_access_token_ttl_seconds)
+                || self.console_access_token_ttl_seconds > self.access_token_ttl_seconds)
+        {
+            return Err(KernelError::configuration(
+                "console session vault requires a key and bounded lifetimes no longer than operator access",
             ));
         }
         let login_url = self.console_login_url.as_ref().expect("checked above");
@@ -298,7 +358,14 @@ impl SecurityConfig {
             refresh_token_ttl_seconds: 86_400,
             session_ttl_seconds: 28_800,
             credential_pepper: Some(SecretKey::for_tests(13)),
+            principal_identity_enabled: true,
+            user_credential_pepper: Some(SecretKey::for_tests(19)),
             legacy_bootstrap_enabled: true,
+            console_session_vault_enabled: true,
+            console_session_key: Some(SecretKey::for_tests(17)),
+            console_login_ttl_seconds: 300,
+            console_session_ttl_seconds: 28_800,
+            console_access_token_ttl_seconds: 60,
         }
     }
 }
@@ -407,5 +474,46 @@ mod tests {
         config.operator_access_enabled = false;
         config.legacy_bootstrap_enabled = false;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn console_session_vault_configuration_fails_closed() {
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        assert!(config.validate().is_ok());
+
+        config.console_session_key = None;
+        assert!(config.validate().is_err());
+
+        config.console_session_key = Some(SecretKey::for_tests(17));
+        config.console_session_ttl_seconds = config.session_ttl_seconds + 1;
+        assert!(config.validate().is_err());
+
+        config.console_session_ttl_seconds = config.session_ttl_seconds;
+        config.console_access_token_ttl_seconds = config.access_token_ttl_seconds + 1;
+        assert!(config.validate().is_err());
+
+        config.console_access_token_ttl_seconds = 60;
+        config.operator_access_enabled = false;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn principal_identity_requires_a_separate_user_credential_pepper() {
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        assert!(config.validate().is_ok());
+
+        config.user_credential_pepper = None;
+        assert!(config.validate().is_err());
+
+        config.user_credential_pepper = Some(SecretKey::for_tests(19));
+        config.control_enabled = false;
+        assert!(config.validate().is_err());
+
+        config.principal_identity_enabled = false;
+        assert!(config.validate().is_err());
+        config.operator_access_enabled = false;
+        config.console_session_vault_enabled = false;
+        config.legacy_bootstrap_enabled = false;
+        assert!(config.validate().is_ok());
     }
 }

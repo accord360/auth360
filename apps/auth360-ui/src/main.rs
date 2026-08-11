@@ -5,15 +5,17 @@ mod features;
 mod routes;
 mod state;
 
-use api::server_functions::{get_capabilities, list_realms};
+use api::server_functions::{get_capabilities, get_operator_context, list_realms};
 use components::{
     button::Button,
     compositions::{DestructiveAction, DestructiveActionDialog, StatusBadge},
 };
 use dioxus::prelude::*;
 use routes::{AuditRouteQuery, CollectionRouteQuery, RealmId, Route};
-use shared::{CollectionQuery, ConsoleCapability};
-use state::{CapabilityContext, DirtyStateContext, NotificationContext, RealmContext};
+use shared::{CollectionQuery, ConsoleCapability, ConsolePermission, OperatorAccessMode};
+use state::{
+    CapabilityContext, DirtyStateContext, NotificationContext, OperatorStateContext, RealmContext,
+};
 
 fn main() {
     #[cfg(all(feature = "server", debug_assertions))]
@@ -65,7 +67,7 @@ mod secure_server {
     }
 
     pub fn router(router: Router) -> Router {
-        router
+        crate::auth::server::router(router)
             .layer(middleware::from_fn(require_same_origin_mutation))
             .layer(DefaultBodyLimit::max(1024 * 1024))
             .layer(SetResponseHeaderLayer::overriding(
@@ -233,6 +235,7 @@ fn App() -> Element {
 #[component]
 fn AppShell() -> Element {
     let mut mobile_open = use_signal(|| false);
+    let operator = use_server_future(get_operator_context)?;
     let capabilities = use_server_future(get_capabilities)?;
     let realms = use_server_future(|| {
         list_realms(CollectionQuery {
@@ -245,6 +248,7 @@ fn AppShell() -> Element {
     let realm_id = route_realm(&current);
     let mut realm_context = use_signal(|| realm_id.clone().map(RealmId));
     let mut capability_context = use_signal(Vec::new);
+    let mut operator_context = use_signal(|| None);
     let notification_context = use_signal(Vec::new);
     let mut dirty_context = use_signal(|| false);
     let mut pending_realm = use_signal(|| None::<String>);
@@ -253,6 +257,7 @@ fn AppShell() -> Element {
     let switching_to = pending_realm();
     use_context_provider(|| RealmContext(realm_context));
     use_context_provider(|| CapabilityContext(capability_context));
+    use_context_provider(|| OperatorStateContext(operator_context));
     use_context_provider(|| NotificationContext(notification_context));
     use_context_provider(|| DirtyStateContext(dirty_context));
     use_effect({
@@ -266,6 +271,10 @@ fn AppShell() -> Element {
             .unwrap_or_default();
         capability_context.set(next);
     });
+    use_effect(move || {
+        operator_context.set(operator().and_then(Result::ok));
+    });
+    let operator_value = operator().and_then(Result::ok);
     let realm_page = realms().and_then(Result::ok);
     let realm_name = realm_page
         .clone()
@@ -281,6 +290,28 @@ fn AppShell() -> Element {
             .and_then(Result::ok)
             .is_some_and(|manifest| manifest.supports(capability))
     };
+    let permits = |permission, realm_id: Option<&str>| {
+        operator_value.as_ref().is_some_and(|context| {
+            context.permissions.contains(&permission)
+                || realm_id.is_some_and(|realm_id| {
+                    context.realms.iter().any(|realm| {
+                        realm.realm_id == realm_id && realm.permissions.contains(&permission)
+                    })
+                })
+        })
+    };
+    let operator_name = operator_value
+        .as_ref()
+        .map(|context| context.display_name.clone())
+        .unwrap_or_else(|| "Sign in required".into());
+    let operator_initial = operator_name.chars().next().unwrap_or('?').to_string();
+    let access_label = operator_value
+        .as_ref()
+        .map(|context| match context.mode {
+            OperatorAccessMode::DevelopmentBootstrap => "Development bootstrap",
+            OperatorAccessMode::OperatorSession => "Operator session",
+        })
+        .unwrap_or("Unauthenticated");
 
     rsx! {
         div { class: "app-shell",
@@ -334,18 +365,21 @@ fn AppShell() -> Element {
                             }
                         }
                     }
-                    div { class: "environment-badge", span { class: "environment-dot" } "Development bootstrap" }
+                    div { class: "environment-badge", span { class: "environment-dot" } "{access_label}" }
                 }
                 nav { class: "nav", aria_label: "Console navigation",
-                    NavGroup { title: "Platform", links: vec![("Realms".into(), Route::Realms {})] }
+                    if permits(ConsolePermission::RealmRead, None) {
+                        NavGroup { title: "Platform", links: vec![("Realms".into(), Route::Realms {})] }
+                    }
                     if let Some(realm_id) = realm_id.clone() {
-                        NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] }
-                        NavGroup { title: "Applications", links: vec![("OAuth Clients".into(), Route::Clients { realm_id: RealmId(realm_id.clone()), query: CollectionRouteQuery::default() })] }
-                        NavGroup { title: "Resources", links: vec![("Resource Servers".into(), Route::Resources { realm_id: RealmId(realm_id.clone()) })] }
-                        NavGroup { title: "Security", links: vec![("Signing Keys".into(), Route::SigningKeys { realm_id: RealmId(realm_id.clone()) })] }
-                        NavGroup { title: "Observability", links: vec![("Audit Log".into(), Route::Audit { realm_id: RealmId(realm_id.clone()), query: AuditRouteQuery::default() })] }
-                        NavGroup { title: "Developer", links: vec![("Metadata & JWKS".into(), Route::Developer { realm_id: RealmId(realm_id) })] }
-                        UnavailableNav { title: "Identities", items: vec!["Users", "Agents", "Services", "Workloads"] }
+                        if permits(ConsolePermission::RealmRead, Some(&realm_id)) { NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] } }
+                        if supports(ConsoleCapability::UserRead) && permits(ConsolePermission::UserRead, Some(&realm_id)) { NavGroup { title: "Identities", links: vec![("Users".into(), Route::Users { realm_id: RealmId(realm_id.clone()), query: CollectionRouteQuery::default() })] } }
+                        if permits(ConsolePermission::ClientRead, Some(&realm_id)) { NavGroup { title: "Applications", links: vec![("OAuth Clients".into(), Route::Clients { realm_id: RealmId(realm_id.clone()), query: CollectionRouteQuery::default() })] } }
+                        if permits(ConsolePermission::ResourceRead, Some(&realm_id)) { NavGroup { title: "Resources", links: vec![("Resource Servers".into(), Route::Resources { realm_id: RealmId(realm_id.clone()) })] } }
+                        if permits(ConsolePermission::KeysRead, Some(&realm_id)) { NavGroup { title: "Security", links: vec![("Signing Keys".into(), Route::SigningKeys { realm_id: RealmId(realm_id.clone()) })] } }
+                        if permits(ConsolePermission::AuditRead, Some(&realm_id)) { NavGroup { title: "Observability", links: vec![("Audit Log".into(), Route::Audit { realm_id: RealmId(realm_id.clone()), query: AuditRouteQuery::default() })] } }
+                        if permits(ConsolePermission::RealmRead, Some(&realm_id)) { NavGroup { title: "Developer", links: vec![("Metadata & JWKS".into(), Route::Developer { realm_id: RealmId(realm_id.clone()) })] } }
+                        if !supports(ConsoleCapability::UserRead) || !permits(ConsolePermission::UserRead, Some(&realm_id)) { UnavailableNav { title: "Identities", items: vec!["Users", "Agents", "Services", "Workloads"] } } else { UnavailableNav { title: "Future identities", items: vec!["Agents", "Services", "Workloads"] } }
                         UnavailableNav { title: "Authorization", items: vec!["Roles", "Grants", "Policies", "Explorer"] }
                         UnavailableNav { title: "Agent Access", items: vec!["Delegations", "Approvals", "Executions"] }
                     }
@@ -359,8 +393,13 @@ fn AppShell() -> Element {
                     }
                     div { class: "operator",
                         StatusBadge { label: if supports(ConsoleCapability::RealmManagement) { "Kernel connected".to_string() } else { "Unavailable".to_string() }, tone: if supports(ConsoleCapability::RealmManagement) { "success".to_string() } else { "danger".to_string() } }
-                        span { class: "operator-avatar", "B" }
-                        span { class: "operator-copy", "Bootstrap operator" }
+                        span { class: "operator-avatar", "{operator_initial}" }
+                        span { class: "operator-copy", "{operator_name}" }
+                        if operator_value.is_some() {
+                            a { class: "nav-link", href: "/logout", "Sign out" }
+                        } else {
+                            a { class: "nav-link", href: "/auth/start?return_to=/", "Sign in" }
+                        }
                     }
                 }
                 div { class: "content", Outlet::<Route> {} }
@@ -431,6 +470,8 @@ fn route_realm(route: &Route) -> Option<String> {
         Route::RealmOverview { realm_id }
         | Route::Clients { realm_id, .. }
         | Route::ClientDetail { realm_id, .. }
+        | Route::Users { realm_id, .. }
+        | Route::UserDetail { realm_id, .. }
         | Route::Resources { realm_id }
         | Route::ResourceDetail { realm_id, .. }
         | Route::SigningKeys { realm_id }
@@ -447,6 +488,7 @@ mod shell_tests {
     use super::{RealmSwitch, realm_route, realm_switch, route_realm};
     use crate::routes::{
         AuditEventId, AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route,
+        UserId,
     };
 
     const STYLESHEET: &str = include_str!("../assets/main.css");
@@ -466,6 +508,14 @@ mod shell_tests {
             Route::ClientDetail {
                 realm_id: realm(),
                 client_id: ClientId("cli_example".into()),
+            },
+            Route::Users {
+                realm_id: realm(),
+                query: CollectionRouteQuery::default(),
+            },
+            Route::UserDetail {
+                realm_id: realm(),
+                user_id: UserId("usr_0123456789abcdef0123456789abcdef".into()),
             },
             Route::Resources { realm_id: realm() },
             Route::ResourceDetail {

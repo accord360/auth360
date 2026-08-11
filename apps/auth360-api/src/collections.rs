@@ -58,6 +58,13 @@ async fn capabilities(State(state): State<AppState>) -> Json<CapabilityManifest>
             ConsoleCapability::AuthorizationManagement,
         ]);
     }
+    if state.security().principal_identity_enabled {
+        capabilities.extend([
+            ConsoleCapability::UserRead,
+            ConsoleCapability::UserManagement,
+            ConsoleCapability::UserPasswordCredentials,
+        ]);
+    }
     Json(CapabilityManifest {
         api_version: "v1".into(),
         capabilities,

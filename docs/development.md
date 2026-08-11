@@ -66,9 +66,13 @@ In debug builds the UI server loads `apps/auth360-ui/.env` using its manifest
 path, so the same file works whether `dx serve` starts in the UI directory or
 at the workspace root.
 
-The UI environment must set `AUTH360_UI_BOOTSTRAP_MODE=development` and the
-same `AUTH360_BOOTSTRAP_ADMIN_TOKEN` as the API during the development-only
-bootstrap phase. The UI server fails closed when this configuration is absent.
+During the development-only bootstrap phase, set
+`AUTH360_UI_ACCESS_MODE=development_bootstrap`,
+`AUTH360_UI_BOOTSTRAP_MODE=development`, and the same
+`AUTH360_BOOTSTRAP_ADMIN_TOKEN` as the API. For the normal operator flow, set
+`AUTH360_UI_ACCESS_MODE=operator` and the console Client configuration described
+in [`operator-access.md`](operator-access.md). Both modes fail closed when their
+required values are absent or unsafe.
 
 The default addresses are:
 

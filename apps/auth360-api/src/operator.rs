@@ -1,7 +1,3 @@
-use argon2::{
-    Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version,
-    password_hash::SaltString,
-};
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -24,6 +20,7 @@ use crate::{
     audit::{self, AuditActor, AuditEvent, AuditMetadata},
     domain::{new_id, validate_name},
     error::KernelError,
+    password,
 };
 
 #[derive(Debug, Clone)]
@@ -88,48 +85,20 @@ fn normalize_login(value: &str) -> Result<String, KernelError> {
     Ok(normalized)
 }
 
-fn password_hasher(state: &AppState) -> Result<Argon2<'_>, KernelError> {
+fn hash_password(state: &AppState, password: &str) -> Result<String, KernelError> {
     let pepper =
         state.security().credential_pepper.as_ref().ok_or_else(|| {
             KernelError::configuration("operator credential pepper is unavailable")
         })?;
-    let params = Params::new(19_456, 2, 1, None).map_err(|_| KernelError::Internal)?;
-    Argon2::new_with_secret(
-        pepper.expose_to_crypto(),
-        Algorithm::Argon2id,
-        Version::V0x13,
-        params,
-    )
-    .map_err(|_| KernelError::Internal)
-}
-
-fn hash_password(state: &AppState, password: &str) -> Result<String, KernelError> {
-    if !(12..=1024).contains(&password.len()) {
-        return Err(KernelError::field_validation(
-            "password",
-            "password must contain 12-1024 bytes",
-        ));
-    }
-    let mut salt = [0_u8; 16];
-    state.fill_random(&mut salt)?;
-    let salt = SaltString::encode_b64(&salt).map_err(|_| KernelError::Internal)?;
-    password_hasher(state)?
-        .hash_password(password.as_bytes(), &salt)
-        .map(|hash| hash.to_string())
-        .map_err(|_| KernelError::Internal)
+    password::hash(state, password, pepper)
 }
 
 pub(crate) fn verify_password(state: &AppState, password: &str, encoded: &str) -> bool {
-    let Ok(hash) = PasswordHash::new(encoded) else {
-        return false;
-    };
-    password_hasher(state)
-        .and_then(|hasher| {
-            hasher
-                .verify_password(password.as_bytes(), &hash)
-                .map_err(|_| KernelError::unauthorized())
-        })
-        .is_ok()
+    state
+        .security()
+        .credential_pepper
+        .as_ref()
+        .is_some_and(|pepper| password::verify(password, encoded, pepper))
 }
 
 pub(crate) fn verifier(state: &AppState, value: &[u8]) -> Result<Vec<u8>, KernelError> {
@@ -507,6 +476,15 @@ fn action_permission(method: &axum::http::Method, segments: &[&str]) -> Option<&
         } else {
             "resource_manage"
         }),
+        Some("users") => {
+            if matches!(segments.get(4).copied(), Some("credentials" | "password")) {
+                Some("user_credentials_manage")
+            } else if read {
+                Some("user_read")
+            } else {
+                Some("user_manage")
+            }
+        }
         Some("signing-keys") => Some(if read { "keys_read" } else { "keys_rotate" }),
         Some("audit-events") => Some("audit_read"),
         _ => None,
@@ -574,7 +552,7 @@ async fn current_context(
             realm_ids: vec![],
             permissions: ConsolePermission::ALL.to_vec(),
             realms: vec![],
-            capability_revision: 1,
+            capability_revision: 2,
             authorization_revision: 0,
             session_revision: 0,
         }));
@@ -644,7 +622,7 @@ async fn current_context(
         realm_ids,
         permissions: platform,
         realms,
-        capability_revision: 1,
+        capability_revision: 2,
         authorization_revision: context.authorization_revision,
         session_revision: context.session_revision,
     }))

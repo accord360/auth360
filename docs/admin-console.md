@@ -18,13 +18,11 @@ The console exposes only the implemented authorization-kernel capabilities:
 | Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
-The API now implements operator authentication, revocable operator Sessions,
-explicit built-in roles/Realm assignments, and action-level management
-authorization. The current console does not yet implement their login,
-callback, cookie, or session-management presentation, so those routes remain
-backend-gated in the UI. General Users, authorization decisions, Policies,
-Agents, Agent Instances, Workloads, Delegations, Approvals, connections, MCP
-tools, and global search remain unavailable.
+The API and BFF now implement production operator login, exact callback,
+API-owned session-vault resolution, permission-aware navigation/mutation
+presentation, and CSRF-protected logout. General Users, authorization decisions,
+Policies, Agents, Agent Instances, Workloads, Delegations, Approvals,
+connections, MCP tools, and global search remain unavailable.
 
 ## Capability discovery
 
@@ -57,6 +55,35 @@ Normal operator access now uses the permission matrix documented in
 [`operator-access.md`](operator-access.md). Legacy bootstrap grants the existing
 control surface only during an explicit development transition and stops after
 irreversible handoff disablement.
+
+## Production operator access
+
+The browser begins at `/auth/start`, signs in through the control Realm's
+interaction, and returns to the exact `/auth/callback`. The browser receives
+only bounded `HttpOnly`, `SameSite=Lax` session and CSRF cookies (`Secure` on
+HTTPS). Pending state and established handles are verifier-backed in PostgreSQL;
+PKCE material is short-lived authenticated ciphertext. Every protected SSR
+render and typed server function resolves the handle through the API using the
+confidential console Client, holds the returned short-lived management token
+only for that upstream request, and reloads `OperatorContext` from current
+server evidence. API authorization remains authoritative even when the UI hides
+an unavailable mutation.
+
+Production UI configuration is:
+
+```text
+AUTH360_UI_ACCESS_MODE=operator
+API_URL=https://auth360-api.internal
+AUTH360_CONSOLE_CLIENT_ID=cli_redacted
+AUTH360_CONSOLE_CLIENT_SECRET=<deployment-secret>
+AUTH360_CONSOLE_CALLBACK_URL=https://console.example.com/auth/callback
+AUTH360_OPERATOR_REALM_SLUG=control
+```
+
+The API vault configuration and rotation/incident runbook are in
+[`operator-access.md`](operator-access.md). Because vault state is in shared
+PostgreSQL, UI and API replicas can restart or load-balance without sticky
+sessions or UI-process token memory.
 
 ## Typed route map
 
@@ -124,17 +151,17 @@ set `AUTH360_PUBLIC_API_URL` to the operator-facing origin. It defaults to
 hostname in place makes Realm creation fail closed rather than mint an
 unresolvable issuer.
 
-This mode is not production authentication. The backend prerequisite now
-supports the following handoff; the follow-up console phase must perform its
-BFF/browser portions:
+This mode is not production authentication. Use it only for the following
+one-way handoff:
 
 1. configure the control Realm and register the confidential console Client
    with its exact callback;
 2. provision the first operator through the bounded initialization endpoint;
-3. implement the console BFF login/callback/logout and server-side token store;
-4. verify an operator can log in and perform an audited authorized operation;
-5. irreversibly disable bootstrap and unset bootstrap mode on the UI;
-6. verify the former bearer fails and normal operator access still works.
+3. switch the UI to operator mode and verify login, current context, an
+   attributed read, and an attributed mutation;
+4. irreversibly disable bootstrap and remove the bearer from both deployables;
+5. verify the former bearer and a logged-out cookie handle fail while normal
+   operator access still works.
 
 ## Component tiers
 
@@ -153,7 +180,6 @@ The following console phases are intentionally not implemented by this change:
 
 | Gate | Required separately approved backend capability |
 | --- | --- |
-| Production operator access UI | Backend prerequisite is implemented; console still needs BFF login/callback/logout, server-side token storage, secure cookies, and browser/CSRF validation |
 | Identity administration | User, Service, Workload, credential metadata, Session, refresh-family, role/grant, and effective-access APIs |
 | Authorization administration | Role, Grant, Policy revision, Relationship, check/explain, approval-obligation, and stored-decision contracts |
 | Agent control plane | Agent Definition/Version/principal, Agent Instance, Workload, Delegation, Approval, termination, and provider-connection contracts |
@@ -186,6 +212,25 @@ part of CI, so the behaviours they proved are additionally guarded by unit tests
 where a static check is meaningful — notably that a destructive dialog is never
 mounted already-open and that a confirm handler never reads back the pending
 signal it is about to clear.
+
+### Operator-vault validation (2026-08-09)
+
+For phase 9, formatting and warnings-as-errors Clippy passed for API/shared,
+the UI server feature, and the UI web feature targeting
+`wasm32-unknown-unknown`. The PostgreSQL-backed workspace suite passed with 31
+API tests and 6 shared tests; the UI server suite passed with 49 tests. The
+isolated Compose test profile passed, all four maintained profile definitions
+validated, and both production images built. Focused coverage includes state
+mismatch and replay, verifier-only handles, authenticated pending PKCE storage,
+confidential Client binding, stolen-cookie rejection without Client auth,
+operator disablement, stale authorization, bounded secure cookies, same-origin
+CSRF controls, and logout revocation. Secret-pattern scanning, diff whitespace
+validation, and `openspec validate add-auth360-admin-console --strict` passed.
+
+The new production operator browser journey was not run in this session because
+the in-app browser-control runtime was unavailable. OpenSpec task 9.9 therefore
+remains unchecked; the earlier development-bootstrap browser evidence in the
+table above must not be read as production-vault evidence.
 
 ## Operator role composition
 

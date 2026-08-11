@@ -34,6 +34,9 @@ services:
       # control Realm, console login URL, audience, and credential pepper.
       AUTH360_OPERATOR_ACCESS_ENABLED: "false"
       AUTH360_LEGACY_BOOTSTRAP_ENABLED: "false"
+      # Enable after registering the console Client and completing the
+      # first-operator setup in docs/operator-access.md.
+      AUTH360_CONSOLE_SESSION_VAULT_ENABLED: "false"
     ports:
       - "3001:3001"
     depends_on:
@@ -58,6 +61,7 @@ services:
       AUTH360_PUBLIC_API_URL: http://localhost:3001
       IP: 0.0.0.0
       PORT: 3000
+      AUTH360_UI_ACCESS_MODE: development_bootstrap
       AUTH360_UI_BOOTSTRAP_MODE: development
       AUTH360_BOOTSTRAP_ADMIN_TOKEN: development-only-bootstrap-token-change-me
     ports:
