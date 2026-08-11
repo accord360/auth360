@@ -472,6 +472,22 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn capability_discovery_omits_identity_when_feature_is_disabled(pool: PgPool) {
+        let mut security = SecurityConfig::for_tests(ADMIN_TOKEN);
+        security.principal_identity_enabled = false;
+        security.user_credential_pepper = None;
+        let app = app(AppState::from_config(pool, security));
+
+        let manifest: CapabilityManifest =
+            decode(send(&app, Method::GET, "/v1/capabilities", None, true).await).await;
+        assert!(!manifest.supports(ConsoleCapability::UserRead));
+        assert!(!manifest.supports(ConsoleCapability::UserManagement));
+        assert!(!manifest.supports(ConsoleCapability::UserPasswordCredentials));
+        assert!(!manifest.supports(ConsoleCapability::PrincipalManagement));
+        assert!(!manifest.supports(ConsoleCapability::AgentRegistry));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn legacy_control_auth_supplies_management_context(pool: PgPool) {
         let mut security = SecurityConfig::for_tests(ADMIN_TOKEN);
         security.operator_access_enabled = false;

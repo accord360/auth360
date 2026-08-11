@@ -6,6 +6,7 @@
 - OAuth client registrations and credential verifiers
 - redirect URIs, resource audiences, and scopes
 - signing private keys and lifecycle state
+- Realm Principal/User identity, identifiers, and password verifiers
 - audit lineage
 
 ## Trust boundaries
@@ -24,6 +25,7 @@
 | Unauthenticated trust-root mutation | Control router is disabled by default and requires constant-time bootstrap bearer verification |
 | Permanent broad bootstrap authority | Bootstrap can create only the first operator, is development-transition-only for broad forwarding, and becomes irreversibly disabled |
 | Operator password disclosure/cracking | Argon2id with random salt and deployment pepper; bounded login/source fingerprints; non-enumerating throttled errors; no credential logging |
+| User password disclosure/cracking | API-private Argon2id with random salt and a separate User pepper; secret-redacting requests; metadata-only responses; no User authentication endpoint |
 | Authorization-code interception/replay | Confidential exact Client, exact redirect, unpredictable state, mandatory S256 PKCE, short verifier-only single-use code |
 | Refresh-token replay | One-time verifier-backed rotation; replay revokes the complete family atomically |
 | Session fixation or stale privilege | Authentication creates an unrelated random session; token lookup checks active operator/session, audience, and current authorization/session revisions |
@@ -33,6 +35,8 @@
 | Cross-Realm operator privilege | Explicit permission bundles and platform/Realm assignments; handler action descriptors; transaction-time authorization recheck |
 | Authorization-header disclosure | Header is marked sensitive before tracing; secret wrappers redact debug output |
 | Realm boundary bypass | Realm-filtered queries, composite same-realm foreign keys, and non-enumerating errors |
+| User identifier race or enumeration | Database uniqueness over active normalized identifier within a Realm; deterministic API-owned normalization; foreign-Realm IDs and conflicts are not disclosed |
+| Operator/User boundary confusion | Separate tables, credentials, Sessions, lifecycles, and ID namespaces; disabling a Realm User cannot change a control-plane Operator |
 | Host-header issuer poisoning | Discovery derives public URIs from the stored issuer |
 | Redirect wildcard/normalization bypass | Exact values are stored; wildcards, fragments, userinfo, and unsupported schemes are rejected |
 | Client-secret database disclosure | Secrets are returned once; only versioned keyed-HMAC verification material is stored |

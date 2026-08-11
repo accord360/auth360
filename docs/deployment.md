@@ -80,6 +80,12 @@ docker compose down --volumes
 - Do not enable `AUTH360_LEGACY_BOOTSTRAP_ENABLED`; production startup rejects
   it. Verify normal login and an attributed mutation before irreversibly
   disabling bootstrap, and never use rollback to restore the old bearer.
+- Apply the additive Principal identity migration before setting
+  `AUTH360_PRINCIPAL_IDENTITY_ENABLED=true`. Supply
+  `AUTH360_USER_CREDENTIAL_PEPPER` from secret storage as a distinct 32-byte
+  value. To withdraw the capability, disable the flag and preserve all identity
+  and audit rows; do not use destructive schema rollback. See
+  [`principal-identity.md`](principal-identity.md).
 - Keep the console Client credential in deployment secret storage. The browser
   receives only verifier-backed HttpOnly handles; OAuth codes, PKCE material,
   access tokens, and refresh tokens must not enter browser storage, SSR payloads,

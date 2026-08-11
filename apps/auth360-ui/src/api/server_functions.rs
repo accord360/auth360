@@ -873,8 +873,14 @@ mod backend {
 
 #[cfg(all(test, feature = "server"))]
 mod tests {
-    use super::backend::{audit_query, collection_query, user_query};
-    use shared::{AuditEventQuery, CollectionQuery, PrincipalStatus, UserCollectionQuery};
+    use super::{
+        backend::{audit_query, collection_query, user_query},
+        ensure_user_realm,
+    };
+    use shared::{
+        AuditEventQuery, CollectionQuery, PrincipalKind, PrincipalStatus, UserCollectionQuery,
+        UserDetail,
+    };
 
     #[test]
     fn query_encoding_only_forwards_allowlisted_fields() {
@@ -901,5 +907,27 @@ mod tests {
         assert_eq!(users.len(), 3);
         assert!(users.contains(&("status".into(), "active".into())));
         assert!(users.contains(&("email".into(), "Ada@example.test".into())));
+    }
+
+    #[test]
+    fn user_server_boundary_rejects_cross_realm_data_and_keeps_responses_secret_free() {
+        let user = UserDetail {
+            id: "usr_0123456789abcdef0123456789abcdef".into(),
+            realm_id: "rlm_expected".into(),
+            kind: PrincipalKind::User,
+            display_name: "Ada".into(),
+            identifiers: Vec::new(),
+            status: PrincipalStatus::Active,
+            revision: 1,
+            created_at: "now".into(),
+            updated_at: "now".into(),
+        };
+        assert!(ensure_user_realm("rlm_expected", &user).is_ok());
+        assert!(ensure_user_realm("rlm_foreign", &user).is_err());
+
+        let response = serde_json::to_string(&user).unwrap();
+        assert!(!response.contains("password"));
+        assert!(!response.contains("hash"));
+        assert!(!response.contains("verifier"));
     }
 }

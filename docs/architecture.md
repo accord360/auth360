@@ -30,9 +30,12 @@ Dioxus page → typed server function → UI server → Axum API → SQLx/Postgr
 ```
 
 The realm-aware UI exposes only capabilities advertised by the API. Current
-collections cover realms, clients, resource servers, signing keys, and audit
-events; public developer views cover metadata and JWKS. Future identity,
-authorization-policy, and agent domains remain visibly unavailable. Production
+collections cover realms, Users, clients, resource servers, signing keys, and
+audit events; public developer views cover metadata and JWKS. Realm Users use
+the separate Principal identity plane documented in
+[`principal-identity.md`](principal-identity.md). Future application-user
+authentication, authorization-policy, and agent domains remain visibly
+unavailable. Production
 console login is now a complete BFF slice: the browser holds only opaque
 pending-login and console-session cookies, while the API owns encrypted pending
 PKCE, verifier-only session records, operator Session binding, and request-local
@@ -94,3 +97,14 @@ resolves a cookie handle through the API. API replicas must share the same
 verifier and vault-encryption keys. Established browser sessions survive UI/API
 restarts and replica changes; no OAuth token plaintext is stored in the UI
 process or browser.
+
+## Realm identity plane
+
+Realm-owned application subjects do not reuse control-plane Operators. The
+canonical `principals` table owns immutable Realm and kind plus lifecycle and
+revision; the `users` subtype owns human profile data, while identifiers and
+password credentials have independent lifecycle tables. The User ID is the
+Principal ID. Same-Realm constraints, route predicates, transaction-time
+authorization, optimistic revisions, and append-only audit preserve the trust
+boundary. See [`principal-identity.md`](principal-identity.md) for the schema,
+API, permissions, console, rollout, and explicit protocol non-goals.

@@ -128,6 +128,8 @@ fn decode_cursor(
     let created_at = DateTime::parse_from_rfc3339(&cursor.timestamp)
         .map_err(|_| KernelError::field_validation("cursor", "cursor is invalid"))?
         .with_timezone(&Utc);
+    validate_user_id(&cursor.id)
+        .map_err(|_| KernelError::field_validation("cursor", "cursor is invalid"))?;
     Ok((Some(created_at), Some(cursor.id)))
 }
 
@@ -358,6 +360,7 @@ async fn load_detail_from_transaction(
 
 async fn list_users(
     State(state): State<AppState>,
+    Extension(context): Extension<ManagementContext>,
     Path(realm_id): Path<String>,
     Query(query): Query<UserCollectionQuery>,
 ) -> Result<Json<Page<UserSummary>>, KernelError> {
@@ -373,6 +376,10 @@ async fn list_users(
         PrincipalStatus::Disabled => "disabled",
     });
     let (cursor_time, cursor_id) = decode_cursor(query.cursor.as_deref())?;
+    let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "user_read", Some(&realm_id))
+        .await?;
+    require_active_realm(&mut transaction, &realm_id).await?;
     let mut rows = sqlx::query_as::<_, UserSummaryRow>(
         "SELECT p.id, p.realm_id, u.display_name, p.status, p.revision,
                 p.created_at, p.updated_at,
@@ -399,7 +406,7 @@ async fn list_users(
     .bind(cursor_time)
     .bind(cursor_id)
     .bind(limit + 1)
-    .fetch_all(state.db())
+    .fetch_all(&mut *transaction)
     .await?;
     let next_cursor = if rows.len() as i64 > limit {
         rows.pop();
@@ -409,13 +416,22 @@ async fn list_users(
     } else {
         None
     };
-    Ok(Json(Page {
+    let page = Page {
         items: rows
             .into_iter()
             .map(UserSummaryRow::into_model)
             .collect::<Result<_, _>>()?,
         next_cursor,
-    }))
+    };
+    transaction.rollback().await?;
+    tracing::info!(
+        realm_id,
+        operation = "user.list",
+        correlation_id = context.correlation_id.as_deref().unwrap_or(""),
+        result = "success",
+        "User management read completed"
+    );
+    Ok(Json(page))
 }
 
 async fn create_user(
@@ -531,12 +547,24 @@ async fn create_user(
 
 async fn get_user(
     State(state): State<AppState>,
+    Extension(context): Extension<ManagementContext>,
     Path((realm_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<UserDetail>, KernelError> {
     validate_user_id(&user_id)?;
     let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(&mut transaction, &context, "user_read", Some(&realm_id))
+        .await?;
+    require_active_realm(&mut transaction, &realm_id).await?;
     let model = load_detail_from_transaction(&mut transaction, &realm_id, &user_id).await?;
     transaction.rollback().await?;
+    tracing::info!(
+        realm_id,
+        user_id,
+        operation = "user.read",
+        correlation_id = context.correlation_id.as_deref().unwrap_or(""),
+        result = "success",
+        "User management read completed"
+    );
     Ok(Json(model))
 }
 
@@ -882,15 +910,25 @@ async fn remove_identifier(
 
 async fn list_credentials(
     State(state): State<AppState>,
+    Extension(context): Extension<ManagementContext>,
     Path((realm_id, user_id)): Path<(String, String)>,
 ) -> Result<Json<Vec<PasswordCredentialSummary>>, KernelError> {
     validate_user_id(&user_id)?;
+    let mut transaction = state.db().begin().await?;
+    require_permission_in_transaction(
+        &mut transaction,
+        &context,
+        "user_credentials_manage",
+        Some(&realm_id),
+    )
+    .await?;
+    require_active_realm(&mut transaction, &realm_id).await?;
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM users WHERE realm_id=$1 AND principal_id=$2)",
     )
     .bind(&realm_id)
     .bind(&user_id)
-    .fetch_one(state.db())
+    .fetch_one(&mut *transaction)
     .await?;
     if !exists {
         return Err(KernelError::not_found("user"));
@@ -902,13 +940,22 @@ async fn list_credentials(
     )
     .bind(&realm_id)
     .bind(&user_id)
-    .fetch_all(state.db())
+    .fetch_all(&mut *transaction)
     .await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(CredentialRow::into_model)
-            .collect::<Result<_, _>>()?,
-    ))
+    let credentials = rows
+        .into_iter()
+        .map(CredentialRow::into_model)
+        .collect::<Result<_, _>>()?;
+    transaction.rollback().await?;
+    tracing::info!(
+        realm_id,
+        user_id,
+        operation = "user.credentials.list",
+        correlation_id = context.correlation_id.as_deref().unwrap_or(""),
+        result = "success",
+        "User credential metadata read completed"
+    );
+    Ok(Json(credentials))
 }
 
 async fn set_password(
@@ -1136,7 +1183,8 @@ mod tests {
         let mut builder = Request::builder()
             .method(method)
             .uri(uri)
-            .header("authorization", format!("Bearer {token}"));
+            .header("authorization", format!("Bearer {token}"))
+            .header("x-request-id", "req_identity_test");
         let body = match body {
             Some(value) => {
                 builder = builder.header("content-type", "application/json");
@@ -1460,6 +1508,43 @@ mod tests {
             .await
             .is_err()
         );
+
+        let app = test_app(pool.clone());
+        let reset_uri = format!("/v1/realms/rlm_race_a/users/{winner}/password");
+        let first_reset = send(
+            &app,
+            Method::POST,
+            &reset_uri,
+            Some(json!({
+                "expected_revision": 1,
+                "password": "first-concurrent-password"
+            })),
+        );
+        let second_reset = send(
+            &app,
+            Method::POST,
+            &reset_uri,
+            Some(json!({
+                "expected_revision": 1,
+                "password": "second-concurrent-password"
+            })),
+        );
+        let (first_reset, second_reset) = tokio::join!(first_reset, second_reset);
+        assert_ne!(
+            first_reset.status() == StatusCode::OK,
+            second_reset.status() == StatusCode::OK
+        );
+        assert!([first_reset.status(), second_reset.status()].contains(&StatusCode::CONFLICT));
+        let active_passwords: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM user_password_credentials
+             WHERE realm_id='rlm_race_a' AND principal_id=$1
+               AND status='active' AND revoked_at IS NULL",
+        )
+        .bind(&winner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(active_passwords, 1);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1501,6 +1586,93 @@ mod tests {
         )
         .await;
         assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+        let duplicate_orphans: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE realm_id='rlm_api_users' AND display_name='Duplicate'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(duplicate_orphans, 0);
+
+        let invalid_initial_password = send(
+            &app,
+            Method::POST,
+            "/v1/realms/rlm_api_users/users",
+            Some(json!({
+                "display_name": "Invalid Password",
+                "email": "invalid-password@example.test",
+                "initial_password": "short"
+            })),
+        )
+        .await;
+        assert_eq!(invalid_initial_password.status(), StatusCode::BAD_REQUEST);
+        let failed_create_rows: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM users WHERE realm_id='rlm_api_users' AND display_name='Invalid Password'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(failed_create_rows, 0);
+
+        let second_user: UserDetail = decode(
+            send(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_api_users/users",
+                Some(json!({
+                    "display_name": "Grace Hopper",
+                    "email": "grace@example.test"
+                })),
+            )
+            .await,
+        )
+        .await;
+        let first_page: Page<UserSummary> = decode(
+            send(
+                &app,
+                Method::GET,
+                "/v1/realms/rlm_api_users/users?limit=1",
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first_page.items.len(), 1);
+        let first_page_id = first_page.items[0].id.clone();
+        let cursor = first_page
+            .next_cursor
+            .expect("second User requires a cursor");
+        let second_page: Page<UserSummary> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/rlm_api_users/users?limit=1&cursor={cursor}"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second_page.items.len(), 1);
+        assert_ne!(first_page_id, second_page.items[0].id);
+        assert!([first_page_id, second_page.items[0].id.clone()].contains(&user.id));
+        assert!(
+            [
+                first_page.items[0].id.clone(),
+                second_page.items[0].id.clone()
+            ]
+            .contains(&second_user.id)
+        );
+
+        for invalid_uri in [
+            "/v1/realms/rlm_api_users/users?limit=0",
+            "/v1/realms/rlm_api_users/users?cursor=not-a-cursor",
+            "/v1/realms/rlm_api_users/users?future_filter=value",
+        ] {
+            assert_eq!(
+                send(&app, Method::GET, invalid_uri, None).await.status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
 
         let list: Page<UserSummary> = decode(
             send(
@@ -1523,6 +1695,118 @@ mod tests {
         )
         .await;
         assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+        let initial_credentials: Vec<PasswordCredentialSummary> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/rlm_api_users/users/{}/credentials", user.id),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let initial_credential_id = initial_credentials[0].id.clone();
+        assert_eq!(
+            send(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/rlm_api_other/users/{}/credentials", user.id),
+                None,
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        for (method, uri, body) in [
+            (
+                Method::POST,
+                format!("/v1/realms/rlm_api_other/users/{}/disable", user.id),
+                json!({"expected_revision": 1}),
+            ),
+            (
+                Method::POST,
+                format!("/v1/realms/rlm_api_other/users/{}/enable", user.id),
+                json!({"expected_revision": 1}),
+            ),
+            (
+                Method::POST,
+                format!("/v1/realms/rlm_api_other/users/{}/identifiers", user.id),
+                json!({
+                    "expected_revision": 1,
+                    "kind": "email",
+                    "value": "foreign-add@example.test"
+                }),
+            ),
+            (
+                Method::DELETE,
+                format!(
+                    "/v1/realms/rlm_api_other/users/{}/identifiers/{}",
+                    user.id, original_identifier_id
+                ),
+                json!({"expected_revision": 1}),
+            ),
+            (
+                Method::POST,
+                format!("/v1/realms/rlm_api_other/users/{}/password", user.id),
+                json!({
+                    "expected_revision": 1,
+                    "password": "foreign-password-value"
+                }),
+            ),
+            (
+                Method::DELETE,
+                format!(
+                    "/v1/realms/rlm_api_other/users/{}/credentials/{}",
+                    user.id, initial_credential_id
+                ),
+                json!({"expected_revision": 1}),
+            ),
+        ] {
+            assert_eq!(
+                send(&app, method, &uri, Some(body)).await.status(),
+                StatusCode::NOT_FOUND,
+                "foreign route leaked through {uri}"
+            );
+        }
+        let foreign_audit: Page<shared::AuditEventRecord> = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!(
+                    "/v1/realms/rlm_api_other/audit-events?object_type=user&object_id={}",
+                    user.id
+                ),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert!(foreign_audit.items.is_empty());
+        assert_eq!(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/v1/realms/rlm_api_other/users/{}", user.id),
+                Some(json!({"expected_revision": 1, "display_name": "Foreign write"})),
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::PATCH,
+                &format!(
+                    "/v1/realms/rlm_api_other/users/{}/identifiers/{}",
+                    user.id, original_identifier_id
+                ),
+                Some(json!({"expected_revision": 1, "value": "foreign@example.test"})),
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
 
         user = decode(
             send(
@@ -1536,6 +1820,14 @@ mod tests {
         .await;
         assert_eq!(user.display_name, "Ada Byron");
         assert_eq!(user.revision, 2);
+        let stale_profile = send(
+            &app,
+            Method::PATCH,
+            &format!("/v1/realms/rlm_api_users/users/{}", user.id),
+            Some(json!({"expected_revision": 1, "display_name": "Stale writer"})),
+        )
+        .await;
+        assert_eq!(stale_profile.status(), StatusCode::CONFLICT);
 
         user = decode(
             send(
@@ -1568,12 +1860,29 @@ mod tests {
                     "/v1/realms/rlm_api_users/users/{}/identifiers/{}",
                     user.id, secondary_identifier_id
                 ),
-                Some(json!({"expected_revision": 3, "make_primary": true})),
+                Some(json!({
+                    "expected_revision": 3,
+                    "value": "ada.secondary.updated@example.test"
+                })),
             )
             .await,
         )
         .await;
         assert_eq!(user.revision, 4);
+        user = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!(
+                    "/v1/realms/rlm_api_users/users/{}/identifiers/{}",
+                    user.id, secondary_identifier_id
+                ),
+                Some(json!({"expected_revision": 4, "make_primary": true})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(user.revision, 5);
         assert!(
             user.identifiers
                 .iter()
@@ -1587,12 +1896,28 @@ mod tests {
                     "/v1/realms/rlm_api_users/users/{}/identifiers/{}",
                     user.id, original_identifier_id
                 ),
-                Some(json!({"expected_revision": 4})),
+                Some(json!({"expected_revision": 5})),
             )
             .await,
         )
         .await;
-        assert_eq!(user.revision, 5);
+        assert_eq!(user.revision, 6);
+
+        let invalid_password = send(
+            &app,
+            Method::POST,
+            &format!("/v1/realms/rlm_api_users/users/{}/password", user.id),
+            Some(json!({
+                "expected_revision": 6,
+                "password": "sentinel"
+            })),
+        )
+        .await;
+        assert_eq!(invalid_password.status(), StatusCode::BAD_REQUEST);
+        let invalid_password_body = to_bytes(invalid_password.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&invalid_password_body).contains("sentinel"));
 
         let credential: PasswordCredentialSummary = decode(
             send(
@@ -1600,7 +1925,7 @@ mod tests {
                 Method::POST,
                 &format!("/v1/realms/rlm_api_users/users/{}/password", user.id),
                 Some(json!({
-                    "expected_revision": 5,
+                    "expected_revision": 6,
                     "password": "sentinel-replacement-password"
                 })),
             )
@@ -1616,7 +1941,7 @@ mod tests {
                 Method::POST,
                 &format!("/v1/realms/rlm_api_users/users/{}/password", user.id),
                 Some(json!({
-                    "expected_revision": 6,
+                    "expected_revision": 7,
                     "password": "sentinel-second-replacement"
                 })),
             )
@@ -1650,7 +1975,7 @@ mod tests {
                     "/v1/realms/rlm_api_users/users/{}/credentials/{}",
                     user.id, second.id
                 ),
-                Some(json!({"expected_revision": 7})),
+                Some(json!({"expected_revision": 8})),
             )
             .await,
         )
@@ -1662,18 +1987,29 @@ mod tests {
                 &app,
                 Method::POST,
                 &format!("/v1/realms/rlm_api_users/users/{}/disable", user.id),
-                Some(json!({"expected_revision": 8})),
+                Some(json!({"expected_revision": 9})),
             )
             .await,
         )
         .await;
         assert_eq!(user.status, shared::PrincipalStatus::Disabled);
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("/v1/realms/rlm_api_users/users/{}/disable", user.id),
+                Some(json!({"expected_revision": 10})),
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
         user = decode(
             send(
                 &app,
                 Method::POST,
                 &format!("/v1/realms/rlm_api_users/users/{}/enable", user.id),
-                Some(json!({"expected_revision": 9})),
+                Some(json!({"expected_revision": 10})),
             )
             .await,
         )
@@ -1689,9 +2025,15 @@ mod tests {
         .await
         .unwrap();
         assert!(audit_text.contains("user.created"));
+        assert!(audit_text.contains("user.updated"));
+        assert!(audit_text.contains("user.identifier.added"));
+        assert!(audit_text.contains("user.identifier.updated"));
         assert!(audit_text.contains("user.password.replaced"));
+        assert!(audit_text.contains("user.password.revoked"));
         assert!(audit_text.contains("user.identifier.primary_changed"));
+        assert!(audit_text.contains("user.identifier.removed"));
         assert!(audit_text.contains("user.disabled"));
+        assert!(audit_text.contains("user.enabled"));
         assert!(!audit_text.contains("Ada+math"));
         assert!(!audit_text.contains("sentinel"));
         let stored_hash: String = sqlx::query_scalar(
@@ -1726,6 +2068,30 @@ mod tests {
         )
         .await;
 
+        let realm_admin = issue_role_token(
+            &pool,
+            &state,
+            "identityrealmadmin",
+            "rol_realm_administrator",
+            "rlm_permissions",
+        )
+        .await;
+        assert_eq!(
+            send_with_token(
+                &app,
+                Method::POST,
+                "/v1/realms/rlm_permissions/users",
+                Some(json!({
+                    "display_name": "Realm Admin Created",
+                    "email": "realm-admin@example.test"
+                })),
+                &realm_admin,
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+
         let auditor = issue_role_token(
             &pool,
             &state,
@@ -1752,6 +2118,18 @@ mod tests {
                 Method::PATCH,
                 &format!("/v1/realms/rlm_permissions/users/{}", user.id),
                 Some(json!({"expected_revision": 1, "display_name": "Denied"})),
+                &auditor,
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            send_with_token(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/rlm_permissions/users/{}/credentials", user.id),
+                None,
                 &auditor,
             )
             .await
@@ -1794,6 +2172,29 @@ mod tests {
             .status(),
             StatusCode::OK
         );
+        let (actor_operator_id, correlation_id): (Option<String>, Option<String>) = sqlx::query_as(
+            "SELECT actor_operator_id,correlation_id FROM audit_events
+                 WHERE realm_id='rlm_permissions' AND object_id=$1
+                   AND event_type='user.password.set' ORDER BY occurred_at DESC LIMIT 1",
+        )
+        .bind(&user.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(actor_operator_id.as_deref(), Some("opr_identitysecurity"));
+        assert_eq!(correlation_id.as_deref(), Some("req_identity_test"));
+        assert_eq!(
+            send_with_token(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/rlm_permissions/users/{}/credentials", user.id),
+                None,
+                &security,
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
 
         let developer = issue_role_token(
             &pool,
@@ -1810,6 +2211,27 @@ mod tests {
                 &format!("/v1/realms/rlm_permissions/users/{}", user.id),
                 None,
                 &developer,
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+
+        let agent_operator = issue_role_token(
+            &pool,
+            &state,
+            "identityagent",
+            "rol_agent_operator",
+            "rlm_permissions",
+        )
+        .await;
+        assert_eq!(
+            send_with_token(
+                &app,
+                Method::GET,
+                &format!("/v1/realms/rlm_permissions/users/{}", user.id),
+                None,
+                &agent_operator,
             )
             .await
             .status(),

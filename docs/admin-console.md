@@ -16,12 +16,14 @@ The console exposes only the implemented authorization-kernel capabilities:
 | Resource Servers and scopes | point operations plus realm collection | list/detail, create/update, owned scopes, and client assignments |
 | Signing keys | lifecycle mutations plus safe list/get | public metadata, staged generation, activation, and retirement |
 | Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
+| Realm Users | revision-safe User, identifier, lifecycle, and password administration | filtered collection, focused create, backed User detail, credentials, and Activity |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
 The API and BFF now implement production operator login, exact callback,
 API-owned session-vault resolution, permission-aware navigation/mutation
-presentation, and CSRF-protected logout. General Users, authorization decisions,
-Policies, Agents, Agent Instances, Workloads, Delegations, Approvals,
+presentation, and CSRF-protected logout. General User authentication,
+authorization decisions, Policies, Agents, Agent Instances, Workloads,
+Delegations, Approvals,
 connections, MCP tools, and global search remain unavailable.
 
 ## Capability discovery
@@ -45,6 +47,7 @@ collection's deterministic order.
 | `GET /v1/realms/{realm}/clients/{client}/allowed-scopes` | `(created_at, scope_id)` ascending | none |
 | `GET /v1/realms/{realm}/signing-keys` | `(created_at, id)` ascending | lifecycle `status` |
 | `GET /v1/realms/{realm}/audit-events` | `(occurred_at, id)` descending | exact `event_type`, `object_type`, `object_id`, `outcome`, `request_id`, `trace_id`; RFC 3339 `from`/`until` |
+| `GET /v1/realms/{realm}/users` | `(created_at, id)` ascending | exact normalized `email`, lifecycle `status` |
 
 Realm-owned endpoints always apply the realm predicate. A foreign-realm ID is
 not returned. Audit results contain only fields already stored by the immutable
@@ -96,6 +99,8 @@ The implemented route surface preserves the Realm ID in every realm-owned URL:
 /realms/:realm_id/clients/:client_id
 /realms/:realm_id/resources
 /realms/:realm_id/resources/:resource_id
+/realms/:realm_id/users?search=&status=&cursor=
+/realms/:realm_id/users/:user_id
 /realms/:realm_id/security/keys
 /realms/:realm_id/audit?event_type=&object_type=&object_id=&outcome=&request_id=&trace_id=&from=&until=&cursor=
 /realms/:realm_id/audit/:audit_event_id

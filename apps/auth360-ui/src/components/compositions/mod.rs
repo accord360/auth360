@@ -93,7 +93,7 @@ pub fn CopyField(label: String, value: String) -> Element {
             div { class: "copy-field",
                 input { class: "text-input mono copy-value", value, readonly: true }
             }
-            span { class: "field-help", "Select the exact value and copy it. Auth360 never normalizes identifiers or redirect URIs." }
+            span { class: "field-help", "Select and copy the exact displayed value." }
         }
     }
 }

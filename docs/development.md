@@ -40,6 +40,22 @@ closed, and the local signing backend is refused outside development/test.
 OAuth metadata and JWKS are public. OIDC discovery returns not found until a
 usable OpenID Provider exists.
 
+### Realm User administration
+
+The Principal/User migration is applied at API startup but its routes and
+capabilities remain disabled by default. After the control plane is configured,
+enable the capability locally with a separate unpadded base64url 32-byte pepper:
+
+```sh
+AUTH360_PRINCIPAL_IDENTITY_ENABLED=true
+AUTH360_USER_CREDENTIAL_PEPPER=<separate-unpadded-base64url-32-byte-key>
+```
+
+Do not reuse the operator credential pepper. Missing or invalid configuration
+fails startup rather than exposing partial credential management. This enables
+administrative User lifecycle only, not User login, OAuth/OIDC, or Sessions.
+See [`principal-identity.md`](principal-identity.md).
+
 ## Development loop
 
 Run the API from the repository root:

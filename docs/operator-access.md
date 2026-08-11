@@ -83,6 +83,9 @@ permissions remain inert while their routes/capabilities are absent.
 | Client, redirect, credential mutations | `client_manage` | route Realm |
 | Resource/Scope reads | `resource_read` | route Realm |
 | Resource/Scope mutations | `resource_manage` | route Realm |
+| User/profile/identifier reads | `user_read` | route Realm |
+| User/profile/identifier/lifecycle mutations | `user_manage` | route Realm |
+| User password credential reads/mutations | `user_credentials_manage` | route Realm |
 | Signing-key reads | `keys_read` | route Realm |
 | Signing-key generation/activation/retirement | `keys_rotate` | route Realm |
 | Audit list/get | `audit_read` | route Realm |
@@ -102,11 +105,11 @@ The seeded compositions are:
 | Role | Current-kernel boundary |
 | --- | --- |
 | Platform Administrator | every explicit permission at platform and Realm scope |
-| Realm Administrator | Realm, Client, Resource/Scope, key-read, and audit operations in assigned Realms |
-| Security Administrator | role/session/audit/key security operations in assigned Realms |
+| Realm Administrator | Realm, User/profile/identifier/password, Client, Resource/Scope, key-read, and audit operations in assigned Realms |
+| Security Administrator | User read/password plus role/session/audit/key security operations in assigned Realms |
 | Developer | Client and Resource/Scope integration operations in assigned Realms |
 | Agent Operator | Realm read, future Agent permissions, and scoped session operations |
-| Auditor | read-only Realm, Client, Resource, role, session, audit, and key evidence |
+| Auditor | read-only Realm, User, Client, Resource, role, session, audit, and key evidence |
 
 ## First-operator handoff
 
