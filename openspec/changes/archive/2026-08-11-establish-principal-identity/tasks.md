@@ -89,10 +89,10 @@
 
 ## 9. End-to-End and Security Validation
 
-- [ ] 9.1 Add a real-Operator browser flow for Realm Administrator login, User creation, list/detail, profile update, identifier management, password set/replace/non-recoverability, disable/enable, and attributed audit inspection.
-- [ ] 9.2 Add browser coverage proving Auditor/read-only mutation denial and Security Administrator credential-only behavior in the UI and on crafted server-function/API requests.
-- [ ] 9.3 Add browser/API coverage proving cross-Realm User, identifier, credential, audit-link, and cached-response access is denied with established non-disclosure.
-- [ ] 9.4 Inspect rendered HTML, hydration payloads, browser storage, URLs, network responses, structured logs, audit rows, Raw view, errors, and toasts for sentinel password/hash absence.
+- [x] 9.1 Add a real-Operator browser flow for Realm Administrator login, User creation, list/detail, profile update, identifier management, password set/replace/non-recoverability, disable/enable, and attributed audit inspection.
+- [x] 9.2 Add browser coverage proving Auditor/read-only mutation denial and Security Administrator credential-only behavior in the UI and on crafted server-function/API requests.
+- [x] 9.3 Add browser/API coverage proving cross-Realm User, identifier, credential, audit-link, and cached-response access is denied with established non-disclosure.
+- [x] 9.4 Inspect rendered HTML, hydration payloads, browser storage, URLs, network responses, structured logs, audit rows, Raw view, errors, and toasts for sentinel password/hash absence.
 - [x] 9.5 Re-run existing Operator initialization/login/PKCE/token/refresh/Session/logout and current admin-console smoke coverage to prove the separate control-plane identity boundary remains intact.
 
 ## 10. Documentation, Rollout, and Final Validation
@@ -102,9 +102,9 @@
 - [x] 10.3 Update example configuration and development/deployment docs for the disabled-by-default identity flag, separate User pepper, migration-first rollout, readiness behavior, and non-destructive capability rollback.
 - [x] 10.4 Run `openspec validate establish-principal-identity --strict` and reconcile any implementation discovery through `openspec-update-change` before changing accepted requirements.
 - [x] 10.5 Run `cargo fmt --all --check`, locked workspace tests, targeted SQLx database tests, Clippy with warnings denied, Dioxus server build, `wasm32-unknown-unknown` build/check, and relevant container image checks according to the validation skill; record every skipped check and reason.
-- [ ] 10.6 Run the complete authenticated browser suite against PostgreSQL, API, UI, and app dependencies and preserve evidence for authorized, forbidden, unavailable, cross-Realm, lifecycle, audit, and secret-safety cases.
-- [ ] 10.7 Use the OpenSpec update workflow to reconcile only the validated User-specific dependency gates in `add-auth360-admin-console`; leave Sessions, Roles, Grants, effective access, Services, Workloads, Agents, and Delegations incomplete.
-- [ ] 10.8 Re-read proposal, specs, design, tasks, documentation, route inventory, schema, contracts, and UI together; confirm every acceptance criterion and explicit non-goal before syncing and archiving through the normal reviewed workflow.
+- [x] 10.6 Run the complete authenticated browser suite against PostgreSQL, API, UI, and app dependencies and preserve evidence for authorized, forbidden, unavailable, cross-Realm, lifecycle, audit, and secret-safety cases.
+- [x] 10.7 Use the OpenSpec update workflow to reconcile only the validated User-specific dependency gates in `add-auth360-admin-console`; leave Sessions, Roles, Grants, effective access, Services, Workloads, Agents, and Delegations incomplete.
+- [x] 10.8 Re-read proposal, specs, design, tasks, documentation, route inventory, schema, contracts, and UI together; confirm every acceptance criterion and explicit non-goal before syncing and archiving through the normal reviewed workflow.
 
 ### Validation record (2026-08-11)
 
@@ -121,6 +121,18 @@
   graph enables Tokio/mio networking, which is unsupported on
   `wasm32-unknown-unknown`; the required wasm check, Clippy, and Dioxus client
   release build passed instead.
-- Authenticated browser tasks 9.1–9.4 and 10.6 remain open because this session
-  has no callable in-app browser runtime. Their absence also keeps the
-  User-specific admin-console reconciliation and final acceptance review open.
+- Passed the dependency-free headless Chrome suite in
+  `scripts/principal-identity-browser-e2e.mjs` against PostgreSQL, the
+  operator-enabled API, and the Dioxus UI. It covered the Realm Administrator
+  User lifecycle, Auditor read-only and crafted mutation denial, Security
+  Administrator credential-only behavior, cross-Realm non-disclosure, and
+  browser/response/storage/log secret-surface inspection.
+- Inspected the resulting attributed audit rows for the browser-created User:
+  all nine lifecycle events used allowlisted IDs, status, revision, and safe
+  name metadata; identifier values, passwords, and password-derived material
+  were absent. Live structured API logs contained request routes, stable IDs,
+  operations, results, and latency only, without User password material.
+- The browser run exposed and validated a compatibility repair in the console
+  login bridge: API-issued opaque protocol handles use a dot delimiter
+  (`cla.…`, `int.…`, `cod.…`, `cbs.…`, and `csrf.…`), so the BFF now validates
+  that actual format instead of the previously assumed underscore delimiter.

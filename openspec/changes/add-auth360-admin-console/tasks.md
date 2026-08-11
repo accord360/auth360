@@ -85,11 +85,13 @@
 
 ## 10. Conventional Identity and Session UI Dependency Gate
 
-- [ ] 10.1 Confirm separately approved Principal/User/Service/Workload, credential metadata, Session, refresh-family, role/grant/effective-access, and lifecycle APIs exist before enabling their routes.
-- [ ] 10.2 Implement permission-filtered User collection and User 360 detail for profile, credentials, roles, direct Grants, server-derived effective access, Relationships, Sessions, owned Agents, Delegations, activity, and safe raw data.
-- [ ] 10.3 Implement distinct Service Account and Workload Identity collection/detail experiences without treating either as an OAuth Client or Agent.
-- [ ] 10.4 Implement bounded Session collection/detail and exact one/all Session revocation flows without presenting Sessions as access tokens or inventing a JWT browser.
-- [ ] 10.5 Add end-to-end and security tests for User management, partial authorization, effective-access links, Session revocation consequences, secret exclusion, and unsupported field/capability behavior.
+- [x] 10.1 Confirm `establish-principal-identity` implements the Realm Principal/User profile, email identifier, active/disabled lifecycle, administrative password-credential metadata/lifecycle, granular permission/capability, audit, and non-disclosure APIs required for the User-only slice.
+- [x] 10.2 Implement the permission-filtered, capability-gated User collection/create flow and User detail Overview, Identifiers, Credentials, Activity, and safe Raw sections, including profile, identifier, password, disable, and enable mutations through the BFF.
+- [x] 10.3 Add authenticated browser and security evidence for Realm Administrator User lifecycle, Auditor read-only denial, Security Administrator credential-only behavior, cross-Realm non-disclosure, attributed audit, and password/hash exclusion from browser and response surfaces.
+- [ ] 10.4 Confirm separately approved Service Account and Workload Identity Principal lifecycles exist before enabling their routes, then implement distinct collection/detail experiences without treating either as an OAuth Client or Agent.
+- [ ] 10.5 Confirm separately approved application User Session and refresh-family APIs exist, then implement bounded Session collection/detail and exact one/all Session revocation without presenting Sessions as access tokens or inventing a JWT browser.
+- [ ] 10.6 After Roles, Grants, effective access, Relationships, application Sessions, Agents, and Delegations exist, extend User 360 with only their backed server-derived sections and canonical links.
+- [ ] 10.7 Add end-to-end and security tests for the future User authorization/Agent extensions, Service/Workload management, effective-access links, Session revocation consequences, and unsupported field/capability behavior as each backend becomes available.
 
 ## 11. Authorization Administration and Explainability Dependency Gate
 

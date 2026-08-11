@@ -356,7 +356,7 @@ fn random_secret() -> Result<String, StatusCode> {
 fn valid_secret(value: &str, prefix: &str) -> bool {
     value
         .strip_prefix(prefix)
-        .and_then(|value| value.strip_prefix('_'))
+        .and_then(|value| value.strip_prefix('.'))
         .is_some_and(valid_secret_value)
 }
 
@@ -431,7 +431,11 @@ fn append_cookie(
     http_only: bool,
     secure: bool,
 ) -> Result<(), StatusCode> {
-    if !valid_secret_value(value) && !value.starts_with("csrf_") {
+    if !valid_secret_value(value)
+        && !["cla", "cbs", "csrf"]
+            .iter()
+            .any(|prefix| valid_secret(value, prefix))
+    {
         return Err(StatusCode::INTERNAL_SERVER_ERROR);
     }
     let mut cookie = format!("{name}={value}; Path=/; SameSite=Lax; Max-Age={max_age}");
@@ -507,7 +511,7 @@ fn unauthenticated(message: &str) -> ServerFnError {
 #[cfg(test)]
 mod tests {
     use super::{
-        SESSION_COOKIE, append_cookie, expired_cookie_value, session_cookie_max_age,
+        SESSION_COOKIE, append_cookie, expired_cookie_value, session_cookie_max_age, valid_secret,
         validate_callback_redirect, validate_return_to,
     };
     use axum::{body::Body, http::header, response::Response};
@@ -562,7 +566,7 @@ mod tests {
         append_cookie(
             &mut response,
             SESSION_COOKIE,
-            "cbs_abcdefghijklmnopqrstuvwxyz0123456789",
+            "cbs.abcdefghijklmnopqrstuvwxyz0123456789",
             300,
             true,
             true,
@@ -584,5 +588,29 @@ mod tests {
                 .unwrap()
                 .contains("Max-Age=0; HttpOnly; Secure")
         );
+    }
+
+    #[test]
+    fn api_opaque_secret_prefixes_use_the_protocol_dot_delimiter() {
+        assert!(valid_secret(
+            "cla.abcdefghijklmnopqrstuvwxyz0123456789",
+            "cla"
+        ));
+        assert!(valid_secret(
+            "int.abcdefghijklmnopqrstuvwxyz0123456789",
+            "int"
+        ));
+        assert!(valid_secret(
+            "cod.abcdefghijklmnopqrstuvwxyz0123456789",
+            "cod"
+        ));
+        assert!(valid_secret(
+            "csrf.abcdefghijklmnopqrstuvwxyz0123456789",
+            "csrf"
+        ));
+        assert!(!valid_secret(
+            "cla_abcdefghijklmnopqrstuvwxyz0123456789",
+            "cla"
+        ));
     }
 }

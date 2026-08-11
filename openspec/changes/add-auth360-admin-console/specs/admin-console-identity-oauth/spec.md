@@ -49,18 +49,38 @@ The console SHALL represent User, Agent, Service Account, and Workload Identity 
 - **WHEN** the backend does not advertise a requested principal capability
 - **THEN** the console marks the destination unavailable and does not synthesize a principal from client or audit metadata
 
-### Requirement: Provide a user 360 view when user APIs exist
+#### Scenario: Realm User capability is implemented
 
-The console SHALL provide paginated user search and a User detail experience that explains identity profile, credential metadata, roles, direct grants, effective access, relationships, sessions, owned Agents, active Delegations, activity, and safe raw data to the extent supported by server APIs.
+- **WHEN** the backend advertises granular Realm User read, management, and password-credential capabilities
+- **THEN** the console links the `usr_` Principal to the backed User collection and detail experience without enabling Service, Workload, or Agent lifecycle routes
+
+### Requirement: Provide only backed User administration and 360 sections
+
+The console SHALL provide a bounded User collection and focused creation plus User detail for Overview, identifiers, administrative password-credential metadata and lifecycle, active/disabled lifecycle, activity, and safe raw data. Roles, direct Grants, effective access, Relationships, application Sessions, owned Agents, and Delegations SHALL appear only after their separate server capabilities exist.
+
+#### Scenario: Administer a Realm User
+
+- **WHEN** an authorized operator uses the implemented Realm User capability
+- **THEN** the console supports collection filtering and pagination, creation, profile and email-identifier lifecycle, password set/replace/revoke, disable/enable, attributed activity, and a secret-free raw representation through the BFF
+
+#### Scenario: Future User 360 evidence is absent
+
+- **WHEN** Roles, Grants, effective access, Relationships, application Sessions, Agents, or Delegations are not implemented
+- **THEN** the User detail omits those sections rather than rendering fake data, disabled tabs, or inferred authority
 
 #### Scenario: Inspect why a user has access
 
 - **WHEN** an authorized operator opens a User's Effective Access section
 - **THEN** the console requests server-derived access evidence and links each role, grant, relationship, policy, or delegation source without computing policy locally
 
-#### Scenario: Disable a user
+#### Scenario: Disable a User before application Sessions exist
 
-- **WHEN** an authorized operator confirms disabling a User
+- **WHEN** an authorized operator confirms disabling an active User under the current Principal Identity capability
+- **THEN** the confirmation states that the User will no longer be considered active, preserves audit history, and does not claim application Session, refresh-family, token, or Delegation revocation
+
+#### Scenario: Disable a User after dependent lifecycle APIs exist
+
+- **WHEN** a later backend supplies application Sessions, refresh families, or User-rooted Delegations and reports their disablement consequences
 - **THEN** the confirmation states the backend-reported effects on new authentication, sessions, refresh families, and user-rooted Delegations before submitting the operation
 
 ### Requirement: Manage OAuth Clients as software identities
