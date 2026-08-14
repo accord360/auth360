@@ -8,7 +8,7 @@ Defines how Auth360 authenticates console operators, authorizes every management
 
 ### Requirement: Authenticate console operators through Auth360
 
-Production console access SHALL use Auth360's supported operator authentication and session model, and SHALL NOT treat possession of a browser-visible bootstrap token as normal authentication.
+Production console access SHALL use Auth360's supported confidential-Client Authorization Code flow with S256 PKCE and its operator Session model, and SHALL NOT treat possession of a browser-visible bootstrap token as normal authentication. The console SHALL bind each attempt to single-use state and an allowlisted local return route, and the BFF SHALL perform Client authentication and code exchange without disclosing the Client credential or PKCE verifier to the browser.
 
 #### Scenario: Operator opens a protected console route
 
@@ -19,6 +19,16 @@ Production console access SHALL use Auth360's supported operator authentication 
 
 - **WHEN** the deployment has not implemented the authentication and token capabilities required for normal console login
 - **THEN** the console remains unavailable for production use and offers only an explicitly configured bootstrap initialization path
+
+#### Scenario: Complete an operator callback
+
+- **WHEN** the API returns a valid code and exact state for a pending console login
+- **THEN** the BFF consumes the state once, exchanges the code with the matching PKCE verifier and confidential Client authentication, establishes the bounded console session, and redirects only to the stored allowlisted local route
+
+#### Scenario: Reject a mismatched or replayed callback
+
+- **WHEN** a callback has missing, mismatched, expired, or previously consumed state or code material
+- **THEN** the BFF rejects the callback without creating a console session, forwarding the supplied return target, or revealing protocol credentials
 
 ### Requirement: Bound first-operator bootstrap
 
@@ -69,21 +79,36 @@ The console SHALL obtain a bounded effective-permission and realm-assignment rep
 
 ### Requirement: Keep privileged credentials server-side
 
-The browser SHALL use a secure same-origin session with the console BFF and SHALL NOT persist access tokens, bootstrap credentials, provider credentials, client secrets, or signing material in local storage, URLs, analytics, or browser logs.
+The browser SHALL use a secure same-origin session with the console BFF and SHALL receive only an opaque, high-entropy cookie handle that is not accepted as a management bearer. The API-owned console-session vault SHALL bind that handle to the confidential console Client and current operator Session, SHALL require BFF Client authentication when resolving it, and SHALL store established handles only as keyed verifiers. Pending PKCE material SHALL be encrypted at rest, bounded by a short expiry, consumed once, and deleted. The browser SHALL NOT persist access tokens, refresh tokens, bootstrap credentials, provider credentials, Client secrets, or signing material in storage, URLs, analytics, or logs. The UI server SHALL obtain its own confidential Client credential only from deployment secret configuration and SHALL NOT place OAuth access or refresh credentials in UI-managed persistent state.
 
 #### Scenario: Server-render a protected route
 
 - **WHEN** an authenticated operator requests a protected route
-- **THEN** the BFF resolves the server-side session and forwards only the bounded credential required for the management request
+- **THEN** the BFF combines the cookie handle with its confidential Client authentication, resolves current server-side operator state, and forwards only the short-lived credential required for that management request
 
 #### Scenario: Browser reloads or hydrates
 
 - **WHEN** the application hydrates or reloads
 - **THEN** no durable bearer credential is serialized into page data or readable browser storage
 
+#### Scenario: Cookie handle is presented directly to the API
+
+- **WHEN** a caller presents a copied console cookie handle without the BFF's confidential Client authentication
+- **THEN** the API rejects it and does not treat the handle as an access token, refresh token, or management credential
+
+#### Scenario: Session authorization becomes stale
+
+- **WHEN** the operator Session expires or is revoked, the operator is disabled, the authorization revision changes, or the vault record is revoked
+- **THEN** subsequent resolution fails immediately, the console clears its cookie, and no management operation is forwarded under stale authority
+
+#### Scenario: Session vault is unavailable
+
+- **WHEN** the BFF cannot resolve the opaque handle through the API-owned vault
+- **THEN** protected rendering and server functions fail closed without falling back to development bootstrap or an in-memory production session
+
 ### Requirement: Protect browser and mutation boundaries
 
-The console deployment SHALL enforce a restrictive Content Security Policy, anti-clickjacking controls, secure redirect handling, output encoding, secure cookie attributes, and CSRF protection for cookie-authenticated mutations.
+The console deployment SHALL enforce a restrictive Content Security Policy, anti-clickjacking controls, secure redirect handling, output encoding, secure cookie attributes, and CSRF protection for cookie-authenticated mutations. The production session cookie SHALL be Secure, HttpOnly, SameSite, narrowly scoped, rotated after authentication, and cleared on logout or failed session resolution.
 
 #### Scenario: Submit a state-changing request without CSRF evidence
 
@@ -94,6 +119,11 @@ The console deployment SHALL enforce a restrictive Content Security Policy, anti
 
 - **WHEN** console content attempts to execute a script or embed a frame outside the configured policy
 - **THEN** the browser security policy blocks it and the application requires no unsafe inline-script exception for normal operation
+
+#### Scenario: Log out of the console
+
+- **WHEN** an authenticated operator submits a valid same-origin logout
+- **THEN** the backend revokes the vault session and underlying operator Session, the BFF expires the cookie, and reuse of the former handle fails
 
 ### Requirement: Audit privileged management actions
 

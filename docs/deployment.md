@@ -86,6 +86,16 @@ docker compose down --volumes
   value. To withdraw the capability, disable the flag and preserve all identity
   and audit rows; do not use destructive schema rollback. See
   [`principal-identity.md`](principal-identity.md).
+- Enable `AUTH360_USER_AUTHENTICATION_ENABLED` only after the additive Session
+  migration is live on every API replica and Principal identity is ready. Keep
+  `AUTH360_USER_SESSION_KEY` distinct from every pepper/encryption key, use one
+  value across API replicas, and configure `AUTH360_HOSTED_LOGIN_BASE` as the
+  trusted public HTTPS `/login` route. Disable the flag to withdraw routes and
+  capabilities while preserving Session/audit evidence. See
+  [`user-authentication.md`](user-authentication.md).
+- Rotate the User Session verifier key as an incident-revocation action: all
+  outstanding handles become unusable. Prefer exact or per-User all-Session
+  revocation for ordinary response so unaffected Users retain Sessions.
 - Keep the console Client credential in deployment secret storage. The browser
   receives only verifier-backed HttpOnly handles; OAuth codes, PKCE material,
   access tokens, and refresh tokens must not enter browser storage, SSR payloads,

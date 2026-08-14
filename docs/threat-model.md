@@ -25,7 +25,9 @@
 | Unauthenticated trust-root mutation | Control router is disabled by default and requires constant-time bootstrap bearer verification |
 | Permanent broad bootstrap authority | Bootstrap can create only the first operator, is development-transition-only for broad forwarding, and becomes irreversibly disabled |
 | Operator password disclosure/cracking | Argon2id with random salt and deployment pepper; bounded login/source fingerprints; non-enumerating throttled errors; no credential logging |
-| User password disclosure/cracking | API-private Argon2id with random salt and a separate User pepper; secret-redacting requests; metadata-only responses; no User authentication endpoint |
+| User password disclosure/cracking | API-private Argon2id with random salt and a separate User pepper; secret-redacting requests; metadata-only responses; bounded password-authentication endpoint with dummy unknown-user verification |
+| User authentication enumeration or stuffing | Generic wrong/unknown/cross-Realm failures, Realm/source attempt buckets, bounded Argon2 concurrency, no raw identifier telemetry labels |
+| Application User Session theft/fixation | Authentication rotates from a single-use interaction to an unrelated random Session handle, stores only a keyed verifier, uses an HttpOnly/SameSite cookie, revalidates live Realm/Principal/credential state, and supports exact/all revocation |
 | Authorization-code interception/replay | Confidential exact Client, exact redirect, unpredictable state, mandatory S256 PKCE, short verifier-only single-use code |
 | Refresh-token replay | One-time verifier-backed rotation; replay revokes the complete family atomically |
 | Session fixation or stale privilege | Authentication creates an unrelated random session; token lookup checks active operator/session, audience, and current authorization/session revisions |

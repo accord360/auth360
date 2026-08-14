@@ -477,7 +477,17 @@ fn action_permission(method: &axum::http::Method, segments: &[&str]) -> Option<&
             "resource_manage"
         }),
         Some("users") => {
-            if matches!(segments.get(4).copied(), Some("credentials" | "password")) {
+            if segments.get(4) == Some(&"sessions") {
+                if !read && segments.last() == Some(&"revoke") {
+                    if segments.len() == 7 {
+                        Some("user_session_revoke")
+                    } else {
+                        Some("user_session_revoke_all")
+                    }
+                } else {
+                    Some("user_session_read")
+                }
+            } else if matches!(segments.get(4).copied(), Some("credentials" | "password")) {
                 Some("user_credentials_manage")
             } else if read {
                 Some("user_read")

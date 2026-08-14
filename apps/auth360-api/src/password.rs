@@ -52,11 +52,15 @@ pub(crate) fn verify(password: &str, encoded: &str, pepper: &SecretKey) -> bool 
         .is_ok()
 }
 
+pub(crate) fn needs_rehash(encoded: &str) -> bool {
+    !encoded.starts_with("$argon2id$v=19$m=19456,t=2,p=1$")
+}
+
 #[cfg(test)]
 mod tests {
     use crate::{AppState, config::SecretKey};
 
-    use super::{hash, verify};
+    use super::{hash, needs_rehash, verify};
 
     #[tokio::test]
     async fn password_hashes_are_salted_bounded_and_pepper_specific() {
@@ -72,5 +76,7 @@ mod tests {
         assert!(!verify("correct horse battery", &first, &other));
         assert!(hash(&state, "too-short", &pepper).is_err());
         assert!(hash(&state, &"x".repeat(1025), &pepper).is_err());
+        assert!(!needs_rehash(&first));
+        assert!(needs_rehash("$argon2id$v=19$m=4096,t=1,p=1$old"));
     }
 }

@@ -140,6 +140,12 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .pagination-actions { display: flex; gap: .45rem; }
 .mobile-backdrop { display: none; }
 
+.hosted-login-shell { display: grid; min-height: 100vh; padding: 1.25rem; place-items: center; background: var(--canvas); }
+.hosted-login-card { width: min(100%, 30rem); padding: clamp(1.25rem, 4vw, 2rem); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
+.hosted-login-brand { display: inline-flex; margin-bottom: 2rem; }
+.hosted-login-form { margin-top: 1.5rem; }
+.hosted-login-expiry { margin-top: 1.25rem; }
+
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 @media (max-width: 68rem) {

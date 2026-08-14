@@ -55,6 +55,14 @@ impl KernelError {
         Self::Unauthorized("administrator authentication required".into())
     }
 
+    pub fn invalid_credentials() -> Self {
+        Self::Unauthorized("authentication failed".into())
+    }
+
+    pub fn invalid_user_session() -> Self {
+        Self::Unauthorized("User Session is not active".into())
+    }
+
     pub fn not_found(resource: &str) -> Self {
         Self::NotFound(format!("{resource} not found"))
     }

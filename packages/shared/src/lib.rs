@@ -109,6 +109,9 @@ pub enum ConsoleCapability {
     UserRead,
     UserManagement,
     UserPasswordCredentials,
+    UserAuthentication,
+    UserSessionRead,
+    UserSessionRevocation,
     SessionManagement,
     AuthorizationManagement,
     AuthorizationExplain,
@@ -143,6 +146,9 @@ pub enum ConsolePermission {
     UserRead,
     UserManage,
     UserCredentialsManage,
+    UserSessionRead,
+    UserSessionRevoke,
+    UserSessionRevokeAll,
     AgentRead,
     AgentManage,
     ServiceRead,
@@ -177,13 +183,16 @@ pub enum ConsolePermission {
 }
 
 impl ConsolePermission {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 40] = [
         Self::PlatformManage,
         Self::RealmRead,
         Self::RealmManage,
         Self::UserRead,
         Self::UserManage,
         Self::UserCredentialsManage,
+        Self::UserSessionRead,
+        Self::UserSessionRevoke,
+        Self::UserSessionRevokeAll,
         Self::AgentRead,
         Self::AgentManage,
         Self::ServiceRead,
@@ -225,6 +234,9 @@ impl ConsolePermission {
             Self::UserRead => "user_read",
             Self::UserManage => "user_manage",
             Self::UserCredentialsManage => "user_credentials_manage",
+            Self::UserSessionRead => "user_session_read",
+            Self::UserSessionRevoke => "user_session_revoke",
+            Self::UserSessionRevokeAll => "user_session_revoke_all",
             Self::AgentRead => "agent_read",
             Self::AgentManage => "agent_manage",
             Self::ServiceRead => "service_read",
@@ -294,6 +306,9 @@ impl BuiltInOperatorRole {
                 Permission::UserRead,
                 Permission::UserManage,
                 Permission::UserCredentialsManage,
+                Permission::UserSessionRead,
+                Permission::UserSessionRevoke,
+                Permission::UserSessionRevokeAll,
                 Permission::ClientRead,
                 Permission::ClientManage,
                 Permission::ResourceRead,
@@ -305,6 +320,9 @@ impl BuiltInOperatorRole {
                 Permission::RealmRead,
                 Permission::UserRead,
                 Permission::UserCredentialsManage,
+                Permission::UserSessionRead,
+                Permission::UserSessionRevoke,
+                Permission::UserSessionRevokeAll,
                 Permission::RoleRead,
                 Permission::RoleManage,
                 Permission::SessionRead,
@@ -330,6 +348,7 @@ impl BuiltInOperatorRole {
             Self::Auditor => &[
                 Permission::RealmRead,
                 Permission::UserRead,
+                Permission::UserSessionRead,
                 Permission::ClientRead,
                 Permission::ResourceRead,
                 Permission::RoleRead,
@@ -677,6 +696,7 @@ pub struct PasswordCredentialSummary {
     pub user_id: String,
     pub status: PasswordCredentialStatus,
     pub created_at: String,
+    pub last_used_at: Option<String>,
     pub revoked_at: Option<String>,
 }
 
@@ -691,6 +711,97 @@ pub struct SetUserPasswordRequest {
 #[serde(deny_unknown_fields)]
 pub struct RevokeUserCredentialRequest {
     pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UserAuthenticationMethod {
+    Password,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UserSessionStatus {
+    Active,
+    Revoked,
+    Expired,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartUserAuthenticationRequest {
+    pub realm_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserAuthenticationInteraction {
+    pub interaction: SecretInput,
+    pub realm_id: String,
+    pub realm_name: String,
+    pub login_url: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompleteUserPasswordAuthenticationRequest {
+    pub interaction: SecretInput,
+    pub email: String,
+    pub password: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserSessionEstablished {
+    pub session: UserSessionSummary,
+    pub session_handle: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveUserSessionRequest {
+    pub session_handle: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserSessionResolution {
+    pub session_id: String,
+    pub realm_id: String,
+    pub user_id: String,
+    pub authentication_method: UserAuthenticationMethod,
+    pub authenticated_at: String,
+    pub absolute_expires_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserSessionSummary {
+    pub id: String,
+    pub realm_id: String,
+    pub user_id: String,
+    pub authentication_method: UserAuthenticationMethod,
+    pub status: UserSessionStatus,
+    pub revision: i64,
+    pub authenticated_at: String,
+    pub last_activity_at: String,
+    pub idle_expires_at: String,
+    pub absolute_expires_at: String,
+    pub revoked_at: Option<String>,
+    pub revocation_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UserSessionCollectionQuery {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<UserSessionStatus>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserSessionRevocationResult {
+    pub revoked_count: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -990,8 +1101,9 @@ pub struct AuditEventRecord {
 #[cfg(test)]
 mod tests {
     use super::{
-        BuiltInOperatorRole, CapabilityManifest, CompleteConsoleLoginRequest, ConsoleCapability,
-        ConsolePermission, ControlErrorResponse, CreateUserRequest, CreatedClientSecret, Page,
+        BuiltInOperatorRole, CapabilityManifest, CompleteConsoleLoginRequest,
+        CompleteUserPasswordAuthenticationRequest, ConsoleCapability, ConsolePermission,
+        ControlErrorResponse, CreateUserRequest, CreatedClientSecret, Page,
         PasswordCredentialStatus, PrincipalKind, PrincipalStatus, RealmSecurityConfig, SecretInput,
         SetUserPasswordRequest, UserIdentifierKind,
     };
@@ -1038,6 +1150,24 @@ mod tests {
             !BuiltInOperatorRole::Auditor
                 .permissions()
                 .contains(&ConsolePermission::RealmManage)
+        );
+    }
+
+    #[test]
+    fn user_authentication_requests_redact_secrets_and_reject_unknown_fields() {
+        let request: CompleteUserPasswordAuthenticationRequest = serde_json::from_str(
+            r#"{"interaction":"uai.secret","email":"person@example.com","password":"correct horse battery"}"#,
+        )
+        .unwrap();
+        let debug = format!("{request:?}");
+        assert!(!debug.contains("correct horse battery"));
+        assert!(!debug.contains("uai.secret"));
+        assert!(debug.matches("REDACTED").count() >= 2);
+        assert!(
+            serde_json::from_str::<CompleteUserPasswordAuthenticationRequest>(
+                r#"{"interaction":"uai.secret","email":"person@example.com","password":"correct horse battery","unexpected":true}"#,
+            )
+            .is_err()
         );
     }
 
@@ -1118,16 +1248,25 @@ mod tests {
         assert!(realm_admin.contains(&ConsolePermission::UserRead));
         assert!(realm_admin.contains(&ConsolePermission::UserManage));
         assert!(realm_admin.contains(&ConsolePermission::UserCredentialsManage));
+        assert!(realm_admin.contains(&ConsolePermission::UserSessionRead));
+        assert!(realm_admin.contains(&ConsolePermission::UserSessionRevoke));
+        assert!(realm_admin.contains(&ConsolePermission::UserSessionRevokeAll));
 
         let security_admin = BuiltInOperatorRole::SecurityAdministrator.permissions();
         assert!(security_admin.contains(&ConsolePermission::UserRead));
         assert!(security_admin.contains(&ConsolePermission::UserCredentialsManage));
+        assert!(security_admin.contains(&ConsolePermission::UserSessionRead));
+        assert!(security_admin.contains(&ConsolePermission::UserSessionRevoke));
+        assert!(security_admin.contains(&ConsolePermission::UserSessionRevokeAll));
         assert!(!security_admin.contains(&ConsolePermission::UserManage));
 
         let auditor = BuiltInOperatorRole::Auditor.permissions();
         assert!(auditor.contains(&ConsolePermission::UserRead));
+        assert!(auditor.contains(&ConsolePermission::UserSessionRead));
         assert!(!auditor.contains(&ConsolePermission::UserManage));
         assert!(!auditor.contains(&ConsolePermission::UserCredentialsManage));
+        assert!(!auditor.contains(&ConsolePermission::UserSessionRevoke));
+        assert!(!auditor.contains(&ConsolePermission::UserSessionRevokeAll));
         assert!(
             !BuiltInOperatorRole::Developer
                 .permissions()
@@ -1146,6 +1285,18 @@ mod tests {
         assert!(manifest.supports(ConsoleCapability::UserManagement));
         assert!(manifest.supports(ConsoleCapability::UserPasswordCredentials));
         assert!(!manifest.supports(ConsoleCapability::PrincipalManagement));
+
+        let session_manifest = CapabilityManifest {
+            api_version: "v1".into(),
+            capabilities: vec![
+                ConsoleCapability::UserAuthentication,
+                ConsoleCapability::UserSessionRead,
+                ConsoleCapability::UserSessionRevocation,
+            ],
+        };
+        assert!(session_manifest.supports(ConsoleCapability::UserAuthentication));
+        assert!(session_manifest.supports(ConsoleCapability::UserSessionRead));
+        assert!(session_manifest.supports(ConsoleCapability::UserSessionRevocation));
     }
 
     #[test]

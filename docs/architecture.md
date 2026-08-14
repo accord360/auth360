@@ -33,9 +33,10 @@ The realm-aware UI exposes only capabilities advertised by the API. Current
 collections cover realms, Users, clients, resource servers, signing keys, and
 audit events; public developer views cover metadata and JWKS. Realm Users use
 the separate Principal identity plane documented in
-[`principal-identity.md`](principal-identity.md). Future application-user
-authentication, authorization-policy, and agent domains remain visibly
-unavailable. Production
+[`principal-identity.md`](principal-identity.md). Realm User password
+authentication and application Sessions are a separate, capability-gated plane
+documented in [`user-authentication.md`](user-authentication.md). OAuth/OIDC,
+authorization-policy, and agent domains remain visibly unavailable. Production
 console login is now a complete BFF slice: the browser holds only opaque
 pending-login and console-session cookies, while the API owns encrypted pending
 PKCE, verifier-only session records, operator Session binding, and request-local
@@ -108,3 +109,13 @@ Principal ID. Same-Realm constraints, route predicates, transaction-time
 authorization, optimistic revisions, and append-only audit preserve the trust
 boundary. See [`principal-identity.md`](principal-identity.md) for the schema,
 API, permissions, console, rollout, and explicit protocol non-goals.
+
+## Realm User authentication plane
+
+Realm User authentication does not reuse Operator, Operator Session, or console
+vault persistence. The API owns opaque, single-use authentication interactions,
+Argon2id password verification, verifier-only `uss_` Session records, live Realm/
+Principal/credential revalidation, idle and absolute expiry, and audit. The
+Dioxus hosted-login route presents API-trusted Realm data and stores the rotated
+Session handle only in an HttpOnly/SameSite browser cookie. No OAuth code, token,
+ID token, UserInfo response, or refresh token is issued by this capability.

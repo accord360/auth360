@@ -93,6 +93,15 @@ pub struct SecurityConfig {
     pub credential_pepper: Option<SecretKey>,
     pub principal_identity_enabled: bool,
     pub user_credential_pepper: Option<SecretKey>,
+    pub user_authentication_enabled: bool,
+    pub user_session_key: Option<SecretKey>,
+    pub hosted_login_base: Option<Url>,
+    pub user_auth_interaction_ttl_seconds: u32,
+    pub user_session_idle_ttl_seconds: u32,
+    pub user_session_absolute_ttl_seconds: u32,
+    pub user_session_activity_update_seconds: u32,
+    pub user_auth_attempts_per_minute: u32,
+    pub user_auth_argon2_concurrency: u32,
     pub legacy_bootstrap_enabled: bool,
     pub console_session_vault_enabled: bool,
     pub console_session_key: Option<SecretKey>,
@@ -120,6 +129,15 @@ impl SecurityConfig {
             credential_pepper: None,
             principal_identity_enabled: false,
             user_credential_pepper: None,
+            user_authentication_enabled: false,
+            user_session_key: None,
+            hosted_login_base: None,
+            user_auth_interaction_ttl_seconds: 300,
+            user_session_idle_ttl_seconds: 1_800,
+            user_session_absolute_ttl_seconds: 28_800,
+            user_session_activity_update_seconds: 60,
+            user_auth_attempts_per_minute: 20,
+            user_auth_argon2_concurrency: 4,
             legacy_bootstrap_enabled: false,
             console_session_vault_enabled: false,
             console_session_key: None,
@@ -193,6 +211,37 @@ impl SecurityConfig {
         let user_credential_pepper = optional_secret("AUTH360_USER_CREDENTIAL_PEPPER")?
             .map(|value| SecretKey::decode("AUTH360_USER_CREDENTIAL_PEPPER", &value))
             .transpose()?;
+        let user_authentication_enabled = parse_bool("AUTH360_USER_AUTHENTICATION_ENABLED", false)?;
+        let user_session_key = optional_secret("AUTH360_USER_SESSION_KEY")?
+            .map(|value| SecretKey::decode("AUTH360_USER_SESSION_KEY", &value))
+            .transpose()?;
+        let hosted_login_base = optional_secret("AUTH360_HOSTED_LOGIN_BASE")?
+            .map(|value| {
+                Url::parse(&value).map_err(|_| {
+                    KernelError::configuration("AUTH360_HOSTED_LOGIN_BASE must be an absolute URL")
+                })
+            })
+            .transpose()?;
+        let user_auth_interaction_ttl_seconds =
+            parse_u32("AUTH360_USER_AUTH_INTERACTION_TTL_SECONDS", 300, 60, 600)?;
+        let user_session_idle_ttl_seconds =
+            parse_u32("AUTH360_USER_SESSION_IDLE_TTL_SECONDS", 1_800, 300, 86_400)?;
+        let user_session_absolute_ttl_seconds = parse_u32(
+            "AUTH360_USER_SESSION_ABSOLUTE_TTL_SECONDS",
+            28_800,
+            900,
+            604_800,
+        )?;
+        let user_session_activity_update_seconds = parse_u32(
+            "AUTH360_USER_SESSION_ACTIVITY_UPDATE_SECONDS",
+            60,
+            30,
+            3_600,
+        )?;
+        let user_auth_attempts_per_minute =
+            parse_u32("AUTH360_USER_AUTH_ATTEMPTS_PER_MINUTE", 20, 1, 1_000)?;
+        let user_auth_argon2_concurrency =
+            parse_u32("AUTH360_USER_AUTH_ARGON2_CONCURRENCY", 4, 1, 64)?;
         let console_session_vault_enabled =
             parse_bool("AUTH360_CONSOLE_SESSION_VAULT_ENABLED", false)?;
         let console_session_key = optional_secret("AUTH360_CONSOLE_SESSION_KEY")?
@@ -222,6 +271,15 @@ impl SecurityConfig {
             credential_pepper,
             principal_identity_enabled,
             user_credential_pepper,
+            user_authentication_enabled,
+            user_session_key,
+            hosted_login_base,
+            user_auth_interaction_ttl_seconds,
+            user_session_idle_ttl_seconds,
+            user_session_absolute_ttl_seconds,
+            user_session_activity_update_seconds,
+            user_auth_attempts_per_minute,
+            user_auth_argon2_concurrency,
             legacy_bootstrap_enabled,
             console_session_vault_enabled,
             console_session_key,
@@ -275,6 +333,40 @@ impl SecurityConfig {
             return Err(KernelError::configuration(
                 "principal identity requires the control plane and AUTH360_USER_CREDENTIAL_PEPPER",
             ));
+        }
+        if self.user_authentication_enabled {
+            if !self.principal_identity_enabled
+                || self.user_credential_pepper.is_none()
+                || self.user_session_key.is_none()
+                || self.hosted_login_base.is_none()
+            {
+                return Err(KernelError::configuration(
+                    "User authentication requires principal identity, credential pepper, Session key, and hosted-login base",
+                ));
+            }
+            if self.user_session_idle_ttl_seconds > self.user_session_absolute_ttl_seconds
+                || self.user_session_activity_update_seconds >= self.user_session_idle_ttl_seconds
+            {
+                return Err(KernelError::configuration(
+                    "User Session lifetimes must keep activity updates below idle expiry and idle expiry within absolute expiry",
+                ));
+            }
+            let hosted = self.hosted_login_base.as_ref().expect("checked above");
+            let secure = hosted.scheme() == "https"
+                || (self.environment.is_local()
+                    && hosted.scheme() == "http"
+                    && matches!(hosted.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
+            if !secure
+                || hosted.host_str().is_none()
+                || hosted.query().is_some()
+                || hosted.fragment().is_some()
+                || !hosted.username().is_empty()
+                || hosted.password().is_some()
+            {
+                return Err(KernelError::configuration(
+                    "hosted-login base must be trusted HTTPS (or loopback HTTP locally) without userinfo, query, or fragment",
+                ));
+            }
         }
         if !self.operator_access_enabled {
             return Ok(());
@@ -360,6 +452,15 @@ impl SecurityConfig {
             credential_pepper: Some(SecretKey::for_tests(13)),
             principal_identity_enabled: true,
             user_credential_pepper: Some(SecretKey::for_tests(19)),
+            user_authentication_enabled: true,
+            user_session_key: Some(SecretKey::for_tests(23)),
+            hosted_login_base: Some(Url::parse("http://localhost:3000/login").unwrap()),
+            user_auth_interaction_ttl_seconds: 300,
+            user_session_idle_ttl_seconds: 1_800,
+            user_session_absolute_ttl_seconds: 28_800,
+            user_session_activity_update_seconds: 60,
+            user_auth_attempts_per_minute: 20,
+            user_auth_argon2_concurrency: 4,
             legacy_bootstrap_enabled: true,
             console_session_vault_enabled: true,
             console_session_key: Some(SecretKey::for_tests(17)),
@@ -514,6 +615,34 @@ mod tests {
         config.operator_access_enabled = false;
         config.console_session_vault_enabled = false;
         config.legacy_bootstrap_enabled = false;
+        config.user_authentication_enabled = false;
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn user_authentication_configuration_is_complete_and_bounded() {
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        assert!(config.validate().is_ok());
+
+        config.user_session_key = None;
+        assert!(config.validate().is_err());
+        config.user_session_key = Some(SecretKey::for_tests(23));
+
+        config.hosted_login_base = Some(Url::parse("http://login.example/login").unwrap());
+        assert!(config.validate().is_err());
+        config.hosted_login_base = Some(Url::parse("http://localhost:3000/login").unwrap());
+
+        config.user_session_idle_ttl_seconds = config.user_session_absolute_ttl_seconds + 1;
+        assert!(config.validate().is_err());
+        config.user_session_idle_ttl_seconds = 1_800;
+
+        config.user_session_activity_update_seconds = config.user_session_idle_ttl_seconds;
+        assert!(config.validate().is_err());
+        config.user_session_activity_update_seconds = 60;
+
+        config.principal_identity_enabled = false;
+        assert!(config.validate().is_err());
+        config.user_authentication_enabled = false;
         assert!(config.validate().is_ok());
     }
 }

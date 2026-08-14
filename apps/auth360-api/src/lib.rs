@@ -11,6 +11,7 @@ mod operator;
 mod password;
 mod protocol;
 mod signing;
+mod user_auth;
 
 use std::{iter, sync::Arc};
 
@@ -40,6 +41,7 @@ pub struct AppState {
     key_backend: Option<Arc<dyn KeyBackend>>,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
+    user_auth_argon2: Arc<tokio::sync::Semaphore>,
 }
 
 impl AppState {
@@ -48,6 +50,9 @@ impl AppState {
     }
 
     pub fn from_config(db: PgPool, security: SecurityConfig) -> Self {
+        let user_auth_argon2 = Arc::new(tokio::sync::Semaphore::new(
+            security.user_auth_argon2_concurrency as usize,
+        ));
         let key_backend = security
             .development_key_encryption_key
             .clone()
@@ -58,6 +63,7 @@ impl AppState {
             key_backend,
             clock: Arc::new(SystemClock),
             random: Arc::new(RingRandomSource),
+            user_auth_argon2,
         }
     }
 
@@ -79,6 +85,10 @@ impl AppState {
 
     pub(crate) fn fill_random(&self, destination: &mut [u8]) -> Result<(), KernelError> {
         self.random.fill(destination)
+    }
+
+    pub(crate) fn user_auth_argon2(&self) -> &Arc<tokio::sync::Semaphore> {
+        &self.user_auth_argon2
     }
 
     #[cfg(test)]
@@ -104,12 +114,21 @@ pub fn app(state: AppState) -> Router {
         .merge(discovery::router())
         .merge(protocol::router());
 
+    if state.security.user_authentication_enabled {
+        router = router.merge(user_auth::public_router());
+    }
+
     if state.security.control_enabled {
         let management = control::router()
             .merge(collections::router())
             .merge(operator::management_router());
         let management = if state.security.principal_identity_enabled {
             management.merge(identity::router())
+        } else {
+            management
+        };
+        let management = if state.security.user_authentication_enabled {
+            management.merge(user_auth::management_router())
         } else {
             management
         };

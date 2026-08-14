@@ -21,6 +21,7 @@ use shared::{
 
 const DEFAULT_API_URL: &str = "http://localhost:3001";
 const SESSION_COOKIE: &str = "auth360_session";
+const USER_SESSION_COOKIE: &str = "auth360_user_session";
 const PENDING_COOKIE: &str = "auth360_pending";
 const CSRF_COOKIE: &str = "auth360_csrf";
 
@@ -413,6 +414,41 @@ fn session_cookie_max_age(expires_at: &str) -> Result<i64, StatusCode> {
     }
 }
 
+pub(crate) fn user_session_cookie(
+    handle: &str,
+    absolute_expires_at: &str,
+) -> ServerFnResult<HeaderValue> {
+    let secure = match access_config()? {
+        AccessConfig::Operator(config) => config.secure_cookies,
+        // Bootstrap mode is accepted only for development/test, where loopback
+        // HTTP is the supported local workflow.
+        AccessConfig::Bootstrap { .. } => false,
+    };
+    user_session_cookie_value(handle, absolute_expires_at, secure)
+}
+
+fn user_session_cookie_value(
+    handle: &str,
+    absolute_expires_at: &str,
+    secure: bool,
+) -> ServerFnResult<HeaderValue> {
+    if !valid_secret(handle, "uss") {
+        return Err(fail_closed(
+            "Auth360 returned an invalid User Session handle",
+        ));
+    }
+    let max_age = session_cookie_max_age(absolute_expires_at)
+        .map_err(|_| fail_closed("Auth360 returned an invalid User Session expiry"))?;
+    let mut cookie = format!(
+        "{USER_SESSION_COOKIE}={handle}; Path=/; SameSite=Lax; Max-Age={max_age}; HttpOnly"
+    );
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    HeaderValue::from_str(&cookie)
+        .map_err(|_| fail_closed("Auth360 returned an invalid User Session handle"))
+}
+
 fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
@@ -511,8 +547,8 @@ fn unauthenticated(message: &str) -> ServerFnError {
 #[cfg(test)]
 mod tests {
     use super::{
-        SESSION_COOKIE, append_cookie, expired_cookie_value, session_cookie_max_age, valid_secret,
-        validate_callback_redirect, validate_return_to,
+        SESSION_COOKIE, append_cookie, expired_cookie_value, session_cookie_max_age,
+        user_session_cookie_value, valid_secret, validate_callback_redirect, validate_return_to,
     };
     use axum::{body::Body, http::header, response::Response};
     use chrono::{Duration, SecondsFormat, Utc};
@@ -588,6 +624,21 @@ mod tests {
                 .unwrap()
                 .contains("Max-Age=0; HttpOnly; Secure")
         );
+    }
+
+    #[test]
+    fn application_user_session_handle_exists_only_in_a_bounded_http_only_cookie() {
+        let handle = "uss.abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+        let expiry = (Utc::now() + Duration::minutes(5)).to_rfc3339();
+        let cookie = user_session_cookie_value(handle, &expiry, true).unwrap();
+        let cookie = cookie.to_str().unwrap();
+        assert!(cookie.starts_with("auth360_user_session=uss."));
+        assert!(cookie.contains("HttpOnly"));
+        assert!(cookie.contains("SameSite=Lax"));
+        assert!(cookie.contains("Secure"));
+        assert!(!cookie.contains("password"));
+        assert!(!cookie.contains("verifier"));
+        assert!(user_session_cookie_value("uss.too-short", &expiry, true).is_err());
     }
 
     #[test]

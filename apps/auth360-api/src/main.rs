@@ -45,10 +45,14 @@ async fn main() {
 
     let url = format!("http://{address}");
     tracing::info!(%address, %url, "server started on {url}");
-    axum::serve(listener, app(AppState::from_config(db, security)))
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .expect("API server failed");
+    axum::serve(
+        listener,
+        app(AppState::from_config(db, security))
+            .into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .expect("API server failed");
 }
 
 async fn shutdown_signal() {

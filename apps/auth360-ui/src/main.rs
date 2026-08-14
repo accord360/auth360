@@ -246,6 +246,7 @@ fn AppShell() -> Element {
     let current = use_route::<Route>();
     let navigator = use_navigator();
     let realm_id = route_realm(&current);
+    let selected_realm_id = realm_id.clone().unwrap_or_default();
     let mut realm_context = use_signal(|| realm_id.clone().map(RealmId));
     let mut capability_context = use_signal(Vec::new);
     let mut operator_context = use_signal(|| None);
@@ -347,10 +348,12 @@ fn AppShell() -> Element {
                     div { class: "realm-context-value", "{realm_name}" }
                     if let Some(page) = realm_page.clone() {
                         label { class: "field", style: "margin-top: .55rem",
-                            span { class: "field-help", "Switch realm" }
+                            span { class: "field-help", "Selected realm: {realm_name}" }
                             select {
+                                key: "{selected_realm_id}",
                                 class: "select-input",
-                                value: realm_id.clone().unwrap_or_default(),
+                                aria_label: "Selected Realm: {realm_name}",
+                                value: selected_realm_id.clone(),
                                 onchange: move |event| match realm_switch(dirty_context(), event.value()) {
                                     RealmSwitch::Confirm(target) => pending_realm.set(Some(target)),
                                     RealmSwitch::Navigate(target) => {
@@ -358,9 +361,18 @@ fn AppShell() -> Element {
                                         mobile_open.set(false);
                                     }
                                 },
-                                option { value: "", "Platform" }
+                                option {
+                                    value: "",
+                                    selected: realm_option_selected(realm_id.as_deref(), ""),
+                                    "Platform"
+                                }
                                 for realm in page.items {
-                                    option { key: "{realm.id}", value: "{realm.id}", "{realm.name}" }
+                                    option {
+                                        key: "{realm.id}",
+                                        value: "{realm.id}",
+                                        selected: realm_option_selected(realm_id.as_deref(), &realm.id),
+                                        "{realm.name}"
+                                    }
                                 }
                             }
                         }
@@ -465,6 +477,10 @@ fn realm_route(target: &str) -> Route {
     }
 }
 
+fn realm_option_selected(current: Option<&str>, option: &str) -> bool {
+    current.unwrap_or_default() == option
+}
+
 fn route_realm(route: &Route) -> Option<String> {
     match route {
         Route::RealmOverview { realm_id }
@@ -485,7 +501,7 @@ fn route_realm(route: &Route) -> Option<String> {
 
 #[cfg(test)]
 mod shell_tests {
-    use super::{RealmSwitch, realm_route, realm_switch, route_realm};
+    use super::{RealmSwitch, realm_option_selected, realm_route, realm_switch, route_realm};
     use crate::routes::{
         AuditEventId, AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route,
         UserId,
@@ -569,6 +585,14 @@ mod shell_tests {
         // scope rather than fabricating a realm-owned route.
         assert!(matches!(realm_route(""), Route::Realms {}));
         assert!(matches!(realm_route("not-a-realm-id"), Route::Realms {}));
+    }
+
+    #[test]
+    fn realm_selector_marks_the_route_realm_instead_of_falling_back_to_platform() {
+        assert!(realm_option_selected(Some("rlm_selected"), "rlm_selected"));
+        assert!(!realm_option_selected(Some("rlm_selected"), ""));
+        assert!(!realm_option_selected(Some("rlm_selected"), "rlm_other"));
+        assert!(realm_option_selected(None, ""));
     }
 
     #[test]

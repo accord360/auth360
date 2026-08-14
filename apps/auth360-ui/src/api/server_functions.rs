@@ -9,7 +9,8 @@ use shared::{
     RemoveUserIdentifierRequest, ResourceServer, RevokeUserCredentialRequest, Scope,
     SetUserPasswordRequest, SigningKeyMetadata, UpdateOAuthClientRequest, UpdateRealmRequest,
     UpdateResourceServerRequest, UpdateUserIdentifierRequest, UpdateUserRequest,
-    UserCollectionQuery, UserDetail, UserLifecycleRequest, UserSummary,
+    UserAuthenticationInteraction, UserCollectionQuery, UserDetail, UserLifecycleRequest,
+    UserSessionCollectionQuery, UserSessionRevocationResult, UserSessionSummary, UserSummary,
 };
 
 #[get("/health")]
@@ -539,12 +540,100 @@ pub async fn revoke_user_credential(
     Ok(credential)
 }
 
+#[get("/api/user-authentication/interactions/{interaction}")]
+pub async fn get_user_authentication_interaction(
+    interaction: String,
+) -> Result<UserAuthenticationInteraction> {
+    Ok(backend::public_get(&format!("/user-authentication/interactions/{interaction}")).await?)
+}
+
+#[post("/api/user-authentication/password")]
+pub async fn complete_user_password_authentication(
+    input: shared::CompleteUserPasswordAuthenticationRequest,
+) -> Result<UserSessionSummary> {
+    let established: shared::UserSessionEstablished =
+        backend::public_json("POST", "/user-authentication/password", &input).await?;
+    backend::set_user_session_cookie(&established)?;
+    Ok(established.session)
+}
+
+#[get("/api/management/realms/{realm_id}/users/{user_id}/sessions?:query")]
+pub async fn list_user_sessions(
+    realm_id: String,
+    user_id: String,
+    query: UserSessionCollectionQuery,
+) -> Result<Page<UserSessionSummary>> {
+    let page: Page<UserSessionSummary> = backend::get(
+        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions"),
+        &backend::user_session_query(&query),
+    )
+    .await?;
+    ensure_session_ownership(&realm_id, &user_id, &page.items)?;
+    Ok(page)
+}
+
+#[get("/api/management/realms/{realm_id}/users/{user_id}/sessions/{session_id}")]
+pub async fn get_user_session(
+    realm_id: String,
+    user_id: String,
+    session_id: String,
+) -> Result<UserSessionSummary> {
+    let session: UserSessionSummary = backend::get(
+        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions/{session_id}"),
+        &[],
+    )
+    .await?;
+    ensure_session_ownership(&realm_id, &user_id, std::slice::from_ref(&session))?;
+    Ok(session)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/sessions/{session_id}/revoke")]
+pub async fn revoke_user_session(
+    realm_id: String,
+    user_id: String,
+    session_id: String,
+) -> Result<UserSessionRevocationResult> {
+    Ok(backend::call(
+        "POST",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions/{session_id}/revoke"),
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/users/{user_id}/sessions/revoke")]
+pub async fn revoke_all_user_sessions(
+    realm_id: String,
+    user_id: String,
+) -> Result<UserSessionRevocationResult> {
+    Ok(backend::call(
+        "POST",
+        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions/revoke"),
+    )
+    .await?)
+}
+
 #[cfg(feature = "server")]
 fn ensure_user_realm(realm_id: &str, user: &UserDetail) -> Result<()> {
     if user.realm_id == realm_id {
         Ok(())
     } else {
         Err(ServerFnError::new("User response crossed the selected Realm").into())
+    }
+}
+
+#[cfg(feature = "server")]
+fn ensure_session_ownership(
+    realm_id: &str,
+    user_id: &str,
+    sessions: &[UserSessionSummary],
+) -> Result<()> {
+    if sessions
+        .iter()
+        .all(|session| session.realm_id == realm_id && session.user_id == user_id)
+    {
+        Ok(())
+    } else {
+        Err(ServerFnError::new("User Session response crossed its requested boundary").into())
     }
 }
 
@@ -556,7 +645,7 @@ mod backend {
     use serde::{Serialize, de::DeserializeOwned};
     use shared::{
         AuditEventQuery, CollectionQuery, ControlErrorResponse, PrincipalStatus,
-        UserCollectionQuery,
+        UserCollectionQuery, UserSessionCollectionQuery, UserSessionEstablished, UserSessionStatus,
     };
 
     #[cfg(test)]
@@ -650,6 +739,32 @@ mod backend {
     pub async fn public_get<T: DeserializeOwned>(path: &str) -> ServerFnResult<T> {
         let base = crate::auth::server::api_base()?;
         send(client()?.get(format!("{}{path}", base.trim_end_matches('/')))).await
+    }
+
+    pub async fn public_json<T: DeserializeOwned>(
+        method: &str,
+        path: &str,
+        body: &impl Serialize,
+    ) -> ServerFnResult<T> {
+        let base = crate::auth::server::api_base()?;
+        let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(ServerFnError::new)?;
+        send(
+            client()?
+                .request(method, format!("{}{path}", base.trim_end_matches('/')))
+                .json(body),
+        )
+        .await
+    }
+
+    pub fn set_user_session_cookie(established: &UserSessionEstablished) -> ServerFnResult<()> {
+        let cookie = crate::auth::server::user_session_cookie(
+            &established.session_handle.0,
+            &established.session.absolute_expires_at,
+        )?;
+        let context = dioxus::fullstack::FullstackContext::current()
+            .ok_or_else(|| fail_closed("User Session response context is unavailable"))?;
+        context.add_response_header(reqwest::header::SET_COOKIE, cookie);
+        Ok(())
     }
 
     pub async fn json<T: DeserializeOwned>(
@@ -779,6 +894,24 @@ mod backend {
         values
     }
 
+    pub fn user_session_query(query: &UserSessionCollectionQuery) -> Vec<(String, String)> {
+        let mut values = Vec::new();
+        push(&mut values, "cursor", query.cursor.as_ref());
+        push_number(&mut values, "limit", query.limit);
+        if let Some(status) = query.status {
+            values.push((
+                "status".into(),
+                match status {
+                    UserSessionStatus::Active => "active",
+                    UserSessionStatus::Revoked => "revoked",
+                    UserSessionStatus::Expired => "expired",
+                }
+                .into(),
+            ));
+        }
+        values
+    }
+
     fn push(values: &mut Vec<(String, String)>, name: &str, value: Option<&String>) {
         if let Some(value) = value {
             values.push((name.into(), value.clone()));
@@ -874,12 +1007,12 @@ mod backend {
 #[cfg(all(test, feature = "server"))]
 mod tests {
     use super::{
-        backend::{audit_query, collection_query, user_query},
-        ensure_user_realm,
+        backend::{audit_query, collection_query, user_query, user_session_query},
+        ensure_session_ownership, ensure_user_realm,
     };
     use shared::{
         AuditEventQuery, CollectionQuery, PrincipalKind, PrincipalStatus, UserCollectionQuery,
-        UserDetail,
+        UserDetail, UserSessionCollectionQuery, UserSessionStatus, UserSessionSummary,
     };
 
     #[test]
@@ -907,6 +1040,14 @@ mod tests {
         assert_eq!(users.len(), 3);
         assert!(users.contains(&("status".into(), "active".into())));
         assert!(users.contains(&("email".into(), "Ada@example.test".into())));
+
+        let sessions = user_session_query(&UserSessionCollectionQuery {
+            limit: Some(25),
+            status: Some(UserSessionStatus::Active),
+            ..Default::default()
+        });
+        assert_eq!(sessions.len(), 2);
+        assert!(sessions.contains(&("status".into(), "active".into())));
     }
 
     #[test]
@@ -929,5 +1070,85 @@ mod tests {
         assert!(!response.contains("password"));
         assert!(!response.contains("hash"));
         assert!(!response.contains("verifier"));
+    }
+
+    #[test]
+    fn user_session_server_boundary_rejects_cross_realm_or_cross_user_data() {
+        let session = UserSessionSummary {
+            id: "uss_0123456789abcdef0123456789abcdef".into(),
+            realm_id: "rlm_expected".into(),
+            user_id: "usr_0123456789abcdef0123456789abcdef".into(),
+            authentication_method: shared::UserAuthenticationMethod::Password,
+            status: UserSessionStatus::Active,
+            revision: 1,
+            authenticated_at: "now".into(),
+            last_activity_at: "now".into(),
+            idle_expires_at: "later".into(),
+            absolute_expires_at: "later".into(),
+            revoked_at: None,
+            revocation_reason: None,
+        };
+        assert!(
+            ensure_session_ownership(
+                "rlm_expected",
+                "usr_0123456789abcdef0123456789abcdef",
+                std::slice::from_ref(&session),
+            )
+            .is_ok()
+        );
+        assert!(
+            ensure_session_ownership(
+                "rlm_foreign",
+                "usr_0123456789abcdef0123456789abcdef",
+                std::slice::from_ref(&session),
+            )
+            .is_err()
+        );
+        assert!(
+            ensure_session_ownership(
+                "rlm_expected",
+                "usr_ffffffffffffffffffffffffffffffff",
+                std::slice::from_ref(&session),
+            )
+            .is_err()
+        );
+        let encoded = serde_json::to_string(&session).unwrap();
+        for secret_name in [
+            "session_handle",
+            "handle_verifier",
+            "password_hash",
+            "access_token",
+        ] {
+            assert!(!encoded.contains(secret_name));
+        }
+    }
+
+    #[test]
+    fn hosted_login_response_contract_returns_metadata_without_password_or_handle() {
+        let session = UserSessionSummary {
+            id: "uss_0123456789abcdef0123456789abcdef".into(),
+            realm_id: "rlm_expected".into(),
+            user_id: "usr_0123456789abcdef0123456789abcdef".into(),
+            authentication_method: shared::UserAuthenticationMethod::Password,
+            status: UserSessionStatus::Active,
+            revision: 1,
+            authenticated_at: "now".into(),
+            last_activity_at: "now".into(),
+            idle_expires_at: "later".into(),
+            absolute_expires_at: "later".into(),
+            revoked_at: None,
+            revocation_reason: None,
+        };
+        let encoded = serde_json::to_string(&session).unwrap();
+        assert!(encoded.contains("uss_0123456789abcdef0123456789abcdef"));
+        for forbidden in [
+            "session_handle",
+            "auth360_user_session",
+            "password",
+            "handle_verifier",
+            "cookie",
+        ] {
+            assert!(!encoded.contains(forbidden));
+        }
     }
 }

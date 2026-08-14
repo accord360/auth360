@@ -2,7 +2,7 @@
 
 ## 1. Baseline and Component Foundation
 
-- [x] 1.1 Reconcile and sync/archive the completed `establish-auth-kernel` change so its realm, client, resource/scope, signing-key, discovery, and audit contracts are the implementation baseline before overlapping API work begins.
+- [x] 1.1 Reconcile the completed `establish-auth-kernel` artifacts and implementation so their realm, client, resource/scope, signing-key, discovery, and audit contracts are the baseline before overlapping API work begins, without requiring the change directory to be archived.
 - [x] 1.2 Reconfirm the pinned Dioxus/Dioxus CLI version and inspect the official component registry source, licenses, SSR/hydration behavior, keyboard behavior, and wasm compatibility for the selected primitives.
 - [x] 1.3 Add the minimum official Dioxus Components with `dx components add` for shell navigation, forms, status, loading, notifications, pagination, and confirmation; record their pinned source and avoid unused primitives.
 - [x] 1.4 Replace the Todo-oriented CSS with documented UI tokens and desktop-first shell styles covering light/dark contrast, visible focus, dense tables, forms, reduced motion, and responsive inspection/revocation.
@@ -74,14 +74,19 @@
 - [x] 8.6 Implement capability-accurate Client quickstart guidance limited to currently implemented endpoints and Rust/Dioxus configuration, with placeholders rather than recoverable secrets.
 - [x] 8.7 Add end-to-end tests for creating/selecting a Realm, creating a Client, managing exact redirects and one-time credentials, creating a Resource/Scope, assigning access, rotating keys safely, filtering audit, and inspecting metadata/JWKS.
 
-## 9. Production Operator Authentication and Authorization Dependency Gate
+## 9. Production Operator Login and BFF Session Vault
 
-- [ ] 9.1 Confirm a separately approved backend change has implemented User/principal authentication, Authorization Code plus PKCE, secure Sessions, operator role/grant assignments, action-level management authorization, and auditable first-operator provisioning before enabling this phase.
-- [ ] 9.2 Register the console as an Auth360 confidential web/BFF OAuth Client with exact redirect URIs and implement allowlisted login/callback/logout behavior using server-side credential and Session storage.
-- [ ] 9.3 Implement `OperatorContext` loading for identity, realm assignments, effective permissions, and capability revisions, and replace development bootstrap forwarding as the normal console path.
-- [ ] 9.4 Enforce the explicit permission vocabulary on every existing management handler and add role-composition fixtures for Platform Administrator, Realm Administrator, Security Administrator, Developer, Agent Operator, and Auditor without `is_admin`.
-- [ ] 9.5 Add tests proving button hiding is not enforcement, read-only roles cannot mutate, realm assignments constrain discovery/action, permission revocation invalidates stale UI context, and bootstrap can be disabled after verified normal login.
-- [ ] 9.6 Complete security review for session fixation, redirect validation, CSRF, cookie flags, CSP, clickjacking, credential leakage, cross-realm actions, and admin mutation audit before production enablement.
+- [x] 9.1 Confirm `establish-operator-access` implements the bounded operator principal, Authorization Code plus S256 PKCE, revocable operator Sessions, explicit role/Realm assignments, action-level management authorization, operator context, auditable first-operator provisioning, and irreversible bootstrap disablement required by this phase.
+- [x] 9.2 Define transport-safe pending-login and console-session vault contracts plus fail-closed API/UI configuration for the confidential console Client, exact callback, allowlisted local return routes, cookie policy, session lifetime, keyed handle verification, and authenticated pending-PKCE encryption, with serialization and configuration tests.
+- [x] 9.3 Add a forward-only API migration for expiring, revocable pending-login and console-session vault records bound to the confidential console Client and existing operator Session; store established handles only as keyed verifiers, store pending PKCE material only as short-lived authenticated ciphertext, and add SQLx tests for uniqueness, expiry lookup, binding, one-time consumption/deletion, revocation, and secret exclusion.
+- [x] 9.4 Implement confidential-Client-authenticated vault start, callback completion, resolution, and revocation operations that enforce single-use state and PKCE material, current operator/Session/authorization revisions, bounded lifetimes, non-enumerating errors, request limits, and safe audit evidence without accepting the cookie handle as a management bearer.
+- [x] 9.5 Register/configure the console as an exact-redirect confidential BFF Client and implement allowlisted login, interaction authentication, callback, and logout routes with Secure/HttpOnly/SameSite cookie rotation, session-bound CSRF protection, no-store responses, and no protocol credential serialization into SSR or hydration data.
+- [x] 9.6 Resolve every protected render and typed server function through the API-owned vault using confidential Client authentication, hold any short-lived management credential only for the upstream request, clear failed sessions, and remove production fallback to development bootstrap or UI-process memory.
+- [x] 9.7 Load `OperatorContext` after session resolution and make realm discovery, navigation, read-only presentation, mutation controls, capability revisions, authorization revisions, and Session revisions react to current server evidence while preserving API enforcement for every action.
+- [x] 9.8 Add shared/API/BFF/UI tests for callback state mismatch and replay, PKCE failure, cookie theft without Client authentication, fixation resistance, CSRF, expiry, logout, exact/all Session revocation, operator disablement, stale authorization, vault outage, restart behavior, cross-realm denial, and absence of tokens or secrets from logs, errors, browser storage, SSR, and raw inspectors.
+- [ ] 9.9 Run browser end-to-end journeys for first operator login, allowed and denied role behavior, context refresh after permission revocation, attributed mutation, logout, and the one-way bootstrap handoff; prove the former bootstrap bearer and former cookie handle fail afterward.
+- [x] 9.10 Update architecture, development, deployment, operator-access, threat-model, and admin-console documentation plus redacted API/UI example configuration for vault rollout, confidential Client rotation, incident revocation, rollback before and after bootstrap disablement, and multi-replica operation.
+- [x] 9.11 Run formatting, strict locked Clippy for API/shared and both UI features, PostgreSQL-backed workspace tests, the `wasm32-unknown-unknown` UI check, isolated Compose tests, all maintained Compose profiles, both container builds, secret scanning, security review, and `openspec validate add-auth360-admin-console --strict`, reporting every skipped environment-dependent check honestly.
 
 ## 10. Conventional Identity and Session UI Dependency Gate
 
@@ -89,7 +94,8 @@
 - [x] 10.2 Implement the permission-filtered, capability-gated User collection/create flow and User detail Overview, Identifiers, Credentials, Activity, and safe Raw sections, including profile, identifier, password, disable, and enable mutations through the BFF.
 - [x] 10.3 Add authenticated browser and security evidence for Realm Administrator User lifecycle, Auditor read-only denial, Security Administrator credential-only behavior, cross-Realm non-disclosure, attributed audit, and password/hash exclusion from browser and response surfaces.
 - [ ] 10.4 Confirm separately approved Service Account and Workload Identity Principal lifecycles exist before enabling their routes, then implement distinct collection/detail experiences without treating either as an OAuth Client or Agent.
-- [ ] 10.5 Confirm separately approved application User Session and refresh-family APIs exist, then implement bounded Session collection/detail and exact one/all Session revocation without presenting Sessions as access tokens or inventing a JWT browser.
+- [x] 10.5 Confirm the separately approved application User Session APIs exist, then implement bounded Session collection/detail and exact one/all Session revocation without presenting Sessions as access tokens or inventing a JWT browser.
+- [ ] 10.5a Confirm separately approved OAuth/OIDC refresh-family APIs exist before adding refresh-family inspection or revocation consequences; `establish-user-authentication` intentionally does not supply them.
 - [ ] 10.6 After Roles, Grants, effective access, Relationships, application Sessions, Agents, and Delegations exist, extend User 360 with only their backed server-derived sections and canonical links.
 - [ ] 10.7 Add end-to-end and security tests for the future User authorization/Agent extensions, Service/Workload management, effective-access links, Session revocation consequences, and unsupported field/capability behavior as each backend becomes available.
 

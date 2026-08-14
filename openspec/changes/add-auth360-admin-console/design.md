@@ -4,28 +4,21 @@
 
 See `proposal.md` for motivation and the seven delta specs for the behavioral contract.
 
-The repository is currently a three-crate Rust 2024 workspace. `auth360-api` owns Axum routes, SQLx persistence, domain rules, and migrations; `auth360-ui` is a Dioxus 0.7.9 fullstack application with SSR, hydration, and a small server-function BFF; `auth360-shared` contains transport-safe types. The UI is still the Todo template, uses one handwritten CSS file, has no typed routes, no installed Dioxus Components, and has no application authentication or permission context.
+The repository is a three-crate Rust 2024 workspace. `auth360-api` owns Axum routes, SQLx persistence, domain rules, and migrations; `auth360-ui` is a Dioxus 0.7.9 fullstack administration console with SSR, hydration, typed routes, accessible components, and a server-function BFF; `auth360-shared` contains transport-safe types. The browser reaches management behavior only through the BFF.
 
-The completed but not yet archived `establish-auth-kernel` change supplies a narrow backend surface:
+The implemented backend and console currently provide:
 
-| Domain | Implemented now | Required for the console but absent |
+| Domain | Implemented now | Remaining production-console gap |
 | --- | --- | --- |
-| Realm | create, get, revision-checked update | list/search, environment/health projections, counts, delete semantics |
-| OAuth Client | create, get, update | paginated list, activity/session projections, full allowed-scope query |
-| Redirect URI | list, add, remove | no critical collection gap |
-| Client credential | create once, list metadata, revoke | no secret recovery by design; last-use population depends on future token endpoint |
-| Resource Server | create, get, update | paginated list, access/decision projections, explicit resource type |
-| Scope | list by resource, create, assign/remove from client | scope detail/query, allowed-client/principal/delegation usage projections |
-| Signing key | generate staged, activate, retire | list/get management endpoints, production custody backend |
-| Public protocol | RFC 8414 issuer/JWKS metadata and public JWKS | authorization/token/revocation/introspection/OIDC endpoints |
-| Audit | append-only mutation rows in PostgreSQL | permission-enforced paginated query API and richer actor/subject correlations |
-| Control access | optional static bootstrap bearer for the entire `/v1` router | principals, login/session, operator roles/grants, action-level authorization |
+| Current kernel resources | Realm, Client, redirect, credential, Resource, Scope, key, audit, metadata, and JWKS point/collection operations | capability-specific future projections only |
+| Current console | realm-aware list/detail/form flows for every implemented kernel resource | production login, logout, and operator-context integration |
+| Operator access | first-operator initialization, Authorization Code plus S256 PKCE, opaque access/refresh tokens, revocable Sessions, explicit roles/permissions, and action-level enforcement | a durable BFF session bridge that keeps bearer credentials out of browser and UI persistence |
+| Realm Principal/User | Realm-owned User Principals, email identifiers, active/disabled lifecycle, administrative password credentials, granular permissions/capabilities, audit, and console collection/create/detail flows | application User authentication, Sessions, protocol tokens, authorization evidence, and non-User Principal types |
+| Public protocol | RFC 8414 metadata, public JWKS, and operator authorization/token endpoints for the configured control Realm | general-user OIDC, UserInfo, introspection, and revocation capabilities |
 
-Users, Service Accounts, Workload Identities, Sessions, Roles, Grants, Policies, Relationships, authorization check/explain, stored Authorization Decisions, Agents, Agent Definitions/Versions/Instances, Delegations, Approvals, runtime termination, identity-provider connections, and credential-provider connections do not exist yet. Their console routes are target architecture, not evidence that their APIs exist.
+Service Accounts, Workload Identities, application User Sessions, Roles, Grants, Policies, Relationships, authorization check/explain, stored Authorization Decisions, Agents, Agent Definitions/Versions/Instances, Delegations, Approvals, runtime termination, identity-provider connections, and credential-provider connections do not exist yet. Their console routes are target architecture, not evidence that their APIs exist. Realm Users exist only with the profile, identifier, administrative password-credential, lifecycle, activity, and safe raw-data behavior supplied by `establish-principal-identity`.
 
-The current OpenSpec source specs cover only Todo and service health. The auth-kernel change must be synced/archived or otherwise reconciled before this change modifies overlapping backend contracts. This proposal adds console capabilities rather than silently editing the completed change.
-
-The official Dioxus 0.7.9 component registry was inspected with `dx components list`. It currently includes `accordion`, `alert_dialog`, `avatar`, `badge`, `button`, `calendar`, `checkbox`, `collapsible`, `combobox`, `context_menu`, `date_picker`, `dialog`, `dropdown_menu`, `form`, `hover_card`, `input`, `label`, `menubar`, `navbar`, `pagination`, `popover`, `progress`, `radio_group`, `scroll_area`, `select`, `separator`, `sheet`, `sidebar`, `skeleton`, `switch`, `tabs`, `tag_group`, `textarea`, `toast`, `toggle`, `toggle_group`, `toolbar`, `tooltip`, and `virtual_list`, among others. None is installed in this repository today.
+The completed `establish-auth-kernel` and `establish-operator-access` changes and the validated User slice from `establish-principal-identity` remain available as planning and validation evidence. This change consumes their implemented contracts without requiring those change directories to be archived.
 
 ## Goals / Non-Goals
 
@@ -41,7 +34,7 @@ The official Dioxus 0.7.9 component registry was inspected with `dx components l
 
 **Non-Goals:**
 
-- Implement the missing OAuth/OIDC login/token protocol, identity store, authorization engine, agent registry/runtime, delegation engine, approval engine, or credential broker inside this console change.
+- Implement general-user OAuth/OIDC login/token protocols, Service/Workload identity, application User Sessions, an authorization engine, agent registry/runtime, delegation engine, approval engine, or credential broker inside this console change.
 - Make the development bootstrap bearer a production browser login.
 - Create a new generic design-system crate or duplicate accessible Dioxus primitives.
 - Add React, TypeScript, a JavaScript state framework, a JavaScript graph library, or frontend policy evaluation.
@@ -87,6 +80,7 @@ Use Dioxus Router derives and typed route parameters. Platform routes and realm 
 ```text
 /realms
 /realms/:realm_id
+/realms/:realm_id/users
 /realms/:realm_id/users/:user_id
 /realms/:realm_id/agents/:agent_id
 /realms/:realm_id/agent-instances/:instance_id
@@ -126,31 +120,50 @@ Alternative considered: store selected realm only in local state. Rejected becau
 
 ### 3. Keep the Dioxus server as a narrow management BFF
 
-The browser calls same-origin typed server functions. The BFF owns secure operator session resolution, CSRF validation, forwarding of short-lived management credentials, API base configuration, response size limits, and transport-error normalization. It does not query PostgreSQL, implement domain rules, broaden permissions, or evaluate authorization.
+The browser calls same-origin typed server functions. The BFF owns login/callback/logout HTTP presentation, secure cookie handling, CSRF validation, API Client authentication, forwarding of per-request short-lived management credentials, API base configuration, response size limits, and transport-error normalization. It does not query PostgreSQL, durably store OAuth credentials, implement domain rules, broaden permissions, or evaluate authorization.
 
 `auth360-shared` contains versioned management request/response DTOs, pagination envelopes, capability and permission representations, and small typed enums. API-private database rows, secret verifiers, policy evaluators, and credential material remain private. UI feature modules map transport DTOs into presentation models when formatting, grouping, or visual state differs from the wire contract.
 
 Alternative considered: have WASM call `auth360-api` directly. Rejected because it would expose bearer-token lifecycle and cross-origin security to browser code and would bypass the established BFF boundary.
 
+Alternative considered: let the UI server query PostgreSQL for its own sessions. Rejected because it breaks the UI/API boundary, gives the presentation deployable database authority, and duplicates lifecycle enforcement outside the API.
+
 For Realm creation, the BFF exposes a safe, non-secret issuer base derived from its configured Auth360 management API URL. The UI appends `/realms/{slug}`, displays the exact result as a read-only field, and submits it through the existing Realm contract. The browser request Host and forwarded headers are never inputs. The BFF validates and normalizes the configured URL, removes a trailing slash, and fails closed when it cannot provide a valid issuer base. Deployments must therefore configure the API URL with the public origin intended for issued Realm identifiers rather than a private container-only hostname.
 
 Alternative considered: derive the issuer from `window.location` or the incoming request Host. Rejected because the console and API may use different hosts and untrusted proxy headers must not define a durable trust identifier.
 
-### 4. Treat normal operator authentication as a production prerequisite
+### 4. Store production console sessions in an API-owned BFF vault
 
-The current backend cannot authenticate an operator because it has no User, Session, authorization endpoint, token endpoint, or privileged authorization model. Therefore:
+The operator authorization server now exists, so the console becomes its registered confidential web/BFF Client and uses Authorization Code plus mandatory S256 PKCE. The BFF generates a high-entropy state value, PKCE verifier, and allowlisted local return target for each attempt, then deposits the attempt in the API-owned vault through confidential Client authentication. The vault stores the pending PKCE verifier under authenticated encryption with a dedicated production session key, stores state and attempt handles as keyed verifiers, expires the attempt quickly, and consumes it once. The browser receives only an opaque pending handle and later an established handle in Secure, HttpOnly, SameSite cookies. The API completes the code exchange internally so access and refresh tokens never cross into browser or durable UI state.
 
-- development phase: the UI BFF may hold the existing bootstrap bearer in server-only environment configuration and forward it to the API; the value never enters browser data, URLs, logs, or local storage;
-- production phase: disabled until a separately approved authentication change delivers Auth360 operator login, secure server-side console sessions, and short-lived management credentials;
-- first operator: provision through an explicit CLI/control-plane bootstrap procedure using the existing credential, assign normal Platform Administrator authority, verify login, then disable bootstrap. A general browser bootstrap login is not introduced by this change.
+The established vault record is bound to the confidential console Client, underlying operator Session, current operator and authorization revisions, absolute expiry, and revocation state. PostgreSQL stores a keyed verifier of the browser handle and the minimum non-secret references needed to re-resolve authority; it does not store plaintext browser handles, Client secrets, access tokens, or refresh tokens. Consumed or expired pending PKCE ciphertext is deleted. The UI has no session table, and its confidential Client credential remains only in deployment secret configuration.
 
-Once the authorization server exists, the console is a confidential web/BFF OAuth Client using Authorization Code plus PKCE according to the implemented profile. The BFF stores the resulting operator session in a Secure, HttpOnly, SameSite cookie and retains refresh/access credentials server-side. Redirect targets are allowlisted local routes.
+For each protected render or server function, the BFF presents the opaque handle together with confidential Client authentication to a narrow vault-resolution endpoint. The API verifies the handle, Client, operator lifecycle, Session, revisions, and expiry before returning a short-lived management credential or performing an equivalent bounded exchange. The BFF keeps that credential in request-local memory only and forwards it through the existing management authorization middleware. The cookie handle by itself is not accepted by `/v1` as a bearer token.
 
-Alternative considered: paste the bootstrap bearer into the UI. Rejected because it creates a durable privileged browser secret and normalizes an intentionally temporary mechanism.
+```text
+browser                     Dioxus BFF                         Auth360 API / PostgreSQL
+   |  opaque HttpOnly cookie    |                                         |
+   |--------------------------->|  handle + confidential Client auth      |
+   |                            |---------------------------------------->|
+   |                            |  current context + short-lived access   |
+   |                            |<----------------------------------------|
+   |                            |  existing authorized management call    |
+   |                            |---------------------------------------->|
+```
 
-### 5. Add explicit operator permissions and role composition in the API
+Logout revokes both the vault record and underlying operator Session before expiring the cookie. Expiry, operator disablement, Session revocation, authorization-revision change, vault revocation, or vault unavailability fails closed and clears local authentication state; production never falls back to bootstrap or process memory.
 
-Frontend visibility is a usability affordance only. Every API handler authorizes the authenticated operator, action, target realm, and target object. The initial permission vocabulary follows the requested domain split (`realm.read/manage`, `user.read/manage`, `agent.read/manage`, `service.read/manage`, `workload.read/manage`, `client.read/manage`, `resource.read/manage`, `role.read/manage`, `grant.read/manage`, `policy.read/manage`, `relationship.read/manage`, `delegation.read/manage/revoke`, `approval.read/manage`, `session.read/revoke`, `audit.read`, `authorization_decision.read`, `keys.read/rotate`, `connection.read/manage`, and `platform.manage`).
+Alternative considered: store the access and refresh tokens in an encrypted browser cookie. Rejected because the browser would retain reusable management credentials and cookie-key compromise would expose every live session.
+
+Alternative considered: keep sessions in UI-process memory. Rejected because restart loses all sessions, multiple replicas disagree, and sticky routing becomes a hidden security requirement.
+
+Alternative considered: add Redis. Rejected because PostgreSQL is the repository's only supporting service and the API already owns operator Session lifecycle and persistence.
+
+The development BFF may continue server-only bootstrap forwarding until a real operator completes login and an attributed read and mutation. Bootstrap is then disabled through the existing irreversible API operation and removed from both deployables. A general browser bootstrap login is never introduced.
+
+### 5. Consume explicit operator permissions and role composition from the API
+
+Frontend visibility is a usability affordance only. The implemented API authorizes the authenticated operator, action, target realm, and target object with the stable permission vocabulary in `auth360-shared`; future-domain permissions remain inert while their routes are absent.
 
 Roles are compositions of permissions and realm assignments, not special booleans:
 
@@ -163,7 +176,7 @@ Roles are compositions of permissions and realm assignments, not special boolean
 | Agent Operator | Agents, Instances, Workloads, Delegations, Approvals, and runtime operations |
 | Auditor | read-only identity, authorization, security, and audit/decision evidence |
 
-Exact permission-to-role mappings are seeded/versioned server-side and can later become managed policy. A `/v1/operator/context`-style contract returns operator identity, realm assignments, effective console permissions, and server capability flags. It never replaces per-request checks.
+Exact permission-to-role mappings are seeded and versioned server-side. The implemented `GET /v1/operator-context` contract returns operator identity, discoverable realms, effective console permissions, capability revision, authorization revision, and Session revision. It drives presentation but never replaces per-request checks.
 
 Alternative considered: `is_admin`. Rejected because it cannot express realm isolation, read-only auditors, or separation of key, agent, and application duties.
 
@@ -176,7 +189,7 @@ The BFF obtains server capabilities at session/realm load. A capability means th
 - unavailable because the backend capability is absent;
 - temporarily failed.
 
-This is distinct from feature flags. Capability discovery prevents the initial console from calling nonexistent User, Agent, Session, Delegation, audit-query, token, or OIDC endpoints. A route never generates fake empty data for an absent capability.
+This is distinct from feature flags. Capability discovery enables only the implemented granular User read/management/password operations and prevents the console from calling nonexistent Agent, application Session, Delegation, token, OIDC, or other future-domain endpoints. A route never generates fake empty data for an absent capability.
 
 Alternative considered: compile future pages behind frontend flags. Rejected as the only mechanism because a deployed UI and API can be version-skewed and permissions remain dynamic.
 
@@ -193,9 +206,11 @@ The first usable vertical slice adds:
 - server capability discovery;
 - structured pagination, validation, conflict, forbidden, and correlation responses.
 
+The validated Principal Identity slice additionally supplies bounded User list/detail, profile, identifier, active/disabled lifecycle, administrative password-credential metadata and mutation, User-filtered audit, and granular User capability/permission contracts. Those operations remain Realm-scoped and API-authorized; their presence does not imply application User Sessions, login, Roles, Grants, effective access, Agents, or Delegations.
+
 Use cursor pagination for audit/event streams and other append-heavy datasets, ordered by `(occurred_at, id)`. Stable ordinary collections may use cursor or bounded page contracts, but one convention should be selected during contract implementation and reused. Filters are allowlisted and realm predicates are mandatory. List responses contain the small projections needed for tables, not every detail object.
 
-No API is added merely to make a disabled navigation item look populated. Users/Sessions, authorization objects, Agents/Delegations/Approvals, connections, decisions, and global multi-entity search each require their domain change before their console feature tasks unblock.
+No API is added merely to make a disabled navigation item look populated. Application User Sessions and User authorization/Agent extensions, authorization objects, Agents/Delegations/Approvals, connections, decisions, and global multi-entity search each require their domain change before their console feature tasks unblock.
 
 ### 8. Build the component layer in three explicit tiers
 
@@ -253,7 +268,7 @@ Authority visualizations are bounded by node/depth limits and use server-backed 
 - SQLx tests cover realm predicates, permission/action enforcement, pagination stability, audit filters, optimistic conflicts, and transactional audit;
 - Dioxus unit/component tests cover formatting, capability/permission rendering, forms, decision traces, Delegation fallback trees, confirmation wording, and secret lifecycle;
 - BFF integration tests cover session resolution, CSRF, status/error mapping, no credential serialization, and capability gating;
-- browser end-to-end tests cover realm selection/creation, Client and Resource/Scope management, one-time secret handling, key rotation safeguards, audit filtering, forbidden behavior, and—only after their backends exist—Users, Sessions, authorization explanation, Agents, Delegations, and Approvals;
+- browser end-to-end tests cover realm selection/creation, Client and Resource/Scope management, one-time secret handling, key rotation safeguards, audit filtering, forbidden behavior, and the backed User lifecycle; Sessions, authorization explanation, Agents, Delegations, and Approvals remain gated until their backends exist;
 - accessibility tests combine automated checks with keyboard/focus and screen-reader-oriented manual cases for dialogs, tables, navigation, and graphs;
 - existing server-feature and `wasm32-unknown-unknown` checks remain mandatory, along with container and image validation for changed deployables.
 
@@ -263,8 +278,8 @@ Browser automation tooling is selected during implementation based on repository
 
 1. **Foundation:** reconcile the completed auth-kernel change; replace Todo UI; add typed routing, shell, official primitives, BFF error/security foundation, realm context, capabilities, and development-only server-held bootstrap forwarding.
 2. **Current kernel administration:** add missing bounded list/query contracts and implement Realms, OAuth Clients, redirect URIs, credentials, Resources, scopes, Signing Keys, metadata, JWKS, and current-schema audit views.
-3. **Production operator access:** land the separately approved User/authentication/session and administration-authorization backend; make Auth360 login, operator context, permissions, and bootstrap retirement the production path.
-4. **Conventional identity/security:** after User/Service/Workload/Session backends exist, add their list/detail/revocation views and supported login/token/client security policy.
+3. **Production operator access:** add the API-owned BFF session vault; integrate Auth360 login/callback/logout, operator context, permissions, and irreversible bootstrap retirement as the production path.
+4. **Conventional identity/security:** consume the implemented Realm User profile/identifier/password/lifecycle slice now; after Service/Workload and application User Session backends exist, add their distinct list/detail/revocation views and supported login/token/client security policy.
 5. **Authorization:** after Roles, Grants, Policies, Relationships, check/explain, and decision persistence exist, add management, effective access, Explorer, and decision traces.
 6. **Agent access:** after Agent registry, Instances, Workloads, Delegations, Approvals, and runtime control exist, add their distinct views, lineage, revocation, and approval flows.
 7. **Connections and advanced developer tooling:** after identity/credential provider backends and additional protocol endpoints exist, add connection administration, expanded quickstarts, safe API exploration, and permission-filtered global search.
@@ -274,8 +289,10 @@ Phases 3–7 are blocked by their named backend capabilities and are not impleme
 ## Risks / Trade-offs
 
 - **[Scope spans current and future platform stages]** → Tasks use explicit capability gates and backend prerequisites; implementation can stop at a reviewable phase without speculative pages.
-- **[Completed auth-kernel change is still active]** → Sync/archive or explicitly reconcile it before adding overlapping list/query deltas; do not edit its completed artifacts implicitly.
-- **[Bootstrap credential could become normalized]** → Permit server-held forwarding only in explicit development/bootstrap configuration; block production console rollout until normal operator authentication and authorization exist.
+- **[Completed backend changes remain under `openspec/changes`]** → Treat their implemented contracts and validation evidence as the baseline without requiring archive operations or editing their completed artifacts implicitly.
+- **[Bootstrap credential could become normalized]** → Permit server-held forwarding only in explicit development/bootstrap configuration; complete real login and an attributed operation before irreversible disablement, then remove bootstrap configuration.
+- **[A copied browser cookie becomes a management bearer]** → Make the handle unusable without confidential BFF Client authentication and reject it in ordinary management-token middleware.
+- **[Vault resolution adds latency and availability coupling]** → Keep the exchange bounded and indexed, use short request-local credentials, fail closed, and measure before introducing caching that could weaken revocation.
 - **[Frontend permission state becomes stale]** → API checks every action; refresh context on denial/revision change; never report optimistic success for security mutations.
 - **[Cross-realm stale state causes mutation]** → Derive realm from typed route, include it in every query/cache key, validate response ownership, and repeat realm/environment in destructive confirmation.
 - **[Official component source changes or lacks required behavior]** → Pin/review generated source at apply time and wrap only where needed; keep semantic HTML fallback and focused accessibility tests.
@@ -286,12 +303,13 @@ Phases 3–7 are blocked by their named backend capabilities and are not impleme
 
 ## Migration Plan
 
-1. Reconcile `establish-auth-kernel` with OpenSpec source specs and verify its migrations/contracts are the baseline.
-2. Add additive management query/capability contracts and indexes before enabling corresponding console routes.
-3. Introduce the new shell alongside the existing UI health endpoint, then remove Todo presentation/server functions after replacement tests pass. The additive Todo table/API can remain until a separate cleanup change.
-4. Enable only foundation and current-kernel routes in development. Keep the bootstrap credential in BFF server configuration, never browser configuration.
-5. Deploy API before or with the console so capability discovery prevents calls to unavailable endpoints. Roll back the UI independently; additive API/database changes remain compatible.
-6. Do not enable production operator access until normal Auth360 authentication, secure console sessions, explicit permissions, and first-operator provisioning are implemented and reviewed.
-7. Add each later route group only with its backend capability, contract tests, permission checks, security audit coverage, and end-to-end journey.
+1. Keep the completed kernel and operator-access changes as the established contract and migration baseline without archiving them.
+2. Add the forward-only console-session vault migration and disabled-by-default API/configuration surface; deploy it before enabling normal console login.
+3. Register the confidential console Client and exact callback, configure its credential only in the BFF, and enable login while development bootstrap remains available for rollback.
+4. Complete a real S256 login, load operator context, perform an attributed read and mutation, verify logout/revocation, and exercise restart and multi-replica-compatible vault resolution.
+5. Irreversibly disable bootstrap through the API, remove bootstrap configuration from both deployables, and verify the former bearer fails while operator login still succeeds.
+6. Roll back the UI independently when needed. Before bootstrap disablement, UI rollback may temporarily restore the development bridge; after disablement, rollback must preserve a working operator-session path and must never re-enable bootstrap.
+7. Reconcile the validated Realm User routes from `establish-principal-identity`, while leaving User Sessions, authorization/Agent extensions, Services, and Workloads gated.
+8. Add each later route group only with its backend capability, contract tests, permission checks, security audit coverage, and end-to-end journey.
 
 Rollback of a UI phase uses the previous UI image. Forward-only database additions remain in place. Disabling a capability or console route must not delete domain state.

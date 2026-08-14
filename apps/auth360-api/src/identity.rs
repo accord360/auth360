@@ -240,6 +240,7 @@ struct CredentialRow {
     principal_id: String,
     status: String,
     created_at: DateTime<Utc>,
+    last_used_at: Option<DateTime<Utc>>,
     revoked_at: Option<DateTime<Utc>>,
 }
 
@@ -250,6 +251,7 @@ impl CredentialRow {
             user_id: self.principal_id,
             status: credential_status(&self.status)?,
             created_at: timestamp(self.created_at),
+            last_used_at: self.last_used_at.map(timestamp),
             revoked_at: self.revoked_at.map(timestamp),
         })
     }
@@ -657,7 +659,7 @@ async fn transition_user(
     }
     let revision: i64 = sqlx::query_scalar(
         "UPDATE principals SET status=$3, disabled_at=CASE WHEN $3='disabled' THEN NOW() ELSE NULL END,
-                revision=revision+1, updated_at=NOW()
+                revision=revision+1, security_revision=security_revision+1, updated_at=NOW()
          WHERE realm_id=$1 AND id=$2 RETURNING revision",
     )
     .bind(&realm_id)
@@ -732,6 +734,7 @@ async fn add_identifier(
     .await
     .map_err(identity_write_error)?;
     let revision = advance_revision(&mut transaction, &realm_id, &user_id).await?;
+    advance_security_revision(&mut transaction, &realm_id, &user_id).await?;
     append_audit(
         &mut transaction,
         &context,
@@ -823,6 +826,7 @@ async fn update_identifier(
         .await?;
     }
     let revision = advance_revision(&mut transaction, &realm_id, &user_id).await?;
+    advance_security_revision(&mut transaction, &realm_id, &user_id).await?;
     let event_type = if input.make_primary {
         "user.identifier.primary_changed"
     } else {
@@ -889,6 +893,7 @@ async fn remove_identifier(
     .execute(&mut *transaction)
     .await?;
     let revision = advance_revision(&mut transaction, &realm_id, &user_id).await?;
+    advance_security_revision(&mut transaction, &realm_id, &user_id).await?;
     append_audit(
         &mut transaction,
         &context,
@@ -934,7 +939,7 @@ async fn list_credentials(
         return Err(KernelError::not_found("user"));
     }
     let rows = sqlx::query_as::<_, CredentialRow>(
-        "SELECT id,principal_id,status,created_at,revoked_at
+        "SELECT id,principal_id,status,created_at,last_used_at,revoked_at
          FROM user_password_credentials WHERE realm_id=$1 AND principal_id=$2
          ORDER BY created_at DESC,id DESC",
     )
@@ -1010,7 +1015,7 @@ async fn set_password(
     let row = sqlx::query_as::<_, CredentialRow>(
         "INSERT INTO user_password_credentials(id,realm_id,principal_id,password_hash)
          VALUES($1,$2,$3,$4)
-         RETURNING id,principal_id,status,created_at,revoked_at",
+         RETURNING id,principal_id,status,created_at,last_used_at,revoked_at",
     )
     .bind(&credential_id)
     .bind(&realm_id)
@@ -1020,6 +1025,7 @@ async fn set_password(
     .await
     .map_err(identity_write_error)?;
     let revision = advance_revision(&mut transaction, &realm_id, &user_id).await?;
+    advance_security_revision(&mut transaction, &realm_id, &user_id).await?;
     append_audit(
         &mut transaction,
         &context,
@@ -1067,7 +1073,7 @@ async fn revoke_credential(
         "UPDATE user_password_credentials SET status='revoked',revoked_at=NOW()
          WHERE realm_id=$1 AND principal_id=$2 AND id=$3
            AND status='active' AND revoked_at IS NULL
-         RETURNING id,principal_id,status,created_at,revoked_at",
+         RETURNING id,principal_id,status,created_at,last_used_at,revoked_at",
     )
     .bind(&realm_id)
     .bind(&user_id)
@@ -1076,6 +1082,7 @@ async fn revoke_credential(
     .await?
     .ok_or_else(|| KernelError::conflict("password credential is not active"))?;
     let revision = advance_revision(&mut transaction, &realm_id, &user_id).await?;
+    advance_security_revision(&mut transaction, &realm_id, &user_id).await?;
     append_audit(
         &mut transaction,
         &context,
@@ -1107,6 +1114,23 @@ async fn advance_revision(
     .fetch_one(&mut **transaction)
     .await
     .map_err(identity_write_error)
+}
+
+async fn advance_security_revision(
+    transaction: &mut Transaction<'_, Postgres>,
+    realm_id: &str,
+    user_id: &str,
+) -> Result<(), KernelError> {
+    sqlx::query(
+        "UPDATE principals SET security_revision=security_revision+1
+         WHERE realm_id=$1 AND id=$2",
+    )
+    .bind(realm_id)
+    .bind(user_id)
+    .execute(&mut **transaction)
+    .await
+    .map_err(identity_write_error)?;
+    Ok(())
 }
 
 async fn append_audit(
@@ -1445,7 +1469,14 @@ mod tests {
         .unwrap();
         assert_eq!(
             realm_admin_permissions,
-            vec!["user_credentials_manage", "user_manage", "user_read"]
+            vec![
+                "user_credentials_manage",
+                "user_manage",
+                "user_read",
+                "user_session_read",
+                "user_session_revoke",
+                "user_session_revoke_all",
+            ]
         );
     }
 

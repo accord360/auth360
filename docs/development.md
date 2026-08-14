@@ -56,6 +56,23 @@ fails startup rather than exposing partial credential management. This enables
 administrative User lifecycle only, not User login, OAuth/OIDC, or Sessions.
 See [`principal-identity.md`](principal-identity.md).
 
+### Realm User authentication
+
+After Principal identity is enabled and the authentication migration is live,
+local hosted password login can be enabled with distinct key material:
+
+```sh
+AUTH360_USER_AUTHENTICATION_ENABLED=true
+AUTH360_USER_SESSION_KEY=<separate-unpadded-base64url-32-byte-key>
+AUTH360_HOSTED_LOGIN_BASE=http://localhost:3000/login
+```
+
+The API defaults interactions to five minutes, idle expiry to thirty minutes,
+and absolute expiry to eight hours. Use the API to create an interaction, then
+open its returned `login_url`. The hosted page creates only an application User
+Session; OAuth/OIDC is still unavailable. See
+[`user-authentication.md`](user-authentication.md).
+
 ## Development loop
 
 Run the API from the repository root:

@@ -6,13 +6,15 @@ use shared::{
     CreateUserRequest, PasswordCredentialStatus, PrincipalStatus, RemoveUserIdentifierRequest,
     RevokeUserCredentialRequest, SecretInput, SetUserPasswordRequest, UpdateUserIdentifierRequest,
     UpdateUserRequest, UserCollectionQuery, UserDetail, UserIdentifierKind, UserLifecycleRequest,
+    UserSessionCollectionQuery, UserSessionStatus,
 };
 
 use crate::{
     api::server_functions::{
         add_user_identifier, create_user, disable_user, enable_user, get_user, list_audit_events,
-        list_user_credentials, list_users, remove_user_identifier, revoke_user_credential,
-        set_user_password, update_user, update_user_identifier,
+        list_user_credentials, list_user_sessions, list_users, remove_user_identifier,
+        revoke_all_user_sessions, revoke_user_credential, revoke_user_session, set_user_password,
+        update_user, update_user_identifier,
     },
     components::{
         button::{Button, ButtonVariant},
@@ -55,8 +57,8 @@ fn user_collection_request(query: &CollectionRouteQuery) -> UserCollectionQuery 
     }
 }
 
-const DISABLE_CONSEQUENCE: &str = "This prevents the User from being considered active. No general application login or Sessions exist to revoke. Audit history remains.";
-const REVOKE_CREDENTIAL_CONSEQUENCE: &str = "This removes this User's password credential. No application sign-in or Session effect is claimed by this capability.";
+const DISABLE_CONSEQUENCE: &str = "This prevents new authentication and makes all current application Sessions fail live-state validation. Audit history remains.";
+const REVOKE_CREDENTIAL_CONSEQUENCE: &str = "This removes this User's password credential. Existing Sessions created with that credential will fail live-state validation.";
 
 #[component]
 pub fn UsersPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
@@ -436,10 +438,219 @@ fn UserDetails(realm_id: RealmId, initial: UserDetail) -> Element {
             }
         }
         if can_credentials { section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Credentials" } } div { class: "panel-body",
-            match credentials() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: safe_error_message(&error), request_id: None } }, Some(Ok(items)) if items.is_empty() => rsx! { p { "No password credential is set." } }, Some(Ok(items)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { scope: "col", "Credential" } th { scope: "col", "Status" } th { scope: "col", "Created" } th { scope: "col", "Revoked" } th { scope: "col", "Action" } } } tbody { for item in items { tr { key: "{item.id}", td { class: "mono", "{item.id}" } td { "{item.status:?}" } td { "{item.created_at}" } td { if let Some(revoked_at) = item.revoked_at { "{revoked_at}" } else { "—" } } td { if item.status == PasswordCredentialStatus::Active { Button { variant: ButtonVariant::Destructive, onclick: { let id = item.id.clone(); move |_| pending.set(Some(PendingAction::RevokeCredential(id.clone()))) }, "Revoke" } } } } } } } } }, }
+            match credentials() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: safe_error_message(&error), request_id: None } }, Some(Ok(items)) if items.is_empty() => rsx! { p { "No password credential is set." } }, Some(Ok(items)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { scope: "col", "Credential" } th { scope: "col", "Status" } th { scope: "col", "Created" } th { scope: "col", "Last used" } th { scope: "col", "Revoked" } th { scope: "col", "Action" } } } tbody { for item in items { tr { key: "{item.id}", td { class: "mono", "{item.id}" } td { "{item.status:?}" } td { "{item.created_at}" } td { if let Some(last_used_at) = item.last_used_at { "{last_used_at}" } else { "Never" } } td { if let Some(revoked_at) = item.revoked_at { "{revoked_at}" } else { "—" } } td { if item.status == PasswordCredentialStatus::Active { Button { variant: ButtonVariant::Destructive, onclick: { let id = item.id.clone(); move |_| pending.set(Some(PendingAction::RevokeCredential(id.clone()))) }, "Revoke" } } } } } } } } }, }
             form { class: "form-grid", onsubmit: { let realm = realm_id.0.clone(); let user_id = value.id.clone(); move |event| { event.prevent_default(); if password() != password_confirmation() { mutation_error.set(Some("Password confirmation does not match".into())); password.set(String::new()); password_confirmation.set(String::new()); return; } let realm = realm.clone(); let user_id = user_id.clone(); let refresh_realm = realm.clone(); let refresh_user = user_id.clone(); let input = SetUserPasswordRequest { expected_revision: current().revision, password: SecretInput(password()) }; password.set(String::new()); password_confirmation.set(String::new()); spawn(async move { match set_user_password(realm, user_id, input).await { Ok(_) => { credentials.restart(); if let Ok(updated) = get_user(refresh_realm, refresh_user).await { current.set(updated); } }, Err(error) => mutation_error.set(Some(safe_error_message(&error))) } }); } }, label { class: "field", span { "Set or replace password" } input { class: "text-input", r#type: "password", minlength: 12, maxlength: 1024, autocomplete: "new-password", required: true, value: password, oninput: move |event| password.set(event.value()) } } label { class: "field", span { "Confirm password" } input { class: "text-input", r#type: "password", minlength: 12, maxlength: 1024, autocomplete: "new-password", required: true, value: password_confirmation, oninput: move |event| password_confirmation.set(event.value()) } } Button { r#type: "submit", "Set password" } }
         } } }
+        UserSessionsPanel { realm_id: realm_id.clone(), user_id: value.id.clone() }
         if can_audit { section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Activity" } Link { class: "entity-link", to: Route::Audit { realm_id: realm_id.clone(), query: AuditRouteQuery { object_type: "user".into(), object_id: value.id.clone(), ..AuditRouteQuery::default() } }, "Open full audit log" } } div { class: "panel-body", match activity() { None => rsx! { LoadingTable { rows: 4 } }, Some(Err(error)) => rsx! { ErrorState { message: safe_error_message(&error), request_id: None } }, Some(Ok(page)) if page.items.is_empty() => rsx! { p { "No User activity has been recorded." } }, Some(Ok(page)) => rsx! { ul { for event in page.items { li { key: "{event.id}", strong { "{event.event_type}" } " — {event.occurred_at}" if let Some(actor) = event.actor_operator_id { " by " span { class: "mono", "{actor}" } } } } } } } } } }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SessionPendingAction {
+    RevokeOne(String),
+    RevokeAll,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct UserSessionControls {
+    access: UserAccessState,
+    can_revoke: bool,
+    can_revoke_all: bool,
+}
+
+fn user_session_controls(
+    read_supported: bool,
+    can_read: bool,
+    revocation_supported: bool,
+    can_revoke: bool,
+    can_revoke_all: bool,
+) -> UserSessionControls {
+    let access = user_access_state(read_supported, can_read);
+    UserSessionControls {
+        access,
+        can_revoke: access == UserAccessState::Available && revocation_supported && can_revoke,
+        can_revoke_all: access == UserAccessState::Available
+            && revocation_supported
+            && can_revoke_all,
+    }
+}
+
+fn user_session_destructive_action(
+    action: &SessionPendingAction,
+    realm_id: &str,
+    user_id: &str,
+) -> DestructiveAction {
+    match action {
+        SessionPendingAction::RevokeOne(session_id) => DestructiveAction {
+            title: "Revoke User Session?".into(),
+            realm: realm_id.into(),
+            environment: "current".into(),
+            target_id: session_id.clone(),
+            consequence: "This application Session will stop resolving and the User must authenticate again for a new Session.".into(),
+            confirm_label: "Revoke Session".into(),
+        },
+        SessionPendingAction::RevokeAll => DestructiveAction {
+            title: "Revoke all User Sessions?".into(),
+            realm: realm_id.into(),
+            environment: "current".into(),
+            target_id: user_id.into(),
+            consequence: "All current application Sessions for this User will stop resolving and require reauthentication.".into(),
+            confirm_label: "Revoke all Sessions".into(),
+        },
+    }
+}
+
+#[component]
+fn UserSessionsPanel(realm_id: RealmId, user_id: String) -> Element {
+    let capabilities = try_consume_context::<CapabilityContext>();
+    let operator = try_consume_context::<OperatorStateContext>();
+    let supported = capabilities
+        .as_ref()
+        .is_some_and(|value| value.supports(ConsoleCapability::UserSessionRead));
+    let can_read = operator
+        .as_ref()
+        .is_some_and(|value| value.permits(ConsolePermission::UserSessionRead, Some(&realm_id.0)));
+    let revocation_supported = capabilities
+        .as_ref()
+        .is_some_and(|value| value.supports(ConsoleCapability::UserSessionRevocation));
+    let controls = user_session_controls(
+        supported,
+        can_read,
+        revocation_supported,
+        operator.as_ref().is_some_and(|value| {
+            value.permits(ConsolePermission::UserSessionRevoke, Some(&realm_id.0))
+        }),
+        operator.as_ref().is_some_and(|value| {
+            value.permits(ConsolePermission::UserSessionRevokeAll, Some(&realm_id.0))
+        }),
+    );
+    let request_realm = realm_id.0.clone();
+    let request_user = user_id.clone();
+    let mut sessions = use_server_future(move || {
+        let realm = request_realm.clone();
+        let user = request_user.clone();
+        async move {
+            if controls.access == UserAccessState::Available {
+                list_user_sessions(
+                    realm,
+                    user,
+                    UserSessionCollectionQuery {
+                        limit: Some(25),
+                        ..Default::default()
+                    },
+                )
+                .await
+            } else {
+                Ok(shared::Page::empty())
+            }
+        }
+    })?;
+    let mut pending = use_signal(|| None::<SessionPendingAction>);
+    let mut mutation_error = use_signal(|| None::<String>);
+    let pending_value = pending();
+    let dialog_action = pending_value
+        .as_ref()
+        .map(|action| user_session_destructive_action(action, &realm_id.0, &user_id));
+
+    rsx! {
+        DestructiveActionDialog {
+            action: dialog_action,
+            on_open_change: move |open: bool| if !open { pending.set(None); },
+            on_confirm: {
+                let realm = realm_id.0.clone();
+                let user = user_id.clone();
+                move |_| {
+                    let Some(action) = pending_value.clone() else { return; };
+                    let realm = realm.clone();
+                    let user = user.clone();
+                    pending.set(None);
+                    spawn(async move {
+                        let result = match action {
+                            SessionPendingAction::RevokeOne(session_id) => {
+                                revoke_user_session(realm, user, session_id).await
+                            }
+                            SessionPendingAction::RevokeAll => {
+                                revoke_all_user_sessions(realm, user).await
+                            }
+                        };
+                        match result {
+                            Ok(_) => sessions.restart(),
+                            Err(error) => mutation_error.set(Some(safe_error_message(&error))),
+                        }
+                    });
+                }
+            }
+        }
+        section { class: "panel", style: "margin-top: 1rem",
+            div { class: "panel-header",
+                h2 { class: "panel-title", "Application Sessions" }
+                if controls.can_revoke_all {
+                    Button { variant: ButtonVariant::Destructive, onclick: move |_| pending.set(Some(SessionPendingAction::RevokeAll)), "Revoke all" }
+                }
+            }
+            div { class: "panel-body",
+                if controls.access == UserAccessState::Unsupported {
+                    UnavailableState { capability: "User Session inspection".to_string() }
+                } else if controls.access == UserAccessState::Forbidden {
+                    ErrorState { message: "You are not permitted to read User Sessions in this Realm".to_string(), request_id: None }
+                } else {
+                    if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
+                    match sessions() {
+                        None => rsx! { LoadingTable { rows: 3 } },
+                        Some(Err(error)) => rsx! { ErrorState { message: safe_error_message(&error), request_id: None } },
+                        Some(Ok(page)) if page.items.is_empty() => rsx! { EmptyState { title: "No application Sessions".to_string(), description: "This User has no recorded Sessions.".to_string() } },
+                        Some(Ok(page)) => rsx! {
+                            div { class: "table-wrap",
+                                table { class: "data-table",
+                                    thead { tr {
+                                        th { scope: "col", "Session" }
+                                        th { scope: "col", "Method" }
+                                        th { scope: "col", "Status" }
+                                        th { scope: "col", "Authenticated" }
+                                        th { scope: "col", "Last activity" }
+                                        th { scope: "col", "Idle expiry" }
+                                        th { scope: "col", "Absolute expiry" }
+                                        if controls.can_revoke { th { scope: "col", "Action" } }
+                                    } }
+                                    tbody { for session in page.items { tr { key: "{session.id}",
+                                        td { input { class: "text-input mono copy-value", aria_label: "Copy Session ID", value: session.id.clone(), readonly: true } }
+                                        td { "Password" }
+                                        td { StatusBadge { label: user_session_status_label(session.status).to_string(), tone: user_session_status_tone(session.status).to_string() } }
+                                        td { "{session.authenticated_at}" }
+                                        td { "{session.last_activity_at}" }
+                                        td { "{session.idle_expires_at}" }
+                                        td { "{session.absolute_expires_at}" }
+                                        if controls.can_revoke { td {
+                                            if session.status == UserSessionStatus::Active {
+                                                Button { variant: ButtonVariant::Destructive, onclick: { let id = session.id.clone(); move |_| pending.set(Some(SessionPendingAction::RevokeOne(id.clone()))) }, "Revoke" }
+                                            }
+                                        } }
+                                    } } }
+                                }
+                            }
+                            if page.next_cursor.is_some() { p { class: "field-help", "More Sessions exist. Refine the server-side status filter or use the management API to continue pagination." } }
+                        },
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn user_session_status_label(status: UserSessionStatus) -> &'static str {
+    match status {
+        UserSessionStatus::Active => "Active",
+        UserSessionStatus::Revoked => "Revoked",
+        UserSessionStatus::Expired => "Expired",
+    }
+}
+
+fn user_session_status_tone(status: UserSessionStatus) -> &'static str {
+    match status {
+        UserSessionStatus::Active => "success",
+        UserSessionStatus::Revoked => "danger",
+        UserSessionStatus::Expired => "warning",
     }
 }
 
@@ -464,8 +675,9 @@ mod tests {
     };
 
     use super::{
-        DISABLE_CONSEQUENCE, REVOKE_CREDENTIAL_CONSEQUENCE, UserAccessState, status_label,
-        status_tone, user_access_state, user_collection_request,
+        DISABLE_CONSEQUENCE, REVOKE_CREDENTIAL_CONSEQUENCE, SessionPendingAction, UserAccessState,
+        status_label, status_tone, user_access_state, user_collection_request,
+        user_session_controls, user_session_destructive_action,
     };
     use crate::routes::CollectionRouteQuery;
 
@@ -492,10 +704,58 @@ mod tests {
     }
 
     #[test]
-    fn lifecycle_copy_does_not_claim_unimplemented_authentication_effects() {
-        assert!(DISABLE_CONSEQUENCE.contains("No general application login or Sessions"));
-        assert!(REVOKE_CREDENTIAL_CONSEQUENCE.contains("No application sign-in or Session effect"));
-        assert!(!REVOKE_CREDENTIAL_CONSEQUENCE.contains("cannot sign in"));
+    fn lifecycle_copy_matches_live_session_revalidation() {
+        assert!(DISABLE_CONSEQUENCE.contains("all current application Sessions"));
+        assert!(DISABLE_CONSEQUENCE.contains("live-state validation"));
+        assert!(REVOKE_CREDENTIAL_CONSEQUENCE.contains("Existing Sessions"));
+        assert!(REVOKE_CREDENTIAL_CONSEQUENCE.contains("live-state validation"));
+    }
+
+    #[test]
+    fn session_permission_states_fail_closed_and_preserve_partial_authorization() {
+        let unsupported = user_session_controls(false, true, true, true, true);
+        assert_eq!(unsupported.access, UserAccessState::Unsupported);
+        assert!(!unsupported.can_revoke);
+        assert!(!unsupported.can_revoke_all);
+
+        let forbidden = user_session_controls(true, false, true, true, true);
+        assert_eq!(forbidden.access, UserAccessState::Forbidden);
+        assert!(!forbidden.can_revoke);
+        assert!(!forbidden.can_revoke_all);
+
+        let read_only = user_session_controls(true, true, true, false, false);
+        assert_eq!(read_only.access, UserAccessState::Available);
+        assert!(!read_only.can_revoke);
+        assert!(!read_only.can_revoke_all);
+
+        let exact_only = user_session_controls(true, true, true, true, false);
+        assert!(exact_only.can_revoke);
+        assert!(!exact_only.can_revoke_all);
+
+        let capability_absent = user_session_controls(true, true, false, true, true);
+        assert!(!capability_absent.can_revoke);
+        assert!(!capability_absent.can_revoke_all);
+    }
+
+    #[test]
+    fn session_revocation_controls_bind_stable_realm_user_and_session_ids() {
+        let exact = user_session_destructive_action(
+            &SessionPendingAction::RevokeOne("uss_stable".into()),
+            "rlm_expected",
+            "usr_expected",
+        );
+        assert_eq!(exact.realm, "rlm_expected");
+        assert_eq!(exact.target_id, "uss_stable");
+        assert!(exact.consequence.contains("stop resolving"));
+
+        let all = user_session_destructive_action(
+            &SessionPendingAction::RevokeAll,
+            "rlm_expected",
+            "usr_expected",
+        );
+        assert_eq!(all.realm, "rlm_expected");
+        assert_eq!(all.target_id, "usr_expected");
+        assert!(all.consequence.contains("All current application Sessions"));
     }
 
     #[test]

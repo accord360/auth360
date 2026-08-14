@@ -65,6 +65,13 @@ async fn capabilities(State(state): State<AppState>) -> Json<CapabilityManifest>
             ConsoleCapability::UserPasswordCredentials,
         ]);
     }
+    if state.security().user_authentication_enabled {
+        capabilities.extend([
+            ConsoleCapability::UserAuthentication,
+            ConsoleCapability::UserSessionRead,
+            ConsoleCapability::UserSessionRevocation,
+        ]);
+    }
     Json(CapabilityManifest {
         api_version: "v1".into(),
         capabilities,

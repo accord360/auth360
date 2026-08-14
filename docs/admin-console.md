@@ -17,12 +17,14 @@ The console exposes only the implemented authorization-kernel capabilities:
 | Signing keys | lifecycle mutations plus safe list/get | public metadata, staged generation, activation, and retirement |
 | Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
 | Realm Users | revision-safe User, identifier, lifecycle, and password administration | filtered collection, focused create, backed User detail, credentials, and Activity |
+| User authentication and Sessions | password interaction plus bounded Session list/get/revoke APIs | Realm-aware hosted login and capability/permission-gated Session evidence and revocation |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
 The API and BFF now implement production operator login, exact callback,
 API-owned session-vault resolution, permission-aware navigation/mutation
-presentation, and CSRF-protected logout. General User authentication,
-authorization decisions, Policies, Agents, Agent Instances, Workloads,
+presentation, and CSRF-protected logout. Realm User password authentication and
+application Sessions are available when their complete readiness flag is enabled.
+General User OAuth/OIDC, authorization decisions, Policies, Agents, Agent Instances, Workloads,
 Delegations, Approvals,
 connections, MCP tools, and global search remain unavailable.
 
@@ -48,6 +50,7 @@ collection's deterministic order.
 | `GET /v1/realms/{realm}/signing-keys` | `(created_at, id)` ascending | lifecycle `status` |
 | `GET /v1/realms/{realm}/audit-events` | `(occurred_at, id)` descending | exact `event_type`, `object_type`, `object_id`, `outcome`, `request_id`, `trace_id`; RFC 3339 `from`/`until` |
 | `GET /v1/realms/{realm}/users` | `(created_at, id)` ascending | exact normalized `email`, lifecycle `status` |
+| `GET /v1/realms/{realm}/users/{user}/sessions` | `(authenticated_at, id)` descending | derived Session `status` |
 
 Realm-owned endpoints always apply the realm predicate. A foreign-realm ID is
 not returned. Audit results contain only fields already stored by the immutable
@@ -101,6 +104,7 @@ The implemented route surface preserves the Realm ID in every realm-owned URL:
 /realms/:realm_id/resources/:resource_id
 /realms/:realm_id/users?search=&status=&cursor=
 /realms/:realm_id/users/:user_id
+/login/:interaction
 /realms/:realm_id/security/keys
 /realms/:realm_id/audit?event_type=&object_type=&object_id=&outcome=&request_id=&trace_id=&from=&until=&cursor=
 /realms/:realm_id/audit/:audit_event_id
@@ -126,6 +130,10 @@ explicit discard confirmation before the switch proceeds.
   than fabricating a Client activity projection.
 - Audit explanations are deterministic mappings of structured event types.
   Unknown event types use a neutral fallback and never invoke an LLM.
+- User detail displays bounded application Session metadata only when the API
+  advertises Session-read readiness and the operator has `user_session_read` in
+  that Realm. Exact and all-Session revocation require their separate API
+  permissions and never expose cookie handles, verifiers, or protocol tokens.
 
 ## Development bootstrap
 
@@ -185,7 +193,7 @@ The following console phases are intentionally not implemented by this change:
 
 | Gate | Required separately approved backend capability |
 | --- | --- |
-| Identity administration | User, Service, Workload, credential metadata, Session, refresh-family, role/grant, and effective-access APIs |
+| Remaining identity administration | Service, Workload, refresh-family, role/grant, and effective-access APIs; Realm Users and application Sessions are already backed |
 | Authorization administration | Role, Grant, Policy revision, Relationship, check/explain, approval-obligation, and stored-decision contracts |
 | Agent control plane | Agent Definition/Version/principal, Agent Instance, Workload, Delegation, Approval, termination, and provider-connection contracts |
 | Global search | permission-filtered, realm-aware, bounded multi-entity search |

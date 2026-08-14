@@ -206,6 +206,8 @@ impl FromStr for ResourceId {
 
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
+    #[route("/login/:interaction")]
+    HostedUserLogin { interaction: String },
     #[layout(crate::AppShell)]
     #[route("/")]
     Home {},
@@ -258,6 +260,11 @@ pub enum Route {
     },
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
+}
+
+#[component]
+pub fn HostedUserLogin(interaction: String) -> Element {
+    rsx! { crate::features::login::HostedUserLoginPage { interaction } }
 }
 
 #[component]
