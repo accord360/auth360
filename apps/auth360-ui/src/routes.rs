@@ -2,7 +2,7 @@ use std::{fmt, str::FromStr};
 
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-use shared::{ResendOperatorSignupRequest, SecretInput, StartOperatorSignupRequest};
+use shared::{ResendAccountSignupRequest, SecretInput, StartAccountSignupRequest};
 use url::form_urlencoded;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -16,6 +16,9 @@ pub struct ResourceId(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct UserId(pub String);
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct WorkspaceUserRouteId(pub String);
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct CollectionRouteQuery {
@@ -205,6 +208,23 @@ impl FromStr for ResourceId {
     }
 }
 
+impl fmt::Display for WorkspaceUserRouteId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl FromStr for WorkspaceUserRouteId {
+    type Err = &'static str;
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        if value.starts_with("wusr_") && value.len() <= 128 {
+            Ok(Self(value.into()))
+        } else {
+            Err("invalid Workspace User identifier")
+        }
+    }
+}
+
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
     #[route("/login/:interaction")]
@@ -222,6 +242,12 @@ pub enum Route {
     Onboarding {},
     #[route("/realms")]
     Realms {},
+    #[route("/users")]
+    WorkspaceUsers {},
+    #[route("/users/:workspace_user_id")]
+    WorkspaceUserDetail {
+        workspace_user_id: WorkspaceUserRouteId,
+    },
     #[route("/realms/:realm_id")]
     RealmOverview { realm_id: RealmId },
     #[route("/realms/:realm_id/clients?:..query")]
@@ -282,7 +308,7 @@ pub fn Landing() -> Element {
         main { class: "landing-shell",
             header { class: "landing-header",
                 Link { class: "landing-brand", to: Route::Landing {},
-                    span { class: "brand-mark", "A" }
+                    crate::components::compositions::ProductMark {}
                     span { "Auth360" }
                 }
                 nav { class: "landing-nav", aria_label: "Primary navigation",
@@ -382,7 +408,7 @@ pub fn Landing() -> Element {
                 div { class: "landing-footer-grid",
                     div { class: "landing-footer-brand",
                         Link { class: "landing-brand", to: Route::Landing {},
-                            span { class: "brand-mark", "A" }
+                            crate::components::compositions::ProductMark {}
                             span { "Auth360" }
                         }
                         p { "Security infrastructure for teams that need identity, authority, and operational evidence to stay understandable." }
@@ -434,7 +460,7 @@ pub fn Signup() -> Element {
     rsx! {
         main { class: "landing-shell",
             header { class: "landing-header",
-                Link { class: "landing-brand", to: Route::Landing {}, span { class: "brand-mark", "A" } span { "Auth360" } }
+                Link { class: "landing-brand", to: Route::Landing {}, crate::components::compositions::ProductMark {} span { "Auth360" } }
                 a { class: "landing-nav-console", href: "/auth/start?return_to=/console", "Log in" }
             }
             section { class: "panel", style: "max-width: 42rem; margin: 4rem auto",
@@ -446,7 +472,7 @@ pub fn Signup() -> Element {
                         button { class: "landing-button landing-button-secondary", onclick: move |_| {
                             let value = email();
                             spawn(async move {
-                                let _ = crate::api::server_functions::resend_operator_signup(ResendOperatorSignupRequest { email: value }).await;
+                                let _ = crate::api::server_functions::resend_account_signup(ResendAccountSignupRequest { email: value }).await;
                             });
                         }, "Resend verification" }
                     } else {
@@ -454,7 +480,7 @@ pub fn Signup() -> Element {
                             event.prevent_default();
                             submitting.set(true);
                             error.set(None);
-                            let request = StartOperatorSignupRequest {
+                            let request = StartAccountSignupRequest {
                                 email: email().trim().into(),
                                 display_name: display_name().trim().into(),
                                 workspace_name: workspace_name().trim().into(),
@@ -462,7 +488,7 @@ pub fn Signup() -> Element {
                             };
                             password.set(String::new());
                             spawn(async move {
-                                match crate::api::server_functions::start_operator_signup(request).await {
+                                match crate::api::server_functions::start_account_signup(request).await {
                                     Ok(_) => submitted.set(true),
                                     Err(value) => error.set(Some(crate::state::safe_error_message(&value))),
                                 }
@@ -511,11 +537,11 @@ pub fn SignupVerify() -> Element {
                 && !value.is_empty()
             {
                 token.set(value.clone());
-                match crate::api::server_functions::verify_operator_signup(shared::VerifyOperatorSignupRequest { token: SecretInput(value) }).await {
+                match crate::api::server_functions::verify_account_signup(shared::VerifyAccountSignupRequest { token: SecretInput(value) }).await {
                     Ok(_) => {
                         token.set(String::new());
-                        status.set("Verified. Redirecting to sign in…".into());
-                        let _ = document::eval("window.location.replace('/auth/start?return_to=/onboarding')");
+                        status.set("Verified. Opening your workspace…".into());
+                        let _ = document::eval("window.location.replace('/onboarding')");
                     }
                     Err(_) => status.set("This verification link is invalid or expired. Request a fresh link from sign up.".into()),
                 }
@@ -540,6 +566,16 @@ pub fn Onboarding() -> Element {
         header { class: "page-header", div { h1 { class: "page-title", "Create your first Realm" } p { class: "page-description", "Your workspace is ready. Add its first isolated trust boundary to start managing clients, resources, scopes, users, and audit evidence." } } }
         crate::features::realms::RealmsPage {}
     }
+}
+
+#[component]
+pub fn WorkspaceUsers() -> Element {
+    rsx! { crate::features::workspace_users::WorkspaceUsersPage {} }
+}
+
+#[component]
+pub fn WorkspaceUserDetail(workspace_user_id: WorkspaceUserRouteId) -> Element {
+    rsx! { crate::features::workspace_users::WorkspaceUserDetailPage { workspace_user_id } }
 }
 
 #[component]

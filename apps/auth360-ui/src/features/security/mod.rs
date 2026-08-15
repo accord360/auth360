@@ -12,8 +12,8 @@ use crate::{
     components::{
         button::Button,
         compositions::{
-            DestructiveAction, DestructiveActionDialog, EmptyState, ErrorState, LoadingTable,
-            StatusBadge,
+            DestructiveAction, DestructiveActionDialog, EmptyState, ErrorState, InlineCopy,
+            JsonInspector, LoadingTable, StatusBadge,
         },
     },
     routes::RealmId,
@@ -21,7 +21,7 @@ use crate::{
 
 #[component]
 pub fn SigningKeysPage(realm_id: RealmId) -> Element {
-    let can_rotate = try_consume_context::<crate::state::OperatorStateContext>()
+    let can_rotate = try_consume_context::<crate::state::WorkspaceStateContext>()
         .is_some_and(|operator| operator.permits(ConsolePermission::KeysRotate, Some(&realm_id.0)));
     let id = realm_id.0.clone();
     let mut keys = use_server_future(move || {
@@ -81,14 +81,14 @@ pub fn SigningKeysPage(realm_id: RealmId) -> Element {
                     caption { class: "sr-only", "Realm signing keys and their lifecycle state" }
                     thead { tr { th { scope: "col", "Key ID" } th { scope: "col", "kid" } th { scope: "col", "Algorithm" } th { scope: "col", "State" } th { scope: "col", "Not before" } th { scope: "col", "Verify until" } th { scope: "col", "Public JWK" } } }
                     tbody { for key in page.items { tr { key: "{key.id}",
-                        td { class: "mono", "{key.id}" } td { class: "mono", "{key.kid}" } td { "ES256" }
+                        td { InlineCopy { label: "Signing key ID".to_string(), value: key.id.clone(), mono: true } } td { InlineCopy { label: "Signing key kid".to_string(), value: key.kid.clone(), mono: true } } td { "ES256" }
                         td { StatusBadge { label: format!("{:?}", key.status), tone: match key.status { SigningKeyStatus::Active => "success".to_string(), SigningKeyStatus::Retiring => "warning".to_string(), _ => String::new() } }
                             if can_rotate && key.status == SigningKeyStatus::Staged { Button { onclick: { let id = key.id.clone(); move |_| pending_activation.set(Some(id.clone())) }, "Activate" } }
                             if can_rotate && key.status == SigningKeyStatus::Retiring { Button { onclick: { let key_id = key.id.clone(); move |_| pending_retirement.set(Some(key_id.clone())) }, "Retire after overlap" } }
                         }
                         td { "{key.not_before}" }
                         td { if let Some(verify_until) = key.verify_until { "{verify_until}" } else { "—" } }
-                        td { details { summary { "Inspect" } pre { class: "json-inspector", {serde_json::to_string_pretty(&key.public_jwk).unwrap_or_default()} } } }
+                        td { details { summary { "Inspect" } JsonInspector { value: serde_json::to_string_pretty(&key.public_jwk).unwrap_or_default(), label: "Public JWK JSON".to_string() } } }
                     } } }
                 } } },
             }

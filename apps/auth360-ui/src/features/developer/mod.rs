@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 use crate::{
     api::server_functions::{get_jwks, get_metadata, get_realm},
-    components::compositions::{CodeSnippet, ErrorState, LoadingTable},
+    components::compositions::{CodeSnippet, ErrorState, JsonInspector, LoadingTable},
     routes::RealmId,
 };
 
@@ -30,10 +30,10 @@ fn DeveloperDetails(slug: String) -> Element {
         header { class: "page-header", div { h1 { class: "page-title", "Developer" } p { class: "page-description", "Trusted OAuth authorization-server metadata and public JWKS. Token, authorization, revocation, and introspection endpoints are not shown because they are not implemented." } } }
         div { class: "detail-grid",
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "OAuth metadata" } } div { class: "panel-body",
-                match metadata() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { pre { class: "json-inspector", "{raw}" } } } }
+                match metadata() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { JsonInspector { value: raw, label: "OAuth metadata JSON".to_string() } } } }
             } }
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "JWKS" } } div { class: "panel-body",
-                match jwks() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { pre { class: "json-inspector", "{raw}" } } } }
+                match jwks() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(value)) => { let raw = serde_json::to_string_pretty(&value).unwrap_or_default(); rsx! { JsonInspector { value: raw, label: "Public JWKS JSON".to_string() } } } }
             } }
         }
         section { class: "panel", style: "margin-top: 1rem",

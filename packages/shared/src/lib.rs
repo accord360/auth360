@@ -104,6 +104,13 @@ pub enum ConsoleCapability {
     AuthorizationServerMetadata,
     Jwks,
     SecurityAuditQuery,
+    AccountAuthentication,
+    WorkspaceUserManagement,
+    WorkspaceContextSelection,
+    ClientUserAssignmentManagement,
+    RealmUserSubjectManagement,
+    WorkspaceInvitationManagement,
+    // Retained only while Operator sessions can be exchanged during migration.
     OperatorAuthentication,
     PrincipalManagement,
     UserRead,
@@ -137,8 +144,7 @@ impl CapabilityManifest {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsolePermission {
     PlatformManage,
     RealmRead,
@@ -180,6 +186,26 @@ pub enum ConsolePermission {
     KeysRotate,
     ConnectionRead,
     ConnectionManage,
+}
+
+impl Serialize for ConsolePermission {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(self.canonical_code())
+    }
+}
+
+impl<'de> Deserialize<'de> for ConsolePermission {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let value = String::deserialize(deserializer)?;
+        Self::from_compatible_code(&value)
+            .ok_or_else(|| serde::de::Error::custom("unknown management permission"))
+    }
 }
 
 impl ConsolePermission {
@@ -270,12 +296,69 @@ impl ConsolePermission {
             Self::ConnectionManage => "connection_manage",
         }
     }
+
+    /// Canonical public permission code for the unified Account/Workspace User model.
+    ///
+    /// `code()` intentionally remains the legacy database/API spelling during the
+    /// compatibility window. New persistence and contracts use this value, while
+    /// migration code accepts both spellings through `from_compatible_code`.
+    pub const fn canonical_code(self) -> &'static str {
+        match self {
+            Self::PlatformManage => "platform:write",
+            Self::RealmRead => "realm:read",
+            Self::RealmManage => "realm:write",
+            Self::UserRead => "user:read",
+            Self::UserManage => "user:write",
+            Self::UserCredentialsManage => "user_credentials:write",
+            Self::UserSessionRead => "user_session:read",
+            Self::UserSessionRevoke => "user_session:revoke",
+            Self::UserSessionRevokeAll => "user_session:revoke_all",
+            Self::AgentRead => "agent:read",
+            Self::AgentManage => "agent:write",
+            Self::ServiceRead => "service:read",
+            Self::ServiceManage => "service:write",
+            Self::WorkloadRead => "workload:read",
+            Self::WorkloadManage => "workload:write",
+            Self::ClientRead => "client:read",
+            Self::ClientManage => "client:write",
+            Self::ResourceRead => "resource:read",
+            Self::ResourceManage => "resource:write",
+            Self::RoleRead => "role:read",
+            Self::RoleManage => "role:write",
+            Self::GrantRead => "grant:read",
+            Self::GrantManage => "grant:write",
+            Self::PolicyRead => "policy:read",
+            Self::PolicyManage => "policy:write",
+            Self::RelationshipRead => "relationship:read",
+            Self::RelationshipManage => "relationship:write",
+            Self::DelegationRead => "delegation:read",
+            Self::DelegationManage => "delegation:write",
+            Self::DelegationRevoke => "delegation:revoke",
+            Self::ApprovalRead => "approval:read",
+            Self::ApprovalManage => "approval:write",
+            Self::SessionRead => "session:read",
+            Self::SessionRevoke => "session:revoke",
+            Self::AuditRead => "audit:read",
+            Self::AuthorizationDecisionRead => "authorization_decision:read",
+            Self::KeysRead => "keys:read",
+            Self::KeysRotate => "keys:rotate",
+            Self::ConnectionRead => "connection:read",
+            Self::ConnectionManage => "connection:write",
+        }
+    }
+
+    pub fn from_compatible_code(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|permission| value == permission.code() || value == permission.canonical_code())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum BuiltInOperatorRole {
+pub enum BuiltInManagementRole {
     PlatformAdministrator,
+    WorkspaceOwner,
     RealmAdministrator,
     SecurityAdministrator,
     Developer,
@@ -283,10 +366,11 @@ pub enum BuiltInOperatorRole {
     Auditor,
 }
 
-impl BuiltInOperatorRole {
+impl BuiltInManagementRole {
     pub const fn code(self) -> &'static str {
         match self {
             Self::PlatformAdministrator => "platform_administrator",
+            Self::WorkspaceOwner => "workspace_owner",
             Self::RealmAdministrator => "realm_administrator",
             Self::SecurityAdministrator => "security_administrator",
             Self::Developer => "developer",
@@ -295,11 +379,12 @@ impl BuiltInOperatorRole {
         }
     }
 
-    pub const fn permissions(self) -> &'static [ConsolePermission] {
+    pub fn permissions(self) -> &'static [ConsolePermission] {
         use ConsolePermission as Permission;
 
         match self {
             Self::PlatformAdministrator => &ConsolePermission::ALL,
+            Self::WorkspaceOwner => &ConsolePermission::ALL[1..],
             Self::RealmAdministrator => &[
                 Permission::RealmRead,
                 Permission::RealmManage,
@@ -364,6 +449,10 @@ impl BuiltInOperatorRole {
     }
 }
 
+/// Compatibility name used by Operator-era handlers during the bounded cutover.
+/// New contracts and persistence use [`BuiltInManagementRole`].
+pub type BuiltInOperatorRole = BuiltInManagementRole;
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SecretInput(pub String);
@@ -372,6 +461,482 @@ impl std::fmt::Debug for SecretInput {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("SecretInput([REDACTED])")
     }
+}
+
+macro_rules! string_identifier {
+    ($name:ident) => {
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        #[serde(transparent)]
+        pub struct $name(pub String);
+
+        impl From<String> for $name {
+            fn from(value: String) -> Self {
+                Self(value)
+            }
+        }
+
+        impl From<$name> for String {
+            fn from(value: $name) -> Self {
+                value.0
+            }
+        }
+
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl std::fmt::Display for $name {
+            fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str(&self.0)
+            }
+        }
+    };
+}
+
+string_identifier!(AccountId);
+string_identifier!(AccountIdentifierId);
+string_identifier!(AccountCredentialId);
+string_identifier!(AccountSessionId);
+string_identifier!(WorkspaceId);
+string_identifier!(WorkspaceUserId);
+string_identifier!(RealmSubjectId);
+string_identifier!(ManagementRoleId);
+string_identifier!(ManagementAssignmentId);
+string_identifier!(WorkspaceInvitationId);
+string_identifier!(ClientUserAssignmentId);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccountStatus {
+    Active,
+    Disabled,
+    ClaimRequired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceUserStatus {
+    Active,
+    Disabled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealmSubjectStatus {
+    Active,
+    Disabled,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceInvitationStatus {
+    Pending,
+    Activated,
+    Expired,
+    Revoked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClientUserAssignmentStatus {
+    Active,
+    Revoked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountIdentifierSummary {
+    pub id: AccountIdentifierId,
+    pub email: String,
+    pub is_primary: bool,
+    pub verified_at: String,
+    pub disabled_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSummary {
+    pub id: AccountId,
+    pub display_name: String,
+    pub primary_email: Option<String>,
+    pub status: AccountStatus,
+    pub revision: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSecuritySummary {
+    pub account: AccountSummary,
+    pub identifiers: Vec<AccountIdentifierSummary>,
+    pub password_credential: Option<AccountPasswordCredentialSummary>,
+    pub active_session_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountPasswordCredentialSummary {
+    pub id: AccountCredentialId,
+    pub status: PasswordCredentialStatus,
+    pub created_at: String,
+    pub updated_at: String,
+    pub last_used_at: Option<String>,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSessionSummary {
+    pub id: AccountSessionId,
+    pub account_id: AccountId,
+    pub status: UserSessionStatus,
+    pub revision: i64,
+    pub authenticated_at: String,
+    pub last_activity_at: String,
+    pub expires_at: String,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceUserSummary {
+    pub id: WorkspaceUserId,
+    pub account_id: AccountId,
+    pub workspace_id: WorkspaceId,
+    pub display_name: String,
+    pub status: WorkspaceUserStatus,
+    pub membership_role: WorkspaceMembershipRole,
+    pub revision: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceUserDetail {
+    pub user: WorkspaceUserSummary,
+    pub account: AccountSummary,
+    pub roles: Vec<WorkspaceUserRoleAssignmentSummary>,
+    pub grants: Vec<WorkspaceUserManagementGrantSummary>,
+    pub realm_subjects: Vec<RealmUserSubjectSummary>,
+    pub client_assignments: Vec<ClientUserAssignmentSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RealmUserSubjectSummary {
+    pub subject_id: RealmSubjectId,
+    pub realm_id: String,
+    pub workspace_id: WorkspaceId,
+    pub workspace_user_id: WorkspaceUserId,
+    pub status: RealmSubjectStatus,
+    pub revision: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagementRoleSummary {
+    pub id: ManagementRoleId,
+    pub code: String,
+    pub name: String,
+    pub version: i64,
+    pub built_in: bool,
+    pub permits_platform_scope: bool,
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceUserRoleAssignmentSummary {
+    pub id: ManagementAssignmentId,
+    pub workspace_user_id: WorkspaceUserId,
+    pub role_id: ManagementRoleId,
+    pub target: ManagementTarget,
+    pub revision: i64,
+    pub created_at: String,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceUserManagementGrantSummary {
+    pub id: ManagementAssignmentId,
+    pub workspace_user_id: WorkspaceUserId,
+    pub target: ManagementTarget,
+    pub permissions: Vec<ConsolePermission>,
+    pub status: ManagementGrantStatus,
+    pub revision: i64,
+    pub created_at: String,
+    pub expires_at: Option<String>,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceInvitationSummary {
+    pub id: WorkspaceInvitationId,
+    pub workspace_id: WorkspaceId,
+    pub email: String,
+    pub intended_membership_role: WorkspaceMembershipRole,
+    pub role_ids: Vec<ManagementRoleId>,
+    pub grants: Vec<InvitationManagementGrant>,
+    pub status: WorkspaceInvitationStatus,
+    pub created_by_account_id: AccountId,
+    pub created_by_workspace_user_id: WorkspaceUserId,
+    pub created_at: String,
+    pub expires_at: String,
+    pub activated_at: Option<String>,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InvitationManagementGrant {
+    pub target: ManagementTarget,
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientUserAssignmentSummary {
+    pub id: ClientUserAssignmentId,
+    pub workspace_id: WorkspaceId,
+    pub realm_id: String,
+    pub client_id: String,
+    pub workspace_user_id: WorkspaceUserId,
+    pub realm_subject_id: RealmSubjectId,
+    pub status: ClientUserAssignmentStatus,
+    pub revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
+    pub created_by_account_id: AccountId,
+    pub created_by_workspace_user_id: WorkspaceUserId,
+    pub created_at: String,
+    pub updated_at: String,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceMembershipSummary {
+    pub workspace: WorkspaceIdentitySummary,
+    pub user: WorkspaceUserSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceIdentitySummary {
+    pub id: WorkspaceId,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectedWorkspaceContext {
+    pub workspace: WorkspaceIdentitySummary,
+    pub user: WorkspaceUserSummary,
+    pub permissions: Vec<ConsolePermission>,
+    pub targets: Vec<ManagementTargetAccess>,
+    pub authorization_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountContext {
+    pub account: AccountSummary,
+    pub workspaces: Vec<WorkspaceMembershipSummary>,
+    pub selected_workspace: Option<SelectedWorkspaceContext>,
+    pub capability_revision: i64,
+    pub account_session_revision: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartAccountSignupRequest {
+    pub email: String,
+    pub display_name: String,
+    pub workspace_name: String,
+    pub password: SecretInput,
+}
+
+impl std::fmt::Debug for StartAccountSignupRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StartAccountSignupRequest")
+            .field("email", &self.email)
+            .field("display_name", &self.display_name)
+            .field("workspace_name", &self.workspace_name)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResendAccountSignupRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyAccountSignupRequest {
+    pub token: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSignupSubmission {
+    pub accepted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSignupVerification {
+    pub verified: bool,
+    pub account: Option<AccountSummary>,
+    pub workspace: Option<WorkspaceIdentitySummary>,
+    pub session_handle: Option<SecretInput>,
+    pub session_expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuthenticateAccountRequest {
+    pub email: String,
+    pub password: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountSessionEstablished {
+    pub account: AccountSummary,
+    pub session_handle: SecretInput,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveAccountSessionRequest {
+    pub session_handle: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeAccountSessionRequest {
+    pub session_handle: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExchangeLegacyAccountSessionRequest {
+    pub legacy_session_handle: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetAccountPasswordRequest {
+    pub expected_revision: i64,
+    pub password: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AccountLifecycleRequest {
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SelectWorkspaceRequest {
+    pub workspace_id: WorkspaceId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWorkspaceUserRequest {
+    pub account_id: AccountId,
+    pub display_name: String,
+    pub membership_role: WorkspaceMembershipRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateWorkspaceUserRequest {
+    pub expected_revision: i64,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceUserLifecycleRequest {
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateRealmUserSubjectRequest {
+    pub realm_id: String,
+    pub expected_user_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssignWorkspaceUserRoleRequest {
+    pub role_id: ManagementRoleId,
+    pub target: ManagementTarget,
+    pub expected_user_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PutWorkspaceUserManagementGrantRequest {
+    pub target: ManagementTarget,
+    pub permissions: Vec<ConsolePermission>,
+    pub expected_user_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeManagementAssignmentRequest {
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWorkspaceInvitationRequest {
+    pub email: String,
+    pub intended_membership_role: WorkspaceMembershipRole,
+    #[serde(default)]
+    pub role_ids: Vec<ManagementRoleId>,
+    #[serde(default)]
+    pub grants: Vec<InvitationManagementGrant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivateWorkspaceInvitationRequest {
+    pub token: SecretInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateClientUserAssignmentRequest {
+    pub workspace_user_id: WorkspaceUserId,
+    pub expected_user_revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateClientUserAssignmentRequest {
+    pub expected_revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RevokeClientUserAssignmentRequest {
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResolveApplicationAccessRequest {
+    pub account_session_handle: SecretInput,
+    pub realm_id: String,
+    pub client_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApplicationAccessResolution {
+    pub workspace_user_id: WorkspaceUserId,
+    pub realm_subject_id: RealmSubjectId,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -614,6 +1179,10 @@ pub enum ManagementTarget {
 pub enum ManagementAccessSource {
     PlatformRole,
     WorkspaceOwner,
+    WorkspaceRole,
+    RealmRole,
+    ClientRole,
+    DirectGrant,
     RealmGrant,
     ClientGrant,
 }
@@ -1243,12 +1812,16 @@ pub struct AuditEventRecord {
 #[cfg(test)]
 mod tests {
     use super::{
+        AccountId, AccountSessionEstablished, AccountStatus, AccountSummary,
+        ActivateWorkspaceInvitationRequest, AuthenticateAccountRequest, BuiltInManagementRole,
         BuiltInOperatorRole, CapabilityManifest, CompleteConsoleLoginRequest,
         CompleteUserPasswordAuthenticationRequest, ConsoleCapability, ConsolePermission,
-        ControlErrorResponse, CreateUserRequest, CreatedClientSecret, OperatorContext, Page,
-        PasswordCredentialStatus, PrincipalKind, PrincipalStatus, RealmSecurityConfig, SecretInput,
-        SetUserPasswordRequest, StartOperatorSignupRequest, UserIdentifierKind,
-        VerifyOperatorSignupRequest,
+        ControlErrorResponse, CreateUserRequest, CreatedClientSecret,
+        ExchangeLegacyAccountSessionRequest, OperatorContext, Page, PasswordCredentialStatus,
+        PrincipalKind, PrincipalStatus, RealmSecurityConfig, SecretInput,
+        SetAccountPasswordRequest, SetUserPasswordRequest, StartAccountSignupRequest,
+        StartOperatorSignupRequest, UserIdentifierKind, VerifyAccountSignupRequest,
+        VerifyOperatorSignupRequest, WorkspaceId,
     };
 
     #[test]
@@ -1297,6 +1870,76 @@ mod tests {
     }
 
     #[test]
+    fn legacy_permissions_map_one_to_one_to_canonical_public_codes() {
+        use std::collections::HashSet;
+
+        let legacy = ConsolePermission::ALL
+            .into_iter()
+            .map(ConsolePermission::code)
+            .collect::<HashSet<_>>();
+        let canonical = ConsolePermission::ALL
+            .into_iter()
+            .map(ConsolePermission::canonical_code)
+            .collect::<HashSet<_>>();
+
+        assert_eq!(legacy.len(), ConsolePermission::ALL.len());
+        assert_eq!(canonical.len(), ConsolePermission::ALL.len());
+
+        for permission in ConsolePermission::ALL {
+            assert_eq!(
+                ConsolePermission::from_compatible_code(permission.code()),
+                Some(permission)
+            );
+            assert_eq!(
+                ConsolePermission::from_compatible_code(permission.canonical_code()),
+                Some(permission)
+            );
+        }
+
+        assert_eq!(ConsolePermission::RealmRead.canonical_code(), "realm:read");
+        assert_eq!(
+            ConsolePermission::RealmManage.canonical_code(),
+            "realm:write"
+        );
+        assert_eq!(
+            ConsolePermission::ClientRead.canonical_code(),
+            "client:read"
+        );
+        assert_eq!(
+            ConsolePermission::ClientManage.canonical_code(),
+            "client:write"
+        );
+        assert_eq!(
+            ConsolePermission::ResourceRead.canonical_code(),
+            "resource:read"
+        );
+        assert_eq!(
+            ConsolePermission::ResourceManage.canonical_code(),
+            "resource:write"
+        );
+        assert_eq!(
+            ConsolePermission::from_compatible_code("realm_manage"),
+            Some(ConsolePermission::RealmManage)
+        );
+        assert_eq!(
+            ConsolePermission::from_compatible_code("realm:write"),
+            Some(ConsolePermission::RealmManage)
+        );
+        assert_eq!(
+            ConsolePermission::from_compatible_code("realm:manage"),
+            None
+        );
+        assert_eq!(
+            serde_json::to_string(&ConsolePermission::RealmManage).unwrap(),
+            r#""realm:write""#
+        );
+        assert_eq!(
+            serde_json::from_str::<ConsolePermission>(r#""realm_manage""#).unwrap(),
+            ConsolePermission::RealmManage
+        );
+    }
+
+    #[test]
     fn signup_contracts_redact_secrets_and_remain_strict() {
         let request = StartOperatorSignupRequest {
             email: "ada@example.com".into(),
@@ -1317,6 +1960,92 @@ mod tests {
             token: SecretInput("vfy.one-time-secret".into()),
         };
         assert!(!format!("{verify:?}").contains("one-time-secret"));
+    }
+
+    #[test]
+    fn unified_account_contracts_redact_every_secret_and_reject_unknown_fields() {
+        let signup = StartAccountSignupRequest {
+            email: "ada@example.com".into(),
+            display_name: "Ada".into(),
+            workspace_name: "Analytical Engines".into(),
+            password: SecretInput("sentinel-signup-secret".into()),
+        };
+        assert!(!format!("{signup:?}").contains("sentinel-signup-secret"));
+        assert!(
+            serde_json::from_str::<StartAccountSignupRequest>(
+                r#"{"email":"ada@example.com","display_name":"Ada","workspace_name":"Analytical Engines","password":"safe-value","is_admin":true}"#,
+            )
+            .is_err()
+        );
+
+        let login: AuthenticateAccountRequest = serde_json::from_str(
+            r#"{"email":"ada@example.com","password":"sentinel-login-secret"}"#,
+        )
+        .unwrap();
+        assert!(!format!("{login:?}").contains("sentinel-login-secret"));
+        assert!(
+            serde_json::from_str::<AuthenticateAccountRequest>(
+                r#"{"email":"ada@example.com","password":"safe-value","workspace_id":"wsp_foreign"}"#,
+            )
+            .is_err()
+        );
+
+        let verify = VerifyAccountSignupRequest {
+            token: SecretInput("sentinel-verification-token".into()),
+        };
+        let activate = ActivateWorkspaceInvitationRequest {
+            token: SecretInput("sentinel-invitation-token".into()),
+        };
+        let exchange = ExchangeLegacyAccountSessionRequest {
+            legacy_session_handle: SecretInput("sentinel-legacy-session".into()),
+        };
+        let password = SetAccountPasswordRequest {
+            expected_revision: 4,
+            password: SecretInput("sentinel-password-replacement".into()),
+        };
+
+        for debug in [
+            format!("{verify:?}"),
+            format!("{activate:?}"),
+            format!("{exchange:?}"),
+            format!("{password:?}"),
+        ] {
+            assert!(debug.contains("REDACTED"));
+            assert!(!debug.contains("sentinel-"));
+        }
+    }
+
+    #[test]
+    fn unified_identifiers_and_session_responses_are_transport_safe() {
+        let account_id = AccountId("acc_ada".into());
+        let workspace_id = WorkspaceId("wsp_engines".into());
+        assert_eq!(serde_json::to_string(&account_id).unwrap(), r#""acc_ada""#);
+        assert_eq!(
+            serde_json::from_str::<WorkspaceId>(r#""wsp_engines""#).unwrap(),
+            workspace_id
+        );
+
+        let established = AccountSessionEstablished {
+            account: AccountSummary {
+                id: account_id,
+                display_name: "Ada".into(),
+                primary_email: Some("ada@example.com".into()),
+                status: AccountStatus::Active,
+                revision: 1,
+                created_at: "now".into(),
+                updated_at: "now".into(),
+            },
+            session_handle: SecretInput("sentinel-account-session".into()),
+            expires_at: "later".into(),
+        };
+        let debug = format!("{established:?}");
+        assert!(!debug.contains("sentinel-account-session"));
+        assert!(debug.contains("REDACTED"));
+
+        assert_eq!(
+            BuiltInManagementRole::PlatformAdministrator.permissions(),
+            BuiltInOperatorRole::PlatformAdministrator.permissions()
+        );
     }
 
     #[test]

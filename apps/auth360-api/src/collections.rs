@@ -224,8 +224,26 @@ async fn list_realms(
                  AND m.role='owner' AND m.revoked_at IS NULL)
              OR EXISTS(SELECT 1 FROM management_access_grants g
                WHERE g.operator_id=$6 AND g.realm_id=realms.id AND g.revoked_at IS NULL))
+           OR ($7::TEXT IS NOT NULL AND realms.workspace_id=$7 AND EXISTS(
+             SELECT 1 FROM workspace_users selected
+             WHERE selected.workspace_id=$7 AND selected.id=$8 AND selected.status='active'
+               AND (selected.membership_role='owner'
+                 OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
+                   JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
+                   WHERE assignment.workspace_id=$7 AND assignment.workspace_user_id=$8
+                     AND assignment.revoked_at IS NULL AND permission.permission_code='realm:read'
+                     AND (assignment.target_type='workspace'
+                       OR (assignment.target_type='realm' AND assignment.realm_id=realms.id)))
+                 OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
+                   JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
+                   WHERE grant_record.workspace_id=$7 AND grant_record.workspace_user_id=$8
+                     AND grant_record.revoked_at IS NULL
+                     AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
+                     AND permission.permission_code='realm:read'
+                     AND (grant_record.target_type='workspace'
+                       OR (grant_record.target_type='realm' AND grant_record.realm_id=realms.id))))))
          ORDER BY created_at, id
-         LIMIT $7",
+         LIMIT $9",
     )
     .bind(status)
     .bind(search)
@@ -233,6 +251,8 @@ async fn list_realms(
     .bind(cursor_id)
     .bind(context.legacy_bootstrap)
     .bind(context.operator_id.as_deref())
+    .bind(context.workspace_id.as_deref())
+    .bind(context.workspace_user_id.as_deref())
     .bind(limit + 1)
     .fetch_all(state.db())
     .await?;
@@ -328,7 +348,27 @@ async fn list_clients(
                WHERE g.operator_id=$7 AND g.realm_id=oauth_clients.realm_id AND g.revoked_at IS NULL
                  AND p.permission_code='client_read'
                  AND (g.target_type='realm' OR g.client_id=oauth_clients.id)))
-         ORDER BY created_at, id LIMIT $8",
+           OR ($8::TEXT IS NOT NULL AND oauth_clients.workspace_id=$8 AND EXISTS(
+             SELECT 1 FROM workspace_users selected
+             WHERE selected.workspace_id=$8 AND selected.id=$9 AND selected.status='active'
+               AND (selected.membership_role='owner'
+                 OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
+                   JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
+                   WHERE assignment.workspace_id=$8 AND assignment.workspace_user_id=$9
+                     AND assignment.revoked_at IS NULL AND permission.permission_code='client:read'
+                     AND (assignment.target_type='workspace'
+                       OR (assignment.target_type='realm' AND assignment.realm_id=oauth_clients.realm_id)
+                       OR (assignment.target_type='client' AND assignment.realm_id=oauth_clients.realm_id AND assignment.client_id=oauth_clients.id)))
+                 OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
+                   JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
+                   WHERE grant_record.workspace_id=$8 AND grant_record.workspace_user_id=$9
+                     AND grant_record.revoked_at IS NULL
+                     AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
+                     AND permission.permission_code='client:read'
+                     AND (grant_record.target_type='workspace'
+                       OR (grant_record.target_type='realm' AND grant_record.realm_id=oauth_clients.realm_id)
+                       OR (grant_record.target_type='client' AND grant_record.realm_id=oauth_clients.realm_id AND grant_record.client_id=oauth_clients.id))))))
+         ORDER BY created_at, id LIMIT $10",
     )
     .bind(realm_id)
     .bind(status)
@@ -337,6 +377,8 @@ async fn list_clients(
     .bind(cursor_id)
     .bind(context.legacy_bootstrap)
     .bind(context.operator_id.as_deref())
+    .bind(context.workspace_id.as_deref())
+    .bind(context.workspace_user_id.as_deref())
     .bind(limit + 1)
     .fetch_all(state.db())
     .await?;

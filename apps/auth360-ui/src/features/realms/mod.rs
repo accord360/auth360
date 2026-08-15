@@ -12,14 +12,16 @@ use crate::{
     },
     components::{
         button::Button,
-        compositions::{EmptyState, ErrorState, LoadingTable, StatusBadge},
+        compositions::{
+            EmptyState, ErrorState, InlineCopy, JsonInspector, LoadingTable, StatusBadge,
+        },
     },
     routes::{RealmId, Route},
 };
 
 #[component]
 pub fn RealmsPage() -> Element {
-    let operator = try_consume_context::<crate::state::OperatorStateContext>();
+    let operator = try_consume_context::<crate::state::WorkspaceStateContext>();
     let owner_workspace_id = operator.and_then(|operator| operator.owner_workspace_id());
     let can_create = operator.is_some_and(|operator| {
         operator.permits(ConsolePermission::PlatformManage, None) || owner_workspace_id.is_some()
@@ -101,8 +103,8 @@ pub fn RealmsPage() -> Element {
                             tbody {
                                 for realm in page.items {
                                     tr { key: "{realm.id}",
-                                        td { Link { class: "entity-link", to: Route::RealmOverview { realm_id: RealmId(realm.id.clone()) }, "{realm.name}" } div { class: "mono", "{realm.id}" } }
-                                        td { class: "mono", "{realm.issuer}" }
+                                        td { Link { class: "entity-link", to: Route::RealmOverview { realm_id: RealmId(realm.id.clone()) }, "{realm.name}" } div { InlineCopy { label: "Realm ID".to_string(), value: realm.id.clone(), mono: true } } }
+                                        td { InlineCopy { label: "Realm issuer".to_string(), value: realm.issuer.clone(), mono: true } }
                                         td { StatusBadge { label: format!("{:?}", realm.status), tone: status_tone(realm.status).to_string() } }
                                         td { "{realm.revision}" }
                                     }
@@ -131,7 +133,7 @@ pub fn RealmOverviewPage(realm_id: RealmId) -> Element {
 
 #[component]
 fn RealmDetails(realm: Realm) -> Element {
-    let can_manage = try_consume_context::<crate::state::OperatorStateContext>()
+    let can_manage = try_consume_context::<crate::state::WorkspaceStateContext>()
         .is_some_and(|operator| operator.permits(ConsolePermission::RealmManage, Some(&realm.id)));
     let mut dirty = use_context::<crate::state::DirtyStateContext>();
     use_drop(move || dirty.set(false));
@@ -142,12 +144,12 @@ fn RealmDetails(realm: Realm) -> Element {
     let mut mutation_error = use_signal(|| None::<String>);
     let mut submitting = use_signal(|| false);
     let value = current();
-    let can_share = try_consume_context::<crate::state::OperatorStateContext>()
+    let can_share = try_consume_context::<crate::state::WorkspaceStateContext>()
         .is_some_and(|operator| operator.owns_workspace(&value.workspace_id));
     let raw = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into());
     rsx! {
         header { class: "page-header",
-            div { h1 { class: "page-title", "{value.name}" } p { class: "page-description mono", "{value.id}" } }
+            div { h1 { class: "page-title", "{value.name}" } p { class: "page-description", InlineCopy { label: "Realm ID".to_string(), value: value.id.clone(), mono: true } } }
             div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } if can_manage { Button { onclick: move |_| { if editing() { name.set(current().name.clone()); access_ttl.set(current().security.access_token_ttl_seconds.to_string()); dirty.set(false); } editing.set(!editing()); }, if editing() { "Cancel" } else { "Edit" } } } }
         }
         if can_manage && editing() {
@@ -163,8 +165,8 @@ fn RealmDetails(realm: Realm) -> Element {
         div { class: "detail-grid",
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Configuration" } }
                 div { class: "panel-body", dl { class: "definition-list",
-                    dt { "Issuer" } dd { class: "mono", "{value.issuer}" }
-                    dt { "Workspace" } dd { class: "mono", "{value.workspace_id}" }
+                    dt { "Issuer" } dd { InlineCopy { label: "Realm issuer".to_string(), value: value.issuer.clone(), mono: true } }
+                    dt { "Workspace" } dd { InlineCopy { label: "Workspace ID".to_string(), value: value.workspace_id.clone(), mono: true } }
                     dt { "Created by" } dd { class: "mono", {value.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} }
                     dt { "Slug" } dd { "{value.slug}" }
                     dt { "Revision" } dd { "{value.revision}" }
@@ -174,10 +176,10 @@ fn RealmDetails(realm: Realm) -> Element {
                 } }
             }
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Safe raw data" } }
-                div { class: "panel-body", pre { class: "json-inspector", "{raw}" } }
+                div { class: "panel-body", JsonInspector { value: raw, label: "Safe Realm JSON".to_string() } }
             }
         }
-        if can_share { crate::features::access::AccessPanel { realm_id: value.id.clone(), client_id: None } }
+        if can_share { crate::features::access::AccessPanel { workspace_id: value.workspace_id.clone(), realm_id: value.id.clone(), client_id: None } }
     }
 }
 

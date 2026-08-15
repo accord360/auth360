@@ -14,11 +14,14 @@ use dioxus_icons::lucide::{Eye, EyeOff};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use shared::{
+    AccountSessionEstablished, AccountSignupVerification, AuthenticateAccountRequest,
     AuthenticateInteractionRequest, CompleteConsoleLoginRequest, ConsoleLoginStart,
     ConsoleSessionEstablished, ConsoleSessionResolution, InteractionCompletion,
-    ResolveConsoleSessionRequest, RevokeConsoleSessionRequest, SecretInput,
-    StartConsoleLoginRequest,
+    ResolveConsoleSessionRequest, RevokeAccountSessionRequest, RevokeConsoleSessionRequest,
+    SecretInput, StartConsoleLoginRequest, VerifyAccountSignupRequest,
 };
+
+use crate::components::compositions::ProductMark;
 
 const DEFAULT_API_URL: &str = "http://localhost:3001";
 const SESSION_COOKIE: &str = "auth360_session";
@@ -29,7 +32,14 @@ const CSRF_COOKIE: &str = "auth360_csrf";
 #[derive(Clone)]
 pub(crate) enum AccessConfig {
     Bootstrap { base: String, token: String },
+    Account(AccountConfig),
     Operator(OperatorConfig),
+}
+
+#[derive(Clone)]
+pub(crate) struct AccountConfig {
+    pub base: String,
+    pub secure_cookies: bool,
 }
 
 #[derive(Clone)]
@@ -47,7 +57,7 @@ pub(crate) fn access_config() -> ServerFnResult<AccessConfig> {
         if env::var("AUTH360_UI_BOOTSTRAP_MODE").is_ok() {
             "development_bootstrap".into()
         } else {
-            "operator".into()
+            "account".into()
         }
     });
     let base = env::var("API_URL")
@@ -67,6 +77,15 @@ pub(crate) fn access_config() -> ServerFnResult<AccessConfig> {
                 ));
             }
             Ok(AccessConfig::Bootstrap { base, token })
+        }
+        "account" => {
+            let secure_cookies = env::var("AUTH360_UI_SECURE_COOKIES")
+                .map(|value| value == "true")
+                .unwrap_or(false);
+            Ok(AccessConfig::Account(AccountConfig {
+                base,
+                secure_cookies,
+            }))
         }
         "operator" => {
             let client_id = required("AUTH360_CONSOLE_CLIENT_ID")?;
@@ -95,7 +114,7 @@ pub(crate) fn access_config() -> ServerFnResult<AccessConfig> {
             }))
         }
         _ => Err(fail_closed(
-            "AUTH360_UI_ACCESS_MODE must be development_bootstrap or operator",
+            "AUTH360_UI_ACCESS_MODE must be account, development_bootstrap, or operator",
         )),
     }
 }
@@ -124,6 +143,7 @@ fn validate_http_url(value: &str, name: &str) -> ServerFnResult<reqwest::Url> {
 pub(crate) fn api_base() -> ServerFnResult<String> {
     match access_config()? {
         AccessConfig::Bootstrap { base, .. } => Ok(base),
+        AccessConfig::Account(config) => Ok(config.base),
         AccessConfig::Operator(config) => Ok(config.base),
     }
 }
@@ -131,6 +151,13 @@ pub(crate) fn api_base() -> ServerFnResult<String> {
 pub(crate) async fn management_credential() -> ServerFnResult<(String, String)> {
     match access_config()? {
         AccessConfig::Bootstrap { base, token } => Ok((base, token)),
+        AccessConfig::Account(config) => {
+            let headers: HeaderMap = dioxus::fullstack::FullstackContext::extract().await?;
+            let handle = cookie(&headers, SESSION_COOKIE)
+                .filter(|value| valid_secret(value, "acs"))
+                .ok_or_else(|| unauthenticated("account session is required"))?;
+            Ok((config.base, handle))
+        }
         AccessConfig::Operator(config) => {
             let headers: HeaderMap = dioxus::fullstack::FullstackContext::extract().await?;
             let handle = cookie(&headers, SESSION_COOKIE)
@@ -166,10 +193,60 @@ pub(crate) fn router(router: Router) -> Router {
     router
         .route("/auth/start", get(start_login))
         .route("/login", get(login_page))
+        .route("/signup/verify", get(verify_signup_link))
         .route("/auth/authenticate", post(authenticate))
         .route("/auth/callback", get(callback))
         .route("/logout", get(logout_page))
         .route("/auth/logout", post(logout))
+}
+
+#[derive(Deserialize)]
+struct SignupVerificationQuery {
+    token: Option<String>,
+}
+
+async fn verify_signup_link(
+    Query(query): Query<SignupVerificationQuery>,
+) -> Result<Response, StatusCode> {
+    let config = match access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
+        AccessConfig::Account(config) => config,
+        AccessConfig::Bootstrap { .. } | AccessConfig::Operator(_) => {
+            return Err(StatusCode::NOT_FOUND);
+        }
+    };
+    let token = query
+        .token
+        .filter(|value| valid_secret(value, "vfy"))
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let verification: AccountSignupVerification = account_api_json(
+        &config,
+        "/account/signup/verify",
+        &VerifyAccountSignupRequest {
+            token: SecretInput(token),
+        },
+    )
+    .await
+    .map_err(|error| match error {
+        ServerFnError::ServerError { code: 401, .. } => StatusCode::UNAUTHORIZED,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    })?;
+    if !verification.verified {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let (handle, expires_at) = verification
+        .session_handle
+        .zip(verification.session_expires_at)
+        .ok_or(StatusCode::BAD_GATEWAY)?;
+    let (session_cookie, csrf_cookie) = account_session_cookie_values(&handle.0, &expires_at)
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let mut response = Redirect::to("/onboarding").into_response();
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, session_cookie);
+    response
+        .headers_mut()
+        .append(header::SET_COOKIE, csrf_cookie);
+    Ok(response)
 }
 
 #[derive(Deserialize)]
@@ -178,6 +255,14 @@ struct StartQuery {
 }
 
 async fn start_login(Query(query): Query<StartQuery>) -> Result<Response, StatusCode> {
+    let return_to = query.return_to.unwrap_or_else(|| "/".into());
+    validate_return_to(&return_to)?;
+    if matches!(
+        access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        AccessConfig::Account(_)
+    ) {
+        return Ok(Redirect::temporary(&login_location(&return_to, None)).into_response());
+    }
     let config = operator_config()?;
     let state = random_secret()?;
     let pkce = random_secret()?;
@@ -188,7 +273,7 @@ async fn start_login(Query(query): Query<StartQuery>) -> Result<Response, Status
             state: SecretInput(state),
             pkce_verifier: SecretInput(pkce),
             redirect_uri: config.callback_url.clone(),
-            return_to: query.return_to.unwrap_or_else(|| "/".into()),
+            return_to,
         },
     )
     .await
@@ -208,9 +293,22 @@ async fn start_login(Query(query): Query<StartQuery>) -> Result<Response, Status
 #[derive(Deserialize)]
 struct LoginQuery {
     interaction: Option<String>,
+    return_to: Option<String>,
+    error: Option<String>,
 }
 
 async fn login_page(Query(query): Query<LoginQuery>) -> Result<Html<String>, StatusCode> {
+    if matches!(
+        access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        AccessConfig::Account(_)
+    ) {
+        let return_to = query.return_to.unwrap_or_else(|| "/console".into());
+        validate_return_to(&return_to)?;
+        return Ok(Html(account_login_document(
+            &return_to,
+            query.error.as_deref(),
+        )));
+    }
     let interaction = query
         .interaction
         .filter(|value| valid_secret(value, "int"))
@@ -218,47 +316,143 @@ async fn login_page(Query(query): Query<LoginQuery>) -> Result<Html<String>, Sta
     Ok(Html(operator_login_document(&interaction)))
 }
 
+fn account_login_document(return_to: &str, error: Option<&str>) -> String {
+    login_document(
+        "account-password",
+        "Email",
+        "email",
+        return_to,
+        error,
+        false,
+    )
+}
+
 fn operator_login_document(interaction: &str) -> String {
+    login_document(
+        "operator-password",
+        "Email or login name",
+        "login_name",
+        interaction,
+        None,
+        true,
+    )
+}
+
+fn login_document(
+    password_id: &str,
+    identity_label: &str,
+    identity_name: &str,
+    continuation: &str,
+    error: Option<&str>,
+    operator: bool,
+) -> String {
+    let hidden_name = if operator { "interaction" } else { "return_to" };
+    let favicon = asset!("/assets/favicon.ico");
+    let apple_touch_icon = asset!("/assets/web/apple-touch-icon.png");
     let body = dioxus::ssr::render_element(rsx! {
-        main { class: "operator-login-shell",
-            section { class: "operator-login-card",
-                div { class: "operator-login-brand", span { class: "operator-login-mark", "A" } strong { "Auth360" } }
+        main { class: "account-login-shell",
+            section { class: "account-login-card",
+                div { class: "account-login-brand", ProductMark { class: "account-login-mark" } strong { "Auth360" } }
                 h1 { "Sign in to Auth360" }
-                p { "Use your verified email or existing operator login name." }
+                p { "Use your verified account email to manage your workspaces." }
+                if error == Some("invalid") {
+                    p { class: "login-error", role: "alert", "Email or password is incorrect." }
+                } else if error == Some("unavailable") {
+                    p { class: "login-error", role: "alert", "Sign-in is temporarily unavailable. Please try again." }
+                }
                 form { method: "post", action: "/auth/authenticate",
-                    input { r#type: "hidden", name: "interaction", value: interaction }
-                    label { "Email or login name"
-                        input { name: "login_name", autocomplete: "username", required: true, maxlength: 320 }
+                    input { r#type: "hidden", name: hidden_name, value: continuation }
+                    label { "{identity_label}"
+                        input { name: identity_name, autocomplete: "username", required: true, maxlength: 320 }
                     }
                     label { "Password"
                         div { class: "password-input-control",
-                            input { id: "operator-password", r#type: "password", name: "password", autocomplete: "current-password", required: true, maxlength: 1024 }
+                            input { id: password_id, r#type: "password", name: "password", autocomplete: "current-password", required: true, maxlength: 1024 }
                             button { id: "password-visibility-toggle", r#type: "button", aria_label: "Show password", aria_pressed: "false", title: "Show password",
                                 span { id: "password-show-icon", Eye { size: "18px", stroke: "currentColor" } }
                                 span { id: "password-hide-icon", hidden: true, EyeOff { size: "18px", stroke: "currentColor" } }
                             }
                         }
                     }
-                    button { class: "operator-login-submit", r#type: "submit", "Sign in" }
+                    button { class: "account-login-submit", r#type: "submit", "Sign in" }
                 }
+                if !operator { p { class: "signup-link", "New to Auth360? " a { href: "/signup", "Create an account" } } }
             }
         }
     });
     format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in to Auth360</title><style>:root{{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}}*{{box-sizing:border-box}}body{{margin:0}}.operator-login-shell{{min-height:100vh;display:grid;place-items:center;padding:1.5rem}}.operator-login-card{{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}}.operator-login-brand{{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}}.operator-login-mark{{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.55rem;background:#138a57;font-weight:800}}h1{{margin:0 0 .5rem;font-size:1.75rem}}p{{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}}form,label{{display:grid;gap:.45rem}}form{{gap:1rem}}label{{font-size:.85rem;font-weight:650}}input{{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}}input:focus{{border-color:#39c783;outline:3px solid #39c7832b}}.password-input-control{{position:relative;display:flex;align-items:center}}.password-input-control input{{padding-right:3rem}}#password-visibility-toggle{{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}}#password-visibility-toggle:hover{{color:#fff;background:#1c2822}}#password-visibility-toggle:focus-visible{{outline:2px solid #39c783;outline-offset:1px}}#password-visibility-toggle span{{display:grid}}#password-visibility-toggle span[hidden]{{display:none}}.operator-login-submit{{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}}.operator-login-submit:hover{{background:#17a467}}</style></head><body>{body}<script>(()=>{{const input=document.getElementById('operator-password');const button=document.getElementById('password-visibility-toggle');const show=document.getElementById('password-show-icon');const hide=document.getElementById('password-hide-icon');button.addEventListener('click',()=>{{const reveal=input.type==='password';input.type=reveal?'text':'password';const label=reveal?'Hide password':'Show password';button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(reveal));button.setAttribute('title',label);show.hidden=reveal;hide.hidden=!reveal;}});}})();</script></body></html>"#
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="{favicon}"><link rel="apple-touch-icon" href="{apple_touch_icon}"><title>Sign in to Auth360</title><style>:root{{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}}*{{box-sizing:border-box}}body{{margin:0}}.account-login-shell{{min-height:100vh;display:grid;place-items:center;padding:1.5rem}}.account-login-card{{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}}.account-login-brand{{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}}.account-login-mark{{display:block;width:2rem;height:2rem;object-fit:contain}}h1{{margin:0 0 .5rem;font-size:1.75rem}}p{{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}}.login-error{{padding:.7rem;border:1px solid #8c3b42;border-radius:.5rem;color:#ffc2c7;background:#36171a}}.signup-link{{margin:1rem 0 0;text-align:center;font-size:.9rem}}.signup-link a{{color:#5ee0a1}}form,label{{display:grid;gap:.45rem}}form{{gap:1rem}}label{{font-size:.85rem;font-weight:650}}input{{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}}input:focus{{border-color:#39c783;outline:3px solid #39c7832b}}.password-input-control{{position:relative;display:flex;align-items:center}}.password-input-control input{{padding-right:3rem}}#password-visibility-toggle{{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}}#password-visibility-toggle:hover{{color:#fff;background:#1c2822}}#password-visibility-toggle:focus-visible{{outline:2px solid #39c783;outline-offset:1px}}#password-visibility-toggle span{{display:grid}}#password-visibility-toggle span[hidden]{{display:none}}.account-login-submit{{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}}.account-login-submit:hover{{background:#17a467}}</style></head><body>{body}<script>(()=>{{const input=document.getElementById('{password_id}');const button=document.getElementById('password-visibility-toggle');const show=document.getElementById('password-show-icon');const hide=document.getElementById('password-hide-icon');button.addEventListener('click',()=>{{const reveal=input.type==='password';input.type=reveal?'text':'password';const label=reveal?'Hide password':'Show password';button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(reveal));button.setAttribute('title',label);show.hidden=reveal;hide.hidden=!reveal;}});}})();</script></body></html>"#
     )
 }
 
 #[derive(Deserialize)]
 struct LoginForm {
-    interaction: String,
-    login_name: String,
+    interaction: Option<String>,
+    return_to: Option<String>,
+    login_name: Option<String>,
+    email: Option<String>,
     password: String,
 }
 
-async fn authenticate(Form(form): Form<LoginForm>) -> Result<Redirect, StatusCode> {
-    if !valid_secret(&form.interaction, "int")
-        || !(3..=320).contains(&form.login_name.len())
+async fn authenticate(Form(form): Form<LoginForm>) -> Result<Response, StatusCode> {
+    if let AccessConfig::Account(config) =
+        access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        let return_to = form.return_to.unwrap_or_else(|| "/console".into());
+        validate_return_to(&return_to)?;
+        let email = form.email.unwrap_or_default();
+        if !(3..=320).contains(&email.len())
+            || form.password.is_empty()
+            || form.password.len() > 1024
+        {
+            return Ok(Redirect::to(&login_location(&return_to, Some("invalid"))).into_response());
+        }
+        let established: AccountSessionEstablished = match authenticate_account(
+            &config,
+            &AuthenticateAccountRequest {
+                email,
+                password: SecretInput(form.password),
+            },
+        )
+        .await
+        {
+            Ok(value) => value,
+            Err(AccountAuthenticationFailure::Invalid) => {
+                return Ok(
+                    Redirect::to(&login_location(&return_to, Some("invalid"))).into_response()
+                );
+            }
+            Err(AccountAuthenticationFailure::Unavailable) => {
+                return Ok(
+                    Redirect::to(&login_location(&return_to, Some("unavailable"))).into_response(),
+                );
+            }
+        };
+        let max_age = session_cookie_max_age(&established.expires_at)?;
+        let csrf = format!("csrf.{}", random_secret()?);
+        let mut response = Redirect::to(&return_to).into_response();
+        append_cookie(
+            &mut response,
+            SESSION_COOKIE,
+            &established.session_handle.0,
+            max_age,
+            true,
+            config.secure_cookies,
+        )?;
+        append_cookie(
+            &mut response,
+            CSRF_COOKIE,
+            &csrf,
+            max_age,
+            false,
+            config.secure_cookies,
+        )?;
+        return Ok(response);
+    }
+    let interaction = form.interaction.unwrap_or_default();
+    let login_name = form.login_name.unwrap_or_default();
+    if !valid_secret(&interaction, "int")
+        || !(3..=320).contains(&login_name.len())
         || form.password.is_empty()
         || form.password.len() > 1024
     {
@@ -272,15 +466,15 @@ async fn authenticate(Form(form): Form<LoginForm>) -> Result<Redirect, StatusCod
             config.realm_slug
         ),
         &AuthenticateInteractionRequest {
-            interaction: SecretInput(form.interaction),
-            login_name: form.login_name,
+            interaction: SecretInput(interaction),
+            login_name,
             password: SecretInput(form.password),
         },
     )
     .await
     .map_err(|_| StatusCode::UNAUTHORIZED)?;
     validate_callback_redirect(&config.callback_url, &completion.redirect_uri)?;
-    Ok(Redirect::to(&completion.redirect_uri))
+    Ok(Redirect::to(&completion.redirect_uri).into_response())
 }
 
 #[derive(Deserialize)]
@@ -352,6 +546,23 @@ async fn logout(headers: HeaderMap, Form(form): Form<LogoutForm>) -> Result<Resp
     if form.csrf_token != cookie_csrf || !valid_secret(&form.csrf_token, "csrf") {
         return Err(StatusCode::FORBIDDEN);
     }
+    if let AccessConfig::Account(config) =
+        access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        let _: shared::LogoutResult = account_api_json(
+            &config,
+            "/account/session/logout",
+            &RevokeAccountSessionRequest {
+                session_handle: SecretInput(session),
+            },
+        )
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+        let mut response = Redirect::to("/").into_response();
+        clear_cookie(&mut response, SESSION_COOKIE, config.secure_cookies)?;
+        clear_cookie(&mut response, CSRF_COOKIE, config.secure_cookies)?;
+        return Ok(response);
+    }
     let config = operator_config()?;
     let _: shared::LogoutResult = api_json(
         &config,
@@ -372,7 +583,7 @@ async fn logout(headers: HeaderMap, Form(form): Form<LogoutForm>) -> Result<Resp
 fn operator_config() -> Result<OperatorConfig, StatusCode> {
     match access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)? {
         AccessConfig::Operator(config) => Ok(config),
-        AccessConfig::Bootstrap { .. } => Err(StatusCode::NOT_FOUND),
+        AccessConfig::Bootstrap { .. } | AccessConfig::Account(_) => Err(StatusCode::NOT_FOUND),
     }
 }
 
@@ -382,6 +593,15 @@ fn random_secret() -> Result<String, StatusCode> {
         .fill(&mut bytes)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn login_location(return_to: &str, error: Option<&str>) -> String {
+    let mut url = reqwest::Url::parse("http://localhost/login").expect("fixed login URL");
+    url.query_pairs_mut().append_pair("return_to", return_to);
+    if let Some(error) = error {
+        url.query_pairs_mut().append_pair("error", error);
+    }
+    format!("/login?{}", url.query().unwrap_or_default())
 }
 
 fn valid_secret(value: &str, prefix: &str) -> bool {
@@ -454,11 +674,54 @@ pub(crate) fn user_session_cookie(
 ) -> ServerFnResult<HeaderValue> {
     let secure = match access_config()? {
         AccessConfig::Operator(config) => config.secure_cookies,
+        AccessConfig::Account(config) => config.secure_cookies,
         // Bootstrap mode is accepted only for development/test, where loopback
         // HTTP is the supported local workflow.
         AccessConfig::Bootstrap { .. } => false,
     };
     user_session_cookie_value(handle, absolute_expires_at, secure)
+}
+
+pub(crate) fn account_session_cookie_values(
+    handle: &str,
+    expires_at: &str,
+) -> ServerFnResult<(HeaderValue, HeaderValue)> {
+    let config = match access_config()? {
+        AccessConfig::Account(config) => config,
+        _ => return Err(fail_closed("Account access mode is not configured")),
+    };
+    if !valid_secret(handle, "acs") {
+        return Err(fail_closed(
+            "Auth360 returned an invalid Account Session handle",
+        ));
+    }
+    let max_age = session_cookie_max_age(expires_at)
+        .map_err(|_| fail_closed("Auth360 returned an invalid Account Session expiry"))?;
+    let csrf = format!(
+        "csrf.{}",
+        random_secret().map_err(|_| fail_closed("Account CSRF token generation failed"))?
+    );
+    Ok((
+        cookie_value(SESSION_COOKIE, handle, max_age, true, config.secure_cookies)?,
+        cookie_value(CSRF_COOKIE, &csrf, max_age, false, config.secure_cookies)?,
+    ))
+}
+
+fn cookie_value(
+    name: &str,
+    value: &str,
+    max_age: i64,
+    http_only: bool,
+    secure: bool,
+) -> ServerFnResult<HeaderValue> {
+    let mut cookie = format!("{name}={value}; Path=/; SameSite=Lax; Max-Age={max_age}");
+    if http_only {
+        cookie.push_str("; HttpOnly");
+    }
+    if secure {
+        cookie.push_str("; Secure");
+    }
+    HeaderValue::from_str(&cookie).map_err(|_| fail_closed("Unable to establish Account Session"))
 }
 
 fn user_session_cookie_value(
@@ -502,7 +765,7 @@ fn append_cookie(
     secure: bool,
 ) -> Result<(), StatusCode> {
     if !valid_secret_value(value)
-        && !["cla", "cbs", "csrf"]
+        && !["cla", "cbs", "acs", "csrf"]
             .iter()
             .any(|prefix| valid_secret(value, prefix))
     {
@@ -562,6 +825,62 @@ async fn api_json<T: DeserializeOwned>(
         .map_err(|_| fail_closed("Auth360 operator API returned an invalid response"))
 }
 
+async fn account_api_json<T: DeserializeOwned>(
+    config: &AccountConfig,
+    path: &str,
+    body: &impl Serialize,
+) -> ServerFnResult<T> {
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(ServerFnError::new)?
+        .post(format!("{}{path}", config.base))
+        .json(body)
+        .send()
+        .await
+        .map_err(|_| fail_closed("Auth360 account API is unavailable"))?;
+    if !response.status().is_success() {
+        return Err(unauthenticated("account request was rejected"));
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| fail_closed("Auth360 account API returned an invalid response"))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum AccountAuthenticationFailure {
+    Invalid,
+    Unavailable,
+}
+
+async fn authenticate_account(
+    config: &AccountConfig,
+    body: &AuthenticateAccountRequest,
+) -> Result<AccountSessionEstablished, AccountAuthenticationFailure> {
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|_| AccountAuthenticationFailure::Unavailable)?
+        .post(format!("{}/account/authenticate", config.base))
+        .json(body)
+        .send()
+        .await
+        .map_err(|_| AccountAuthenticationFailure::Unavailable)?;
+    if response.status().is_client_error() {
+        return Err(AccountAuthenticationFailure::Invalid);
+    }
+    if !response.status().is_success() {
+        return Err(AccountAuthenticationFailure::Unavailable);
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| AccountAuthenticationFailure::Unavailable)
+}
+
 fn fail_closed(message: &str) -> ServerFnError {
     ServerFnError::ServerError {
         message: message.into(),
@@ -581,8 +900,8 @@ fn unauthenticated(message: &str) -> ServerFnError {
 #[cfg(test)]
 mod tests {
     use super::{
-        SESSION_COOKIE, append_cookie, expired_cookie_value, operator_login_document,
-        session_cookie_max_age, user_session_cookie_value, valid_secret,
+        SESSION_COOKIE, account_login_document, append_cookie, expired_cookie_value,
+        operator_login_document, session_cookie_max_age, user_session_cookie_value, valid_secret,
         validate_callback_redirect, validate_return_to,
     };
     use axum::{body::Body, http::header, response::Response};
@@ -610,6 +929,18 @@ mod tests {
         assert!(!html.contains("localStorage"));
         assert!(!html.contains("sessionStorage"));
         assert!(!html.contains("initial_dioxus_hydration_data"));
+    }
+
+    #[test]
+    fn account_login_distinguishes_denials_from_backend_outages() {
+        let invalid = account_login_document("/console", Some("invalid"));
+        assert!(invalid.contains("Email or password is incorrect."));
+        assert!(!invalid.contains("temporarily unavailable"));
+
+        let unavailable = account_login_document("/console", Some("unavailable"));
+        assert!(unavailable.contains("Sign-in is temporarily unavailable. Please try again."));
+        assert!(!unavailable.contains("Email or password is incorrect."));
+        assert!(!unavailable.contains("database"));
     }
 
     #[test]

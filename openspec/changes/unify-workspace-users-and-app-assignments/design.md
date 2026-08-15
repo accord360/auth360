@@ -91,6 +91,10 @@ Landing login authenticates the Account. If it has one active Workspace User, th
 
 Role and Client assignment forms use distinct endpoints, permissions, confirmations, and audit descriptions. UI visibility is advisory; API enforcement remains authoritative. Password fields continue using the shared Dioxus icon-based visibility control.
 
+JSON/code blocks and user-useful scalar values reuse one Dioxus copy component backed by a Dioxus clipboard icon, an accessible action label, exact-value copying, and bounded success feedback. Useful scalar values include identifiers, issuers, URLs, commands, and intentionally displayed one-time values. The component does not weaken the BFF boundary: passwords, Account Session handles, stored verifiers, and other non-displayable secrets remain absent from SSR, hydration, URLs, storage, logs, and raw inspectors and therefore never receive a copy action.
+
+Auth360 branding reuses the supplied teal lock raster assets already maintained under `apps/auth360-ui/assets`. The placeholder letter mark is removed from landing, authentication, onboarding, and console navigation surfaces. Existing supplied favicon, touch-icon, and Android/application variants remain the source for browser and installable-app metadata. Accessible names continue to identify the product as Auth360; the raster image is decorative when adjacent product text already supplies that name.
+
 ## Risks / Trade-offs
 
 - **[Unsafe legacy linking]** → Never merge by email alone; create claim-required migration Accounts and require authenticated proof.

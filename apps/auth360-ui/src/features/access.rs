@@ -1,27 +1,16 @@
 use dioxus::prelude::*;
-use shared::{ConsolePermission, ManagementGrantStatus, PutManagementAccessGrantRequest};
-
-use crate::api::server_functions::{
-    create_client_access_grant, create_realm_access_grant, list_client_access_grants,
-    list_realm_access_grants, resend_client_access_invitation, resend_realm_access_invitation,
-    revoke_client_access_grant, revoke_realm_access_grant,
+use shared::{
+    ConsolePermission, CreateWorkspaceInvitationRequest, InvitationManagementGrant,
+    ManagementTarget, WorkspaceMembershipRole,
 };
 
+use crate::api::server_functions::{create_workspace_invitation, list_workspace_invitations};
+
 #[component]
-pub fn AccessPanel(realm_id: String, client_id: Option<String>) -> Element {
-    let list_realm = realm_id.clone();
-    let list_client = client_id.clone();
-    let mut grants = use_server_future(move || {
-        let realm_id = list_realm.clone();
-        let client_id = list_client.clone();
-        async move {
-            if let Some(client_id) = client_id {
-                list_client_access_grants(realm_id, client_id).await
-            } else {
-                list_realm_access_grants(realm_id).await
-            }
-        }
-    })?;
+pub fn AccessPanel(workspace_id: String, realm_id: String, client_id: Option<String>) -> Element {
+    let invitation_workspace = workspace_id.clone();
+    let mut invitations =
+        use_server_future(move || list_workspace_invitations(invitation_workspace.clone()))?;
     let mut email = use_signal(String::new);
     let mut read = use_signal(|| true);
     let mut manage = use_signal(|| false);
@@ -39,7 +28,7 @@ pub fn AccessPanel(realm_id: String, client_id: Option<String>) -> Element {
         section { class: "panel",
             div { class: "panel-header", h2 { class: "panel-title", "{title}" } }
             div { class: "panel-body",
-                p { class: "field-help", "Share with an exact verified email. Unknown addresses receive a signup invitation; verified operators receive access immediately." }
+                p { class: "field-help", "Share with an exact verified email. Unknown addresses receive a signup invitation; verified Accounts receive access immediately." }
                 form { onsubmit: move |event| {
                     event.prevent_default();
                     let mut permissions = Vec::new();
@@ -54,43 +43,122 @@ pub fn AccessPanel(realm_id: String, client_id: Option<String>) -> Element {
                         if resource_read() || resource_manage() { permissions.push(ConsolePermission::ResourceRead); }
                         if resource_manage() { permissions.push(ConsolePermission::ResourceManage); }
                     }
-                    let request = PutManagementAccessGrantRequest { email: email().trim().into(), permissions };
-                    let realm = realm_id.clone();
-                    let client = client_id.clone();
+                    let target = invitation_target(&realm_id, client_id.as_deref());
+                    let request = CreateWorkspaceInvitationRequest {
+                        email: email().trim().into(),
+                        intended_membership_role: WorkspaceMembershipRole::Member,
+                        role_ids: Vec::new(),
+                        grants: vec![InvitationManagementGrant { target, permissions }],
+                    };
+                    let workspace = workspace_id.clone();
                     spawn(async move {
-                        let result = if let Some(client) = client { create_client_access_grant(realm, client, request).await } else { create_realm_access_grant(realm, request).await };
+                        let result = create_workspace_invitation(workspace, request).await;
                         match result {
-                            Ok(_) => { email.set(String::new()); error.set(None); grants.restart(); }
+                            Ok(_) => { email.set(String::new()); error.set(None); invitations.restart(); }
                             Err(value) => error.set(Some(crate::state::safe_error_message(&value))),
                         }
                     });
                 },
                     div { class: "form-grid",
                         label { class: "field full", span { "Email" } input { class: "text-input", r#type: "email", required: true, maxlength: 320, value: email, oninput: move |event| email.set(event.value()) } }
-                        label { class: "field", input { r#type: "checkbox", checked: read, onchange: move |event| read.set(event.checked()) } " Read" }
-                        label { class: "field", input { r#type: "checkbox", checked: manage, onchange: move |event| { manage.set(event.checked()); if event.checked() { read.set(true); } } } " Manage" }
-                        if client_id.is_none() {
-                            label { class: "field", input { r#type: "checkbox", checked: client_read, onchange: move |event| client_read.set(event.checked()) } " Client read" }
-                            label { class: "field", input { r#type: "checkbox", checked: client_manage, onchange: move |event| { client_manage.set(event.checked()); if event.checked() { client_read.set(true); } } } " Client manage" }
-                            label { class: "field", input { r#type: "checkbox", checked: resource_read, onchange: move |event| resource_read.set(event.checked()) } " Resource read" }
-                            label { class: "field", input { r#type: "checkbox", checked: resource_manage, onchange: move |event| { resource_manage.set(event.checked()); if event.checked() { resource_read.set(true); } } } " Resource manage" }
+                        fieldset { class: "permission-fieldset full",
+                            legend { "Permissions" }
+                            div { class: "permission-grid",
+                                div { class: "permission-group",
+                                    span { class: "permission-group-title", if client_id.is_some() { "Client" } else { "Realm" } }
+                                    label { class: "checkbox-field", input { r#type: "checkbox", checked: read, onchange: move |event| read.set(event.checked()) } span { "Read" } }
+                                    label { class: "checkbox-field", input { r#type: "checkbox", checked: manage, onchange: move |event| { manage.set(event.checked()); if event.checked() { read.set(true); } } } span { "Manage" } }
+                                }
+                                if client_id.is_none() {
+                                    div { class: "permission-group",
+                                        span { class: "permission-group-title", "Clients" }
+                                        label { class: "checkbox-field", input { r#type: "checkbox", checked: client_read, onchange: move |event| client_read.set(event.checked()) } span { "Read" } }
+                                        label { class: "checkbox-field", input { r#type: "checkbox", checked: client_manage, onchange: move |event| { client_manage.set(event.checked()); if event.checked() { client_read.set(true); } } } span { "Manage" } }
+                                    }
+                                    div { class: "permission-group",
+                                        span { class: "permission-group-title", "Resources" }
+                                        label { class: "checkbox-field", input { r#type: "checkbox", checked: resource_read, onchange: move |event| resource_read.set(event.checked()) } span { "Read" } }
+                                        label { class: "checkbox-field", input { r#type: "checkbox", checked: resource_manage, onchange: move |event| { resource_manage.set(event.checked()); if event.checked() { resource_read.set(true); } } } span { "Manage" } }
+                                    }
+                                }
+                            }
                         }
                     }
                     if let Some(value) = error() { p { class: "error-text", role: "alert", "{value}" } }
-                    div { class: "form-actions", button { class: "landing-button landing-button-primary", r#type: "submit", "Invite or update" } }
+                    div { class: "form-actions", button { class: "landing-button landing-button-primary", r#type: "submit", "Invite with access" } }
                 }
-                match grants() {
-                    Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No shared access." } },
-                    Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Email" } th { "Status" } th { "Permissions" } th { "Actions" } } } tbody {
-                        for grant in values { tr { key: "{grant.id}", td { "{grant.email}" } td { "{grant.status:?}" } td { {grant.permissions.iter().map(|permission| permission.code()).collect::<Vec<_>>().join(", ")} } td {
-                            if grant.status == ManagementGrantStatus::Pending { button { class: "button", onclick: { let realm=realm_id.clone(); let client=client_id.clone(); let id=grant.id.clone(); move |_| { let realm=realm.clone(); let client=client.clone(); let id=id.clone(); spawn(async move { let _ = if let Some(client)=client { resend_client_access_invitation(realm,client,id).await } else { resend_realm_access_invitation(realm,id).await }; grants.restart(); }); } }, "Resend" } }
-                            button { class: "button", onclick: { let realm=realm_id.clone(); let client=client_id.clone(); let id=grant.id.clone(); move |_| { let realm=realm.clone(); let client=client.clone(); let id=id.clone(); spawn(async move { let _ = if let Some(client)=client { revoke_client_access_grant(realm,client,id).await } else { revoke_realm_access_grant(realm,id).await }; grants.restart(); }); } }, "Revoke" }
-                        } } }
-                    } } } },
+                match invitations() {
+                    Some(Ok(page)) => {
+                        let target = invitation_target(&realm_id, client_id.as_deref());
+                        let matching = page.items.into_iter().filter(|invitation| invitation.grants.iter().any(|grant| grant.target == target)).collect::<Vec<_>>();
+                        if matching.is_empty() {
+                            rsx! { p { class: "field-help", "No shared access." } }
+                        } else {
+                            rsx! { div { class: "table-wrap", table { class: "data-table",
+                                caption { class: "sr-only", "Realm access invitations" }
+                                thead { tr { th { scope: "col", "Email" } th { scope: "col", "Status" } th { scope: "col", "Permissions" } } }
+                                tbody { for invitation in matching { tr { key: "{invitation.id}",
+                                    td { "{invitation.email}" }
+                                    td { "{invitation.status:?}" }
+                                    td { {invitation.grants.iter().filter(|grant| grant.target == target).flat_map(|grant| grant.permissions.iter()).map(|permission| permission.canonical_code()).collect::<Vec<_>>().join(", ")} }
+                                } } }
+                            } } }
+                        }
+                    },
                     Some(Err(value)) => rsx! { p { class: "error-text", "{value}" } },
                     None => rsx! { p { class: "field-help", "Loading access…" } },
                 }
             }
         }
+    }
+}
+
+fn invitation_target(realm_id: &str, client_id: Option<&str>) -> ManagementTarget {
+    match client_id {
+        Some(client_id) => ManagementTarget::Client {
+            realm_id: realm_id.to_string(),
+            client_id: client_id.to_string(),
+        },
+        None => ManagementTarget::Realm {
+            realm_id: realm_id.to_string(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use shared::ManagementTarget;
+
+    use super::invitation_target;
+
+    #[test]
+    fn invitation_target_preserves_the_selected_realm_and_client() {
+        assert_eq!(
+            invitation_target("rlm_selected", None),
+            ManagementTarget::Realm {
+                realm_id: "rlm_selected".into(),
+            }
+        );
+        assert_eq!(
+            invitation_target("rlm_selected", Some("cli_selected")),
+            ManagementTarget::Client {
+                realm_id: "rlm_selected".into(),
+                client_id: "cli_selected".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn access_panel_uses_workspace_invitations_and_aligned_permission_groups() {
+        let source = include_str!("access.rs");
+        let css = include_str!("../../assets/main.css");
+
+        assert!(source.contains("create_workspace_invitation"));
+        assert!(source.contains("list_workspace_invitations"));
+        assert!(!source.contains(concat!("PutManagement", "AccessGrantRequest")));
+        assert!(source.contains("permission-fieldset"));
+        assert!(source.contains("permission-grid"));
+        assert!(css.contains(".permission-group"));
+        assert!(css.contains(".checkbox-field"));
     }
 }

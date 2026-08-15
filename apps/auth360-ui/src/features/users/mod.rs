@@ -20,12 +20,12 @@ use crate::{
         button::{Button, ButtonVariant},
         compositions::{
             CollectionPager, CopyField, DestructiveAction, DestructiveActionDialog, EmptyState,
-            ErrorState, JsonInspector, LoadingTable, StatusBadge, UnavailableState,
+            ErrorState, InlineCopy, JsonInspector, LoadingTable, StatusBadge, UnavailableState,
         },
         input::PasswordInput,
     },
     routes::{AuditRouteQuery, CollectionRouteQuery, RealmId, Route, UserId},
-    state::{CapabilityContext, OperatorStateContext, decode_control_error, safe_error_message},
+    state::{CapabilityContext, WorkspaceStateContext, decode_control_error, safe_error_message},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ const REVOKE_CREDENTIAL_CONSEQUENCE: &str = "This removes this User's password c
 #[component]
 pub fn UsersPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
     let capabilities = try_consume_context::<CapabilityContext>();
-    let operator = try_consume_context::<OperatorStateContext>();
+    let operator = try_consume_context::<WorkspaceStateContext>();
     let supported = capabilities
         .as_ref()
         .is_some_and(|value| value.supports(ConsoleCapability::UserRead));
@@ -154,7 +154,7 @@ pub fn UsersPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
                         caption { class: "sr-only", "Realm Users" }
                         thead { tr { th { scope: "col", "User" } th { scope: "col", "Primary identifier" } th { scope: "col", "Status" } th { scope: "col", "Created" } th { scope: "col", "Updated" } } }
                         tbody { for user in page.items { tr { key: "{user.id}",
-                            td { Link { class: "entity-link", to: Route::UserDetail { realm_id: realm_id.clone(), user_id: UserId(user.id.clone()) }, "{user.display_name}" } input { class: "text-input mono copy-value", aria_label: "Copy User ID", value: user.id.clone(), readonly: true } }
+                            td { Link { class: "entity-link", to: Route::UserDetail { realm_id: realm_id.clone(), user_id: UserId(user.id.clone()) }, "{user.display_name}" } div { InlineCopy { label: "User ID".to_string(), value: user.id.clone(), mono: true } } }
                             td { "{user.primary_identifier.value}" div { class: "field-help", "Unverified" } }
                             td { StatusBadge { label: status_label(user.status).to_string(), tone: status_tone(user.status).to_string() } }
                             td { "{user.created_at}" }
@@ -171,7 +171,7 @@ pub fn UsersPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
 #[component]
 pub fn UserDetailPage(realm_id: RealmId, user_id: UserId) -> Element {
     let capabilities = try_consume_context::<CapabilityContext>();
-    let operator = try_consume_context::<OperatorStateContext>();
+    let operator = try_consume_context::<WorkspaceStateContext>();
     let supported = capabilities
         .as_ref()
         .is_some_and(|value| value.supports(ConsoleCapability::UserRead));
@@ -208,7 +208,7 @@ enum PendingAction {
 #[component]
 fn UserDetails(realm_id: RealmId, initial: UserDetail) -> Element {
     let capabilities = try_consume_context::<CapabilityContext>();
-    let operator = try_consume_context::<OperatorStateContext>();
+    let operator = try_consume_context::<WorkspaceStateContext>();
     let can_manage = operator
         .as_ref()
         .is_some_and(|value| value.permits(ConsolePermission::UserManage, Some(&realm_id.0)));
@@ -505,7 +505,7 @@ fn user_session_destructive_action(
 #[component]
 fn UserSessionsPanel(realm_id: RealmId, user_id: String) -> Element {
     let capabilities = try_consume_context::<CapabilityContext>();
-    let operator = try_consume_context::<OperatorStateContext>();
+    let operator = try_consume_context::<WorkspaceStateContext>();
     let supported = capabilities
         .as_ref()
         .is_some_and(|value| value.supports(ConsoleCapability::UserSessionRead));
@@ -615,7 +615,7 @@ fn UserSessionsPanel(realm_id: RealmId, user_id: String) -> Element {
                                         if controls.can_revoke { th { scope: "col", "Action" } }
                                     } }
                                     tbody { for session in page.items { tr { key: "{session.id}",
-                                        td { input { class: "text-input mono copy-value", aria_label: "Copy Session ID", value: session.id.clone(), readonly: true } }
+                                        td { InlineCopy { label: "Session ID".to_string(), value: session.id.clone(), mono: true } }
                                         td { "Password" }
                                         td { StatusBadge { label: user_session_status_label(session.status).to_string(), tone: user_session_status_tone(session.status).to_string() } }
                                         td { "{session.authenticated_at}" }

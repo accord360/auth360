@@ -428,6 +428,7 @@ async fn revoke(
             session_id: Some(&row.operator_session_id),
             client_id: Some(&row.client_id),
             correlation_id: None,
+            ..AuditActor::default()
         },
     )
     .await?;

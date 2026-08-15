@@ -1,7 +1,10 @@
 #![allow(dead_code)]
 
 use dioxus::prelude::*;
-use shared::{ConsoleCapability, ConsolePermission, ControlErrorBody, FieldError, OperatorContext};
+use shared::{
+    AccountContext, ConsoleCapability, ConsolePermission, ControlErrorBody, FieldError,
+    ManagementTarget, WorkspaceMembershipRole,
+};
 
 use crate::routes::RealmId;
 
@@ -18,21 +21,27 @@ impl CapabilityContext {
 }
 
 #[derive(Clone, Copy)]
-pub struct OperatorStateContext(pub Signal<Option<OperatorContext>>);
+pub struct WorkspaceStateContext(pub Signal<Option<AccountContext>>);
 
-impl OperatorStateContext {
+impl WorkspaceStateContext {
     pub fn permits(&self, permission: ConsolePermission, realm_id: Option<&str>) -> bool {
         let Some(context) = (self.0)() else {
             return false;
         };
-        if context.permissions.contains(&permission) {
+        let Some(selected) = context.selected_workspace else {
+            return false;
+        };
+        if selected.permissions.contains(&permission) {
             return true;
         }
         realm_id.is_some_and(|realm_id| {
-            context
-                .realms
+            selected
+                .targets
                 .iter()
-                .any(|realm| realm.realm_id == realm_id && realm.permissions.contains(&permission))
+                .any(|access| {
+                    matches!(&access.target, ManagementTarget::Realm { realm_id: target } if target == realm_id)
+                        && access.permissions.contains(&permission)
+                })
         })
     }
 
@@ -41,16 +50,18 @@ impl OperatorStateContext {
             context
                 .workspaces
                 .into_iter()
-                .find(|workspace| workspace.role == shared::WorkspaceMembershipRole::Owner)
-                .map(|workspace| workspace.id)
+                .find(|membership| {
+                    membership.user.membership_role == WorkspaceMembershipRole::Owner
+                })
+                .map(|membership| membership.workspace.id.0)
         })
     }
 
     pub fn owns_workspace(&self, workspace_id: &str) -> bool {
         (self.0)().is_some_and(|context| {
-            context.workspaces.iter().any(|workspace| {
-                workspace.id == workspace_id
-                    && workspace.role == shared::WorkspaceMembershipRole::Owner
+            context.workspaces.iter().any(|membership| {
+                membership.workspace.id.as_ref() == workspace_id
+                    && membership.user.membership_role == WorkspaceMembershipRole::Owner
             })
         })
     }

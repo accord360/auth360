@@ -14,6 +14,7 @@ mod password;
 mod protocol;
 mod sharing;
 mod signing;
+mod unified_identity;
 mod user_auth;
 
 use std::{iter, sync::Arc};
@@ -46,6 +47,7 @@ pub struct AppState {
     random: Arc<dyn RandomSource>,
     communication: Arc<dyn communication::CommunicationPort>,
     user_auth_argon2: Arc<tokio::sync::Semaphore>,
+    account_dummy_password_hash: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -62,6 +64,11 @@ impl AppState {
             .clone()
             .map(|key| Arc::new(LocalDevelopmentKeyBackend::new(key)) as Arc<dyn KeyBackend>);
         let communication = communication::from_mode(security.communication_mode);
+        let account_dummy_password_hash = security
+            .account_credential_pepper
+            .as_ref()
+            .and_then(|pepper| password::dummy_hash(pepper).ok())
+            .map(Arc::from);
         Self {
             db,
             security: Arc::new(security),
@@ -70,6 +77,7 @@ impl AppState {
             random: Arc::new(RingRandomSource),
             communication,
             user_auth_argon2,
+            account_dummy_password_hash,
         }
     }
 
@@ -99,6 +107,10 @@ impl AppState {
 
     pub(crate) fn communication(&self) -> &Arc<dyn communication::CommunicationPort> {
         &self.communication
+    }
+
+    pub(crate) fn account_dummy_password_hash(&self) -> Option<&str> {
+        self.account_dummy_password_hash.as_deref()
     }
 
     #[cfg(test)]
@@ -141,6 +153,10 @@ pub fn app(state: AppState) -> Router {
         router = router.merge(onboarding::router());
     }
 
+    if state.security.unified_identity_enabled {
+        router = router.merge(unified_identity::public_router());
+    }
+
     if state.security.control_enabled {
         let management = control::router()
             .merge(collections::router())
@@ -156,18 +172,30 @@ pub fn app(state: AppState) -> Router {
         } else {
             management
         };
-        let protected =
-            if state.security.operator_access_enabled || state.security.legacy_bootstrap_enabled {
-                management.route_layer(middleware::from_fn_with_state(
+        let protected = if state.security.unified_identity_enabled
+            || state.security.operator_access_enabled
+            || state.security.legacy_bootstrap_enabled
+        {
+            management.route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                operator::require_management,
+            ))
+        } else {
+            management.route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                control::require_admin,
+            ))
+        };
+        let protected = if state.security.unified_identity_enabled {
+            protected.merge(unified_identity::management_router().route_layer(
+                middleware::from_fn_with_state(
                     state.clone(),
-                    operator::require_management,
-                ))
-            } else {
-                management.route_layer(middleware::from_fn_with_state(
-                    state.clone(),
-                    control::require_admin,
-                ))
-            };
+                    unified_identity::require_account_management,
+                ),
+            ))
+        } else {
+            protected
+        };
         router = router.nest("/v1", protected);
         if state.security.operator_access_enabled {
             router = router.merge(operator::initialization_router());

@@ -28,6 +28,32 @@ The console SHALL keep Account credentials and management tokens out of SSR outp
 - **WHEN** the browser completes Account authentication
 - **THEN** it receives only the opaque HttpOnly BFF session handle required for subsequent same-origin requests
 
+### Requirement: Make user-useful values consistently copyable
+The console SHALL present a shared Dioxus clipboard-icon copy control on every JSON or code block and on values a User reasonably needs to transfer, including identifiers, issuers, URLs, commands, and intentionally displayed one-time values. The control SHALL have an accessible name and bounded success feedback. Credentials, Session handles, stored verifiers, and other values prohibited from presentation SHALL remain absent rather than becoming copyable.
+
+#### Scenario: User copies a JSON block
+- **WHEN** the console renders a JSON or code block
+- **THEN** a clipboard-icon control copies the exact displayed content and reports success without changing the content
+
+#### Scenario: User copies a useful scalar value
+- **WHEN** the console displays an identifier, issuer, URL, command, or intentionally exposed one-time value needed outside the current view
+- **THEN** the same shared copy control copies the exact value with an accessible label
+
+#### Scenario: A secret is not permitted in the browser
+- **WHEN** a password, Account Session handle, stored verifier, or other non-displayable secret exists on the server
+- **THEN** the console does not render or hydrate that value and therefore provides no copy control for it
+
+### Requirement: Present one consistent Auth360 brand mark
+The console SHALL use the supplied teal lock asset as the Auth360 brand mark wherever the placeholder `A` mark or an Auth360 application icon appears. Browser favicons, touch icons, installable application icons, landing/authentication surfaces, and console navigation SHALL use matching supplied variants while retaining an accessible Auth360 name.
+
+#### Scenario: Auth360 branding is rendered
+- **WHEN** a landing, authentication, onboarding, or console surface renders Auth360 branding
+- **THEN** it displays the supplied teal lock mark instead of the placeholder `A` and preserves the visible or accessible product name
+
+#### Scenario: Browser or installed application requests an icon
+- **WHEN** a browser, bookmark, home-screen installation, or application shell requests an Auth360 icon
+- **THEN** Auth360 serves the matching supplied favicon, touch-icon, or application-icon variant
+
 ## REMOVED Requirements
 
 ### Requirement: Gate User administration by capability and permission
@@ -65,4 +91,3 @@ The console SHALL keep Account credentials and management tokens out of SSR outp
 ### Requirement: Unlock only User-specific admin-console dependency gates
 **Reason**: Dependency gates are reorganized around the unified Workspace User capabilities.
 **Migration**: Keep unsupported future capabilities disabled.
-

@@ -27,7 +27,7 @@ pub fn HostedUserLoginPage(interaction: String) -> Element {
         main { class: "hosted-login-shell",
             section { class: "hosted-login-card",
                 div { class: "brand hosted-login-brand",
-                    span { class: "brand-mark", "A" }
+                    crate::components::compositions::ProductMark {}
                     span { class: "brand-copy", strong { "Auth360" } span { "Secure sign in" } }
                 }
                 match presentation() {

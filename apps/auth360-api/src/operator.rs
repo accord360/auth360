@@ -30,6 +30,9 @@ pub struct ManagementContext {
     pub operator_id: Option<String>,
     pub session_id: Option<String>,
     pub client_id: Option<String>,
+    pub account_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub workspace_user_id: Option<String>,
     pub authorization_revision: i64,
     pub session_revision: i64,
     pub legacy_bootstrap: bool,
@@ -43,6 +46,9 @@ impl ManagementContext {
             session_id: self.session_id.as_deref(),
             client_id: self.client_id.as_deref(),
             correlation_id: self.correlation_id.as_deref(),
+            account_id: self.account_id.as_deref(),
+            workspace_user_id: self.workspace_user_id.as_deref(),
+            ..AuditActor::default()
         }
     }
 }
@@ -271,6 +277,30 @@ pub async fn require_management(
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or_else(KernelError::unauthorized)?;
+    let correlation_id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| !value.is_empty() && value.len() <= 128)
+        .map(str::to_owned);
+    if state.security().unified_identity_enabled && bearer.starts_with("acs.") {
+        let access = crate::unified_identity::resolve_access(&state, bearer).await?;
+        let context = ManagementContext {
+            operator_id: None,
+            session_id: None,
+            client_id: None,
+            account_id: Some(access.account_id),
+            workspace_id: access.selected_workspace_id,
+            workspace_user_id: access.selected_workspace_user_id,
+            authorization_revision: access.authorization_revision,
+            session_revision: access.account_session_revision,
+            legacy_bootstrap: false,
+            correlation_id,
+        };
+        authorize_path(&state, &context, request.method(), request.uri().path()).await?;
+        request.extensions_mut().insert(context);
+        return Ok(next.run(request).await);
+    }
     let digest = verifier(&state, bearer.as_bytes())?;
     let access = sqlx::query_as::<_, AccessRow>(
         "SELECT t.operator_id, t.session_id, t.client_id, t.authorization_revision, t.session_revision
@@ -292,17 +322,14 @@ pub async fn require_management(
     )
     .fetch_optional(state.db())
     .await?;
-    let correlation_id = request
-        .headers()
-        .get("x-request-id")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.is_empty() && value.len() <= 128)
-        .map(str::to_owned);
     let context = if let Some(access) = access {
         ManagementContext {
             operator_id: Some(access.operator_id),
             session_id: Some(access.session_id),
             client_id: Some(access.client_id),
+            account_id: None,
+            workspace_id: None,
+            workspace_user_id: None,
             authorization_revision: access.authorization_revision,
             session_revision: access.session_revision,
             legacy_bootstrap: false,
@@ -313,6 +340,9 @@ pub async fn require_management(
             operator_id: None,
             session_id: None,
             client_id: None,
+            account_id: None,
+            workspace_id: None,
+            workspace_user_id: None,
             authorization_revision: 0,
             session_revision: 0,
             legacy_bootstrap: true,
@@ -391,6 +421,9 @@ async fn authorize_path(
         return Ok(());
     }
     let path = path.strip_prefix("/v1").unwrap_or(path);
+    if context.account_id.is_some() {
+        return authorize_account_path(state, context, method, path).await;
+    }
     if path == "/operator-context" {
         return Ok(());
     }
@@ -439,6 +472,150 @@ async fn authorize_path(
         };
     }
     if has_permission(state, operator_id, permission, realm_id).await? {
+        Ok(())
+    } else {
+        Err(KernelError::forbidden())
+    }
+}
+
+async fn authorize_account_path(
+    state: &AppState,
+    context: &ManagementContext,
+    method: &axum::http::Method,
+    path: &str,
+) -> Result<(), KernelError> {
+    let segments: Vec<_> = path.trim_matches('/').split('/').collect();
+    if segments == ["capabilities"] {
+        return Ok(());
+    }
+    if segments
+        .first()
+        .is_some_and(|segment| segment.starts_with("operator"))
+    {
+        return Err(KernelError::forbidden());
+    }
+    let permission = action_permission(method, &segments).ok_or_else(KernelError::forbidden)?;
+    if *method == axum::http::Method::GET && segments == ["realms"] {
+        return require_any_account_permission(state, context, permission).await;
+    }
+    if *method == axum::http::Method::POST && segments == ["realms"] {
+        return require_account_permission(state, context, "realm_manage", None, None).await;
+    }
+    let realm_id = (segments.first() == Some(&"realms"))
+        .then(|| segments.get(1).copied())
+        .flatten();
+    let client_id = (segments.get(2) == Some(&"clients"))
+        .then(|| segments.get(3).copied())
+        .flatten();
+    require_account_permission(state, context, permission, realm_id, client_id).await
+}
+
+async fn require_any_account_permission(
+    state: &AppState,
+    context: &ManagementContext,
+    permission: &str,
+) -> Result<(), KernelError> {
+    let workspace_id = context
+        .workspace_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let workspace_user_id = context
+        .workspace_user_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let canonical = permission_from_code(permission)
+        .ok_or(KernelError::Internal)?
+        .canonical_code();
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM authorization_state state
+           JOIN workspace_users selected ON selected.workspace_id=$1 AND selected.id=$2
+             AND selected.status='active'
+           WHERE state.singleton=TRUE AND state.revision=$3 AND (
+             (selected.membership_role='owner' AND $4<>'platform:write')
+             OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
+               JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
+               WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
+                 AND assignment.revoked_at IS NULL AND permission.permission_code=$4)
+             OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
+               JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
+               WHERE grant_record.workspace_id=$1 AND grant_record.workspace_user_id=$2
+                 AND grant_record.revoked_at IS NULL
+                 AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
+                 AND permission.permission_code=$4)
+           ))",
+    )
+    .bind(workspace_id)
+    .bind(workspace_user_id)
+    .bind(context.authorization_revision)
+    .bind(canonical)
+    .fetch_one(state.db())
+    .await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(KernelError::forbidden())
+    }
+}
+
+async fn require_account_permission(
+    state: &AppState,
+    context: &ManagementContext,
+    permission: &str,
+    realm_id: Option<&str>,
+    client_id: Option<&str>,
+) -> Result<(), KernelError> {
+    let workspace_id = context
+        .workspace_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let workspace_user_id = context
+        .workspace_user_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let canonical = permission_from_code(permission)
+        .ok_or(KernelError::Internal)?
+        .canonical_code();
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM authorization_state state
+           JOIN workspace_users selected ON selected.workspace_id=$1 AND selected.id=$2
+             AND selected.status='active'
+           WHERE state.singleton=TRUE AND state.revision=$3
+             AND ($5::TEXT IS NULL OR EXISTS(SELECT 1 FROM realms realm
+               WHERE realm.id=$5 AND realm.workspace_id=$1))
+             AND ($6::TEXT IS NULL OR EXISTS(SELECT 1 FROM oauth_clients client
+               WHERE client.id=$6 AND client.realm_id=$5 AND client.workspace_id=$1))
+             AND (
+               (selected.membership_role='owner' AND $4<>'platform:write')
+               OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
+                 JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
+                 WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
+                   AND assignment.revoked_at IS NULL AND permission.permission_code=$4
+                   AND (assignment.target_type='workspace'
+                     OR (assignment.target_type='platform' AND $1='wsp_legacy_platform')
+                     OR (assignment.target_type='realm' AND assignment.realm_id=$5)
+                     OR (assignment.target_type='client' AND assignment.realm_id=$5 AND assignment.client_id=$6)))
+               OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
+                 JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
+                 WHERE grant_record.workspace_id=$1 AND grant_record.workspace_user_id=$2
+                   AND grant_record.revoked_at IS NULL
+                   AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
+                   AND permission.permission_code=$4
+                   AND (grant_record.target_type='workspace'
+                     OR (grant_record.target_type='realm' AND grant_record.realm_id=$5)
+                     OR (grant_record.target_type='client' AND grant_record.realm_id=$5 AND grant_record.client_id=$6)))
+             ))",
+    )
+    .bind(workspace_id)
+    .bind(workspace_user_id)
+    .bind(context.authorization_revision)
+    .bind(canonical)
+    .bind(realm_id)
+    .bind(client_id)
+    .fetch_one(state.db())
+    .await?;
+    if allowed {
         Ok(())
     } else {
         Err(KernelError::forbidden())
@@ -591,6 +768,16 @@ pub(crate) async fn require_permission_in_transaction(
     if context.legacy_bootstrap {
         return Ok(());
     }
+    if context.account_id.is_some() {
+        return require_account_permission_in_transaction(
+            transaction,
+            context,
+            permission,
+            realm_id,
+            None,
+        )
+        .await;
+    }
     let operator_id = context
         .operator_id
         .as_deref()
@@ -635,6 +822,19 @@ pub(crate) async fn require_workspace_permission_in_transaction(
     if context.legacy_bootstrap {
         return Ok(());
     }
+    if context.account_id.is_some() {
+        if context.workspace_id.as_deref() != Some(workspace_id) {
+            return Err(KernelError::not_found("workspace"));
+        }
+        return require_account_permission_in_transaction(
+            transaction,
+            context,
+            permission,
+            None,
+            None,
+        )
+        .await;
+    }
     let operator_id = context
         .operator_id
         .as_deref()
@@ -672,6 +872,16 @@ pub(crate) async fn require_client_permission_in_transaction(
     if context.legacy_bootstrap {
         return Ok(());
     }
+    if context.account_id.is_some() {
+        return require_account_permission_in_transaction(
+            transaction,
+            context,
+            permission,
+            Some(realm_id),
+            Some(client_id),
+        )
+        .await;
+    }
     let operator_id = context
         .operator_id
         .as_deref()
@@ -693,6 +903,69 @@ pub(crate) async fn require_client_permission_in_transaction(
     .bind(operator_id)
     .bind(permission)
     .bind(context.authorization_revision)
+    .bind(realm_id)
+    .bind(client_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(KernelError::forbidden())
+    }
+}
+
+async fn require_account_permission_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    context: &ManagementContext,
+    permission: &str,
+    realm_id: Option<&str>,
+    client_id: Option<&str>,
+) -> Result<(), KernelError> {
+    let workspace_id = context
+        .workspace_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let workspace_user_id = context
+        .workspace_user_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let canonical = permission_from_code(permission)
+        .ok_or(KernelError::Internal)?
+        .canonical_code();
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM authorization_state state
+           JOIN workspace_users selected ON selected.workspace_id=$1 AND selected.id=$2
+             AND selected.status='active'
+           WHERE state.singleton=TRUE AND state.revision=$3
+             AND ($5::TEXT IS NULL OR EXISTS(SELECT 1 FROM realms realm WHERE realm.id=$5 AND realm.workspace_id=$1))
+             AND ($6::TEXT IS NULL OR EXISTS(SELECT 1 FROM oauth_clients client
+               WHERE client.id=$6 AND client.realm_id=$5 AND client.workspace_id=$1))
+             AND (
+               (selected.membership_role='owner' AND $4<>'platform:write')
+               OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
+                 JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
+                 WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
+                   AND assignment.revoked_at IS NULL AND permission.permission_code=$4
+                   AND (assignment.target_type='workspace'
+                     OR (assignment.target_type='platform' AND $1='wsp_legacy_platform')
+                     OR (assignment.target_type='realm' AND assignment.realm_id=$5)
+                     OR (assignment.target_type='client' AND assignment.realm_id=$5 AND assignment.client_id=$6)))
+               OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
+                 JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
+                 WHERE grant_record.workspace_id=$1 AND grant_record.workspace_user_id=$2
+                   AND grant_record.revoked_at IS NULL
+                   AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
+                   AND permission.permission_code=$4
+                   AND (grant_record.target_type='workspace'
+                     OR (grant_record.target_type='realm' AND grant_record.realm_id=$5)
+                     OR (grant_record.target_type='client' AND grant_record.realm_id=$5 AND grant_record.client_id=$6)))
+             ))",
+    )
+    .bind(workspace_id)
+    .bind(workspace_user_id)
+    .bind(context.authorization_revision)
+    .bind(canonical)
     .bind(realm_id)
     .bind(client_id)
     .fetch_one(&mut **transaction)

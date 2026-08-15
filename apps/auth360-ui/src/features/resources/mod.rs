@@ -12,7 +12,7 @@ use crate::{
     },
     components::{
         button::Button,
-        compositions::{CopyField, EmptyState, ErrorState, LoadingTable, StatusBadge},
+        compositions::{CopyField, EmptyState, ErrorState, InlineCopy, LoadingTable, StatusBadge},
     },
     routes::{RealmId, ResourceId, Route},
 };
@@ -20,7 +20,7 @@ use crate::{
 #[component]
 pub fn ResourcesPage(realm_id: RealmId) -> Element {
     let can_manage =
-        try_consume_context::<crate::state::OperatorStateContext>().is_some_and(|operator| {
+        try_consume_context::<crate::state::WorkspaceStateContext>().is_some_and(|operator| {
             operator.permits(ConsolePermission::ResourceManage, Some(&realm_id.0))
         });
     let id = realm_id.0.clone();
@@ -58,8 +58,8 @@ pub fn ResourcesPage(realm_id: RealmId) -> Element {
                     caption { class: "sr-only", "Resource Servers in this realm" }
                     thead { tr { th { scope: "col", "Resource" } th { scope: "col", "Audience" } th { scope: "col", "Token profile" } th { scope: "col", "DPoP" } th { scope: "col", "Status" } } }
                     tbody { for resource in page.items { tr { key: "{resource.id}",
-                        td { Link { class: "entity-link", to: Route::ResourceDetail { realm_id: realm_id.clone(), resource_id: ResourceId(resource.id.clone()) }, "{resource.name}" } div { class: "mono", "{resource.id}" } }
-                        td { class: "mono", "{resource.audience}" }
+                        td { Link { class: "entity-link", to: Route::ResourceDetail { realm_id: realm_id.clone(), resource_id: ResourceId(resource.id.clone()) }, "{resource.name}" } div { InlineCopy { label: "Resource Server ID".to_string(), value: resource.id.clone(), mono: true } } }
+                        td { InlineCopy { label: "OAuth audience".to_string(), value: resource.audience.clone(), mono: true } }
                         td { "JWT" }
                         td { if resource.require_dpop { "Required" } else { "Optional" } }
                         td { StatusBadge { label: format!("{:?}", resource.status), tone: if resource.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } }
@@ -73,7 +73,7 @@ pub fn ResourcesPage(realm_id: RealmId) -> Element {
 #[component]
 pub fn ResourceDetailPage(realm_id: RealmId, resource_id: ResourceId) -> Element {
     let can_manage =
-        try_consume_context::<crate::state::OperatorStateContext>().is_some_and(|operator| {
+        try_consume_context::<crate::state::WorkspaceStateContext>().is_some_and(|operator| {
             operator.permits(ConsolePermission::ResourceManage, Some(&realm_id.0))
         });
     let realm = realm_id.0.clone();
@@ -100,7 +100,7 @@ pub fn ResourceDetailPage(realm_id: RealmId, resource_id: ResourceId) -> Element
             rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }
         }
         Some(Ok(value)) => rsx! {
-            header { class: "page-header", div { h1 { class: "page-title", "{value.name}" } p { class: "page-description mono", "{value.id}" } } div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: if value.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } if can_manage { Button { onclick: { let existing_name = value.name.clone(); let existing_dpop = value.require_dpop; move |_| { edit_name.set(existing_name.clone()); edit_dpop.set(existing_dpop); editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit resource" } } } } }
+            header { class: "page-header", div { h1 { class: "page-title", "{value.name}" } p { class: "page-description", InlineCopy { label: "Resource Server ID".to_string(), value: value.id.clone(), mono: true } } } div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: if value.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } if can_manage { Button { onclick: { let existing_name = value.name.clone(); let existing_dpop = value.require_dpop; move |_| { edit_name.set(existing_name.clone()); edit_dpop.set(existing_dpop); editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit resource" } } } } }
             if can_manage && editing() { section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Resource settings" } }
                 form { class: "panel-body", onsubmit: { let realm = realm.clone(); let resource = resource.clone(); let status = value.status; move |event| { event.prevent_default(); let realm = realm.clone(); let resource = resource.clone(); let input = UpdateResourceServerRequest { name: edit_name().trim().into(), status, require_dpop: edit_dpop() }; spawn(async move { match update_resource(realm, resource, input).await { Ok(_) => { editing.set(false); detail.restart(); }, Err(error) => mutation_error.set(Some(crate::state::safe_error_message(&error))) } }); } },
                     div { class: "form-grid", label { class: "field", span { "Name" } input { class: "text-input", required: true, value: edit_name, oninput: move |event| edit_name.set(event.value()) } } label { class: "field", span { "Sender constraint" } select { class: "select-input", value: if edit_dpop() { "required" } else { "optional" }, onchange: move |event| edit_dpop.set(event.value() == "required"), option { value: "optional", "DPoP optional" } option { value: "required", "DPoP required" } } } }
@@ -116,7 +116,7 @@ pub fn ResourceDetailPage(realm_id: RealmId, resource_id: ResourceId) -> Element
                         div { class: "form-actions full", Button { r#type: "submit", "Create scope" } }
                     } }
                     if let Some(error) = mutation_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    match scopes() { None => rsx! { LoadingTable { rows: 3 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No scopes defined." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", caption { class: "sr-only", "Scopes owned by this Resource Server" } thead { tr { th { scope: "col", "Scope" } th { scope: "col", "Description" } th { scope: "col", "ID" } } } tbody { for scope in values { tr { key: "{scope.id}", td { class: "mono", "{scope.name}" } td { "{scope.description}" } td { class: "mono", "{scope.id}" } } } } } } } }
+                    match scopes() { None => rsx! { LoadingTable { rows: 3 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No scopes defined." } }, Some(Ok(values)) => rsx! { div { class: "table-wrap", table { class: "data-table", caption { class: "sr-only", "Scopes owned by this Resource Server" } thead { tr { th { scope: "col", "Scope" } th { scope: "col", "Description" } th { scope: "col", "ID" } } } tbody { for scope in values { tr { key: "{scope.id}", td { InlineCopy { label: "Scope name".to_string(), value: scope.name.clone(), mono: true } } td { "{scope.description}" } td { InlineCopy { label: "Scope ID".to_string(), value: scope.id.clone(), mono: true } } } } } } } } }
                 }
             }
         },

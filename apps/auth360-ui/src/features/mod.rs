@@ -7,3 +7,4 @@ pub mod realms;
 pub mod resources;
 pub mod security;
 pub mod users;
+pub mod workspace_users;

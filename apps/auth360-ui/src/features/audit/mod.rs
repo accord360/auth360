@@ -8,8 +8,8 @@ use crate::{
     components::{
         button::Button,
         compositions::{
-            CollectionPager, CopyField, EmptyState, ErrorState, JsonInspector, LoadingTable,
-            StatusBadge,
+            CollectionPager, CopyField, EmptyState, ErrorState, InlineCopy, JsonInspector,
+            LoadingTable, StatusBadge,
         },
     },
     routes::{AuditEventId, AuditRouteQuery, RealmId, Route},
@@ -97,10 +97,10 @@ pub fn AuditPage(realm_id: RealmId, query: AuditRouteQuery) -> Element {
                     thead { tr { th { scope: "col", "Time" } th { scope: "col", "Event" } th { scope: "col", "Object" } th { scope: "col", "Outcome" } th { scope: "col", "Request" } } }
                     tbody { for event in page.items { tr { key: "{event.id}",
                         td { "{event.occurred_at}" }
-                        td { Link { class: "entity-link", to: Route::AuditDetail { realm_id: realm_id.clone(), audit_event_id: AuditEventId(event.id.clone()) }, "{audit_summary(&event)}" } div { class: "mono", "{event.id}" } }
-                        td { "{event.object_type}" div { class: "mono", "{event.object_id}" } }
+                        td { Link { class: "entity-link", to: Route::AuditDetail { realm_id: realm_id.clone(), audit_event_id: AuditEventId(event.id.clone()) }, "{audit_summary(&event)}" } div { InlineCopy { label: "Audit event ID".to_string(), value: event.id.clone(), mono: true } } }
+                        td { "{event.object_type}" div { InlineCopy { label: "Audit object ID".to_string(), value: event.object_id.clone(), mono: true } } }
                         td { StatusBadge { label: event.outcome.clone(), tone: outcome_tone(&event.outcome).to_string() } }
-                        td { class: "mono", if let Some(request_id) = event.request_id { "{request_id}" } else { "—" } }
+                        td { if let Some(request_id) = event.request_id { InlineCopy { label: "Request ID".to_string(), value: request_id, mono: true } } else { "—" } }
                     } } }
                 } }
                     CollectionPager { label: "Audit event pages".to_string(), has_previous: query.cursor.is_some(), next_cursor, on_previous: move |_| { navigator.go_back(); }, on_next: { let realm_id = realm_id.clone(); let base_query = query.clone(); move |next: String| { let mut next_query = base_query.clone(); next_query.cursor = Some(next); navigator.push(Route::Audit { realm_id: realm_id.clone(), query: next_query }); } } }
@@ -127,8 +127,8 @@ pub fn AuditDetailPage(realm_id: RealmId, audit_event_id: AuditEventId) -> Eleme
                 section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Immutable evidence" } } div { class: "panel-body", dl { class: "definition-list",
                     dt { "Event type" } dd { class: "mono", "{event.event_type}" }
                     dt { "Occurred" } dd { "{event.occurred_at}" }
-                    dt { "Object" } dd { "{event.object_type} " span { class: "mono", "{event.object_id}" } }
-                    dt { "Realm" } dd { class: "mono", "{event.realm_id}" }
+                    dt { "Object" } dd { "{event.object_type} " InlineCopy { label: "Audit object ID".to_string(), value: event.object_id.clone(), mono: true } }
+                    dt { "Realm" } dd { InlineCopy { label: "Realm ID".to_string(), value: event.realm_id.clone(), mono: true } }
                 }
                 if let Some(request) = event.request_id.clone() { CopyField { label: "Request ID".to_string(), value: request } }
                 if let Some(trace) = event.trace_id.clone() { CopyField { label: "Trace ID".to_string(), value: trace } }

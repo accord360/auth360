@@ -325,6 +325,7 @@ async fn authenticate_interaction(
             session_id: Some(&session_id),
             client_id: Some(&client_id),
             correlation_id: None,
+            ..AuditActor::default()
         },
     )
     .await?;

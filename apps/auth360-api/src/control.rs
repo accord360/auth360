@@ -118,6 +118,9 @@ pub async fn require_admin(
         operator_id: None,
         session_id: None,
         client_id: None,
+        account_id: None,
+        workspace_id: None,
+        workspace_user_id: None,
         authorization_revision: 0,
         session_revision: 0,
         legacy_bootstrap: true,
@@ -180,14 +183,17 @@ async fn create_realm(
     .await?;
     let creator = context.operator_id.as_deref();
     let row = sqlx::query_as::<_, RealmRow>(
-        "INSERT INTO realms (id, workspace_id, created_by_operator_id, slug, name, issuer, security_config)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "INSERT INTO realms (id, workspace_id, created_by_operator_id, created_by_account_id,
+                             created_by_workspace_user_id, slug, name, issuer, security_config)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          RETURNING id, workspace_id, created_by_operator_id, slug, name, issuer, status, security_config, config_revision,
                    created_at, updated_at",
     )
     .bind(&id)
     .bind(&input.workspace_id)
     .bind(creator)
+    .bind(context.account_id.as_deref())
+    .bind(context.workspace_user_id.as_deref())
     .bind(&input.slug)
     .bind(&name)
     .bind(issuer.as_str().trim_end_matches('/'))
@@ -347,14 +353,17 @@ async fn create_client(
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, ClientRow>(
         "INSERT INTO oauth_clients
-         (id, realm_id, workspace_id, created_by_operator_id, name, client_type, token_endpoint_auth_method, grant_types, require_dpop)
-         SELECT $1, r.id, r.workspace_id, $3, $4, $5, $6, $7, $8 FROM realms r WHERE r.id=$2
+         (id, realm_id, workspace_id, created_by_operator_id, created_by_account_id,
+          created_by_workspace_user_id, name, client_type, token_endpoint_auth_method, grant_types, require_dpop)
+         SELECT $1, r.id, r.workspace_id, $3, $4, $5, $6, $7, $8, $9, $10 FROM realms r WHERE r.id=$2
          RETURNING id, realm_id, workspace_id, created_by_operator_id, name, client_type, status, token_endpoint_auth_method,
                    grant_types, require_pkce, require_dpop, created_at, updated_at",
     )
     .bind(&id)
     .bind(&realm_id)
     .bind(context.operator_id.as_deref())
+    .bind(context.account_id.as_deref())
+    .bind(context.workspace_user_id.as_deref())
     .bind(&name)
     .bind(client_type_value(input.client_type))
     .bind(auth_method_value(input.token_endpoint_auth_method))
@@ -811,14 +820,17 @@ async fn create_resource_server(
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, ResourceRow>(
         "INSERT INTO resource_servers
-         (id, realm_id, workspace_id, created_by_operator_id, name, audience, token_profile, require_dpop)
-         SELECT $1,r.id,r.workspace_id,$3,$4,$5,'jwt',$6 FROM realms r WHERE r.id=$2
+         (id, realm_id, workspace_id, created_by_operator_id, created_by_account_id,
+          created_by_workspace_user_id, name, audience, token_profile, require_dpop)
+         SELECT $1,r.id,r.workspace_id,$3,$4,$5,$6,$7,'jwt',$8 FROM realms r WHERE r.id=$2
          RETURNING id, realm_id, workspace_id, created_by_operator_id, name, audience, status, token_profile, require_dpop,
                    created_at, updated_at",
     )
     .bind(&id)
     .bind(&realm_id)
     .bind(context.operator_id.as_deref())
+    .bind(context.account_id.as_deref())
+    .bind(context.workspace_user_id.as_deref())
     .bind(&name)
     .bind(&input.audience)
     .bind(input.require_dpop)
@@ -959,8 +971,10 @@ async fn create_scope(
     )
     .await?;
     let row = sqlx::query_as::<_, ScopeRow>(
-        "INSERT INTO scopes (id, realm_id, workspace_id, created_by_operator_id, resource_server_id, name, description)
-         SELECT $1,s.realm_id,s.workspace_id,$4,s.id,$5,$6 FROM resource_servers s
+        "INSERT INTO scopes (id, realm_id, workspace_id, created_by_operator_id,
+                             created_by_account_id, created_by_workspace_user_id,
+                             resource_server_id, name, description)
+         SELECT $1,s.realm_id,s.workspace_id,$4,$5,$6,s.id,$7,$8 FROM resource_servers s
          WHERE s.realm_id=$2 AND s.id=$3
          RETURNING id, realm_id, workspace_id, created_by_operator_id, resource_server_id, name, description, created_at",
     )
@@ -968,6 +982,8 @@ async fn create_scope(
     .bind(&realm_id)
     .bind(&resource_id)
     .bind(context.operator_id.as_deref())
+    .bind(context.account_id.as_deref())
+    .bind(context.workspace_user_id.as_deref())
     .bind(&input.name)
     .bind(description)
     .fetch_one(&mut *transaction)

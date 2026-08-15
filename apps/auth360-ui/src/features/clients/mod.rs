@@ -17,7 +17,7 @@ use crate::{
         button::Button,
         compositions::{
             CollectionPager, CopyField, DestructiveAction, DestructiveActionDialog, EmptyState,
-            ErrorState, JsonInspector, LoadingTable, StatusBadge,
+            ErrorState, InlineCopy, JsonInspector, LoadingTable, StatusBadge,
         },
         tabs::{TabContent, TabList, TabTrigger, Tabs},
     },
@@ -28,7 +28,7 @@ use crate::{
 #[component]
 pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
     let can_manage =
-        try_consume_context::<crate::state::OperatorStateContext>().is_some_and(|operator| {
+        try_consume_context::<crate::state::WorkspaceStateContext>().is_some_and(|operator| {
             operator.permits(ConsolePermission::ClientManage, Some(&realm_id.0))
         });
     let id = realm_id.0.clone();
@@ -99,7 +99,7 @@ pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
                     caption { class: "sr-only", "Registered OAuth Clients in this realm" }
                     thead { tr { th { scope: "col", "Client" } th { scope: "col", "Type" } th { scope: "col", "Authentication" } th { scope: "col", "Grant types" } th { scope: "col", "PKCE" } th { scope: "col", "DPoP" } th { scope: "col", "Status" } } }
                     tbody { for client in page.items { tr { key: "{client.id}",
-                        td { Link { class: "entity-link", to: Route::ClientDetail { realm_id: realm_id.clone(), client_id: ClientId(client.id.clone()) }, "{client.name}" } div { class: "mono", "{client.id}" } }
+                        td { Link { class: "entity-link", to: Route::ClientDetail { realm_id: realm_id.clone(), client_id: ClientId(client.id.clone()) }, "{client.name}" } div { InlineCopy { label: "Client ID".to_string(), value: client.id.clone(), mono: true } } }
                         td { "{client.client_type:?}" }
                         td { class: "mono", "{client.token_endpoint_auth_method:?}" }
                         td { class: "mono", {client.grant_types.join(", ")} }
@@ -117,7 +117,7 @@ pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
 
 #[component]
 pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
-    let operator = try_consume_context::<crate::state::OperatorStateContext>();
+    let operator = try_consume_context::<crate::state::WorkspaceStateContext>();
     let can_manage = operator.is_some_and(|operator| {
         operator.permits(ConsolePermission::ClientManage, Some(&realm_id.0))
     });
@@ -186,7 +186,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                 .and_then(Result::ok)
                 .map(|page| page.items.len());
             rsx! {
-                header { class: "page-header", div { h1 { class: "page-title", "{client_record.name}" } p { class: "page-description mono", "{client_record.id}" } } div { class: "page-actions", StatusBadge { label: format!("{:?}", client_record.status), tone: if client_record.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } if can_manage { Button { onclick: { let current_name = client_record.name.clone(); let current_dpop = client_record.require_dpop; move |_| { edit_name.set(current_name.clone()); edit_dpop.set(current_dpop); if editing() { dirty.set(false); } editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit client" } } } } }
+                header { class: "page-header", div { h1 { class: "page-title", "{client_record.name}" } p { class: "page-description", InlineCopy { label: "Client ID".to_string(), value: client_record.id.clone(), mono: true } } } div { class: "page-actions", StatusBadge { label: format!("{:?}", client_record.status), tone: if client_record.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } if can_manage { Button { onclick: { let current_name = client_record.name.clone(); let current_dpop = client_record.require_dpop; move |_| { edit_name.set(current_name.clone()); edit_dpop.set(current_dpop); if editing() { dirty.set(false); } editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit client" } } } } }
                 Tabs { default_value: "overview", horizontal: true,
                     TabList {
                         TabTrigger { value: "overview", index: 0usize, "Overview" }
@@ -195,13 +195,18 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                         TabTrigger { value: "activity", index: 3usize, "Activity" }
                         TabTrigger { value: "raw", index: 4usize, "Raw" }
                     }
-                    TabContent { value: "overview", index: 0usize, dl { class: "definition-list", dt { "Client ID" } dd { class: "mono", "{client_record.id}" } dt { "Workspace" } dd { class: "mono", "{client_record.workspace_id}" } dt { "Created by" } dd { class: "mono", {client_record.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} } dt { "Lifecycle" } dd { "{client_record.status:?}" } dt { "Created" } dd { "{client_record.created_at}" } dt { "Updated" } dd { "{client_record.updated_at}" } } }
+                    TabContent { value: "overview", index: 0usize, dl { class: "definition-list", dt { "Client ID" } dd { InlineCopy { label: "Client ID".to_string(), value: client_record.id.clone(), mono: true } } dt { "Workspace" } dd { InlineCopy { label: "Workspace ID".to_string(), value: client_record.workspace_id.clone(), mono: true } } dt { "Created by" } dd { class: "mono", {client_record.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} } dt { "Lifecycle" } dd { "{client_record.status:?}" } dt { "Created" } dd { "{client_record.created_at}" } dt { "Updated" } dd { "{client_record.updated_at}" } } }
                     TabContent { value: "oauth", index: 1usize, dl { class: "definition-list", dt { "Client type" } dd { "{client_record.client_type:?}" } dt { "Authentication" } dd { class: "mono", "{client_record.token_endpoint_auth_method:?}" } dt { "Grant types" } dd { class: "mono", {client_record.grant_types.join(", ")} } dt { "PKCE" } dd { if client_record.require_pkce { "Required (S256)" } else { "Not required" } } dt { "DPoP" } dd { if client_record.require_dpop { "Required" } else { "Optional" } } } }
                     TabContent { value: "security", index: 2usize, dl { class: "definition-list", dt { "Exact redirect URIs" } dd { {count_or_loading(redirect_count)} } dt { "Credential metadata records" } dd { {count_or_loading(credential_count)} } dt { "Allowed scope assignments" } dd { {count_or_loading(scope_count)} } } p { class: "field-help", "Manage the exact values in the sections below. Credential plaintext is never included in this view." } }
                     TabContent { value: "activity", index: 3usize, p { class: "field-help", "A client-scoped activity projection is not implemented. Use the realm Audit Log and filter by object type and this Client ID." } Link { class: "entity-link", to: Route::Audit { realm_id: realm_id.clone(), query: crate::routes::AuditRouteQuery { object_type: "client".into(), object_id: client_record.id.clone(), ..Default::default() } }, "Open filtered Audit Log" } }
                     TabContent { value: "raw", index: 4usize, JsonInspector { value: safe_raw, label: "Safe OAuth Client JSON".to_string() } }
                 }
-                if can_share { crate::features::access::AccessPanel { realm_id: realm.clone(), client_id: Some(client.clone()) } }
+                if can_share { crate::features::access::AccessPanel { workspace_id: client_record.workspace_id.clone(), realm_id: realm.clone(), client_id: Some(client.clone()) } }
+                crate::features::workspace_users::ClientUserAssignmentsPanel {
+                    workspace_id: client_record.workspace_id.clone(),
+                    client_id: client_record.id.clone(),
+                    can_manage,
+                }
                 DestructiveActionDialog {
                     action: can_manage.then(|| removing.clone()).flatten().map(|(kind, target_id)| DestructiveAction {
                         title: if kind == "credential" { "Revoke client credential?".to_string() } else { format!("Remove {kind}?") },
@@ -236,7 +241,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                             input { class: "text-input", style: "flex: 1", r#type: "url", required: true, placeholder: "https://app.example/callback", value: redirect, oninput: move |event| redirect.set(event.value()) }
                             Button { r#type: "submit", "Add exact URI" }
                         } }
-                        match redirects() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No redirect URIs registered." } }, Some(Ok(values)) => rsx! { ul { for value in values { li { class: "copy-field", span { class: "mono copy-value", "{value.redirect_uri}" } if can_manage { Button { onclick: { let id = value.id.clone(); move |_| pending_removal.set(Some(("redirect URI".into(), id.clone()))) }, "Remove" } } } } } } }
+                        match redirects() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(values)) if values.is_empty() => rsx! { p { class: "field-help", "No redirect URIs registered." } }, Some(Ok(values)) => rsx! { ul { for value in values { li { class: "copy-field", InlineCopy { label: "Redirect URI".to_string(), value: value.redirect_uri.clone(), mono: true } if can_manage { Button { onclick: { let id = value.id.clone(); move |_| pending_removal.set(Some(("redirect URI".into(), id.clone()))) }, "Remove" } } } } } } }
                     }
                 }
                 section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Credentials" }

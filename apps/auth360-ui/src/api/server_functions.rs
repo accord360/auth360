@@ -1,19 +1,24 @@
 use dioxus::prelude::*;
 use shared::{
-    AddRedirectUriRequest, AuditEventQuery, AuditEventRecord, AuthorizationServerMetadata,
-    CapabilityManifest, ClientAllowedScope, ClientCredentialMetadata, CollectionQuery,
-    CreateClientSecretRequest, CreateOAuthClientRequest, CreateRealmRequest,
-    CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
-    CreateUserIdentifierRequest, CreateUserRequest, CreatedClientSecret, JwkSet,
-    ManagementAccessGrantSummary, OAuthClient, OperatorContext, OperatorSignupSubmission,
-    OperatorSignupVerification, Page, PasswordCredentialSummary, PutManagementAccessGrantRequest,
-    Realm, RedirectUri, RemoveUserIdentifierRequest, ResendOperatorSignupRequest, ResourceServer,
-    RevokeUserCredentialRequest, Scope, SetUserPasswordRequest, SigningKeyMetadata,
-    StartOperatorSignupRequest, UpdateManagementAccessGrantRequest, UpdateOAuthClientRequest,
-    UpdateRealmRequest, UpdateResourceServerRequest, UpdateUserIdentifierRequest,
-    UpdateUserRequest, UserAuthenticationInteraction, UserCollectionQuery, UserDetail,
-    UserLifecycleRequest, UserSessionCollectionQuery, UserSessionRevocationResult,
-    UserSessionSummary, UserSummary, VerifyOperatorSignupRequest,
+    AccountContext, AccountSignupSubmission, AccountSignupVerification, AddRedirectUriRequest,
+    AuditEventQuery, AuditEventRecord, AuthorizationServerMetadata, CapabilityManifest,
+    ClientAllowedScope, ClientCredentialMetadata, ClientUserAssignmentSummary, CollectionQuery,
+    CreateClientSecretRequest, CreateClientUserAssignmentRequest, CreateOAuthClientRequest,
+    CreateRealmRequest, CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
+    CreateUserIdentifierRequest, CreateUserRequest, CreateWorkspaceInvitationRequest,
+    CreatedClientSecret, JwkSet, ManagementAccessGrantSummary, OAuthClient, OperatorContext,
+    OperatorSignupSubmission, OperatorSignupVerification, Page, PasswordCredentialSummary,
+    PutManagementAccessGrantRequest, Realm, RedirectUri, RemoveUserIdentifierRequest,
+    ResendAccountSignupRequest, ResendOperatorSignupRequest, ResourceServer,
+    RevokeUserCredentialRequest, Scope, SelectWorkspaceRequest, SetUserPasswordRequest,
+    SigningKeyMetadata, StartAccountSignupRequest, StartOperatorSignupRequest,
+    UpdateClientUserAssignmentRequest, UpdateManagementAccessGrantRequest,
+    UpdateOAuthClientRequest, UpdateRealmRequest, UpdateResourceServerRequest,
+    UpdateUserIdentifierRequest, UpdateUserRequest, UpdateWorkspaceUserRequest,
+    UserAuthenticationInteraction, UserCollectionQuery, UserDetail, UserLifecycleRequest,
+    UserSessionCollectionQuery, UserSessionRevocationResult, UserSessionSummary, UserSummary,
+    VerifyAccountSignupRequest, VerifyOperatorSignupRequest, WorkspaceInvitationSummary,
+    WorkspaceUserDetail, WorkspaceUserLifecycleRequest, WorkspaceUserSummary,
 };
 
 #[get("/health")]
@@ -40,6 +45,34 @@ pub async fn verify_operator_signup(
     input: VerifyOperatorSignupRequest,
 ) -> Result<OperatorSignupVerification> {
     Ok(backend::public_json("POST", "/operator-signups/verify", &input).await?)
+}
+
+#[post("/api/public/account-signups")]
+pub async fn start_account_signup(
+    input: StartAccountSignupRequest,
+) -> Result<AccountSignupSubmission> {
+    Ok(backend::public_json("POST", "/account/signup/start", &input).await?)
+}
+
+#[post("/api/public/account-signups/resend")]
+pub async fn resend_account_signup(
+    input: ResendAccountSignupRequest,
+) -> Result<AccountSignupSubmission> {
+    Ok(backend::public_json("POST", "/account/signup/resend", &input).await?)
+}
+
+#[post("/api/public/account-signups/verify")]
+pub async fn verify_account_signup(
+    input: VerifyAccountSignupRequest,
+) -> Result<AccountSignupVerification> {
+    let verified: AccountSignupVerification =
+        backend::public_json("POST", "/account/signup/verify", &input).await?;
+    if let (Some(handle), Some(expires_at)) =
+        (&verified.session_handle, &verified.session_expires_at)
+    {
+        backend::set_account_session_cookies(&handle.0, expires_at)?;
+    }
+    Ok(verified)
 }
 
 #[get("/api/management/realms/{realm_id}/access-grants")]
@@ -169,6 +202,154 @@ pub async fn get_capabilities() -> Result<CapabilityManifest> {
 #[get("/api/management/operator-context")]
 pub async fn get_operator_context() -> Result<OperatorContext> {
     Ok(backend::get("/v1/operator-context", &[]).await?)
+}
+
+#[get("/api/management/account-context")]
+pub async fn get_account_context() -> Result<AccountContext> {
+    Ok(backend::get("/v1/account-context", &[]).await?)
+}
+
+#[post("/api/management/account-context/workspace")]
+pub async fn select_account_workspace(input: SelectWorkspaceRequest) -> Result<AccountContext> {
+    Ok(backend::json("POST", "/v1/account-context/select-workspace", &input).await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/users?:query")]
+pub async fn list_workspace_users(
+    workspace_id: String,
+    query: CollectionQuery,
+) -> Result<Page<WorkspaceUserSummary>> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/users"),
+        &backend::collection_query(&query),
+    )
+    .await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/users/{workspace_user_id}")]
+pub async fn get_workspace_user(
+    workspace_id: String,
+    workspace_user_id: String,
+) -> Result<WorkspaceUserDetail> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/users/{workspace_user_id}"),
+        &[],
+    )
+    .await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/users/{workspace_user_id}/update")]
+pub async fn update_workspace_user(
+    workspace_id: String,
+    workspace_user_id: String,
+    input: UpdateWorkspaceUserRequest,
+) -> Result<WorkspaceUserDetail> {
+    Ok(backend::json(
+        "PATCH",
+        &format!("/v1/workspaces/{workspace_id}/users/{workspace_user_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/users/{workspace_user_id}/{action}")]
+pub async fn change_workspace_user_lifecycle(
+    workspace_id: String,
+    workspace_user_id: String,
+    action: String,
+    input: WorkspaceUserLifecycleRequest,
+) -> Result<WorkspaceUserDetail> {
+    if !matches!(action.as_str(), "enable" | "disable") {
+        return Err(ServerFnError::new("Unsupported Workspace User lifecycle action").into());
+    }
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/users/{workspace_user_id}/{action}"),
+        &input,
+    )
+    .await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/invitations")]
+pub async fn list_workspace_invitations(
+    workspace_id: String,
+) -> Result<Page<WorkspaceInvitationSummary>> {
+    Ok(backend::get(&format!("/v1/workspaces/{workspace_id}/invitations"), &[]).await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/invitations")]
+pub async fn create_workspace_invitation(
+    workspace_id: String,
+    input: CreateWorkspaceInvitationRequest,
+) -> Result<WorkspaceInvitationSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/invitations"),
+        &input,
+    )
+    .await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/clients/{client_id}/user-assignments")]
+pub async fn list_client_user_assignments(
+    workspace_id: String,
+    client_id: String,
+) -> Result<Page<ClientUserAssignmentSummary>> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/clients/{client_id}/user-assignments"),
+        &[],
+    )
+    .await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/clients/{client_id}/user-assignments")]
+pub async fn create_client_user_assignment(
+    workspace_id: String,
+    client_id: String,
+    input: CreateClientUserAssignmentRequest,
+) -> Result<ClientUserAssignmentSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/clients/{client_id}/user-assignments"),
+        &input,
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/workspaces/{workspace_id}/clients/{client_id}/user-assignments/{assignment_id}/update"
+)]
+pub async fn update_client_user_assignment(
+    workspace_id: String,
+    client_id: String,
+    assignment_id: String,
+    input: UpdateClientUserAssignmentRequest,
+) -> Result<ClientUserAssignmentSummary> {
+    Ok(backend::json(
+        "PATCH",
+        &format!(
+            "/v1/workspaces/{workspace_id}/clients/{client_id}/user-assignments/{assignment_id}"
+        ),
+        &input,
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/workspaces/{workspace_id}/clients/{client_id}/user-assignments/{assignment_id}/revoke"
+)]
+pub async fn revoke_client_user_assignment(
+    workspace_id: String,
+    client_id: String,
+    assignment_id: String,
+    input: shared::RevokeClientUserAssignmentRequest,
+) -> Result<ClientUserAssignmentSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/clients/{client_id}/user-assignments/{assignment_id}/revoke"),
+        &input,
+    )
+    .await?)
 }
 
 #[get("/api/management/realm-issuer-base")]
@@ -907,6 +1088,16 @@ mod backend {
         let context = dioxus::fullstack::FullstackContext::current()
             .ok_or_else(|| fail_closed("User Session response context is unavailable"))?;
         context.add_response_header(reqwest::header::SET_COOKIE, cookie);
+        Ok(())
+    }
+
+    pub fn set_account_session_cookies(handle: &str, expires_at: &str) -> ServerFnResult<()> {
+        let (session_cookie, csrf_cookie) =
+            crate::auth::server::account_session_cookie_values(handle, expires_at)?;
+        let context = dioxus::fullstack::FullstackContext::current()
+            .ok_or_else(|| fail_closed("Account Session response context is unavailable"))?;
+        context.add_response_header(reqwest::header::SET_COOKIE, session_cookie);
+        context.add_response_header(reqwest::header::SET_COOKIE, csrf_cookie);
         Ok(())
     }
 

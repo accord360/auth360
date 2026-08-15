@@ -5,16 +5,20 @@ mod features;
 mod routes;
 mod state;
 
-use api::server_functions::{get_capabilities, get_operator_context, list_realms};
+use api::server_functions::{
+    get_account_context, get_capabilities, list_realms, select_account_workspace,
+};
 use components::{
     button::Button,
-    compositions::{DestructiveAction, DestructiveActionDialog, StatusBadge},
+    compositions::{DestructiveAction, DestructiveActionDialog, ProductMark, StatusBadge},
 };
 use dioxus::prelude::*;
 use routes::{AuditRouteQuery, CollectionRouteQuery, RealmId, Route};
-use shared::{CollectionQuery, ConsoleCapability, ConsolePermission, OperatorAccessMode};
+use shared::{
+    CollectionQuery, ConsoleCapability, ConsolePermission, ManagementTarget, SelectWorkspaceRequest,
+};
 use state::{
-    CapabilityContext, DirtyStateContext, NotificationContext, OperatorStateContext, RealmContext,
+    CapabilityContext, DirtyStateContext, NotificationContext, RealmContext, WorkspaceStateContext,
 };
 
 fn main() {
@@ -226,7 +230,12 @@ fn App() -> Element {
     rsx! {
         document::Title { "Auth360 Admin Console" }
         document::Meta { name: "description", content: "Realm-aware security control plane for Auth360" }
-        document::Link { rel: "icon", href: asset!("/assets/favicon.ico") }
+        document::Link { rel: "icon", r#type: "image/x-icon", href: asset!("/assets/favicon.ico") }
+        document::Link { rel: "icon", r#type: "image/png", sizes: "32x32", href: asset!("/assets/web/favicon-32x32.png") }
+        document::Link { rel: "icon", r#type: "image/png", sizes: "16x16", href: asset!("/assets/web/favicon-16x16.png") }
+        document::Link { rel: "icon", r#type: "image/png", sizes: "192x192", href: asset!("/assets/web/android-chrome-192x192.png") }
+        document::Link { rel: "icon", r#type: "image/png", sizes: "512x512", href: asset!("/assets/web/android-chrome-512x512.png") }
+        document::Link { rel: "apple-touch-icon", sizes: "180x180", href: asset!("/assets/web/apple-touch-icon.png") }
         document::Stylesheet { href: asset!("/assets/dx-components-theme.css") }
         document::Stylesheet { href: asset!("/assets/main.css") }
         Router::<Route> {}
@@ -236,7 +245,7 @@ fn App() -> Element {
 #[component]
 fn AppShell() -> Element {
     let mut mobile_open = use_signal(|| false);
-    let operator = use_server_future(get_operator_context)?;
+    let account = use_server_future(get_account_context)?;
     let capabilities = use_server_future(get_capabilities)?;
     let realms = use_server_future(|| {
         list_realms(CollectionQuery {
@@ -250,7 +259,7 @@ fn AppShell() -> Element {
     let selected_realm_id = realm_id.clone().unwrap_or_default();
     let mut realm_context = use_signal(|| realm_id.clone().map(RealmId));
     let mut capability_context = use_signal(Vec::new);
-    let mut operator_context = use_signal(|| None);
+    let mut workspace_context = use_signal(|| None);
     let notification_context = use_signal(Vec::new);
     let mut dirty_context = use_signal(|| false);
     let mut pending_realm = use_signal(|| None::<String>);
@@ -259,7 +268,7 @@ fn AppShell() -> Element {
     let switching_to = pending_realm();
     use_context_provider(|| RealmContext(realm_context));
     use_context_provider(|| CapabilityContext(capability_context));
-    use_context_provider(|| OperatorStateContext(operator_context));
+    use_context_provider(|| WorkspaceStateContext(workspace_context));
     use_context_provider(|| NotificationContext(notification_context));
     use_context_provider(|| DirtyStateContext(dirty_context));
     use_effect({
@@ -274,15 +283,14 @@ fn AppShell() -> Element {
         capability_context.set(next);
     });
     use_effect(move || {
-        operator_context.set(operator().and_then(Result::ok));
+        workspace_context.set(account().and_then(Result::ok));
     });
-    let operator_value = operator().and_then(Result::ok);
+    let account_value = account().and_then(Result::ok);
     let realm_page = realms().and_then(Result::ok);
-    let onboarding_needed = operator_value.as_ref().is_some_and(|context| {
-        context
-            .workspaces
-            .iter()
-            .any(|workspace| workspace.role == shared::WorkspaceMembershipRole::Owner)
+    let onboarding_needed = account_value.as_ref().is_some_and(|context| {
+        context.workspaces.iter().any(|membership| {
+            membership.user.membership_role == shared::WorkspaceMembershipRole::Owner
+        })
     }) && realm_page
         .as_ref()
         .is_some_and(|page| page.items.is_empty());
@@ -292,43 +300,66 @@ fn AppShell() -> Element {
             navigator.replace(Route::Onboarding {});
         }
     });
-    let realm_name = realm_page
+    let selected_realm_name = realm_page
         .clone()
         .and_then(|page| {
             page.items
                 .into_iter()
                 .find(|realm| Some(&realm.id) == realm_id.as_ref())
         })
-        .map(|realm| realm.name)
-        .unwrap_or_else(|| realm_id.clone().unwrap_or_else(|| "Platform".into()));
+        .map(|realm| realm.name);
+    let realm_name = selected_realm_name
+        .clone()
+        .unwrap_or_else(|| realm_id.clone().unwrap_or_else(|| "All realms".into()));
     let supports = |capability| {
         capabilities()
             .and_then(Result::ok)
             .is_some_and(|manifest| manifest.supports(capability))
     };
     let permits = |permission, realm_id: Option<&str>| {
-        operator_value.as_ref().is_some_and(|context| {
-            context.permissions.contains(&permission)
-                || realm_id.is_some_and(|realm_id| {
-                    context.realms.iter().any(|realm| {
-                        realm.realm_id == realm_id && realm.permissions.contains(&permission)
+        account_value.as_ref().is_some_and(|context| {
+            context.selected_workspace.as_ref().is_some_and(|selected| {
+                selected.permissions.contains(&permission)
+                    || realm_id.is_some_and(|realm_id| {
+                        selected.targets.iter().any(|access| {
+                            matches!(&access.target, ManagementTarget::Realm { realm_id: target } if target == realm_id)
+                                && access.permissions.contains(&permission)
+                        })
                     })
-                })
+            })
         })
     };
-    let operator_name = operator_value
+    let account_name = account_value
         .as_ref()
-        .map(|context| context.display_name.clone())
+        .map(|context| context.account.display_name.clone())
         .unwrap_or_else(|| "Sign in required".into());
-    let operator_initial = operator_name.chars().next().unwrap_or('?').to_string();
-    let access_label = operator_value
+    let account_initial = account_name.chars().next().unwrap_or('?').to_string();
+    let access_label = account_value
         .as_ref()
-        .map(|context| match context.mode {
-            OperatorAccessMode::DevelopmentBootstrap => "Development bootstrap",
-            OperatorAccessMode::OperatorSession => "Operator session",
-        })
+        .map(|_| "Account session")
         .unwrap_or("Unauthenticated");
-    let auth_control = auth_control(operator_value.as_ref().map(|context| context.mode));
+    let auth_control = auth_control(account_value.is_some());
+    let workspace_memberships = account_value
+        .as_ref()
+        .map(|context| context.workspaces.clone())
+        .unwrap_or_default();
+    let selected_workspace_id = account_value
+        .as_ref()
+        .and_then(|context| context.selected_workspace.as_ref())
+        .map(|selected| selected.workspace.id.0.clone())
+        .unwrap_or_default();
+    let selected_workspace_name = account_value
+        .as_ref()
+        .and_then(|context| context.selected_workspace.as_ref())
+        .map(|selected| selected.workspace.name.clone())
+        .unwrap_or_else(|| "No workspace selected".into());
+    let breadcrumb = context_breadcrumb(
+        account_value
+            .as_ref()
+            .and_then(|context| context.selected_workspace.as_ref())
+            .map(|selected| selected.workspace.name.as_str()),
+        selected_realm_name.as_deref(),
+    );
 
     rsx! {
         div { class: "app-shell",
@@ -356,15 +387,41 @@ fn AppShell() -> Element {
             }
             aside { class: "sidebar", "data-open": mobile_open(),
                 Link { class: "brand", to: Route::Console {}, onclick: move |_| mobile_open.set(false),
-                    span { class: "brand-mark", "A" }
+                    ProductMark {}
                     span { class: "brand-copy", strong { "Auth360" } span { "Security control plane" } }
                 }
                 div { class: "realm-context",
-                    p { class: "realm-context-label", "Current trust boundary" }
-                    div { class: "realm-context-value", "{realm_name}" }
+                    p { class: "realm-context-label", "Current workspace" }
+                    div { class: "realm-context-value", "{selected_workspace_name}" }
+                    if !workspace_memberships.is_empty() {
+                        label { class: "field", style: "margin-top: .55rem",
+                            span { class: "field-help", "Switch workspace" }
+                            select {
+                                class: "select-input",
+                                aria_label: "Selected workspace",
+                                value: selected_workspace_id.clone(),
+                                onchange: move |event| {
+                                    let workspace_id = event.value();
+                                    spawn(async move {
+                                        if select_account_workspace(SelectWorkspaceRequest { workspace_id: shared::WorkspaceId(workspace_id) }).await.is_ok() {
+                                            let _ = document::eval("window.location.replace('/console')");
+                                        }
+                                    });
+                                },
+                                for membership in workspace_memberships.clone() {
+                                    option {
+                                        key: "{membership.workspace.id}",
+                                        value: "{membership.workspace.id}",
+                                        selected: membership.workspace.id.as_ref() == selected_workspace_id,
+                                        "{membership.workspace.name}"
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if let Some(page) = realm_page.clone() {
                         label { class: "field", style: "margin-top: .55rem",
-                            span { class: "field-help", "Selected realm: {realm_name}" }
+                            span { class: "field-help", "Selected realm" }
                             select {
                                 key: "{selected_realm_id}",
                                 class: "select-input",
@@ -380,7 +437,7 @@ fn AppShell() -> Element {
                                 option {
                                     value: "",
                                     selected: realm_option_selected(realm_id.as_deref(), ""),
-                                    "Platform"
+                                    "All realms"
                                 }
                                 for realm in page.items {
                                     option {
@@ -396,8 +453,8 @@ fn AppShell() -> Element {
                     div { class: "environment-badge", span { class: "environment-dot" } "{access_label}" }
                 }
                 nav { class: "nav", aria_label: "Console navigation",
-                    if permits(ConsolePermission::RealmRead, None) {
-                        NavGroup { title: "Platform", links: vec![("Realms".into(), Route::Realms {})] }
+                    if permits(ConsolePermission::RealmRead, None) || permits(ConsolePermission::UserRead, None) {
+                        NavGroup { title: "Workspace", links: vec![("Realms".into(), Route::Realms {}), ("Users".into(), Route::WorkspaceUsers {})] }
                     }
                     if let Some(realm_id) = realm_id.clone() {
                         if permits(ConsolePermission::RealmRead, Some(&realm_id)) { NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] } }
@@ -417,12 +474,12 @@ fn AppShell() -> Element {
                 header { class: "topbar",
                     div { class: "topbar-actions",
                         Button { class: "mobile-nav-toggle", aria_label: "Open navigation", onclick: move |_| mobile_open.set(true), "Menu" }
-                        span { class: "breadcrumb", "Auth360 / {realm_name}" }
+                        span { class: "breadcrumb", "{breadcrumb}" }
                     }
                     div { class: "operator",
                         StatusBadge { label: if supports(ConsoleCapability::RealmManagement) { "Kernel connected".to_string() } else { "Unavailable".to_string() }, tone: if supports(ConsoleCapability::RealmManagement) { "success".to_string() } else { "danger".to_string() } }
-                        span { class: "operator-avatar", "{operator_initial}" }
-                        span { class: "operator-copy", "{operator_name}" }
+                        span { class: "operator-avatar", "{account_initial}" }
+                        span { class: "operator-copy", "{account_name}" }
                         if auth_control == AuthControl::SignOut {
                             a { class: "nav-link", href: "/logout", "Sign out" }
                         } else if auth_control == AuthControl::SignIn {
@@ -445,12 +502,21 @@ enum AuthControl {
     SignOut,
 }
 
-fn auth_control(mode: Option<OperatorAccessMode>) -> AuthControl {
-    match mode {
-        Some(OperatorAccessMode::DevelopmentBootstrap) => AuthControl::LeaveConsole,
-        Some(OperatorAccessMode::OperatorSession) => AuthControl::SignOut,
-        None => AuthControl::SignIn,
+fn auth_control(authenticated: bool) -> AuthControl {
+    if authenticated {
+        AuthControl::SignOut
+    } else {
+        AuthControl::SignIn
     }
+}
+
+fn context_breadcrumb(workspace: Option<&str>, realm: Option<&str>) -> String {
+    [Some("Auth360"), workspace, realm]
+        .into_iter()
+        .flatten()
+        .filter(|segment| !segment.is_empty())
+        .collect::<Vec<_>>()
+        .join(" / ")
 }
 
 #[component]
@@ -535,15 +601,13 @@ fn route_realm(route: &Route) -> Option<String> {
 #[cfg(test)]
 mod shell_tests {
     use super::{
-        AuthControl, RealmSwitch, auth_control, realm_option_selected, realm_route, realm_switch,
-        route_realm,
+        AuthControl, RealmSwitch, auth_control, context_breadcrumb, realm_option_selected,
+        realm_route, realm_switch, route_realm,
     };
     use crate::routes::{
         AuditEventId, AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route,
         UserId,
     };
-    use shared::OperatorAccessMode;
-
     const STYLESHEET: &str = include_str!("../assets/main.css");
 
     fn realm() -> RealmId {
@@ -552,15 +616,21 @@ mod shell_tests {
 
     #[test]
     fn authentication_actions_match_the_actual_access_state() {
+        assert_eq!(auth_control(true), AuthControl::SignOut);
+        assert_eq!(auth_control(false), AuthControl::SignIn);
+    }
+
+    #[test]
+    fn context_breadcrumb_distinguishes_workspace_and_realm() {
         assert_eq!(
-            auth_control(Some(OperatorAccessMode::DevelopmentBootstrap)),
-            AuthControl::LeaveConsole
+            context_breadcrumb(Some("Awwwkshay"), Some("DTS GTM")),
+            "Auth360 / Awwwkshay / DTS GTM"
         );
         assert_eq!(
-            auth_control(Some(OperatorAccessMode::OperatorSession)),
-            AuthControl::SignOut
+            context_breadcrumb(Some("Awwwkshay"), None),
+            "Auth360 / Awwwkshay"
         );
-        assert_eq!(auth_control(None), AuthControl::SignIn);
+        assert_eq!(context_breadcrumb(None, None), "Auth360");
     }
 
     #[test]
@@ -795,5 +865,51 @@ mod shell_tests {
         // accessibility tree, which would defeat the purpose.
         assert!(!rule.contains("display: none"));
         assert!(!rule.contains("visibility: hidden"));
+    }
+
+    #[test]
+    fn branding_uses_the_supplied_lock_and_publishes_all_application_icons() {
+        const SURFACES: [&str; 4] = [
+            include_str!("main.rs"),
+            include_str!("routes.rs"),
+            include_str!("features/login.rs"),
+            include_str!("auth/server.rs"),
+        ];
+        let placeholder = ["class: \"brand-mark\"", "\"A\""].join(", ");
+        for source in SURFACES {
+            assert!(!source.contains(&placeholder));
+        }
+        assert!(include_str!("components/compositions/mod.rs").contains("/assets/lock.png"));
+        assert!(!include_bytes!("../assets/lock.png").is_empty());
+        assert!(!include_bytes!("../assets/favicon.ico").is_empty());
+        assert!(!include_bytes!("../assets/web/favicon-16x16.png").is_empty());
+        assert!(!include_bytes!("../assets/web/favicon-32x32.png").is_empty());
+        assert!(!include_bytes!("../assets/web/apple-touch-icon.png").is_empty());
+        assert!(!include_bytes!("../assets/web/android-chrome-192x192.png").is_empty());
+        assert!(!include_bytes!("../assets/web/android-chrome-512x512.png").is_empty());
+        let manifest = include_str!("../assets/web/site.webmanifest");
+        assert!(manifest.contains("\"name\":\"Auth360\""));
+        assert!(manifest.contains("android-chrome-192x192.png"));
+        assert!(manifest.contains("android-chrome-512x512.png"));
+    }
+
+    #[test]
+    fn feature_json_and_code_blocks_use_the_shared_copyable_components() {
+        const FEATURES: [&str; 6] = [
+            include_str!("features/realms/mod.rs"),
+            include_str!("features/clients/mod.rs"),
+            include_str!("features/users/mod.rs"),
+            include_str!("features/security/mod.rs"),
+            include_str!("features/audit/mod.rs"),
+            include_str!("features/developer/mod.rs"),
+        ];
+        let direct_inspector = ["pre { class: ", "\"json-inspector\""].concat();
+        for source in FEATURES {
+            assert!(!source.contains(&direct_inspector));
+        }
+        let compositions = include_str!("components/compositions/mod.rs");
+        assert!(compositions.contains("ClipboardCopy"));
+        assert!(compositions.contains("navigator.clipboard.writeText(value)"));
+        assert!(compositions.contains("aria_live: \"polite\""));
     }
 }

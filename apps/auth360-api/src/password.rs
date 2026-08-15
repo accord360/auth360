@@ -19,6 +19,14 @@ fn hasher(pepper: &SecretKey) -> Result<Argon2<'_>, KernelError> {
     .map_err(|_| KernelError::Internal)
 }
 
+pub(crate) fn dummy_hash(pepper: &SecretKey) -> Result<String, KernelError> {
+    let salt = SaltString::encode_b64(&[0_u8; 16]).map_err(|_| KernelError::Internal)?;
+    hasher(pepper)?
+        .hash_password(b"auth360-enumeration-resistant-dummy", &salt)
+        .map(|hash| hash.to_string())
+        .map_err(|_| KernelError::Internal)
+}
+
 pub(crate) fn hash(
     state: &AppState,
     password: &str,

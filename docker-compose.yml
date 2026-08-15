@@ -34,6 +34,10 @@ services:
       # control Realm, console login URL, audience, and credential pepper.
       AUTH360_OPERATOR_ACCESS_ENABLED: "false"
       AUTH360_LEGACY_BOOTSTRAP_ENABLED: "false"
+      # Unified Account + Workspace User access is the default local console path.
+      AUTH360_UNIFIED_IDENTITY_ENABLED: "true"
+      AUTH360_ACCOUNT_CREDENTIAL_PEPPER: BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
+      AUTH360_ACCOUNT_SESSION_KEY: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
       # Administrative Realm Users only; this does not enable User login.
       # Replace the example pepper and enable only after migrations are live.
       AUTH360_PRINCIPAL_IDENTITY_ENABLED: "false"
@@ -50,7 +54,8 @@ services:
       # communication mode=development_log; production rejects that adapter.
       AUTH360_CUSTOMER_SIGNUP_ENABLED: "false"
       AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
-      AUTH360_COMMUNICATION_MODE: disabled
+      # Local verification and invitation URLs are intentionally captured in API logs.
+      AUTH360_COMMUNICATION_MODE: development_log
     ports:
       - "3001:3001"
     depends_on:
@@ -75,9 +80,8 @@ services:
       AUTH360_PUBLIC_API_URL: http://localhost:3001
       IP: 0.0.0.0
       PORT: 3000
-      AUTH360_UI_ACCESS_MODE: development_bootstrap
-      AUTH360_UI_BOOTSTRAP_MODE: development
-      AUTH360_BOOTSTRAP_ADMIN_TOKEN: development-only-bootstrap-token-change-me
+      AUTH360_UI_ACCESS_MODE: account
+      AUTH360_UI_SECURE_COOKIES: "false"
     ports:
       - "3000:3000"
     depends_on:

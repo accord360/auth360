@@ -39,6 +39,9 @@ pub struct AuditActor<'a> {
     pub session_id: Option<&'a str>,
     pub client_id: Option<&'a str>,
     pub correlation_id: Option<&'a str>,
+    pub account_id: Option<&'a str>,
+    pub workspace_user_id: Option<&'a str>,
+    pub realm_subject_id: Option<&'a str>,
 }
 
 #[cfg(test)]
@@ -70,8 +73,11 @@ pub async fn append_with_outcome(
     sqlx::query(
         "INSERT INTO audit_events
          (id, realm_id, event_type, object_type, object_id, outcome, metadata,
-          actor_operator_id, actor_session_id, actor_client_id, correlation_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+          actor_operator_id, actor_session_id, actor_client_id, correlation_id,
+          workspace_id, actor_account_id, actor_workspace_user_id, actor_realm_subject_id)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
+                realm.workspace_id, $12, $13, $14
+         FROM realms realm WHERE realm.id=$2",
     )
     .bind(new_id("aev"))
     .bind(event.realm_id)
@@ -84,6 +90,9 @@ pub async fn append_with_outcome(
     .bind(actor.session_id)
     .bind(actor.client_id)
     .bind(actor.correlation_id)
+    .bind(actor.account_id)
+    .bind(actor.workspace_user_id)
+    .bind(actor.realm_subject_id)
     .execute(&mut **transaction)
     .await?;
     Ok(())

@@ -120,6 +120,11 @@ pub struct SecurityConfig {
     pub invitation_ttl_seconds: u32,
     pub signup_attempts_per_hour: u32,
     pub communication_mode: CommunicationMode,
+    pub unified_identity_enabled: bool,
+    pub account_credential_pepper: Option<SecretKey>,
+    pub account_session_key: Option<SecretKey>,
+    pub account_session_ttl_seconds: u32,
+    pub account_auth_attempts_per_minute: u32,
 }
 
 impl SecurityConfig {
@@ -162,6 +167,11 @@ impl SecurityConfig {
             invitation_ttl_seconds: 604_800,
             signup_attempts_per_hour: 10,
             communication_mode: CommunicationMode::Disabled,
+            unified_identity_enabled: false,
+            account_credential_pepper: None,
+            account_session_key: None,
+            account_session_ttl_seconds: 28_800,
+            account_auth_attempts_per_minute: 20,
         }
     }
 
@@ -300,6 +310,17 @@ impl SecurityConfig {
                 ));
             }
         };
+        let unified_identity_enabled = parse_bool("AUTH360_UNIFIED_IDENTITY_ENABLED", false)?;
+        let account_credential_pepper = optional_secret("AUTH360_ACCOUNT_CREDENTIAL_PEPPER")?
+            .map(|value| SecretKey::decode("AUTH360_ACCOUNT_CREDENTIAL_PEPPER", &value))
+            .transpose()?;
+        let account_session_key = optional_secret("AUTH360_ACCOUNT_SESSION_KEY")?
+            .map(|value| SecretKey::decode("AUTH360_ACCOUNT_SESSION_KEY", &value))
+            .transpose()?;
+        let account_session_ttl_seconds =
+            parse_u32("AUTH360_ACCOUNT_SESSION_TTL_SECONDS", 28_800, 300, 604_800)?;
+        let account_auth_attempts_per_minute =
+            parse_u32("AUTH360_ACCOUNT_AUTH_ATTEMPTS_PER_MINUTE", 20, 1, 1_000)?;
 
         let config = Self {
             environment,
@@ -339,12 +360,37 @@ impl SecurityConfig {
             invitation_ttl_seconds,
             signup_attempts_per_hour,
             communication_mode,
+            unified_identity_enabled,
+            account_credential_pepper,
+            account_session_key,
+            account_session_ttl_seconds,
+            account_auth_attempts_per_minute,
         };
         config.validate()?;
         Ok(config)
     }
 
     fn validate(&self) -> Result<(), KernelError> {
+        if self.unified_identity_enabled {
+            if !self.control_enabled
+                || self.client_secret_key.is_none()
+                || self.account_credential_pepper.is_none()
+                || self.account_session_key.is_none()
+                || self.public_ui_origin.is_none()
+                || self.communication_mode == CommunicationMode::Disabled
+            {
+                return Err(KernelError::configuration(
+                    "unified identity requires the control plane, verifier key, Account credential pepper, Account Session key, public UI origin, and communication delivery",
+                ));
+            }
+            if self.environment == RuntimeEnvironment::Production
+                && self.communication_mode == CommunicationMode::DevelopmentLog
+            {
+                return Err(KernelError::configuration(
+                    "development communication logging is forbidden in production",
+                ));
+            }
+        }
         if self.customer_signup_enabled {
             if !self.operator_access_enabled
                 || self.credential_pepper.is_none()
@@ -388,12 +434,17 @@ impl SecurityConfig {
         if self.control_enabled
             && self.environment == RuntimeEnvironment::Production
             && !self.operator_access_enabled
+            && !self.unified_identity_enabled
         {
             return Err(KernelError::configuration(
                 "production control plane requires operator access",
             ));
         }
-        if self.control_enabled && self.bootstrap_admin.is_none() && !self.operator_access_enabled {
+        if self.control_enabled
+            && self.bootstrap_admin.is_none()
+            && !self.operator_access_enabled
+            && !self.unified_identity_enabled
+        {
             return Err(KernelError::configuration(
                 "control plane requires AUTH360_BOOTSTRAP_ADMIN_TOKEN",
             ));
@@ -561,6 +612,11 @@ impl SecurityConfig {
             invitation_ttl_seconds: 604_800,
             signup_attempts_per_hour: 10,
             communication_mode: CommunicationMode::DevelopmentLog,
+            unified_identity_enabled: false,
+            account_credential_pepper: Some(SecretKey::for_tests(29)),
+            account_session_key: Some(SecretKey::for_tests(31)),
+            account_session_ttl_seconds: 28_800,
+            account_auth_attempts_per_minute: 20,
         }
     }
 }
@@ -682,6 +738,21 @@ mod tests {
         config.legacy_bootstrap_enabled = false;
         assert!(config.validate().is_err());
         config.communication_mode = CommunicationMode::Disabled;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn unified_identity_is_disabled_by_default_and_requires_complete_keys() {
+        assert!(!SecurityConfig::disabled().unified_identity_enabled);
+
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        config.unified_identity_enabled = true;
+        assert!(config.validate().is_ok());
+
+        config.account_session_key = None;
+        assert!(config.validate().is_err());
+        config.account_session_key = Some(SecretKey::for_tests(31));
+        config.account_credential_pepper = None;
         assert!(config.validate().is_err());
     }
 
