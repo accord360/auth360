@@ -1038,6 +1038,7 @@ mod tests {
              VALUES($1,$2,'cli_console','rlm_control',$3,$4,NOW()+INTERVAL '1 hour')",
         )
         .bind(&session_id)
+        .bind(&operator_id)
         .bind(crate::operator::verifier(state, session_secret.as_bytes()).unwrap())
         .bind(revision)
         .execute(pool)

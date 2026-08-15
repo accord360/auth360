@@ -101,7 +101,12 @@ fn validate_return_to(value: &str) -> Result<(), KernelError> {
         ));
     }
     let path = value.split(['?', '#']).next().unwrap_or(value);
-    if path != "/" && path != "/realms" && !path.starts_with("/realms/") {
+    if path != "/"
+        && path != "/console"
+        && path != "/onboarding"
+        && path != "/realms"
+        && !path.starts_with("/realms/")
+    {
         return Err(KernelError::field_validation(
             "return_to",
             "return target must be an allowlisted console path",
@@ -437,6 +442,8 @@ mod tests {
     #[test]
     fn return_targets_are_local_and_allowlisted() {
         assert!(validate_return_to("/").is_ok());
+        assert!(validate_return_to("/console").is_ok());
+        assert!(validate_return_to("/onboarding").is_ok());
         assert!(validate_return_to("/realms/rlm_example/clients").is_ok());
         assert!(validate_return_to("//attacker.example").is_err());
         assert!(validate_return_to("https://attacker.example").is_err());

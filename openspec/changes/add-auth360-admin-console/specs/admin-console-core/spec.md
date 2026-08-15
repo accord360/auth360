@@ -6,6 +6,25 @@ Defines the realm-aware administration shell and shared operational interaction 
 
 ## ADDED Requirements
 
+### Requirement: Separate the public product entry from the privileged console
+
+The UI SHALL provide a public Auth360 landing page at `/` and a distinct administration dashboard at `/console`. The public route SHALL explain the product and provide a clear console entry action without loading operator context, Realm collections, capabilities, or other management data. Console and Realm administration routes SHALL retain the protected application shell and canonical deep links.
+
+#### Scenario: Visit the public landing page
+
+- **WHEN** any visitor opens `/`
+- **THEN** the UI renders the public Auth360 value proposition and an accessible `Open console` action without rendering the Realm switcher, operator controls, or management requests
+
+#### Scenario: Enter the administration console
+
+- **WHEN** a visitor activates `Open console`
+- **THEN** the UI navigates to `/console`, where access-state-aware console behavior and the protected application shell apply
+
+#### Scenario: Open an existing Realm deep link
+
+- **WHEN** an authorized operator opens an existing canonical `/realms/...` route
+- **THEN** the route remains valid under the protected console shell without a compatibility redirect or loss of Realm context
+
 ### Requirement: Preserve explicit realm context
 
 The console SHALL encode the selected realm in realm-owned routes, SHALL keep the selected realm and environment visibly identifiable, and SHALL prevent a stale page from silently mutating a different realm.

@@ -11,7 +11,9 @@ use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use shared::{
     BootstrapHandoff, ConsolePermission, InitializeOperatorRequest, LifecycleStatus, LogoutResult,
-    OperatorAccessMode, OperatorContext, OperatorPrincipal, OperatorRealmAccess,
+    ManagementAccessSource, ManagementTarget, ManagementTargetAccess, OperatorAccessMode,
+    OperatorContext, OperatorPrincipal, OperatorRealmAccess, WorkspaceMembershipRole,
+    WorkspaceSummary,
 };
 use sqlx::{FromRow, Postgres, Transaction};
 
@@ -407,6 +409,25 @@ async fn authorize_path(
         .operator_id
         .as_deref()
         .ok_or_else(KernelError::unauthorized)?;
+    if *method == axum::http::Method::POST && segments == ["realms"] {
+        return if has_any_permission(state, operator_id, "realm_manage").await?
+            || has_permission(state, operator_id, "platform_manage", None).await?
+        {
+            Ok(())
+        } else {
+            Err(KernelError::forbidden())
+        };
+    }
+    if segments.get(2) == Some(&"clients")
+        && let (Some(realm_id), Some(client_id)) = (segments.get(1), segments.get(3))
+    {
+        return if has_client_permission(state, operator_id, permission, realm_id, client_id).await?
+        {
+            Ok(())
+        } else {
+            Err(KernelError::forbidden())
+        };
+    }
     if (*method == axum::http::Method::GET && segments == ["realms"])
         || segments == ["capabilities"]
         || segments.first() == Some(&"operator-sessions")
@@ -432,7 +453,14 @@ async fn has_any_permission(
     let allowed: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM operator_role_assignments a
          JOIN operator_role_permissions rp ON rp.role_id=a.role_id
-         WHERE a.operator_id=$1 AND a.revoked_at IS NULL AND rp.permission_code=$2)",
+         WHERE a.operator_id=$1 AND a.revoked_at IS NULL AND rp.permission_code=$2)
+         OR EXISTS(SELECT 1 FROM customer_workspace_memberships
+           WHERE operator_id=$1 AND role='owner' AND revoked_at IS NULL)
+         OR EXISTS(SELECT 1 FROM management_access_grants g
+           JOIN management_access_grant_permissions p ON p.grant_id=g.id
+           WHERE g.operator_id=$1 AND g.revoked_at IS NULL AND p.permission_code=$2)
+         OR ($2='realm_read' AND EXISTS(SELECT 1 FROM management_access_grants g
+           WHERE g.operator_id=$1 AND g.revoked_at IS NULL))",
     )
     .bind(operator_id)
     .bind(permission)
@@ -497,6 +525,7 @@ fn action_permission(method: &axum::http::Method, segments: &[&str]) -> Option<&
         }
         Some("signing-keys") => Some(if read { "keys_read" } else { "keys_rotate" }),
         Some("audit-events") => Some("audit_read"),
+        Some("access-grants") => Some(if read { "realm_read" } else { "realm_manage" }),
         _ => None,
     }
 }
@@ -511,8 +540,45 @@ pub(crate) async fn has_permission(
         "SELECT EXISTS(SELECT 1 FROM operator_role_assignments a
          JOIN operator_role_permissions rp ON rp.role_id=a.role_id
          WHERE a.operator_id=$1 AND a.revoked_at IS NULL AND rp.permission_code=$2
-           AND (($3::TEXT IS NULL AND a.realm_id IS NULL) OR ($3::TEXT IS NOT NULL AND (a.realm_id IS NULL OR a.realm_id=$3))))"
+           AND (($3::TEXT IS NULL AND a.realm_id IS NULL) OR ($3::TEXT IS NOT NULL AND (a.realm_id IS NULL OR a.realm_id=$3))))
+         OR ($3::TEXT IS NOT NULL AND EXISTS(SELECT 1 FROM realms r
+           JOIN customer_workspace_memberships m ON m.workspace_id=r.workspace_id
+           WHERE r.id=$3 AND m.operator_id=$1 AND m.role='owner' AND m.revoked_at IS NULL))
+         OR ($3::TEXT IS NOT NULL AND EXISTS(SELECT 1 FROM management_access_grants g
+           JOIN management_access_grant_permissions p ON p.grant_id=g.id
+           WHERE g.operator_id=$1 AND g.realm_id=$3 AND g.target_type IN ('realm','client')
+             AND g.revoked_at IS NULL AND p.permission_code=$2))"
     ).bind(operator_id).bind(permission).bind(realm_id).fetch_one(state.db()).await?;
+    Ok(allowed)
+}
+
+pub(crate) async fn has_client_permission(
+    state: &AppState,
+    operator_id: &str,
+    permission: &str,
+    realm_id: &str,
+    client_id: &str,
+) -> Result<bool, KernelError> {
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM operator_role_assignments a
+          JOIN operator_role_permissions p ON p.role_id=a.role_id
+          WHERE a.operator_id=$1 AND a.revoked_at IS NULL AND p.permission_code=$2
+            AND (a.realm_id IS NULL OR a.realm_id=$3))
+        OR EXISTS(SELECT 1 FROM oauth_clients c
+          JOIN customer_workspace_memberships m ON m.workspace_id=c.workspace_id
+          WHERE c.realm_id=$3 AND c.id=$4 AND m.operator_id=$1 AND m.role='owner' AND m.revoked_at IS NULL)
+        OR EXISTS(SELECT 1 FROM management_access_grants g
+          JOIN management_access_grant_permissions p ON p.grant_id=g.id
+          WHERE g.operator_id=$1 AND g.realm_id=$3 AND g.revoked_at IS NULL
+            AND (g.target_type='realm' OR (g.target_type='client' AND g.client_id=$4))
+            AND p.permission_code=$2)",
+    )
+    .bind(operator_id)
+    .bind(permission)
+    .bind(realm_id)
+    .bind(client_id)
+    .fetch_one(state.db())
+    .await?;
     Ok(allowed)
 }
 
@@ -535,12 +601,100 @@ pub(crate) async fn require_permission_in_transaction(
          JOIN operator_role_permissions rp ON rp.role_id=a.role_id
          WHERE s.singleton=TRUE AND s.revision=$2 AND rp.permission_code=$3
            AND (($4::TEXT IS NULL AND a.realm_id IS NULL)
-             OR ($4::TEXT IS NOT NULL AND (a.realm_id IS NULL OR a.realm_id=$4))))",
+             OR ($4::TEXT IS NOT NULL AND (a.realm_id IS NULL OR a.realm_id=$4))))
+         OR ($4::TEXT IS NOT NULL AND EXISTS(SELECT 1 FROM authorization_state s
+           JOIN realms r ON r.id=$4
+           JOIN customer_workspace_memberships m ON m.workspace_id=r.workspace_id
+           WHERE s.singleton=TRUE AND s.revision=$2 AND m.operator_id=$1
+             AND m.role='owner' AND m.revoked_at IS NULL))
+         OR ($4::TEXT IS NOT NULL AND EXISTS(SELECT 1 FROM authorization_state s
+           JOIN management_access_grants g ON g.operator_id=$1 AND g.realm_id=$4
+             AND g.target_type='realm' AND g.revoked_at IS NULL
+           JOIN management_access_grant_permissions p ON p.grant_id=g.id AND p.permission_code=$3
+           WHERE s.singleton=TRUE AND s.revision=$2))",
     )
     .bind(operator_id)
     .bind(context.authorization_revision)
     .bind(permission)
     .bind(realm_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(KernelError::forbidden())
+    }
+}
+
+pub(crate) async fn require_workspace_permission_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    context: &ManagementContext,
+    permission: &str,
+    workspace_id: &str,
+) -> Result<(), KernelError> {
+    if context.legacy_bootstrap {
+        return Ok(());
+    }
+    let operator_id = context
+        .operator_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM authorization_state s
+           JOIN operator_role_assignments a ON a.operator_id=$1 AND a.realm_id IS NULL AND a.revoked_at IS NULL
+           JOIN operator_role_permissions p ON p.role_id=a.role_id AND p.permission_code='platform_manage'
+           WHERE s.singleton=TRUE AND s.revision=$2)
+         OR EXISTS(SELECT 1 FROM authorization_state s
+           JOIN customer_workspace_memberships m ON m.workspace_id=$3 AND m.operator_id=$1
+             AND m.role='owner' AND m.revoked_at IS NULL
+           WHERE s.singleton=TRUE AND s.revision=$2 AND $4<>'platform_manage')",
+    )
+    .bind(operator_id)
+    .bind(context.authorization_revision)
+    .bind(workspace_id)
+    .bind(permission)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if allowed {
+        Ok(())
+    } else {
+        Err(KernelError::forbidden())
+    }
+}
+
+pub(crate) async fn require_client_permission_in_transaction(
+    transaction: &mut Transaction<'_, Postgres>,
+    context: &ManagementContext,
+    permission: &str,
+    realm_id: &str,
+    client_id: &str,
+) -> Result<(), KernelError> {
+    if context.legacy_bootstrap {
+        return Ok(());
+    }
+    let operator_id = context
+        .operator_id
+        .as_deref()
+        .ok_or_else(KernelError::unauthorized)?;
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM authorization_state s
+          JOIN operator_role_assignments a ON a.operator_id=$1 AND a.revoked_at IS NULL
+          JOIN operator_role_permissions p ON p.role_id=a.role_id AND p.permission_code=$2
+          WHERE s.singleton=TRUE AND s.revision=$3 AND (a.realm_id IS NULL OR a.realm_id=$4))
+        OR EXISTS(SELECT 1 FROM authorization_state s JOIN oauth_clients c ON c.realm_id=$4 AND c.id=$5
+          JOIN customer_workspace_memberships m ON m.workspace_id=c.workspace_id AND m.operator_id=$1
+            AND m.role='owner' AND m.revoked_at IS NULL WHERE s.singleton=TRUE AND s.revision=$3)
+        OR EXISTS(SELECT 1 FROM authorization_state s
+          JOIN management_access_grants g ON g.operator_id=$1 AND g.realm_id=$4 AND g.revoked_at IS NULL
+            AND (g.target_type='realm' OR (g.target_type='client' AND g.client_id=$5))
+          JOIN management_access_grant_permissions p ON p.grant_id=g.id AND p.permission_code=$2
+          WHERE s.singleton=TRUE AND s.revision=$3)",
+    )
+    .bind(operator_id)
+    .bind(permission)
+    .bind(context.authorization_revision)
+    .bind(realm_id)
+    .bind(client_id)
     .fetch_one(&mut **transaction)
     .await?;
     if allowed {
@@ -565,6 +719,8 @@ async fn current_context(
             capability_revision: 2,
             authorization_revision: 0,
             session_revision: 0,
+            workspaces: vec![],
+            targets: vec![],
         }));
     }
     let operator_id = context
@@ -581,6 +737,27 @@ async fn current_context(
          JOIN operator_role_permissions rp ON rp.role_id=a.role_id WHERE a.operator_id=$1 AND a.revoked_at IS NULL
          ORDER BY a.realm_id NULLS FIRST, rp.permission_code"
     ).bind(operator_id).fetch_all(state.db()).await?;
+    let workspace_rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT w.id,w.name,m.role FROM customer_workspace_memberships m
+         JOIN customer_workspaces w ON w.id=m.workspace_id
+         WHERE m.operator_id=$1 AND m.revoked_at IS NULL AND w.status='active'
+         ORDER BY w.created_at,w.id",
+    )
+    .bind(operator_id)
+    .fetch_all(state.db())
+    .await?;
+    let workspaces: Vec<WorkspaceSummary> = workspace_rows
+        .iter()
+        .map(|(id, name, role)| WorkspaceSummary {
+            id: id.clone(),
+            name: name.clone(),
+            role: if role == "owner" {
+                WorkspaceMembershipRole::Owner
+            } else {
+                WorkspaceMembershipRole::Member
+            },
+        })
+        .collect();
     let mut platform = Vec::new();
     let mut realm_ids = Vec::new();
     let mut realms: Vec<OperatorRealmAccess> = Vec::new();
@@ -625,6 +802,99 @@ async fn current_context(
             }
         }
     }
+    let owner_permissions: Vec<ConsolePermission> = ConsolePermission::ALL
+        .into_iter()
+        .filter(|permission| *permission != ConsolePermission::PlatformManage)
+        .collect();
+    let mut targets = Vec::new();
+    if !platform.is_empty() {
+        targets.push(ManagementTargetAccess {
+            target: ManagementTarget::Platform,
+            source: ManagementAccessSource::PlatformRole,
+            permissions: platform.clone(),
+        });
+    }
+    for workspace in &workspaces {
+        if workspace.role != WorkspaceMembershipRole::Owner {
+            continue;
+        }
+        targets.push(ManagementTargetAccess {
+            target: ManagementTarget::Workspace {
+                workspace_id: workspace.id.clone(),
+            },
+            source: ManagementAccessSource::WorkspaceOwner,
+            permissions: owner_permissions.clone(),
+        });
+        let owned_realms: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM realms WHERE workspace_id=$1 ORDER BY created_at,id",
+        )
+        .bind(&workspace.id)
+        .fetch_all(state.db())
+        .await?;
+        for realm_id in owned_realms {
+            if !realm_ids.contains(&realm_id) {
+                realm_ids.push(realm_id.clone());
+                realms.push(OperatorRealmAccess {
+                    realm_id: realm_id.clone(),
+                    permissions: owner_permissions.clone(),
+                });
+            }
+            targets.push(ManagementTargetAccess {
+                target: ManagementTarget::Realm { realm_id },
+                source: ManagementAccessSource::WorkspaceOwner,
+                permissions: owner_permissions.clone(),
+            });
+        }
+    }
+    let grant_rows: Vec<(String, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT g.target_type,g.realm_id,g.client_id,p.permission_code
+         FROM management_access_grants g JOIN management_access_grant_permissions p ON p.grant_id=g.id
+         WHERE g.operator_id=$1 AND g.revoked_at IS NULL
+         ORDER BY g.realm_id,g.client_id NULLS FIRST,p.permission_code",
+    )
+    .bind(operator_id)
+    .fetch_all(state.db())
+    .await?;
+    for (target_type, realm_id, client_id, code) in grant_rows {
+        let Some(permission) = permission_from_code(&code) else {
+            continue;
+        };
+        if !realm_ids.contains(&realm_id) {
+            realm_ids.push(realm_id.clone());
+            realms.push(OperatorRealmAccess {
+                realm_id: realm_id.clone(),
+                permissions: vec![ConsolePermission::RealmRead],
+            });
+        }
+        let target = if target_type == "client" {
+            ManagementTarget::Client {
+                realm_id: realm_id.clone(),
+                client_id: client_id.expect("client grants have a client"),
+            }
+        } else {
+            if let Some(access) = realms.iter_mut().find(|access| access.realm_id == realm_id)
+                && !access.permissions.contains(&permission)
+            {
+                access.permissions.push(permission);
+            }
+            ManagementTarget::Realm { realm_id }
+        };
+        if let Some(access) = targets.iter_mut().find(|access| access.target == target) {
+            if !access.permissions.contains(&permission) {
+                access.permissions.push(permission);
+            }
+        } else {
+            targets.push(ManagementTargetAccess {
+                source: if matches!(target, ManagementTarget::Client { .. }) {
+                    ManagementAccessSource::ClientGrant
+                } else {
+                    ManagementAccessSource::RealmGrant
+                },
+                target,
+                permissions: vec![permission],
+            });
+        }
+    }
     Ok(Json(OperatorContext {
         mode: OperatorAccessMode::OperatorSession,
         principal_id: Some(operator_id.into()),
@@ -635,10 +905,12 @@ async fn current_context(
         capability_revision: 2,
         authorization_revision: context.authorization_revision,
         session_revision: context.session_revision,
+        workspaces,
+        targets,
     }))
 }
 
-fn permission_from_code(code: &str) -> Option<ConsolePermission> {
+pub(crate) fn permission_from_code(code: &str) -> Option<ConsolePermission> {
     ConsolePermission::ALL
         .into_iter()
         .find(|permission| permission.code() == code)

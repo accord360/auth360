@@ -24,6 +24,7 @@ The completed `establish-auth-kernel` and `establish-operator-access` changes an
 
 **Goals:**
 
+- Give Auth360 a public product entry point that is visually and behaviorally separate from privileged administration.
 - Establish a maintainable, typed Dioxus console architecture inside the existing workspace and deployment topology.
 - Make current auth-kernel resources usable through an accessible, realm-safe interface while adding only the management query contracts those screens concretely require.
 - Define a production-safe transition from the existing bootstrap bearer to Auth360-authenticated, permission-scoped operator sessions.
@@ -75,9 +76,11 @@ Alternative considered: create `apps/admin-web`. Rejected for this change becaus
 
 ### 2. Use typed Dioxus routes with realm identity in every realm-owned path
 
-Use Dioxus Router derives and typed route parameters. Platform routes and realm routes are separate layouts. The target route tree includes:
+Use Dioxus Router derives and typed route parameters. The public landing route lives outside the protected `AppShell`; platform and Realm administration routes share the shell but remain distinct typed destinations. The target route tree includes:
 
 ```text
+/                              # public Auth360 landing page
+/console                       # protected platform dashboard
 /realms
 /realms/:realm_id
 /realms/:realm_id/users
@@ -93,6 +96,10 @@ Use Dioxus Router derives and typed route parameters. Platform routes and realm 
 /realms/:realm_id/security/{keys,token-policy}
 /realms/:realm_id/{audit,authorization-decisions,developer}
 ```
+
+`Open console` links from `/` to `/console`. Existing `/realms/...` deep links remain canonical and protected rather than being moved beneath a new prefix. The public layout does not request operator context, capabilities, or Realm data. `/console` supplies the platform-level control-plane overview and Realm selection inside `AppShell`.
+
+Authentication controls reflect authority rather than the presence of any successful context response. An unauthenticated console shows `Sign in`; an Auth360 operator Session shows `Sign out`; development-bootstrap access shows its explicit badge and `Leave console`, which navigates to `/` without calling the operator logout route. The irreversible bootstrap-disable operation remains a separately authorized server workflow and is never represented as ordinary logout.
 
 The realm shell groups those routes semantically rather than presenting a flat CRUD menu:
 
@@ -225,6 +232,8 @@ Alternative considered: hand-build all primitives for exact visual control. Reje
 ### 9. Use a calm, information-dense visual language without a new design-system package
 
 Keep CSS in the UI crate, replacing the marketing-style Todo card with tokenized color, spacing, typography, border, focus, and status variables. The shell is desktop-first with a persistent realm-aware sidebar/top bar, dense tables, narrow readable forms, restrained surfaces, and explicit IDs. Dark/light behavior follows system preference initially if contrast can be validated; a persisted theme preference can come later without storing security data.
+
+The public landing page reuses the same tokens and Auth360 identity but uses a focused public header, hero, capability summary, architecture/trust message, and primary `Open console` action instead of the operational sidebar and top bar. It remains lightweight, semantic, responsive, and free of fabricated product capabilities or management data.
 
 Large tablet keeps inspection and revocation usable with a collapsible sidebar. Small screens prioritize reading, search, and critical revoke/deny operations; large matrices and graphs use their structured fallback instead of compressing into unreadable visuals.
 

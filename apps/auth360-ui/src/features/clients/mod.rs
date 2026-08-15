@@ -117,10 +117,10 @@ pub fn ClientsPage(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
 
 #[component]
 pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
-    let can_manage =
-        try_consume_context::<crate::state::OperatorStateContext>().is_some_and(|operator| {
-            operator.permits(ConsolePermission::ClientManage, Some(&realm_id.0))
-        });
+    let operator = try_consume_context::<crate::state::OperatorStateContext>();
+    let can_manage = operator.is_some_and(|operator| {
+        operator.permits(ConsolePermission::ClientManage, Some(&realm_id.0))
+    });
     let mut dirty = use_context::<crate::state::DirtyStateContext>();
     use_drop(move || dirty.set(false));
     let realm = realm_id.0.clone();
@@ -173,6 +173,8 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
             rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }
         }
         Some(Ok(client_record)) => {
+            let can_share = operator
+                .is_some_and(|operator| operator.owns_workspace(&client_record.workspace_id));
             let is_confidential = client_record.client_type == OAuthClientType::Confidential;
             let safe_raw =
                 serde_json::to_string_pretty(&client_record).unwrap_or_else(|_| "{}".into());
@@ -193,12 +195,13 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                         TabTrigger { value: "activity", index: 3usize, "Activity" }
                         TabTrigger { value: "raw", index: 4usize, "Raw" }
                     }
-                    TabContent { value: "overview", index: 0usize, dl { class: "definition-list", dt { "Client ID" } dd { class: "mono", "{client_record.id}" } dt { "Lifecycle" } dd { "{client_record.status:?}" } dt { "Created" } dd { "{client_record.created_at}" } dt { "Updated" } dd { "{client_record.updated_at}" } } }
+                    TabContent { value: "overview", index: 0usize, dl { class: "definition-list", dt { "Client ID" } dd { class: "mono", "{client_record.id}" } dt { "Workspace" } dd { class: "mono", "{client_record.workspace_id}" } dt { "Created by" } dd { class: "mono", {client_record.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} } dt { "Lifecycle" } dd { "{client_record.status:?}" } dt { "Created" } dd { "{client_record.created_at}" } dt { "Updated" } dd { "{client_record.updated_at}" } } }
                     TabContent { value: "oauth", index: 1usize, dl { class: "definition-list", dt { "Client type" } dd { "{client_record.client_type:?}" } dt { "Authentication" } dd { class: "mono", "{client_record.token_endpoint_auth_method:?}" } dt { "Grant types" } dd { class: "mono", {client_record.grant_types.join(", ")} } dt { "PKCE" } dd { if client_record.require_pkce { "Required (S256)" } else { "Not required" } } dt { "DPoP" } dd { if client_record.require_dpop { "Required" } else { "Optional" } } } }
                     TabContent { value: "security", index: 2usize, dl { class: "definition-list", dt { "Exact redirect URIs" } dd { {count_or_loading(redirect_count)} } dt { "Credential metadata records" } dd { {count_or_loading(credential_count)} } dt { "Allowed scope assignments" } dd { {count_or_loading(scope_count)} } } p { class: "field-help", "Manage the exact values in the sections below. Credential plaintext is never included in this view." } }
                     TabContent { value: "activity", index: 3usize, p { class: "field-help", "A client-scoped activity projection is not implemented. Use the realm Audit Log and filter by object type and this Client ID." } Link { class: "entity-link", to: Route::Audit { realm_id: realm_id.clone(), query: crate::routes::AuditRouteQuery { object_type: "client".into(), object_id: client_record.id.clone(), ..Default::default() } }, "Open filtered Audit Log" } }
                     TabContent { value: "raw", index: 4usize, JsonInspector { value: safe_raw, label: "Safe OAuth Client JSON".to_string() } }
                 }
+                if can_share { crate::features::access::AccessPanel { realm_id: realm.clone(), client_id: Some(client.clone()) } }
                 DestructiveActionDialog {
                     action: can_manage.then(|| removing.clone()).flatten().map(|(kind, target_id)| DestructiveAction {
                         title: if kind == "credential" { "Revoke client credential?".to_string() } else { format!("Remove {kind}?") },
@@ -286,6 +289,8 @@ mod tests {
         OAuthClient {
             id: "cli_example".into(),
             realm_id: "rlm_example".into(),
+            workspace_id: "wsp_example".into(),
+            created_by_operator_id: Some("opr_creator".into()),
             name: "Backend".into(),
             client_type: OAuthClientType::Confidential,
             status: LifecycleStatus::Active,
@@ -324,6 +329,7 @@ mod tests {
             [
                 "client_type",
                 "created_at",
+                "created_by_operator_id",
                 "grant_types",
                 "id",
                 "name",
@@ -332,7 +338,8 @@ mod tests {
                 "require_pkce",
                 "status",
                 "token_endpoint_auth_method",
-                "updated_at"
+                "updated_at",
+                "workspace_id"
             ]
         );
 

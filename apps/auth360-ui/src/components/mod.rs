@@ -13,6 +13,7 @@ mod tests {
     use super::{
         button::Button,
         compositions::{CollectionPager, LoadingTable, StatusBadge, UnavailableState},
+        input::PasswordInput,
         tabs::{TabContent, TabList, TabTrigger, Tabs},
     };
     use crate::state::CapabilityContext;
@@ -140,6 +141,26 @@ mod tests {
         assert!(html.contains("<button"));
         assert!(html.contains("aria-label=\"Open realm navigation\""));
         assert!(!html.contains("tabindex=\"-1\""));
+    }
+
+    #[test]
+    fn password_input_is_concealed_and_has_an_icon_toggle_by_default() {
+        let html = render(|| {
+            rsx! {
+                PasswordInput {
+                    name: "password",
+                    autocomplete: "current-password",
+                    value: "",
+                    oninput: move |_: FormEvent| {},
+                }
+            }
+        });
+        assert!(html.contains("type=\"password\""));
+        assert!(html.contains("aria-label=\"Show password\""));
+        assert!(html.contains("aria-pressed=false"));
+        assert!(html.contains("<svg"));
+        assert!(!html.contains("localStorage"));
+        assert!(!html.contains("sessionStorage"));
     }
 
     #[test]

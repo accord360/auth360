@@ -374,6 +374,58 @@ impl std::fmt::Debug for SecretInput {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StartOperatorSignupRequest {
+    pub email: String,
+    pub display_name: String,
+    pub workspace_name: String,
+    pub password: SecretInput,
+}
+
+impl std::fmt::Debug for StartOperatorSignupRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("StartOperatorSignupRequest")
+            .field("email", &self.email)
+            .field("display_name", &self.display_name)
+            .field("workspace_name", &self.workspace_name)
+            .field("password", &"[REDACTED]")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ResendOperatorSignupRequest {
+    pub email: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VerifyOperatorSignupRequest {
+    pub token: SecretInput,
+}
+
+impl std::fmt::Debug for VerifyOperatorSignupRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("VerifyOperatorSignupRequest")
+            .field("token", &"[REDACTED]")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorSignupSubmission {
+    pub accepted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OperatorSignupVerification {
+    pub verified: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InitializeOperatorRequest {
     pub login_name: String,
@@ -536,6 +588,78 @@ pub struct OperatorRealmAccess {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum WorkspaceMembershipRole {
+    Owner,
+    Member,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSummary {
+    pub id: String,
+    pub name: String,
+    pub role: WorkspaceMembershipRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ManagementTarget {
+    Platform,
+    Workspace { workspace_id: String },
+    Realm { realm_id: String },
+    Client { realm_id: String, client_id: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManagementAccessSource {
+    PlatformRole,
+    WorkspaceOwner,
+    RealmGrant,
+    ClientGrant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagementTargetAccess {
+    pub target: ManagementTarget,
+    pub source: ManagementAccessSource,
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManagementGrantStatus {
+    Active,
+    Pending,
+    Expired,
+    Revoked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PutManagementAccessGrantRequest {
+    pub email: String,
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateManagementAccessGrantRequest {
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagementAccessGrantSummary {
+    pub id: String,
+    pub email: String,
+    pub target: ManagementTarget,
+    pub permissions: Vec<ConsolePermission>,
+    pub status: ManagementGrantStatus,
+    pub created_at: String,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum OperatorAccessMode {
     DevelopmentBootstrap,
     OperatorSession,
@@ -556,6 +680,10 @@ pub struct OperatorContext {
     pub authorization_revision: i64,
     #[serde(default)]
     pub session_revision: i64,
+    #[serde(default)]
+    pub workspaces: Vec<WorkspaceSummary>,
+    #[serde(default)]
+    pub targets: Vec<ManagementTargetAccess>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -837,11 +965,17 @@ impl Default for RealmSecurityConfig {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateRealmRequest {
+    #[serde(default = "legacy_workspace_id")]
+    pub workspace_id: String,
     pub slug: String,
     pub name: String,
     pub issuer: String,
     #[serde(default)]
     pub security: RealmSecurityConfig,
+}
+
+fn legacy_workspace_id() -> String {
+    "wsp_legacy_platform".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -855,6 +989,8 @@ pub struct UpdateRealmRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Realm {
     pub id: String,
+    pub workspace_id: String,
+    pub created_by_operator_id: Option<String>,
     pub slug: String,
     pub name: String,
     pub issuer: String,
@@ -901,6 +1037,8 @@ pub struct UpdateOAuthClientRequest {
 pub struct OAuthClient {
     pub id: String,
     pub realm_id: String,
+    pub workspace_id: String,
+    pub created_by_operator_id: Option<String>,
     pub name: String,
     pub client_type: OAuthClientType,
     pub status: LifecycleStatus,
@@ -987,6 +1125,8 @@ pub struct UpdateResourceServerRequest {
 pub struct ResourceServer {
     pub id: String,
     pub realm_id: String,
+    pub workspace_id: String,
+    pub created_by_operator_id: Option<String>,
     pub name: String,
     pub audience: String,
     pub status: LifecycleStatus,
@@ -1006,6 +1146,8 @@ pub struct CreateScopeRequest {
 pub struct Scope {
     pub id: String,
     pub realm_id: String,
+    pub workspace_id: String,
+    pub created_by_operator_id: Option<String>,
     pub resource_server_id: String,
     pub name: String,
     pub description: String,
@@ -1103,9 +1245,10 @@ mod tests {
     use super::{
         BuiltInOperatorRole, CapabilityManifest, CompleteConsoleLoginRequest,
         CompleteUserPasswordAuthenticationRequest, ConsoleCapability, ConsolePermission,
-        ControlErrorResponse, CreateUserRequest, CreatedClientSecret, Page,
+        ControlErrorResponse, CreateUserRequest, CreatedClientSecret, OperatorContext, Page,
         PasswordCredentialStatus, PrincipalKind, PrincipalStatus, RealmSecurityConfig, SecretInput,
-        SetUserPasswordRequest, UserIdentifierKind,
+        SetUserPasswordRequest, StartOperatorSignupRequest, UserIdentifierKind,
+        VerifyOperatorSignupRequest,
     };
 
     #[test]
@@ -1151,6 +1294,39 @@ mod tests {
                 .permissions()
                 .contains(&ConsolePermission::RealmManage)
         );
+    }
+
+    #[test]
+    fn signup_contracts_redact_secrets_and_remain_strict() {
+        let request = StartOperatorSignupRequest {
+            email: "ada@example.com".into(),
+            display_name: "Ada".into(),
+            workspace_name: "Ada Labs".into(),
+            password: SecretInput("sentinel-signup-password".into()),
+        };
+        assert!(!format!("{request:?}").contains("sentinel-signup-password"));
+        let serialized = serde_json::to_string(&request).unwrap();
+        assert!(serialized.contains("sentinel-signup-password"));
+        assert!(
+            serde_json::from_str::<StartOperatorSignupRequest>(
+                r#"{"email":"ada@example.com","display_name":"Ada","workspace_name":"Ada Labs","password":"safe-password-value","admin":true}"#,
+            )
+            .is_err()
+        );
+        let verify = VerifyOperatorSignupRequest {
+            token: SecretInput("vfy.one-time-secret".into()),
+        };
+        assert!(!format!("{verify:?}").contains("one-time-secret"));
+    }
+
+    #[test]
+    fn older_operator_contexts_default_new_ownership_fields_without_broadening_access() {
+        let context: OperatorContext = serde_json::from_str(
+            r#"{"mode":"operator_session","principal_id":"opr_old","display_name":"Old operator","realm_ids":[],"permissions":[],"realms":[],"capability_revision":2,"authorization_revision":1,"session_revision":1}"#,
+        )
+        .unwrap();
+        assert!(context.workspaces.is_empty());
+        assert!(context.targets.is_empty());
     }
 
     #[test]

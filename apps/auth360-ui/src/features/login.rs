@@ -7,7 +7,7 @@ use crate::{
     api::server_functions::{
         complete_user_password_authentication, get_user_authentication_interaction,
     },
-    components::button::Button,
+    components::{button::Button, input::PasswordInput},
     state::safe_error_message,
 };
 
@@ -92,15 +92,13 @@ pub fn HostedUserLoginPage(interaction: String) -> Element {
                                 }
                                 label { class: "field full",
                                     span { "Password" }
-                                    input {
-                                        class: "text-input",
-                                        r#type: "password",
+                                    PasswordInput {
                                         name: "password",
                                         autocomplete: "current-password",
                                         required: true,
                                         maxlength: 1024,
                                         value: password,
-                                        oninput: move |event| password.set(event.value())
+                                        oninput: move |event: FormEvent| password.set(event.value())
                                     }
                                 }
                                 if let Some(message) = failure() {

@@ -1,4 +1,5 @@
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{Eye, EyeOff};
 #[css_module("/src/components/input/style.css")]
 struct Styles;
 
@@ -52,6 +53,45 @@ pub fn Input(
             onpaste: move |e| _ = onpaste.map(|callback| callback(e)),
             ..attributes,
             {children}
+        }
+    }
+}
+
+#[component]
+pub fn PasswordInput(
+    oninput: EventHandler<FormEvent>,
+    #[props(extends = GlobalAttributes)]
+    #[props(extends = input)]
+    attributes: Vec<Attribute>,
+) -> Element {
+    let mut visible = use_signal(|| false);
+    let action_label = if visible() {
+        "Hide password"
+    } else {
+        "Show password"
+    };
+
+    rsx! {
+        div { class: "password-input-control",
+            input {
+                class: "text-input password-input",
+                r#type: if visible() { "text" } else { "password" },
+                oninput: move |event| oninput.call(event),
+                ..attributes
+            }
+            button {
+                class: "password-visibility-toggle",
+                r#type: "button",
+                aria_label: action_label,
+                aria_pressed: visible(),
+                title: action_label,
+                onclick: move |_| visible.toggle(),
+                if visible() {
+                    EyeOff { size: "18px", stroke: "currentColor" }
+                } else {
+                    Eye { size: "18px", stroke: "currentColor" }
+                }
+            }
         }
     }
 }

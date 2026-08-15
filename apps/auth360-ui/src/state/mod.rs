@@ -35,6 +35,25 @@ impl OperatorStateContext {
                 .any(|realm| realm.realm_id == realm_id && realm.permissions.contains(&permission))
         })
     }
+
+    pub fn owner_workspace_id(&self) -> Option<String> {
+        (self.0)().and_then(|context| {
+            context
+                .workspaces
+                .into_iter()
+                .find(|workspace| workspace.role == shared::WorkspaceMembershipRole::Owner)
+                .map(|workspace| workspace.id)
+        })
+    }
+
+    pub fn owns_workspace(&self, workspace_id: &str) -> bool {
+        (self.0)().is_some_and(|context| {
+            context.workspaces.iter().any(|workspace| {
+                workspace.id == workspace_id
+                    && workspace.role == shared::WorkspaceMembershipRole::Owner
+            })
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

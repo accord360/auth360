@@ -38,11 +38,14 @@ In a second terminal, start the UI server and web client together:
 
 ```sh
 cd apps/auth360-ui
-dx serve --web
+dx serve --web --port 3000
 ```
 
-Open <http://localhost:8080>. The first response is rendered by the Dioxus UI
-server and then hydrated in the browser. The API listens separately on
+Open the public landing page at <http://localhost:3000>. Its `Log in` action uses
+the Operator OAuth flow and `Sign up` opens customer onboarding when that
+fail-closed API capability is enabled. The console remains at
+<http://localhost:3000/console>. The first response is rendered by the
+Dioxus UI server and then hydrated in the browser. The API listens separately on
 <http://localhost:3001>.
 
 The UI server reads the backend API address at runtime:

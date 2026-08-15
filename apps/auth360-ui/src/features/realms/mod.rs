@@ -19,8 +19,12 @@ use crate::{
 
 #[component]
 pub fn RealmsPage() -> Element {
-    let can_create = try_consume_context::<crate::state::OperatorStateContext>()
-        .is_some_and(|operator| operator.permits(ConsolePermission::PlatformManage, None));
+    let operator = try_consume_context::<crate::state::OperatorStateContext>();
+    let owner_workspace_id = operator.and_then(|operator| operator.owner_workspace_id());
+    let can_create = operator.is_some_and(|operator| {
+        operator.permits(ConsolePermission::PlatformManage, None) || owner_workspace_id.is_some()
+    });
+    let creation_workspace_id = owner_workspace_id.unwrap_or_else(|| "wsp_legacy_platform".into());
     let mut realms = use_server_future(|| {
         list_realms(CollectionQuery {
             limit: Some(50),
@@ -54,6 +58,7 @@ pub fn RealmsPage() -> Element {
                 form { class: "panel-body", onsubmit: move |event| {
                     event.prevent_default();
                     let input = CreateRealmRequest {
+                        workspace_id: creation_workspace_id.clone(),
                         slug: slug().trim().into(),
                         name: name().trim().into(),
                         issuer: submitted_issuer.clone(),
@@ -137,6 +142,8 @@ fn RealmDetails(realm: Realm) -> Element {
     let mut mutation_error = use_signal(|| None::<String>);
     let mut submitting = use_signal(|| false);
     let value = current();
+    let can_share = try_consume_context::<crate::state::OperatorStateContext>()
+        .is_some_and(|operator| operator.owns_workspace(&value.workspace_id));
     let raw = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into());
     rsx! {
         header { class: "page-header",
@@ -157,6 +164,8 @@ fn RealmDetails(realm: Realm) -> Element {
             section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Configuration" } }
                 div { class: "panel-body", dl { class: "definition-list",
                     dt { "Issuer" } dd { class: "mono", "{value.issuer}" }
+                    dt { "Workspace" } dd { class: "mono", "{value.workspace_id}" }
+                    dt { "Created by" } dd { class: "mono", {value.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} }
                     dt { "Slug" } dd { "{value.slug}" }
                     dt { "Revision" } dd { "{value.revision}" }
                     dt { "Access-token TTL" } dd { "{value.security.access_token_ttl_seconds} seconds" }
@@ -168,6 +177,7 @@ fn RealmDetails(realm: Realm) -> Element {
                 div { class: "panel-body", pre { class: "json-inspector", "{raw}" } }
             }
         }
+        if can_share { crate::features::access::AccessPanel { realm_id: value.id.clone(), client_id: None } }
     }
 }
 
@@ -198,6 +208,8 @@ mod tests {
     fn realm(status: LifecycleStatus) -> Realm {
         Realm {
             id: "rlm_example".into(),
+            workspace_id: "wsp_example".into(),
+            created_by_operator_id: Some("opr_creator".into()),
             slug: "agents-prod".into(),
             name: "Agents Production".into(),
             issuer: "https://auth.example/realms/agents-prod".into(),
@@ -274,6 +286,7 @@ mod tests {
             fields,
             [
                 "created_at",
+                "created_by_operator_id",
                 "id",
                 "issuer",
                 "name",
@@ -281,7 +294,8 @@ mod tests {
                 "security",
                 "slug",
                 "status",
-                "updated_at"
+                "updated_at",
+                "workspace_id"
             ]
         );
     }

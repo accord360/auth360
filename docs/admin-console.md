@@ -93,9 +93,16 @@ sessions or UI-process token memory.
 
 ## Typed route map
 
-The implemented route surface preserves the Realm ID in every realm-owned URL:
+The public product entry is separate from the protected console shell, while the
+implemented management route surface preserves the Realm ID in every realm-owned
+URL:
 
 ```text
+/                                      public landing page
+/signup                                public customer signup
+/signup/verify                         one-time email verification handoff
+/console                               platform console dashboard
+/onboarding                            protected first-Realm guidance
 /realms
 /realms/:realm_id
 /realms/:realm_id/clients?search=&status=&cursor=
@@ -110,6 +117,13 @@ The implemented route surface preserves the Realm ID in every realm-owned URL:
 /realms/:realm_id/audit/:audit_event_id
 /realms/:realm_id/developer
 ```
+
+The landing page does not request operator context, capabilities, or Realm data.
+Its `Log in` action enters `/auth/start?return_to=/console`; `Sign up` enters the
+public signup route. Unauthenticated console access offers
+`Sign in`; a normal operator Session offers CSRF-protected `Sign out`; development
+bootstrap offers `Leave console`, which returns to `/` without claiming to revoke
+the server-held bootstrap credential.
 
 Only the listed, typed query keys are accepted and restored. Cursor values are
 opaque. Changing realm clears realm-owned data, and a dirty form requires an

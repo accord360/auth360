@@ -108,7 +108,7 @@ The browser SHALL use a secure same-origin session with the console BFF and SHAL
 
 ### Requirement: Protect browser and mutation boundaries
 
-The console deployment SHALL enforce a restrictive Content Security Policy, anti-clickjacking controls, secure redirect handling, output encoding, secure cookie attributes, and CSRF protection for cookie-authenticated mutations. The production session cookie SHALL be Secure, HttpOnly, SameSite, narrowly scoped, rotated after authentication, and cleared on logout or failed session resolution.
+The console deployment SHALL enforce a restrictive Content Security Policy, anti-clickjacking controls, secure redirect handling, output encoding, secure cookie attributes, and CSRF protection for cookie-authenticated mutations. The production session cookie SHALL be Secure, HttpOnly, SameSite, narrowly scoped, rotated after authentication, and cleared on logout or failed session resolution. The console SHALL offer `Sign out` only when an operator Session exists. Development-bootstrap access SHALL remain visibly labeled, SHALL NOT imply that it owns a browser Session, and MAY offer `Leave console` to return to the public landing page without invoking logout.
 
 #### Scenario: Submit a state-changing request without CSRF evidence
 
@@ -124,6 +124,16 @@ The console deployment SHALL enforce a restrictive Content Security Policy, anti
 
 - **WHEN** an authenticated operator submits a valid same-origin logout
 - **THEN** the backend revokes the vault session and underlying operator Session, the BFF expires the cookie, and reuse of the former handle fails
+
+#### Scenario: Leave development-bootstrap access
+
+- **WHEN** a development-bootstrap operator activates `Leave console`
+- **THEN** the UI returns to `/` without invoking an operator-session logout route or claiming that the server-held bootstrap credential was revoked
+
+#### Scenario: Unauthenticated visitor enters the console
+
+- **WHEN** a visitor without bootstrap access or an operator Session opens `/console` or another protected console route
+- **THEN** the shell offers `Sign in` and does not offer `Sign out`
 
 ### Requirement: Audit privileged management actions
 

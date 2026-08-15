@@ -226,6 +226,7 @@ fn App() -> Element {
     rsx! {
         document::Title { "Auth360 Admin Console" }
         document::Meta { name: "description", content: "Realm-aware security control plane for Auth360" }
+        document::Link { rel: "icon", href: asset!("/assets/favicon.ico") }
         document::Stylesheet { href: asset!("/assets/dx-components-theme.css") }
         document::Stylesheet { href: asset!("/assets/main.css") }
         Router::<Route> {}
@@ -277,6 +278,20 @@ fn AppShell() -> Element {
     });
     let operator_value = operator().and_then(Result::ok);
     let realm_page = realms().and_then(Result::ok);
+    let onboarding_needed = operator_value.as_ref().is_some_and(|context| {
+        context
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.role == shared::WorkspaceMembershipRole::Owner)
+    }) && realm_page
+        .as_ref()
+        .is_some_and(|page| page.items.is_empty());
+    let already_onboarding = matches!(current, Route::Onboarding {});
+    use_effect(move || {
+        if onboarding_needed && !already_onboarding {
+            navigator.replace(Route::Onboarding {});
+        }
+    });
     let realm_name = realm_page
         .clone()
         .and_then(|page| {
@@ -313,6 +328,7 @@ fn AppShell() -> Element {
             OperatorAccessMode::OperatorSession => "Operator session",
         })
         .unwrap_or("Unauthenticated");
+    let auth_control = auth_control(operator_value.as_ref().map(|context| context.mode));
 
     rsx! {
         div { class: "app-shell",
@@ -339,7 +355,7 @@ fn AppShell() -> Element {
                 button { class: "mobile-backdrop", aria_label: "Close navigation", onclick: move |_| mobile_open.set(false) }
             }
             aside { class: "sidebar", "data-open": mobile_open(),
-                Link { class: "brand", to: Route::Home {}, onclick: move |_| mobile_open.set(false),
+                Link { class: "brand", to: Route::Console {}, onclick: move |_| mobile_open.set(false),
                     span { class: "brand-mark", "A" }
                     span { class: "brand-copy", strong { "Auth360" } span { "Security control plane" } }
                 }
@@ -407,16 +423,33 @@ fn AppShell() -> Element {
                         StatusBadge { label: if supports(ConsoleCapability::RealmManagement) { "Kernel connected".to_string() } else { "Unavailable".to_string() }, tone: if supports(ConsoleCapability::RealmManagement) { "success".to_string() } else { "danger".to_string() } }
                         span { class: "operator-avatar", "{operator_initial}" }
                         span { class: "operator-copy", "{operator_name}" }
-                        if operator_value.is_some() {
+                        if auth_control == AuthControl::SignOut {
                             a { class: "nav-link", href: "/logout", "Sign out" }
-                        } else {
-                            a { class: "nav-link", href: "/auth/start?return_to=/", "Sign in" }
+                        } else if auth_control == AuthControl::SignIn {
+                            a { class: "nav-link", href: "/auth/start?return_to=/console", "Sign in" }
+                        } else if auth_control == AuthControl::LeaveConsole {
+                            a { class: "nav-link", href: "/", "Leave console" }
                         }
                     }
                 }
                 div { class: "content", Outlet::<Route> {} }
             }
         }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AuthControl {
+    LeaveConsole,
+    SignIn,
+    SignOut,
+}
+
+fn auth_control(mode: Option<OperatorAccessMode>) -> AuthControl {
+    match mode {
+        Some(OperatorAccessMode::DevelopmentBootstrap) => AuthControl::LeaveConsole,
+        Some(OperatorAccessMode::OperatorSession) => AuthControl::SignOut,
+        None => AuthControl::SignIn,
     }
 }
 
@@ -501,16 +534,33 @@ fn route_realm(route: &Route) -> Option<String> {
 
 #[cfg(test)]
 mod shell_tests {
-    use super::{RealmSwitch, realm_option_selected, realm_route, realm_switch, route_realm};
+    use super::{
+        AuthControl, RealmSwitch, auth_control, realm_option_selected, realm_route, realm_switch,
+        route_realm,
+    };
     use crate::routes::{
         AuditEventId, AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route,
         UserId,
     };
+    use shared::OperatorAccessMode;
 
     const STYLESHEET: &str = include_str!("../assets/main.css");
 
     fn realm() -> RealmId {
         RealmId("rlm_example".into())
+    }
+
+    #[test]
+    fn authentication_actions_match_the_actual_access_state() {
+        assert_eq!(
+            auth_control(Some(OperatorAccessMode::DevelopmentBootstrap)),
+            AuthControl::LeaveConsole
+        );
+        assert_eq!(
+            auth_control(Some(OperatorAccessMode::OperatorSession)),
+            AuthControl::SignOut
+        );
+        assert_eq!(auth_control(None), AuthControl::SignIn);
     }
 
     #[test]
@@ -561,7 +611,8 @@ mod shell_tests {
             );
         }
 
-        assert_eq!(route_realm(&Route::Home {}), None);
+        assert_eq!(route_realm(&Route::Landing {}), None);
+        assert_eq!(route_realm(&Route::Console {}), None);
         assert_eq!(route_realm(&Route::Realms {}), None);
         assert_eq!(
             route_realm(&Route::NotFound {

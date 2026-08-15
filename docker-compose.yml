@@ -45,6 +45,12 @@ services:
       # Enable after registering the console Client and completing the
       # first-operator setup in docs/operator-access.md.
       AUTH360_CONSOLE_SESSION_VAULT_ENABLED: "false"
+      # Customer onboarding remains disabled until Operator access is ready.
+      # For local-only verification-link capture, set both signup=true and
+      # communication mode=development_log; production rejects that adapter.
+      AUTH360_CUSTOMER_SIGNUP_ENABLED: "false"
+      AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
+      AUTH360_COMMUNICATION_MODE: disabled
     ports:
       - "3001:3001"
     depends_on:

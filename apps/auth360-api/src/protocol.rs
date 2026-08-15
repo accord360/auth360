@@ -220,6 +220,21 @@ struct CredentialRow {
     password_hash: String,
 }
 
+async fn operator_credential(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    login: &str,
+) -> Result<Option<CredentialRow>, KernelError> {
+    Ok(sqlx::query_as::<_, CredentialRow>(
+        "SELECT o.id AS operator_id,c.password_hash FROM operator_principals o JOIN operator_credentials c ON c.operator_id=o.id
+         LEFT JOIN operator_email_identifiers e ON e.operator_id=o.id
+         WHERE (o.login_name=$1 OR e.normalized_email=$1) AND o.status='active' AND c.status='active' AND c.revoked_at IS NULL
+           AND (c.expires_at IS NULL OR c.expires_at>NOW())",
+    )
+    .bind(login)
+    .fetch_optional(&mut **transaction)
+    .await?)
+}
+
 async fn authenticate_interaction(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -240,11 +255,7 @@ async fn authenticate_interaction(
     if interaction.client_id != client_id {
         return Err(KernelError::unauthorized().into());
     }
-    let credential = sqlx::query_as::<_, CredentialRow>(
-        "SELECT o.id AS operator_id,c.password_hash FROM operator_principals o JOIN operator_credentials c ON c.operator_id=o.id
-         WHERE o.login_name=$1 AND o.status='active' AND c.status='active' AND c.revoked_at IS NULL
-           AND (c.expires_at IS NULL OR c.expires_at>NOW())"
-    ).bind(&login).fetch_optional(&mut *transaction).await?;
+    let credential = operator_credential(&mut transaction, &login).await?;
     let dummy = "$argon2id$v=19$m=19456,t=2,p=1$c29tZXNhbHQxMjM0NTY3OA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
     let valid = credential
         .as_ref()
@@ -677,5 +688,56 @@ async fn ensure_control_slug(state: &AppState, slug: &str) -> Result<(), KernelE
         Ok(())
     } else {
         Err(KernelError::not_found("OAuth endpoint"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[sqlx::test(migrations = "./migrations")]
+    async fn active_operator_credentials_resolve_by_verified_email_or_legacy_login(
+        pool: sqlx::PgPool,
+    ) {
+        for (id, login, email) in [
+            ("opr_legacy", "legacy.login", None),
+            ("opr_email", "customer-login", Some("customer@example.com")),
+        ] {
+            sqlx::query(
+                "INSERT INTO operator_principals(id,login_name,display_name) VALUES($1,$2,$2)",
+            )
+            .bind(id)
+            .bind(login)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO operator_credentials(id,operator_id,password_hash) VALUES($1,$2,'$argon2id$test')")
+                .bind(format!("ocd_{login}" )).bind(id).execute(&pool).await.unwrap();
+            if let Some(email) = email {
+                sqlx::query("INSERT INTO operator_email_identifiers(id,operator_id,normalized_email,verified_at) VALUES('oei_customer',$1,$2,NOW())")
+                    .bind(id).bind(email).execute(&pool).await.unwrap();
+            }
+        }
+        let mut transaction = pool.begin().await.unwrap();
+        assert_eq!(
+            super::operator_credential(&mut transaction, "legacy.login")
+                .await
+                .unwrap()
+                .unwrap()
+                .operator_id,
+            "opr_legacy"
+        );
+        assert_eq!(
+            super::operator_credential(&mut transaction, "customer@example.com")
+                .await
+                .unwrap()
+                .unwrap()
+                .operator_id,
+            "opr_email"
+        );
+        assert!(
+            super::operator_credential(&mut transaction, "unknown@example.com")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }

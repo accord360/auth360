@@ -46,6 +46,8 @@
 - [x] 5.6 Implement typed form state, backend field errors, dirty-form navigation protection, revision-conflict handling, disabled/submitting states, and non-optimistic security mutation completion.
 - [x] 5.7 Implement `DestructiveActionDialog` and high-impact typed confirmation with explicit realm, environment, target ID, downstream consequence, focus management, and permission-aware action rendering.
 - [x] 5.8 Add component/integration tests for keyboard navigation, focus return, realm switching with dirty state, stale realm data, capability gating, forbidden actions, URL filter restoration, and responsive critical operations.
+- [x] 5.9 Add a public `/` Auth360 landing route outside `AppShell`, move the platform dashboard to `/console`, retain canonical `/realms/...` deep links, and provide an accessible `Open console` action without loading management state on the public route.
+- [x] 5.10 Render authentication actions by access mode: unauthenticated console visitors receive `Sign in`, operator Sessions receive CSRF-protected `Sign out`, and development bootstrap receives `Leave console` without invoking logout; add focused route, SSR/hydration, and state-mapping tests.
 
 ## 6. Realm Administration Vertical Slice
 
@@ -137,3 +139,4 @@
 - [x] 14.5 Run the container test profile, validate every maintained Compose profile, build both API and UI images, and exercise the enabled browser end-to-end journeys against real services.
 - [x] 14.6 Run secret-scanning/security regression checks, inspect SSR/hydration payloads and browser storage/logs, verify action-level denial and cross-realm safeguards, and record all environment-dependent checks honestly.
 - [x] 14.7 Run `openspec validate add-auth360-admin-console --strict`, reconcile implementation and documentation drift, and leave every backend-gated task incomplete until its separately approved capability and validation evidence exist.
+- [x] 14.8 Document and validate the public landing, `/console` dashboard, retained Realm deep links, and access-state-specific console actions.

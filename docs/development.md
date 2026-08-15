@@ -111,7 +111,8 @@ The default addresses are:
 
 | Service | Address |
 | --- | --- |
-| UI dev server | `http://localhost:3000` |
+| Auth360 landing page | `http://localhost:3000` |
+| Administration console | `http://localhost:3000/console` |
 | API | `http://localhost:3001` |
 | PostgreSQL | `postgres://postgres:postgres@localhost:5432/auth360` |
 

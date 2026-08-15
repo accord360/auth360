@@ -9,7 +9,8 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
-use dioxus::prelude::{ServerFnError, ServerFnResult};
+use dioxus::prelude::*;
+use dioxus_icons::lucide::{Eye, EyeOff};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use shared::{
@@ -214,9 +215,38 @@ async fn login_page(Query(query): Query<LoginQuery>) -> Result<Html<String>, Sta
         .interaction
         .filter(|value| valid_secret(value, "int"))
         .ok_or(StatusCode::BAD_REQUEST)?;
-    Ok(Html(format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Sign in to Auth360</title></head><body><main><h1>Sign in to Auth360</h1><form method=\"post\" action=\"/auth/authenticate\"><input type=\"hidden\" name=\"interaction\" value=\"{interaction}\"><label>Login name <input name=\"login_name\" autocomplete=\"username\" required maxlength=\"64\"></label><label>Password <input type=\"password\" name=\"password\" autocomplete=\"current-password\" required maxlength=\"1024\"></label><button type=\"submit\">Sign in</button></form></main></body></html>"
-    )))
+    Ok(Html(operator_login_document(&interaction)))
+}
+
+fn operator_login_document(interaction: &str) -> String {
+    let body = dioxus::ssr::render_element(rsx! {
+        main { class: "operator-login-shell",
+            section { class: "operator-login-card",
+                div { class: "operator-login-brand", span { class: "operator-login-mark", "A" } strong { "Auth360" } }
+                h1 { "Sign in to Auth360" }
+                p { "Use your verified email or existing operator login name." }
+                form { method: "post", action: "/auth/authenticate",
+                    input { r#type: "hidden", name: "interaction", value: interaction }
+                    label { "Email or login name"
+                        input { name: "login_name", autocomplete: "username", required: true, maxlength: 320 }
+                    }
+                    label { "Password"
+                        div { class: "password-input-control",
+                            input { id: "operator-password", r#type: "password", name: "password", autocomplete: "current-password", required: true, maxlength: 1024 }
+                            button { id: "password-visibility-toggle", r#type: "button", aria_label: "Show password", aria_pressed: "false", title: "Show password",
+                                span { id: "password-show-icon", Eye { size: "18px", stroke: "currentColor" } }
+                                span { id: "password-hide-icon", hidden: true, EyeOff { size: "18px", stroke: "currentColor" } }
+                            }
+                        }
+                    }
+                    button { class: "operator-login-submit", r#type: "submit", "Sign in" }
+                }
+            }
+        }
+    });
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Sign in to Auth360</title><style>:root{{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}}*{{box-sizing:border-box}}body{{margin:0}}.operator-login-shell{{min-height:100vh;display:grid;place-items:center;padding:1.5rem}}.operator-login-card{{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}}.operator-login-brand{{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}}.operator-login-mark{{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.55rem;background:#138a57;font-weight:800}}h1{{margin:0 0 .5rem;font-size:1.75rem}}p{{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}}form,label{{display:grid;gap:.45rem}}form{{gap:1rem}}label{{font-size:.85rem;font-weight:650}}input{{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}}input:focus{{border-color:#39c783;outline:3px solid #39c7832b}}.password-input-control{{position:relative;display:flex;align-items:center}}.password-input-control input{{padding-right:3rem}}#password-visibility-toggle{{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}}#password-visibility-toggle:hover{{color:#fff;background:#1c2822}}#password-visibility-toggle:focus-visible{{outline:2px solid #39c783;outline-offset:1px}}#password-visibility-toggle span{{display:grid}}#password-visibility-toggle span[hidden]{{display:none}}.operator-login-submit{{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}}.operator-login-submit:hover{{background:#17a467}}</style></head><body>{body}<script>(()=>{{const input=document.getElementById('operator-password');const button=document.getElementById('password-visibility-toggle');const show=document.getElementById('password-show-icon');const hide=document.getElementById('password-hide-icon');button.addEventListener('click',()=>{{const reveal=input.type==='password';input.type=reveal?'text':'password';const label=reveal?'Hide password':'Show password';button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(reveal));button.setAttribute('title',label);show.hidden=reveal;hide.hidden=!reveal;}});}})();</script></body></html>"#
+    )
 }
 
 #[derive(Deserialize)]
@@ -228,7 +258,7 @@ struct LoginForm {
 
 async fn authenticate(Form(form): Form<LoginForm>) -> Result<Redirect, StatusCode> {
     if !valid_secret(&form.interaction, "int")
-        || !(3..=64).contains(&form.login_name.len())
+        || !(3..=320).contains(&form.login_name.len())
         || form.password.is_empty()
         || form.password.len() > 1024
     {
@@ -373,7 +403,11 @@ fn validate_return_to(value: &str) -> Result<(), StatusCode> {
     if value.starts_with('/')
         && !value.starts_with("//")
         && !value.contains(['\n', '\r', '\\'])
-        && (path == "/" || path == "/realms" || path.starts_with("/realms/"))
+        && (path == "/"
+            || path == "/console"
+            || path == "/onboarding"
+            || path == "/realms"
+            || path.starts_with("/realms/"))
     {
         Ok(())
     } else {
@@ -547,8 +581,9 @@ fn unauthenticated(message: &str) -> ServerFnError {
 #[cfg(test)]
 mod tests {
     use super::{
-        SESSION_COOKIE, append_cookie, expired_cookie_value, session_cookie_max_age,
-        user_session_cookie_value, valid_secret, validate_callback_redirect, validate_return_to,
+        SESSION_COOKIE, append_cookie, expired_cookie_value, operator_login_document,
+        session_cookie_max_age, user_session_cookie_value, valid_secret,
+        validate_callback_redirect, validate_return_to,
     };
     use axum::{body::Body, http::header, response::Response};
     use chrono::{Duration, SecondsFormat, Utc};
@@ -556,9 +591,25 @@ mod tests {
     #[test]
     fn return_targets_are_local() {
         assert!(validate_return_to("/").is_ok());
+        assert!(validate_return_to("/console").is_ok());
+        assert!(validate_return_to("/onboarding").is_ok());
         assert!(validate_return_to("/realms/rlm_example").is_ok());
         assert!(validate_return_to("//attacker.example").is_err());
         assert!(validate_return_to("/login").is_err());
+    }
+
+    #[test]
+    fn operator_login_uses_dioxus_icons_without_persisting_passwords() {
+        let interaction = "int.abcdefghijklmnopqrstuvwxyz0123456789";
+        let html = operator_login_document(interaction);
+        assert!(html.contains("type=\"password\""));
+        assert!(html.contains("aria-label=\"Show password\""));
+        assert!(html.contains("aria-pressed=\"false\""));
+        assert!(html.matches("<svg").count() >= 2);
+        assert!(html.contains(interaction));
+        assert!(!html.contains("localStorage"));
+        assert!(!html.contains("sessionStorage"));
+        assert!(!html.contains("initial_dioxus_hydration_data"));
     }
 
     #[test]

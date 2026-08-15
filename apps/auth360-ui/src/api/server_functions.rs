@@ -4,18 +4,161 @@ use shared::{
     CapabilityManifest, ClientAllowedScope, ClientCredentialMetadata, CollectionQuery,
     CreateClientSecretRequest, CreateOAuthClientRequest, CreateRealmRequest,
     CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
-    CreateUserIdentifierRequest, CreateUserRequest, CreatedClientSecret, JwkSet, OAuthClient,
-    OperatorContext, Page, PasswordCredentialSummary, Realm, RedirectUri,
-    RemoveUserIdentifierRequest, ResourceServer, RevokeUserCredentialRequest, Scope,
-    SetUserPasswordRequest, SigningKeyMetadata, UpdateOAuthClientRequest, UpdateRealmRequest,
-    UpdateResourceServerRequest, UpdateUserIdentifierRequest, UpdateUserRequest,
-    UserAuthenticationInteraction, UserCollectionQuery, UserDetail, UserLifecycleRequest,
-    UserSessionCollectionQuery, UserSessionRevocationResult, UserSessionSummary, UserSummary,
+    CreateUserIdentifierRequest, CreateUserRequest, CreatedClientSecret, JwkSet,
+    ManagementAccessGrantSummary, OAuthClient, OperatorContext, OperatorSignupSubmission,
+    OperatorSignupVerification, Page, PasswordCredentialSummary, PutManagementAccessGrantRequest,
+    Realm, RedirectUri, RemoveUserIdentifierRequest, ResendOperatorSignupRequest, ResourceServer,
+    RevokeUserCredentialRequest, Scope, SetUserPasswordRequest, SigningKeyMetadata,
+    StartOperatorSignupRequest, UpdateManagementAccessGrantRequest, UpdateOAuthClientRequest,
+    UpdateRealmRequest, UpdateResourceServerRequest, UpdateUserIdentifierRequest,
+    UpdateUserRequest, UserAuthenticationInteraction, UserCollectionQuery, UserDetail,
+    UserLifecycleRequest, UserSessionCollectionQuery, UserSessionRevocationResult,
+    UserSessionSummary, UserSummary, VerifyOperatorSignupRequest,
 };
 
 #[get("/health")]
 pub async fn health() -> Result<String> {
     Ok("ok".into())
+}
+
+#[post("/api/public/operator-signups")]
+pub async fn start_operator_signup(
+    input: StartOperatorSignupRequest,
+) -> Result<OperatorSignupSubmission> {
+    Ok(backend::public_json("POST", "/operator-signups", &input).await?)
+}
+
+#[post("/api/public/operator-signups/resend")]
+pub async fn resend_operator_signup(
+    input: ResendOperatorSignupRequest,
+) -> Result<OperatorSignupSubmission> {
+    Ok(backend::public_json("POST", "/operator-signups/resend", &input).await?)
+}
+
+#[post("/api/public/operator-signups/verify")]
+pub async fn verify_operator_signup(
+    input: VerifyOperatorSignupRequest,
+) -> Result<OperatorSignupVerification> {
+    Ok(backend::public_json("POST", "/operator-signups/verify", &input).await?)
+}
+
+#[get("/api/management/realms/{realm_id}/access-grants")]
+pub async fn list_realm_access_grants(
+    realm_id: String,
+) -> Result<Vec<ManagementAccessGrantSummary>> {
+    Ok(backend::get(&format!("/v1/realms/{realm_id}/access-grants"), &[]).await?)
+}
+
+#[post("/api/management/realms/{realm_id}/access-grants")]
+pub async fn create_realm_access_grant(
+    realm_id: String,
+    input: PutManagementAccessGrantRequest,
+) -> Result<ManagementAccessGrantSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/realms/{realm_id}/access-grants"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/access-grants/{grant_id}/update")]
+pub async fn update_realm_access_grant(
+    realm_id: String,
+    grant_id: String,
+    input: UpdateManagementAccessGrantRequest,
+) -> Result<()> {
+    Ok(backend::empty_json(
+        "PUT",
+        &format!("/v1/realms/{realm_id}/access-grants/{grant_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/access-grants/{grant_id}/revoke")]
+pub async fn revoke_realm_access_grant(realm_id: String, grant_id: String) -> Result<()> {
+    Ok(backend::empty(
+        "DELETE",
+        &format!("/v1/realms/{realm_id}/access-grants/{grant_id}"),
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/access-grants/{grant_id}/resend")]
+pub async fn resend_realm_access_invitation(realm_id: String, grant_id: String) -> Result<()> {
+    Ok(backend::empty(
+        "POST",
+        &format!("/v1/realms/{realm_id}/access-grants/{grant_id}/resend"),
+    )
+    .await?)
+}
+
+#[get("/api/management/realms/{realm_id}/clients/{client_id}/access-grants")]
+pub async fn list_client_access_grants(
+    realm_id: String,
+    client_id: String,
+) -> Result<Vec<ManagementAccessGrantSummary>> {
+    Ok(backend::get(
+        &format!("/v1/realms/{realm_id}/clients/{client_id}/access-grants"),
+        &[],
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/clients/{client_id}/access-grants")]
+pub async fn create_client_access_grant(
+    realm_id: String,
+    client_id: String,
+    input: PutManagementAccessGrantRequest,
+) -> Result<ManagementAccessGrantSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/realms/{realm_id}/clients/{client_id}/access-grants"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/clients/{client_id}/access-grants/{grant_id}/update")]
+pub async fn update_client_access_grant(
+    realm_id: String,
+    client_id: String,
+    grant_id: String,
+    input: UpdateManagementAccessGrantRequest,
+) -> Result<()> {
+    Ok(backend::empty_json(
+        "PUT",
+        &format!("/v1/realms/{realm_id}/clients/{client_id}/access-grants/{grant_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/clients/{client_id}/access-grants/{grant_id}/revoke")]
+pub async fn revoke_client_access_grant(
+    realm_id: String,
+    client_id: String,
+    grant_id: String,
+) -> Result<()> {
+    Ok(backend::empty(
+        "DELETE",
+        &format!("/v1/realms/{realm_id}/clients/{client_id}/access-grants/{grant_id}"),
+    )
+    .await?)
+}
+
+#[post("/api/management/realms/{realm_id}/clients/{client_id}/access-grants/{grant_id}/resend")]
+pub async fn resend_client_access_invitation(
+    realm_id: String,
+    client_id: String,
+    grant_id: String,
+) -> Result<()> {
+    Ok(backend::empty(
+        "POST",
+        &format!("/v1/realms/{realm_id}/clients/{client_id}/access-grants/{grant_id}/resend"),
+    )
+    .await?)
 }
 
 #[get("/api/management/capabilities")]
@@ -813,6 +956,25 @@ mod backend {
         Err(upstream_error(status.as_u16(), error))
     }
 
+    pub async fn empty_json(method: &str, path: &str, body: &impl Serialize) -> ServerFnResult<()> {
+        let (base, token) = crate::auth::server::management_credential().await?;
+        let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(ServerFnError::new)?;
+        let response = client()?
+            .request(method, format!("{base}{path}"))
+            .bearer_auth(token)
+            .json(body)
+            .send()
+            .await
+            .map_err(ServerFnError::new)?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            let status = response.status();
+            let error = response.json::<ControlErrorResponse>().await.ok();
+            Err(upstream_error(status.as_u16(), error))
+        }
+    }
+
     async fn send<T: DeserializeOwned>(request: reqwest::RequestBuilder) -> ServerFnResult<T> {
         let response = request
             .send()
@@ -1144,7 +1306,7 @@ mod tests {
         for forbidden in [
             "session_handle",
             "auth360_user_session",
-            "password",
+            "\"password\":",
             "handle_verifier",
             "cookie",
         ] {

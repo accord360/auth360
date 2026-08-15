@@ -2,6 +2,7 @@ use std::{fmt, str::FromStr};
 
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+use shared::{ResendOperatorSignupRequest, SecretInput, StartOperatorSignupRequest};
 use url::form_urlencoded;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -208,9 +209,17 @@ impl FromStr for ResourceId {
 pub enum Route {
     #[route("/login/:interaction")]
     HostedUserLogin { interaction: String },
-    #[layout(crate::AppShell)]
     #[route("/")]
-    Home {},
+    Landing {},
+    #[route("/signup")]
+    Signup {},
+    #[route("/signup/verify")]
+    SignupVerify {},
+    #[layout(crate::AppShell)]
+    #[route("/console")]
+    Console {},
+    #[route("/onboarding")]
+    Onboarding {},
     #[route("/realms")]
     Realms {},
     #[route("/realms/:realm_id")]
@@ -268,15 +277,307 @@ pub fn HostedUserLogin(interaction: String) -> Element {
 }
 
 #[component]
-pub fn Home() -> Element {
+pub fn Landing() -> Element {
+    rsx! {
+        main { class: "landing-shell",
+            header { class: "landing-header",
+                Link { class: "landing-brand", to: Route::Landing {},
+                    span { class: "brand-mark", "A" }
+                    span { "Auth360" }
+                }
+                nav { class: "landing-nav", aria_label: "Primary navigation",
+                    a { href: "#platform", "Platform" }
+                    a { href: "#architecture", "Architecture" }
+                    a { class: "landing-nav-console", href: "/auth/start?return_to=/console", "Log in" }
+                    Link { class: "landing-nav-console", to: Route::Signup {}, "Sign up" }
+                }
+            }
+
+            section { class: "landing-hero", aria_labelledby: "landing-title",
+                div { class: "landing-hero-copy",
+                    p { class: "landing-kicker", "Identity · OAuth trust · Audit evidence" }
+                    h1 { id: "landing-title", "Build trust into every identity and action." }
+                    p { class: "landing-lede", "Auth360 gives engineering and security teams one server-authoritative control plane for realms, users, OAuth clients, protected resources, signing keys, and audit evidence." }
+                    div { class: "landing-actions",
+                        a { class: "landing-button landing-button-primary", href: "/auth/start?return_to=/console", "Log in" }
+                        Link { class: "landing-button landing-button-secondary", to: Route::Signup {}, "Sign up" }
+                        a { class: "landing-button landing-button-secondary", href: "#architecture", "See the architecture" }
+                    }
+                    p { class: "landing-assurance", span { aria_hidden: "true", "●" } " Realm isolation, explicit permissions, and auditable mutations by default." }
+                }
+                div { class: "landing-visual", aria_label: "Auth360 trust flow",
+                    div { class: "landing-visual-header",
+                        span { "AUTH360 TRUST PLANE" }
+                        span { class: "landing-live", "Server-authoritative" }
+                    }
+                    div { class: "landing-boundary",
+                        p { "CURRENT TRUST BOUNDARY" }
+                        strong { "Your realm" }
+                        span { "Issuer-owned identities and policy context" }
+                    }
+                    div { class: "landing-flow", aria_hidden: "true",
+                        span { "Identity" }
+                        i { "→" }
+                        span { "Authority" }
+                        i { "→" }
+                        span { "Evidence" }
+                    }
+                    dl { class: "landing-signal-grid",
+                        div { dt { "Principals" } dd { "Realm-bound" } }
+                        div { dt { "Credentials" } dd { "Lifecycle-safe" } }
+                        div { dt { "Mutations" } dd { "Server-owned" } }
+                        div { dt { "Audit" } dd { "Traceable" } }
+                    }
+                }
+            }
+
+            section { id: "platform", class: "landing-section", aria_labelledby: "platform-title",
+                div { class: "landing-section-heading",
+                    p { class: "landing-kicker", "Operational foundation" }
+                    h2 { id: "platform-title", "The control plane behind secure products." }
+                    p { "Keep trust boundaries explicit and sensitive authority on the server while giving operators a focused, inspectable workflow." }
+                }
+                div { class: "landing-feature-grid",
+                    article {
+                        span { class: "landing-feature-index", "01" }
+                        h3 { "Realm-scoped identity" }
+                        p { "Manage users and application identities without blurring tenant or trust boundaries." }
+                    }
+                    article {
+                        span { class: "landing-feature-index", "02" }
+                        h3 { "OAuth application trust" }
+                        p { "Register clients, exact redirects, protected resources, scopes, and signing-key lifecycle." }
+                    }
+                    article {
+                        span { class: "landing-feature-index", "03" }
+                        h3 { "Operational evidence" }
+                        p { "Trace security mutations through bounded, realm-aware audit records and safe public metadata." }
+                    }
+                }
+            }
+
+            section { id: "architecture", class: "landing-architecture", aria_labelledby: "architecture-title",
+                div {
+                    p { class: "landing-kicker", "Server-authoritative by design" }
+                    h2 { id: "architecture-title", "The browser presents. The API decides." }
+                }
+                ol { class: "landing-architecture-flow",
+                    li { strong { "Browser" } span { "Opaque session handle" } }
+                    li { strong { "Dioxus BFF" } span { "Credential-safe forwarding" } }
+                    li { strong { "Auth360 API" } span { "Domain rules and permissions" } }
+                    li { strong { "PostgreSQL" } span { "Durable security state" } }
+                }
+            }
+
+            footer { class: "landing-footer",
+                section { class: "landing-footer-cta", aria_labelledby: "footer-cta-title",
+                    div {
+                        p { class: "landing-kicker", "Operate with confidence" }
+                        h2 { id: "footer-cta-title", "Make every trust boundary explicit." }
+                        p { "Bring realm-scoped identity, OAuth application trust, signing keys, and audit evidence into one focused control plane." }
+                    }
+                    a { class: "landing-button landing-button-primary", href: "/auth/start?return_to=/console", "Log in" }
+                }
+
+                div { class: "landing-footer-grid",
+                    div { class: "landing-footer-brand",
+                        Link { class: "landing-brand", to: Route::Landing {},
+                            span { class: "brand-mark", "A" }
+                            span { "Auth360" }
+                        }
+                        p { "Security infrastructure for teams that need identity, authority, and operational evidence to stay understandable." }
+                        span { class: "landing-footer-badge", "Server-authoritative by design" }
+                    }
+                    nav { class: "landing-footer-nav", aria_label: "Footer navigation",
+                        div {
+                            h3 { "Explore" }
+                            a { href: "#platform", "Platform" }
+                            a { href: "#architecture", "Architecture" }
+                            a { href: "#landing-title", "Overview" }
+                        }
+                        div {
+                            h3 { "Operate" }
+                            a { href: "/auth/start?return_to=/console", "Admin console" }
+                            Link { to: Route::Realms {}, "Realms" }
+                        }
+                    }
+                    div { class: "landing-footer-principles",
+                        h3 { "Security baseline" }
+                        ul {
+                            li { "Explicit Realm isolation" }
+                            li { "API-enforced permissions" }
+                            li { "Auditable mutations" }
+                            li { "Browser-minimal credentials" }
+                        }
+                    }
+                }
+
+                div { class: "landing-footer-bottom",
+                    span { "Auth360 · Identity and access infrastructure" }
+                    span { "Built around explicit boundaries, not ambient trust." }
+                    a { href: "#landing-title", aria_label: "Back to the top of the page", "Back to top ↑" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Signup() -> Element {
+    let mut email = use_signal(String::new);
+    let mut display_name = use_signal(String::new);
+    let mut workspace_name = use_signal(String::new);
+    let mut password = use_signal(String::new);
+    let mut submitted = use_signal(|| false);
+    let mut submitting = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    rsx! {
+        main { class: "landing-shell",
+            header { class: "landing-header",
+                Link { class: "landing-brand", to: Route::Landing {}, span { class: "brand-mark", "A" } span { "Auth360" } }
+                a { class: "landing-nav-console", href: "/auth/start?return_to=/console", "Log in" }
+            }
+            section { class: "panel", style: "max-width: 42rem; margin: 4rem auto",
+                div { class: "panel-header", h1 { class: "panel-title", "Create your Auth360 workspace" } }
+                div { class: "panel-body",
+                    if submitted() {
+                        h2 { "Check your email" }
+                        p { "If the address can be registered, a fresh verification link has been sent. The same message is shown for every address." }
+                        button { class: "landing-button landing-button-secondary", onclick: move |_| {
+                            let value = email();
+                            spawn(async move {
+                                let _ = crate::api::server_functions::resend_operator_signup(ResendOperatorSignupRequest { email: value }).await;
+                            });
+                        }, "Resend verification" }
+                    } else {
+                        form { onsubmit: move |event| {
+                            event.prevent_default();
+                            submitting.set(true);
+                            error.set(None);
+                            let request = StartOperatorSignupRequest {
+                                email: email().trim().into(),
+                                display_name: display_name().trim().into(),
+                                workspace_name: workspace_name().trim().into(),
+                                password: SecretInput(password()),
+                            };
+                            password.set(String::new());
+                            spawn(async move {
+                                match crate::api::server_functions::start_operator_signup(request).await {
+                                    Ok(_) => submitted.set(true),
+                                    Err(value) => error.set(Some(crate::state::safe_error_message(&value))),
+                                }
+                                submitting.set(false);
+                            });
+                        },
+                            div { class: "form-grid",
+                                label { class: "field", span { "Email" } input { class: "text-input", r#type: "email", autocomplete: "email", required: true, maxlength: 320, value: email, oninput: move |event| email.set(event.value()) } }
+                                label { class: "field", span { "Your name" } input { class: "text-input", autocomplete: "name", required: true, maxlength: 200, value: display_name, oninput: move |event| display_name.set(event.value()) } }
+                                label { class: "field full", span { "Workspace name" } input { class: "text-input", required: true, maxlength: 200, value: workspace_name, oninput: move |event| workspace_name.set(event.value()) } }
+                                label { class: "field full",
+                                    span { "Password" }
+                                    crate::components::input::PasswordInput {
+                                        autocomplete: "new-password",
+                                        required: true,
+                                        minlength: 12,
+                                        maxlength: 1024,
+                                        value: password,
+                                        oninput: move |event: FormEvent| password.set(event.value())
+                                    }
+                                }
+                            }
+                            if let Some(value) = error() { p { class: "error-text", role: "alert", "{value}" } }
+                            div { class: "form-actions", button { class: "landing-button landing-button-primary", r#type: "submit", disabled: submitting(), if submitting() { "Submitting…" } else { "Sign up" } } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn SignupVerify() -> Element {
+    #[allow(unused_mut, unused_variables)]
+    let mut token = use_signal(String::new);
+    #[allow(unused_mut)]
+    let mut status = use_signal(|| "Reading verification link…".to_string());
+    #[cfg(all(feature = "web", not(feature = "server")))]
+    use_effect(move || {
+        spawn(async move {
+            let mut eval = document::eval(
+                "return new URLSearchParams(window.location.search).get('token') || '';",
+            );
+            if let Ok(value) = eval.recv::<String>().await
+                && !value.is_empty()
+            {
+                token.set(value.clone());
+                match crate::api::server_functions::verify_operator_signup(shared::VerifyOperatorSignupRequest { token: SecretInput(value) }).await {
+                    Ok(_) => {
+                        token.set(String::new());
+                        status.set("Verified. Redirecting to sign in…".into());
+                        let _ = document::eval("window.location.replace('/auth/start?return_to=/onboarding')");
+                    }
+                    Err(_) => status.set("This verification link is invalid or expired. Request a fresh link from sign up.".into()),
+                }
+            } else {
+                status.set("This verification link is missing its one-time token.".into());
+            }
+        });
+    });
+    rsx! {
+        main { class: "landing-shell",
+            section { class: "panel", style: "max-width: 42rem; margin: 4rem auto",
+                div { class: "panel-header", h1 { class: "panel-title", "Verify your account" } }
+                div { class: "panel-body", p { "{status}" } Link { to: Route::Signup {}, "Back to sign up" } }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Onboarding() -> Element {
+    rsx! {
+        header { class: "page-header", div { h1 { class: "page-title", "Create your first Realm" } p { class: "page-description", "Your workspace is ready. Add its first isolated trust boundary to start managing clients, resources, scopes, users, and audit evidence." } } }
+        crate::features::realms::RealmsPage {}
+    }
+}
+
+#[component]
+pub fn Console() -> Element {
     rsx! {
         header { class: "page-header",
             div {
                 h1 { class: "page-title", "Auth360 control plane" }
-                p { class: "page-description", "Select a realm to manage the authorization kernel. Future identity, authorization, and agent domains remain unavailable until their server capabilities exist." }
+                p { class: "page-description", "Operate realm-scoped identity and OAuth trust from one server-authoritative console." }
             }
         }
-        crate::components::authority::AuthorityCapabilityUnavailable { name: "Operator authentication and fine-grained administration".to_string() }
+        div { class: "metric-grid",
+            div { class: "metric",
+                div { class: "metric-label", "Trust boundaries" }
+                div { class: "metric-value", "Realms" }
+                p { class: "field-help", "Keep issuers, identities, clients, and resources explicitly isolated." }
+            }
+            div { class: "metric",
+                div { class: "metric-label", "Authority" }
+                div { class: "metric-value", "API owned" }
+                p { class: "field-help", "Permissions and security mutations remain enforced by the Auth360 API." }
+            }
+            div { class: "metric",
+                div { class: "metric-label", "Evidence" }
+                div { class: "metric-value", "Auditable" }
+                p { class: "field-help", "Inspect bounded operational history without exposing secret material." }
+            }
+        }
+        section { class: "panel",
+            div { class: "panel-header", h2 { class: "panel-title", "Start with a trust boundary" } }
+            div { class: "panel-body",
+                p { class: "page-description", style: "margin-top: 0", "Select an existing Realm or create one when your current access permits it. Realm-owned routes keep every subsequent operation bound to that trust boundary." }
+                div { class: "landing-actions", style: "margin-top: 1rem",
+                    Link { class: "landing-button landing-button-primary", to: Route::Realms {}, "Manage realms" }
+                    Link { class: "landing-button landing-button-secondary", to: Route::Landing {}, "Back to Auth360" }
+                }
+            }
+        }
     }
 }
 
@@ -357,6 +658,53 @@ mod tests {
     use super::{
         AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route, UserId,
     };
+
+    const ROUTES_SOURCE: &str = include_str!("routes.rs");
+
+    #[test]
+    fn public_landing_is_distinct_from_the_management_console() {
+        assert_eq!(Route::Landing {}.to_string(), "/");
+        assert_eq!(Route::Signup {}.to_string(), "/signup");
+        assert_eq!(Route::SignupVerify {}.to_string(), "/signup/verify");
+        assert_eq!(Route::Console {}.to_string(), "/console");
+
+        let landing = ROUTES_SOURCE
+            .split("pub fn Landing()")
+            .nth(1)
+            .and_then(|source| source.split("pub fn Signup()").next())
+            .expect("landing and console components remain distinct");
+        assert!(landing.contains("Log in"));
+        assert!(landing.contains("Sign up"));
+        assert!(landing.contains("/auth/start?return_to=/console"));
+        assert!(landing.contains("Route::Signup"));
+        assert!(landing.contains("Footer navigation"));
+        assert!(landing.contains("Back to top"));
+        assert!(!landing.contains("use_server_future"));
+        assert!(!landing.contains("server_functions"));
+    }
+
+    #[test]
+    fn signup_keeps_password_and_verification_token_out_of_persistent_browser_state() {
+        let signup = ROUTES_SOURCE
+            .split("pub fn Signup()")
+            .nth(1)
+            .and_then(|source| source.split("pub fn SignupVerify()").next())
+            .unwrap();
+        assert!(signup.contains("PasswordInput"));
+        assert!(signup.contains("password.set(String::new())"));
+        assert!(!signup.contains("localStorage"));
+        assert!(!signup.contains("sessionStorage"));
+
+        let verify = ROUTES_SOURCE
+            .split("pub fn SignupVerify()")
+            .nth(1)
+            .and_then(|source| source.split("pub fn Onboarding()").next())
+            .unwrap();
+        assert!(verify.contains("URLSearchParams(window.location.search)"));
+        assert!(verify.contains("token.set(String::new())"));
+        assert!(!verify.contains("localStorage"));
+        assert!(!verify.contains("sessionStorage"));
+    }
 
     #[test]
     fn typed_ids_reject_cross_entity_and_malformed_route_values() {

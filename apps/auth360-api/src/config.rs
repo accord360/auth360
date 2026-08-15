@@ -13,6 +13,12 @@ pub enum RuntimeEnvironment {
     Production,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommunicationMode {
+    Disabled,
+    DevelopmentLog,
+}
+
 impl RuntimeEnvironment {
     pub fn is_local(self) -> bool {
         matches!(self, Self::Development | Self::Test)
@@ -108,6 +114,12 @@ pub struct SecurityConfig {
     pub console_login_ttl_seconds: u32,
     pub console_session_ttl_seconds: u32,
     pub console_access_token_ttl_seconds: u32,
+    pub customer_signup_enabled: bool,
+    pub public_ui_origin: Option<Url>,
+    pub signup_verification_ttl_seconds: u32,
+    pub invitation_ttl_seconds: u32,
+    pub signup_attempts_per_hour: u32,
+    pub communication_mode: CommunicationMode,
 }
 
 impl SecurityConfig {
@@ -144,6 +156,12 @@ impl SecurityConfig {
             console_login_ttl_seconds: 300,
             console_session_ttl_seconds: 28_800,
             console_access_token_ttl_seconds: 60,
+            customer_signup_enabled: false,
+            public_ui_origin: None,
+            signup_verification_ttl_seconds: 1_800,
+            invitation_ttl_seconds: 604_800,
+            signup_attempts_per_hour: 10,
+            communication_mode: CommunicationMode::Disabled,
         }
     }
 
@@ -253,6 +271,35 @@ impl SecurityConfig {
             parse_u32("AUTH360_CONSOLE_SESSION_TTL_SECONDS", 28_800, 300, 604_800)?;
         let console_access_token_ttl_seconds =
             parse_u32("AUTH360_CONSOLE_ACCESS_TOKEN_TTL_SECONDS", 60, 30, 300)?;
+        let customer_signup_enabled = parse_bool("AUTH360_CUSTOMER_SIGNUP_ENABLED", false)?;
+        let public_ui_origin = optional_secret("AUTH360_PUBLIC_UI_ORIGIN")?
+            .map(|value| {
+                Url::parse(&value).map_err(|_| {
+                    KernelError::configuration("AUTH360_PUBLIC_UI_ORIGIN must be an absolute URL")
+                })
+            })
+            .transpose()?;
+        let signup_verification_ttl_seconds = parse_u32(
+            "AUTH360_SIGNUP_VERIFICATION_TTL_SECONDS",
+            1_800,
+            300,
+            86_400,
+        )?;
+        let invitation_ttl_seconds =
+            parse_u32("AUTH360_INVITATION_TTL_SECONDS", 604_800, 3_600, 2_592_000)?;
+        let signup_attempts_per_hour = parse_u32("AUTH360_SIGNUP_ATTEMPTS_PER_HOUR", 10, 1, 100)?;
+        let communication_mode = match env::var("AUTH360_COMMUNICATION_MODE")
+            .unwrap_or_else(|_| "disabled".into())
+            .as_str()
+        {
+            "disabled" => CommunicationMode::Disabled,
+            "development_log" => CommunicationMode::DevelopmentLog,
+            _ => {
+                return Err(KernelError::configuration(
+                    "AUTH360_COMMUNICATION_MODE must be disabled or development_log",
+                ));
+            }
+        };
 
         let config = Self {
             environment,
@@ -286,12 +333,53 @@ impl SecurityConfig {
             console_login_ttl_seconds,
             console_session_ttl_seconds,
             console_access_token_ttl_seconds,
+            customer_signup_enabled,
+            public_ui_origin,
+            signup_verification_ttl_seconds,
+            invitation_ttl_seconds,
+            signup_attempts_per_hour,
+            communication_mode,
         };
         config.validate()?;
         Ok(config)
     }
 
     fn validate(&self) -> Result<(), KernelError> {
+        if self.customer_signup_enabled {
+            if !self.operator_access_enabled
+                || self.credential_pepper.is_none()
+                || self.public_ui_origin.is_none()
+                || self.communication_mode == CommunicationMode::Disabled
+            {
+                return Err(KernelError::configuration(
+                    "customer signup requires operator access, credential pepper, public UI origin, and communication delivery",
+                ));
+            }
+            if self.environment == RuntimeEnvironment::Production
+                && self.communication_mode == CommunicationMode::DevelopmentLog
+            {
+                return Err(KernelError::configuration(
+                    "development communication logging is forbidden in production",
+                ));
+            }
+            let origin = self.public_ui_origin.as_ref().expect("checked above");
+            let secure = origin.scheme() == "https"
+                || (self.environment.is_local()
+                    && origin.scheme() == "http"
+                    && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
+            if !secure
+                || origin.host_str().is_none()
+                || origin.query().is_some()
+                || origin.fragment().is_some()
+                || origin.path() != "/"
+                || !origin.username().is_empty()
+                || origin.password().is_some()
+            {
+                return Err(KernelError::configuration(
+                    "public UI origin must be trusted HTTPS (or loopback HTTP locally) without path credentials, query, or fragment",
+                ));
+            }
+        }
         if self.control_enabled && self.client_secret_key.is_none() {
             return Err(KernelError::configuration(
                 "control plane requires AUTH360_CLIENT_SECRET_KEY",
@@ -467,6 +555,12 @@ impl SecurityConfig {
             console_login_ttl_seconds: 300,
             console_session_ttl_seconds: 28_800,
             console_access_token_ttl_seconds: 60,
+            customer_signup_enabled: false,
+            public_ui_origin: Some(Url::parse("http://localhost:3000/").unwrap()),
+            signup_verification_ttl_seconds: 1_800,
+            invitation_ttl_seconds: 604_800,
+            signup_attempts_per_hour: 10,
+            communication_mode: CommunicationMode::DevelopmentLog,
         }
     }
 }
@@ -526,7 +620,7 @@ fn required_secret(name: &str) -> Result<String, KernelError> {
 mod tests {
     use url::Url;
 
-    use super::{RuntimeEnvironment, SecretKey, SecretString, SecurityConfig};
+    use super::{CommunicationMode, RuntimeEnvironment, SecretKey, SecretString, SecurityConfig};
 
     #[test]
     fn secrets_are_redacted_and_compared_exactly() {
@@ -574,6 +668,20 @@ mod tests {
         config.environment = RuntimeEnvironment::Production;
         config.operator_access_enabled = false;
         config.legacy_bootstrap_enabled = false;
+        assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn customer_signup_is_disabled_by_default_and_log_delivery_fails_closed_in_production() {
+        assert!(!SecurityConfig::disabled().customer_signup_enabled);
+        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
+        config.customer_signup_enabled = true;
+        config.communication_mode = CommunicationMode::DevelopmentLog;
+        assert!(config.validate().is_ok());
+        config.environment = RuntimeEnvironment::Production;
+        config.legacy_bootstrap_enabled = false;
+        assert!(config.validate().is_err());
+        config.communication_mode = CommunicationMode::Disabled;
         assert!(config.validate().is_err());
     }
 

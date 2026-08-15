@@ -1,5 +1,6 @@
 mod audit;
 mod collections;
+mod communication;
 pub mod config;
 mod console_session;
 mod control;
@@ -7,9 +8,11 @@ mod discovery;
 mod domain;
 mod error;
 mod identity;
+mod onboarding;
 mod operator;
 mod password;
 mod protocol;
+mod sharing;
 mod signing;
 mod user_auth;
 
@@ -41,6 +44,7 @@ pub struct AppState {
     key_backend: Option<Arc<dyn KeyBackend>>,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
+    communication: Arc<dyn communication::CommunicationPort>,
     user_auth_argon2: Arc<tokio::sync::Semaphore>,
 }
 
@@ -57,12 +61,14 @@ impl AppState {
             .development_key_encryption_key
             .clone()
             .map(|key| Arc::new(LocalDevelopmentKeyBackend::new(key)) as Arc<dyn KeyBackend>);
+        let communication = communication::from_mode(security.communication_mode);
         Self {
             db,
             security: Arc::new(security),
             key_backend,
             clock: Arc::new(SystemClock),
             random: Arc::new(RingRandomSource),
+            communication,
             user_auth_argon2,
         }
     }
@@ -89,6 +95,19 @@ impl AppState {
 
     pub(crate) fn user_auth_argon2(&self) -> &Arc<tokio::sync::Semaphore> {
         &self.user_auth_argon2
+    }
+
+    pub(crate) fn communication(&self) -> &Arc<dyn communication::CommunicationPort> {
+        &self.communication
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_communication(
+        mut self,
+        communication: Arc<dyn communication::CommunicationPort>,
+    ) -> Self {
+        self.communication = communication;
+        self
     }
 
     #[cfg(test)]
@@ -118,9 +137,14 @@ pub fn app(state: AppState) -> Router {
         router = router.merge(user_auth::public_router());
     }
 
+    if state.security.customer_signup_enabled {
+        router = router.merge(onboarding::router());
+    }
+
     if state.security.control_enabled {
         let management = control::router()
             .merge(collections::router())
+            .merge(sharing::router())
             .merge(operator::management_router());
         let management = if state.security.principal_identity_enabled {
             management.merge(identity::router())

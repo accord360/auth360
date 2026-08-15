@@ -58,8 +58,8 @@ authorization revisions, and issues a short-lived management credential held by
 the UI server for one upstream request. Revoke requires the session-bound CSRF
 value and revokes the underlying operator Session and refresh family.
 
-Allowed browser return targets are local `/`, `/realms`, or `/realms/...`
-paths. The callback must be the exact registered URL ending in
+Allowed browser return targets are local `/`, `/console`, `/onboarding`,
+`/realms`, or `/realms/...` paths. The callback must be the exact registered URL ending in
 `/auth/callback`. Production cookies are `Secure`, `HttpOnly`, `SameSite=Lax`,
 `no-store`, and bounded by the API session expiry. Loopback HTTP omits `Secure`
 only for local development. The cookie handle is not accepted as a management

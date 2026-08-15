@@ -21,6 +21,8 @@ pub struct AuditMetadata {
     pub count: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub authentication_method: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub permission_codes: Option<Vec<String>>,
 }
 
 pub struct AuditEvent<'a> {
