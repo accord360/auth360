@@ -11,9 +11,9 @@ Every protected management operation SHALL resolve the authenticated Account, se
 - **WHEN** the Account lacks an active User membership or permission in the target Workspace
 - **THEN** Auth360 denies the request without revealing foreign objects
 
-#### Scenario: Legacy permission code is presented
-- **WHEN** a stored assignment or request carries the retired `client:read` or `client:write` code, or the retired `client` target type
-- **THEN** Auth360 resolves it to the canonical `client:read`, `client:write`, or `Client` value and grants no permission the retired value did not already grant
+#### Scenario: Legacy single-target assignment is presented
+- **WHEN** a stored assignment still carries the retired single-target `target_type`, `realm_id`, or `client_id` shape rather than a `resource_set_id`
+- **THEN** Auth360 resolves it through the single-binding resource set backfilled for it and grants no permission the single-target assignment did not already grant
 
 #### Scenario: Group membership changes during a session
 - **WHEN** a User is removed from a Group that supplied the permission for an in-flight operation
