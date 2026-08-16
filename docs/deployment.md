@@ -80,22 +80,15 @@ docker compose down --volumes
 - Do not enable `AUTH360_LEGACY_BOOTSTRAP_ENABLED`; production startup rejects
   it. Verify normal login and an attributed mutation before irreversibly
   disabling bootstrap, and never use rollback to restore the old bearer.
-- Apply the additive Principal identity migration before setting
-  `AUTH360_PRINCIPAL_IDENTITY_ENABLED=true`. Supply
-  `AUTH360_USER_CREDENTIAL_PEPPER` from secret storage as a distinct 32-byte
-  value. To withdraw the capability, disable the flag and preserve all identity
-  and audit rows; do not use destructive schema rollback. See
-  [`principal-identity.md`](principal-identity.md).
-- Enable `AUTH360_USER_AUTHENTICATION_ENABLED` only after the additive Session
-  migration is live on every API replica and Principal identity is ready. Keep
-  `AUTH360_USER_SESSION_KEY` distinct from every pepper/encryption key, use one
-  value across API replicas, and configure `AUTH360_HOSTED_LOGIN_BASE` as the
-  trusted public HTTPS `/login` route. Disable the flag to withdraw routes and
-  capabilities while preserving Session/audit evidence. See
-  [`user-authentication.md`](user-authentication.md).
-- Rotate the User Session verifier key as an incident-revocation action: all
-  outstanding handles become unusable. Prefer exact or per-User all-Session
-  revocation for ordinary response so unaffected Users retain Sessions.
+- Human identity is unified behind `AUTH360_UNIFIED_IDENTITY_ENABLED`. The
+  control plane refuses to start without it, and `/ready` fails closed until the
+  cutover migrations report complete. Supply `AUTH360_ACCOUNT_CREDENTIAL_PEPPER`
+  and `AUTH360_ACCOUNT_SESSION_KEY` from secret storage as distinct 32-byte
+  values, using one value for each across API replicas. See
+  [`unified-identity-migration.md`](unified-identity-migration.md).
+- Rotate the Account Session verifier key as an incident-revocation action: all
+  outstanding handles become unusable. Prefer exact or per-Account session
+  revocation for ordinary response so unaffected Accounts retain sessions.
 - Keep the console Client credential in deployment secret storage. The browser
   receives only verifier-backed HttpOnly handles; OAuth codes, PKCE material,
   access tokens, and refresh tokens must not enter browser storage, SSR payloads,

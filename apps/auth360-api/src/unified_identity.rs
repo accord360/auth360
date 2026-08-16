@@ -37,7 +37,7 @@ use crate::{
     communication::{Communication, CommunicationKind},
     domain::{new_id, normalize_email, validate_name},
     error::KernelError,
-    operator, password,
+    password,
 };
 
 const NO_STORE: &str = "no-store";
@@ -75,10 +75,6 @@ pub fn public_router() -> Router<AppState> {
         .route(
             "/account/application-access/resolve",
             post(resolve_application_access),
-        )
-        .route(
-            "/account/session/exchange-legacy",
-            post(exchange_legacy_session),
         )
 }
 
@@ -1203,67 +1199,6 @@ async fn logout(
     Ok((
         no_store_headers(),
         Json(shared::LogoutResult { logged_out: true }),
-    ))
-}
-
-#[derive(FromRow)]
-struct LegacyExchangeRow {
-    operator_session_id: String,
-    migrated_account_session_id: Option<String>,
-    account_id: String,
-}
-
-async fn exchange_legacy_session(
-    State(state): State<AppState>,
-    Json(input): Json<shared::ExchangeLegacyAccountSessionRequest>,
-) -> Result<(HeaderMap, Json<AccountSessionEstablished>), KernelError> {
-    let legacy_verifier = operator::verifier(&state, input.legacy_session_handle.0.as_bytes())?;
-    let mut transaction = state.db().begin().await?;
-    let legacy = sqlx::query_as::<_, LegacyExchangeRow>(
-        "SELECT session.id AS operator_session_id,
-                session.account_session_id AS migrated_account_session_id,
-                mapping.account_id
-         FROM operator_sessions session
-         JOIN legacy_operator_account_mappings mapping ON mapping.operator_id=session.operator_id
-         JOIN accounts account ON account.id=mapping.account_id
-         WHERE session.session_verifier=$1 AND session.revoked_at IS NULL
-           AND session.expires_at>NOW() AND account.status='active'
-         FOR UPDATE",
-    )
-    .bind(legacy_verifier)
-    .fetch_optional(&mut *transaction)
-    .await?
-    .ok_or_else(KernelError::invalid_credentials)?;
-    let (_, handle, expires_at, _, _) = create_account_session(
-        &state,
-        &mut transaction,
-        &legacy.account_id,
-        "legacy_exchange",
-    )
-    .await?;
-    sqlx::query("UPDATE operator_sessions SET revoked_at=NOW(),revision=revision+1 WHERE id=$1")
-        .bind(&legacy.operator_session_id)
-        .execute(&mut *transaction)
-        .await?;
-    if let Some(migrated_session_id) = legacy.migrated_account_session_id {
-        sqlx::query(
-            "UPDATE account_sessions SET revoked_at=COALESCE(revoked_at,NOW()),
-                    revocation_reason=COALESCE(revocation_reason,'legacy_exchanged'),revision=revision+1
-             WHERE id=$1",
-        )
-        .bind(migrated_session_id)
-        .execute(&mut *transaction)
-        .await?;
-    }
-    let account = load_account_summary(&mut transaction, &legacy.account_id).await?;
-    transaction.commit().await?;
-    Ok((
-        no_store_headers(),
-        Json(AccountSessionEstablished {
-            account,
-            session_handle: SecretInput(handle),
-            expires_at: expires_at.to_rfc3339(),
-        }),
     ))
 }
 
@@ -4515,102 +4450,6 @@ mod tests {
         )
         .await;
         assert_eq!(resolved.status(), StatusCode::UNAUTHORIZED);
-    }
-
-    #[sqlx::test(migrations = "./migrations")]
-    async fn legacy_session_exchange_is_single_use_and_returns_an_account_session(pool: PgPool) {
-        let communication = Arc::new(TestCommunication::default());
-        let state = test_state(pool.clone(), communication.clone(), 20);
-        let app = app(state.clone());
-        let verified = signup(&app, &communication, "legacy@example.test", "Legacy Space").await;
-        let account_id = verified.account.unwrap().id.0;
-        let workspace_id = verified.workspace.unwrap().id.0;
-        let authorization_revision: i64 =
-            sqlx::query_scalar("SELECT revision FROM authorization_state WHERE singleton=TRUE")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        let legacy_handle = "ops.legacy-session-test-handle";
-        let legacy_verifier = crate::operator::verifier(&state, legacy_handle.as_bytes()).unwrap();
-
-        sqlx::query(
-            "INSERT INTO realms(id,workspace_id,slug,name,issuer,security_config)
-             VALUES('rlm_legacy_exchange',$1,'legacy-exchange','Legacy Exchange',
-                    'https://legacy.example.test','{}')",
-        )
-        .bind(&workspace_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO oauth_clients(
-                id,realm_id,workspace_id,name,client_type,token_endpoint_auth_method,grant_types
-             ) VALUES('cli_legacy_exchange','rlm_legacy_exchange',$1,'Legacy Exchange',
-                      'public','none',ARRAY['authorization_code'])",
-        )
-        .bind(&workspace_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO operator_principals(id,login_name,display_name)
-             VALUES('opr_legacy_exchange','legacy.exchange','Legacy Exchange')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO legacy_operator_account_mappings(operator_id,account_id)
-             VALUES('opr_legacy_exchange',$1)",
-        )
-        .bind(&account_id)
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO operator_sessions(
-                id,operator_id,client_id,realm_id,session_verifier,
-                authorization_revision,expires_at
-             ) VALUES('ses_legacy_exchange','opr_legacy_exchange','cli_legacy_exchange',
-                      'rlm_legacy_exchange',$1,$2,NOW()+INTERVAL '1 hour')",
-        )
-        .bind(legacy_verifier)
-        .bind(authorization_revision)
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        let exchanged = send(
-            &app,
-            Method::POST,
-            "/account/session/exchange-legacy",
-            Some(json!({"legacy_session_handle":legacy_handle})),
-            None,
-        )
-        .await;
-        assert_eq!(exchanged.status(), StatusCode::OK);
-        let exchanged: AccountSessionEstablished = decode(exchanged).await;
-        assert_eq!(exchanged.account.id.0, account_id);
-        assert_ne!(exchanged.session_handle.0, legacy_handle);
-        let resolved = send(
-            &app,
-            Method::POST,
-            "/account/session/resolve",
-            Some(json!({"session_handle":exchanged.session_handle.0})),
-            None,
-        )
-        .await;
-        assert_eq!(resolved.status(), StatusCode::OK);
-
-        let replay = send(
-            &app,
-            Method::POST,
-            "/account/session/exchange-legacy",
-            Some(json!({"legacy_session_handle":legacy_handle})),
-            None,
-        )
-        .await;
-        assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test(migrations = "./migrations")]

@@ -1,11 +1,41 @@
 use sqlx::PgPool;
 
-#[sqlx::test(migrations = "./migrations")]
+/// Migrations that predate the unified identity schema. The cutover migration
+/// removes the Operator and Realm-owned User storage entirely, so any test that
+/// needs to observe pre-unification rows must stop before it.
+async fn apply_pre_unification_migrations(pool: &PgPool) {
+    let legacy_migrations = [
+        include_str!("../migrations/20260807000001_create_todos.sql"),
+        include_str!("../migrations/20260808000001_create_auth_kernel.sql"),
+        include_str!("../migrations/20260808000002_add_admin_collection_indexes.sql"),
+        include_str!("../migrations/20260809000001_establish_operator_access.sql"),
+        include_str!("../migrations/20260809000002_add_console_session_vault.sql"),
+        include_str!("../migrations/20260809000003_establish_principal_identity.sql"),
+        include_str!("../migrations/20260811000001_establish_user_authentication.sql"),
+        include_str!("../migrations/20260815000001_add_customer_onboarding_and_sharing.sql"),
+    ];
+
+    for (position, migration) in legacy_migrations.into_iter().enumerate() {
+        sqlx::raw_sql(migration)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("legacy migration {position} failed: {error}"));
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn unified_identity_legacy_fixture_loads(pool: PgPool) {
+    apply_pre_unification_migrations(&pool).await;
     sqlx::raw_sql(include_str!("fixtures/unified_identity_legacy.sql"))
         .execute(&pool)
         .await
         .expect("the pre-unification identity fixture must remain loadable");
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260815000002_add_unified_workspace_identity.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("the unified identity schema must apply over populated legacy state");
 
     for _ in 0..2 {
         sqlx::query("SELECT backfill_unified_identity()")
@@ -96,7 +126,7 @@ async fn unified_identity_legacy_fixture_loads(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "./migrations")]
-async fn unified_identity_constraints_fail_closed_and_keep_legacy_rollback_writable(pool: PgPool) {
+async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
     sqlx::raw_sql(
         r#"
         INSERT INTO customer_workspaces(id,name) VALUES
@@ -185,49 +215,37 @@ async fn unified_identity_constraints_fail_closed_and_keep_legacy_rollback_writa
     .await;
     assert!(unsafe_verified_merge.is_err());
 
-    sqlx::query(
-        "INSERT INTO operator_principals(id,login_name,display_name)
-         VALUES('opr_rollback_window','rollback.window','Rollback Window')",
+    let retired: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name FROM information_schema.tables
+         WHERE table_schema='public' AND table_name = ANY($1)
+         ORDER BY table_name",
     )
-    .execute(&pool)
-    .await
-    .expect("legacy Operator writes remain possible during the rollback window");
-    sqlx::query(
-        "INSERT INTO operator_credentials(id,operator_id,password_hash)
-         VALUES('ocd_rollback_window','opr_rollback_window','$argon2id$rollback-window')",
+    .bind(
+        &[
+            "operator_principals",
+            "operator_credentials",
+            "operator_sessions",
+            "principals",
+            "users",
+            "user_identifiers",
+            "user_password_credentials",
+            "user_sessions",
+            "user_authentication_interactions",
+            "user_auth_attempts",
+        ][..],
     )
-    .execute(&pool)
+    .fetch_all(&pool)
     .await
-    .expect("legacy credentials remain writable during the rollback window");
-    let compatibility_ref: Option<String> = sqlx::query_scalar(
-        "SELECT account_credential_id FROM operator_credentials
-         WHERE id='ocd_rollback_window'",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("legacy compatibility columns must be queryable");
-    assert!(compatibility_ref.is_none());
+    .expect("retired identity storage must be queryable from the catalog");
+    assert!(
+        retired.is_empty(),
+        "cutover must leave exactly one human identity model, found: {retired:?}"
+    );
 }
 
 #[sqlx::test(migrations = false)]
 async fn populated_legacy_database_migrates_without_merging_email_text(pool: PgPool) {
-    let legacy_migrations = [
-        include_str!("../migrations/20260807000001_create_todos.sql"),
-        include_str!("../migrations/20260808000001_create_auth_kernel.sql"),
-        include_str!("../migrations/20260808000002_add_admin_collection_indexes.sql"),
-        include_str!("../migrations/20260809000001_establish_operator_access.sql"),
-        include_str!("../migrations/20260809000002_add_console_session_vault.sql"),
-        include_str!("../migrations/20260809000003_establish_principal_identity.sql"),
-        include_str!("../migrations/20260811000001_establish_user_authentication.sql"),
-        include_str!("../migrations/20260815000001_add_customer_onboarding_and_sharing.sql"),
-    ];
-
-    for (position, migration) in legacy_migrations.into_iter().enumerate() {
-        sqlx::raw_sql(migration)
-            .execute(&pool)
-            .await
-            .unwrap_or_else(|error| panic!("legacy migration {position} failed: {error}"));
-    }
+    apply_pre_unification_migrations(&pool).await;
     sqlx::raw_sql(include_str!("fixtures/unified_identity_legacy.sql"))
         .execute(&pool)
         .await

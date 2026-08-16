@@ -5,46 +5,19 @@ use shared::{
     ClientAllowedScope, ClientCredentialMetadata, ClientUserAssignmentSummary, CollectionQuery,
     CreateClientSecretRequest, CreateClientUserAssignmentRequest, CreateOAuthClientRequest,
     CreateRealmRequest, CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
-    CreateUserIdentifierRequest, CreateUserRequest, CreateWorkspaceInvitationRequest,
-    CreatedClientSecret, JwkSet, ManagementAccessGrantSummary, OAuthClient, OperatorContext,
-    OperatorSignupSubmission, OperatorSignupVerification, Page, PasswordCredentialSummary,
-    PutManagementAccessGrantRequest, Realm, RedirectUri, RemoveUserIdentifierRequest,
-    ResendAccountSignupRequest, ResendOperatorSignupRequest, ResourceServer,
-    RevokeUserCredentialRequest, Scope, SelectWorkspaceRequest, SetUserPasswordRequest,
-    SigningKeyMetadata, StartAccountSignupRequest, StartOperatorSignupRequest,
-    UpdateClientUserAssignmentRequest, UpdateManagementAccessGrantRequest,
-    UpdateOAuthClientRequest, UpdateRealmRequest, UpdateResourceServerRequest,
-    UpdateUserIdentifierRequest, UpdateUserRequest, UpdateWorkspaceUserRequest,
-    UserAuthenticationInteraction, UserCollectionQuery, UserDetail, UserLifecycleRequest,
-    UserSessionCollectionQuery, UserSessionRevocationResult, UserSessionSummary, UserSummary,
-    VerifyAccountSignupRequest, VerifyOperatorSignupRequest, WorkspaceInvitationSummary,
-    WorkspaceUserDetail, WorkspaceUserLifecycleRequest, WorkspaceUserSummary,
+    CreateWorkspaceInvitationRequest, CreatedClientSecret, JwkSet, ManagementAccessGrantSummary,
+    OAuthClient, Page, PutManagementAccessGrantRequest, Realm, RedirectUri,
+    ResendAccountSignupRequest, ResourceServer, Scope, SelectWorkspaceRequest, SigningKeyMetadata,
+    StartAccountSignupRequest, UpdateClientUserAssignmentRequest,
+    UpdateManagementAccessGrantRequest, UpdateOAuthClientRequest, UpdateRealmRequest,
+    UpdateResourceServerRequest, UpdateWorkspaceUserRequest, VerifyAccountSignupRequest,
+    WorkspaceInvitationSummary, WorkspaceUserDetail, WorkspaceUserLifecycleRequest,
+    WorkspaceUserSummary,
 };
 
 #[get("/health")]
 pub async fn health() -> Result<String> {
     Ok("ok".into())
-}
-
-#[post("/api/public/operator-signups")]
-pub async fn start_operator_signup(
-    input: StartOperatorSignupRequest,
-) -> Result<OperatorSignupSubmission> {
-    Ok(backend::public_json("POST", "/operator-signups", &input).await?)
-}
-
-#[post("/api/public/operator-signups/resend")]
-pub async fn resend_operator_signup(
-    input: ResendOperatorSignupRequest,
-) -> Result<OperatorSignupSubmission> {
-    Ok(backend::public_json("POST", "/operator-signups/resend", &input).await?)
-}
-
-#[post("/api/public/operator-signups/verify")]
-pub async fn verify_operator_signup(
-    input: VerifyOperatorSignupRequest,
-) -> Result<OperatorSignupVerification> {
-    Ok(backend::public_json("POST", "/operator-signups/verify", &input).await?)
 }
 
 #[post("/api/public/account-signups")]
@@ -197,11 +170,6 @@ pub async fn resend_client_access_invitation(
 #[get("/api/management/capabilities")]
 pub async fn get_capabilities() -> Result<CapabilityManifest> {
     Ok(backend::get("/v1/capabilities", &[]).await?)
-}
-
-#[get("/api/management/operator-context")]
-pub async fn get_operator_context() -> Result<OperatorContext> {
-    Ok(backend::get("/v1/operator-context", &[]).await?)
 }
 
 #[get("/api/management/account-context")]
@@ -681,296 +649,13 @@ pub async fn get_audit_event(realm_id: String, audit_event_id: String) -> Result
     .await?)
 }
 
-#[get("/api/management/realms/{realm_id}/users?:query")]
-pub async fn list_users(realm_id: String, query: UserCollectionQuery) -> Result<Page<UserSummary>> {
-    let page: Page<UserSummary> = backend::get(
-        &format!("/v1/realms/{realm_id}/users"),
-        &backend::user_query(&query),
-    )
-    .await?;
-    if page.items.iter().any(|user| user.realm_id != realm_id) {
-        return Err(ServerFnError::new("User response crossed the selected Realm").into());
-    }
-    Ok(page)
-}
-
-#[get("/api/management/realms/{realm_id}/users/{user_id}")]
-pub async fn get_user(realm_id: String, user_id: String) -> Result<UserDetail> {
-    let user: UserDetail =
-        backend::get(&format!("/v1/realms/{realm_id}/users/{user_id}"), &[]).await?;
-    ensure_user_realm(&realm_id, &user)?;
-    Ok(user)
-}
-
-#[post("/api/management/realms/{realm_id}/users")]
-pub async fn create_user(realm_id: String, input: CreateUserRequest) -> Result<UserDetail> {
-    let user: UserDetail =
-        backend::json("POST", &format!("/v1/realms/{realm_id}/users"), &input).await?;
-    ensure_user_realm(&realm_id, &user)?;
-    Ok(user)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}")]
-pub async fn update_user(
-    realm_id: String,
-    user_id: String,
-    input: UpdateUserRequest,
-) -> Result<UserDetail> {
-    let user: UserDetail = backend::json(
-        "PATCH",
-        &format!("/v1/realms/{realm_id}/users/{user_id}"),
-        &input,
-    )
-    .await?;
-    ensure_user_realm(&realm_id, &user)?;
-    Ok(user)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/disable")]
-pub async fn disable_user(
-    realm_id: String,
-    user_id: String,
-    input: UserLifecycleRequest,
-) -> Result<UserDetail> {
-    user_action(&realm_id, &user_id, "disable", &input).await
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/enable")]
-pub async fn enable_user(
-    realm_id: String,
-    user_id: String,
-    input: UserLifecycleRequest,
-) -> Result<UserDetail> {
-    user_action(&realm_id, &user_id, "enable", &input).await
-}
-
-#[cfg(feature = "server")]
-async fn user_action(
-    realm_id: &str,
-    user_id: &str,
-    action: &str,
-    input: &UserLifecycleRequest,
-) -> Result<UserDetail> {
-    let user: UserDetail = backend::json(
-        "POST",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/{action}"),
-        input,
-    )
-    .await?;
-    ensure_user_realm(realm_id, &user)?;
-    Ok(user)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/identifiers")]
-pub async fn add_user_identifier(
-    realm_id: String,
-    user_id: String,
-    input: CreateUserIdentifierRequest,
-) -> Result<UserDetail> {
-    let user: UserDetail = backend::json(
-        "POST",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/identifiers"),
-        &input,
-    )
-    .await?;
-    ensure_user_realm(&realm_id, &user)?;
-    Ok(user)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}")]
-pub async fn update_user_identifier(
-    realm_id: String,
-    user_id: String,
-    identifier_id: String,
-    input: UpdateUserIdentifierRequest,
-) -> Result<UserDetail> {
-    let user: UserDetail = backend::json(
-        "PATCH",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}"),
-        &input,
-    )
-    .await?;
-    ensure_user_realm(&realm_id, &user)?;
-    Ok(user)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}/remove")]
-pub async fn remove_user_identifier(
-    realm_id: String,
-    user_id: String,
-    identifier_id: String,
-    input: RemoveUserIdentifierRequest,
-) -> Result<UserDetail> {
-    let user: UserDetail = backend::json(
-        "DELETE",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/identifiers/{identifier_id}"),
-        &input,
-    )
-    .await?;
-    ensure_user_realm(&realm_id, &user)?;
-    Ok(user)
-}
-
-#[get("/api/management/realms/{realm_id}/users/{user_id}/credentials")]
-pub async fn list_user_credentials(
-    realm_id: String,
-    user_id: String,
-) -> Result<Vec<PasswordCredentialSummary>> {
-    let credentials: Vec<PasswordCredentialSummary> = backend::get(
-        &format!("/v1/realms/{realm_id}/users/{user_id}/credentials"),
-        &[],
-    )
-    .await?;
-    if credentials.iter().any(|item| item.user_id != user_id) {
-        return Err(ServerFnError::new("Credential response crossed the selected User").into());
-    }
-    Ok(credentials)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/password")]
-pub async fn set_user_password(
-    realm_id: String,
-    user_id: String,
-    input: SetUserPasswordRequest,
-) -> Result<PasswordCredentialSummary> {
-    let credential: PasswordCredentialSummary = backend::json(
-        "POST",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/password"),
-        &input,
-    )
-    .await?;
-    if credential.user_id != user_id {
-        return Err(ServerFnError::new("Credential response crossed the selected User").into());
-    }
-    Ok(credential)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/credentials/{credential_id}/revoke")]
-pub async fn revoke_user_credential(
-    realm_id: String,
-    user_id: String,
-    credential_id: String,
-    input: RevokeUserCredentialRequest,
-) -> Result<PasswordCredentialSummary> {
-    let credential: PasswordCredentialSummary = backend::json(
-        "DELETE",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/credentials/{credential_id}"),
-        &input,
-    )
-    .await?;
-    if credential.user_id != user_id {
-        return Err(ServerFnError::new("Credential response crossed the selected User").into());
-    }
-    Ok(credential)
-}
-
-#[get("/api/user-authentication/interactions/{interaction}")]
-pub async fn get_user_authentication_interaction(
-    interaction: String,
-) -> Result<UserAuthenticationInteraction> {
-    Ok(backend::public_get(&format!("/user-authentication/interactions/{interaction}")).await?)
-}
-
-#[post("/api/user-authentication/password")]
-pub async fn complete_user_password_authentication(
-    input: shared::CompleteUserPasswordAuthenticationRequest,
-) -> Result<UserSessionSummary> {
-    let established: shared::UserSessionEstablished =
-        backend::public_json("POST", "/user-authentication/password", &input).await?;
-    backend::set_user_session_cookie(&established)?;
-    Ok(established.session)
-}
-
-#[get("/api/management/realms/{realm_id}/users/{user_id}/sessions?:query")]
-pub async fn list_user_sessions(
-    realm_id: String,
-    user_id: String,
-    query: UserSessionCollectionQuery,
-) -> Result<Page<UserSessionSummary>> {
-    let page: Page<UserSessionSummary> = backend::get(
-        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions"),
-        &backend::user_session_query(&query),
-    )
-    .await?;
-    ensure_session_ownership(&realm_id, &user_id, &page.items)?;
-    Ok(page)
-}
-
-#[get("/api/management/realms/{realm_id}/users/{user_id}/sessions/{session_id}")]
-pub async fn get_user_session(
-    realm_id: String,
-    user_id: String,
-    session_id: String,
-) -> Result<UserSessionSummary> {
-    let session: UserSessionSummary = backend::get(
-        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions/{session_id}"),
-        &[],
-    )
-    .await?;
-    ensure_session_ownership(&realm_id, &user_id, std::slice::from_ref(&session))?;
-    Ok(session)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/sessions/{session_id}/revoke")]
-pub async fn revoke_user_session(
-    realm_id: String,
-    user_id: String,
-    session_id: String,
-) -> Result<UserSessionRevocationResult> {
-    Ok(backend::call(
-        "POST",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions/{session_id}/revoke"),
-    )
-    .await?)
-}
-
-#[post("/api/management/realms/{realm_id}/users/{user_id}/sessions/revoke")]
-pub async fn revoke_all_user_sessions(
-    realm_id: String,
-    user_id: String,
-) -> Result<UserSessionRevocationResult> {
-    Ok(backend::call(
-        "POST",
-        &format!("/v1/realms/{realm_id}/users/{user_id}/sessions/revoke"),
-    )
-    .await?)
-}
-
-#[cfg(feature = "server")]
-fn ensure_user_realm(realm_id: &str, user: &UserDetail) -> Result<()> {
-    if user.realm_id == realm_id {
-        Ok(())
-    } else {
-        Err(ServerFnError::new("User response crossed the selected Realm").into())
-    }
-}
-
-#[cfg(feature = "server")]
-fn ensure_session_ownership(
-    realm_id: &str,
-    user_id: &str,
-    sessions: &[UserSessionSummary],
-) -> Result<()> {
-    if sessions
-        .iter()
-        .all(|session| session.realm_id == realm_id && session.user_id == user_id)
-    {
-        Ok(())
-    } else {
-        Err(ServerFnError::new("User Session response crossed its requested boundary").into())
-    }
-}
-
 #[cfg(feature = "server")]
 mod backend {
     use std::{env, time::Duration};
 
     use dioxus::prelude::{ServerFnError, ServerFnResult};
     use serde::{Serialize, de::DeserializeOwned};
-    use shared::{
-        AuditEventQuery, CollectionQuery, ControlErrorResponse, PrincipalStatus,
-        UserCollectionQuery, UserSessionCollectionQuery, UserSessionEstablished, UserSessionStatus,
-    };
+    use shared::{AuditEventQuery, CollectionQuery, ControlErrorResponse};
 
     #[cfg(test)]
     fn validate_configuration(
@@ -980,7 +665,7 @@ mod backend {
     ) -> ServerFnResult<(String, String)> {
         if mode != "development" && mode != "test" {
             return Err(fail_closed(
-                "the management console requires an authenticated operator session",
+                "the management console requires an authenticated Account Session",
             ));
         }
         if token.len() < 32 {
@@ -993,7 +678,7 @@ mod backend {
     ///
     /// It defaults to the management API URL, but a deployment that reaches the API
     /// over a private network (a Compose service name, a cluster-internal Service)
-    /// must publish the operator-facing origin instead, or every issuer it mints
+    /// must publish the User-facing origin instead, or every issuer it mints
     /// would name a host no relying party can resolve.
     pub fn realm_issuer_base() -> ServerFnResult<String> {
         let base = crate::auth::server::api_base()?;
@@ -1078,17 +763,6 @@ mod backend {
                 .json(body),
         )
         .await
-    }
-
-    pub fn set_user_session_cookie(established: &UserSessionEstablished) -> ServerFnResult<()> {
-        let cookie = crate::auth::server::user_session_cookie(
-            &established.session_handle.0,
-            &established.session.absolute_expires_at,
-        )?;
-        let context = dioxus::fullstack::FullstackContext::current()
-            .ok_or_else(|| fail_closed("User Session response context is unavailable"))?;
-        context.add_response_header(reqwest::header::SET_COOKIE, cookie);
-        Ok(())
     }
 
     pub fn set_account_session_cookies(handle: &str, expires_at: &str) -> ServerFnResult<()> {
@@ -1229,42 +903,6 @@ mod backend {
         values
     }
 
-    pub fn user_query(query: &UserCollectionQuery) -> Vec<(String, String)> {
-        let mut values = Vec::new();
-        push(&mut values, "cursor", query.cursor.as_ref());
-        push_number(&mut values, "limit", query.limit);
-        if let Some(status) = query.status {
-            values.push((
-                "status".into(),
-                match status {
-                    PrincipalStatus::Active => "active",
-                    PrincipalStatus::Disabled => "disabled",
-                }
-                .into(),
-            ));
-        }
-        push(&mut values, "email", query.email.as_ref());
-        values
-    }
-
-    pub fn user_session_query(query: &UserSessionCollectionQuery) -> Vec<(String, String)> {
-        let mut values = Vec::new();
-        push(&mut values, "cursor", query.cursor.as_ref());
-        push_number(&mut values, "limit", query.limit);
-        if let Some(status) = query.status {
-            values.push((
-                "status".into(),
-                match status {
-                    UserSessionStatus::Active => "active",
-                    UserSessionStatus::Revoked => "revoked",
-                    UserSessionStatus::Expired => "expired",
-                }
-                .into(),
-            ));
-        }
-        values
-    }
-
     fn push(values: &mut Vec<(String, String)>, name: &str, value: Option<&String>) {
         if let Some(value) = value {
             values.push((name.into(), value.clone()));
@@ -1321,7 +959,7 @@ mod backend {
         #[test]
         fn a_private_api_host_never_becomes_a_public_realm_issuer() {
             // A container-internal call target is not resolvable by relying parties,
-            // so a deployment publishes its operator-facing origin separately.
+            // so a deployment publishes its User-facing origin separately.
             let internal = validated_issuer_base("http://api:3001").unwrap();
             let published = validated_issuer_base("http://localhost:3001").unwrap();
             assert_ne!(internal, published);
@@ -1359,14 +997,8 @@ mod backend {
 
 #[cfg(all(test, feature = "server"))]
 mod tests {
-    use super::{
-        backend::{audit_query, collection_query, user_query, user_session_query},
-        ensure_session_ownership, ensure_user_realm,
-    };
-    use shared::{
-        AuditEventQuery, CollectionQuery, PrincipalKind, PrincipalStatus, UserCollectionQuery,
-        UserDetail, UserSessionCollectionQuery, UserSessionStatus, UserSessionSummary,
-    };
+    use super::backend::{audit_query, collection_query};
+    use shared::{AuditEventQuery, CollectionQuery};
 
     #[test]
     fn query_encoding_only_forwards_allowlisted_fields() {
@@ -1383,125 +1015,5 @@ mod tests {
             ..AuditEventQuery::default()
         });
         assert_eq!(audit, vec![("event_type".into(), "realm.created".into())]);
-
-        let users = user_query(&UserCollectionQuery {
-            status: Some(PrincipalStatus::Active),
-            email: Some("Ada@example.test".into()),
-            limit: Some(10),
-            ..UserCollectionQuery::default()
-        });
-        assert_eq!(users.len(), 3);
-        assert!(users.contains(&("status".into(), "active".into())));
-        assert!(users.contains(&("email".into(), "Ada@example.test".into())));
-
-        let sessions = user_session_query(&UserSessionCollectionQuery {
-            limit: Some(25),
-            status: Some(UserSessionStatus::Active),
-            ..Default::default()
-        });
-        assert_eq!(sessions.len(), 2);
-        assert!(sessions.contains(&("status".into(), "active".into())));
-    }
-
-    #[test]
-    fn user_server_boundary_rejects_cross_realm_data_and_keeps_responses_secret_free() {
-        let user = UserDetail {
-            id: "usr_0123456789abcdef0123456789abcdef".into(),
-            realm_id: "rlm_expected".into(),
-            kind: PrincipalKind::User,
-            display_name: "Ada".into(),
-            identifiers: Vec::new(),
-            status: PrincipalStatus::Active,
-            revision: 1,
-            created_at: "now".into(),
-            updated_at: "now".into(),
-        };
-        assert!(ensure_user_realm("rlm_expected", &user).is_ok());
-        assert!(ensure_user_realm("rlm_foreign", &user).is_err());
-
-        let response = serde_json::to_string(&user).unwrap();
-        assert!(!response.contains("password"));
-        assert!(!response.contains("hash"));
-        assert!(!response.contains("verifier"));
-    }
-
-    #[test]
-    fn user_session_server_boundary_rejects_cross_realm_or_cross_user_data() {
-        let session = UserSessionSummary {
-            id: "uss_0123456789abcdef0123456789abcdef".into(),
-            realm_id: "rlm_expected".into(),
-            user_id: "usr_0123456789abcdef0123456789abcdef".into(),
-            authentication_method: shared::UserAuthenticationMethod::Password,
-            status: UserSessionStatus::Active,
-            revision: 1,
-            authenticated_at: "now".into(),
-            last_activity_at: "now".into(),
-            idle_expires_at: "later".into(),
-            absolute_expires_at: "later".into(),
-            revoked_at: None,
-            revocation_reason: None,
-        };
-        assert!(
-            ensure_session_ownership(
-                "rlm_expected",
-                "usr_0123456789abcdef0123456789abcdef",
-                std::slice::from_ref(&session),
-            )
-            .is_ok()
-        );
-        assert!(
-            ensure_session_ownership(
-                "rlm_foreign",
-                "usr_0123456789abcdef0123456789abcdef",
-                std::slice::from_ref(&session),
-            )
-            .is_err()
-        );
-        assert!(
-            ensure_session_ownership(
-                "rlm_expected",
-                "usr_ffffffffffffffffffffffffffffffff",
-                std::slice::from_ref(&session),
-            )
-            .is_err()
-        );
-        let encoded = serde_json::to_string(&session).unwrap();
-        for secret_name in [
-            "session_handle",
-            "handle_verifier",
-            "password_hash",
-            "access_token",
-        ] {
-            assert!(!encoded.contains(secret_name));
-        }
-    }
-
-    #[test]
-    fn hosted_login_response_contract_returns_metadata_without_password_or_handle() {
-        let session = UserSessionSummary {
-            id: "uss_0123456789abcdef0123456789abcdef".into(),
-            realm_id: "rlm_expected".into(),
-            user_id: "usr_0123456789abcdef0123456789abcdef".into(),
-            authentication_method: shared::UserAuthenticationMethod::Password,
-            status: UserSessionStatus::Active,
-            revision: 1,
-            authenticated_at: "now".into(),
-            last_activity_at: "now".into(),
-            idle_expires_at: "later".into(),
-            absolute_expires_at: "later".into(),
-            revoked_at: None,
-            revocation_reason: None,
-        };
-        let encoded = serde_json::to_string(&session).unwrap();
-        assert!(encoded.contains("uss_0123456789abcdef0123456789abcdef"));
-        for forbidden in [
-            "session_handle",
-            "auth360_user_session",
-            "\"password\":",
-            "handle_verifier",
-            "cookie",
-        ] {
-            assert!(!encoded.contains(forbidden));
-        }
     }
 }

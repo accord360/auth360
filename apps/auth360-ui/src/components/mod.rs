@@ -96,7 +96,7 @@ mod tests {
         });
         assert!(middle_page.contains("Next"));
         assert!(!middle_page.contains("disabled=true"));
-        // Cursors stay server-owned; they are never rendered as operator-facing state.
+        // Cursors stay server-owned; they are never rendered as User-facing state.
         assert!(!middle_page.contains("opaque-cursor"));
     }
 

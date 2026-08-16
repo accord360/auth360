@@ -18,7 +18,8 @@ use shared::{
     CollectionQuery, ConsoleCapability, ConsolePermission, ManagementTarget, SelectWorkspaceRequest,
 };
 use state::{
-    CapabilityContext, DirtyStateContext, NotificationContext, RealmContext, WorkspaceStateContext,
+    CapabilityContext, DirtyStateContext, NotificationContext, RealmContext, RealmDirectoryContext,
+    WorkspaceStateContext,
 };
 
 fn main() {
@@ -247,7 +248,7 @@ fn AppShell() -> Element {
     let mut mobile_open = use_signal(|| false);
     let account = use_server_future(get_account_context)?;
     let capabilities = use_server_future(get_capabilities)?;
-    let realms = use_server_future(|| {
+    let mut realms = use_server_future(|| {
         list_realms(CollectionQuery {
             limit: Some(100),
             ..Default::default()
@@ -266,7 +267,9 @@ fn AppShell() -> Element {
     // Captured while the dialog is open: confirming closes it, and the close
     // handler clears the signal before the confirm handler would read it.
     let switching_to = pending_realm();
+    let refresh_realms = use_callback(move |()| realms.restart());
     use_context_provider(|| RealmContext(realm_context));
+    use_context_provider(|| RealmDirectoryContext(refresh_realms));
     use_context_provider(|| CapabilityContext(capability_context));
     use_context_provider(|| WorkspaceStateContext(workspace_context));
     use_context_provider(|| NotificationContext(notification_context));
@@ -458,7 +461,6 @@ fn AppShell() -> Element {
                     }
                     if let Some(realm_id) = realm_id.clone() {
                         if permits(ConsolePermission::RealmRead, Some(&realm_id)) { NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] } }
-                        if supports(ConsoleCapability::UserRead) && permits(ConsolePermission::UserRead, Some(&realm_id)) { NavGroup { title: "Identities", links: vec![("Users".into(), Route::Users { realm_id: RealmId(realm_id.clone()), query: CollectionRouteQuery::default() })] } }
                         if permits(ConsolePermission::ClientRead, Some(&realm_id)) { NavGroup { title: "Applications", links: vec![("OAuth Clients".into(), Route::Clients { realm_id: RealmId(realm_id.clone()), query: CollectionRouteQuery::default() })] } }
                         if permits(ConsolePermission::ResourceRead, Some(&realm_id)) { NavGroup { title: "Resources", links: vec![("Resource Servers".into(), Route::Resources { realm_id: RealmId(realm_id.clone()) })] } }
                         if permits(ConsolePermission::KeysRead, Some(&realm_id)) { NavGroup { title: "Security", links: vec![("Signing Keys".into(), Route::SigningKeys { realm_id: RealmId(realm_id.clone()) })] } }
@@ -476,10 +478,10 @@ fn AppShell() -> Element {
                         Button { class: "mobile-nav-toggle", aria_label: "Open navigation", onclick: move |_| mobile_open.set(true), "Menu" }
                         span { class: "breadcrumb", "{breadcrumb}" }
                     }
-                    div { class: "operator",
+                    div { class: "account-menu",
                         StatusBadge { label: if supports(ConsoleCapability::RealmManagement) { "Kernel connected".to_string() } else { "Unavailable".to_string() }, tone: if supports(ConsoleCapability::RealmManagement) { "success".to_string() } else { "danger".to_string() } }
-                        span { class: "operator-avatar", "{account_initial}" }
-                        span { class: "operator-copy", "{account_name}" }
+                        span { class: "account-avatar", "{account_initial}" }
+                        span { class: "account-copy", "{account_name}" }
                         if auth_control == AuthControl::SignOut {
                             a { class: "nav-link", href: "/logout", "Sign out" }
                         } else if auth_control == AuthControl::SignIn {
@@ -552,7 +554,7 @@ fn UnavailableNav(title: String, items: Vec<&'static str>) -> Element {
 enum RealmSwitch {
     /// The trust boundary can change immediately.
     Navigate(String),
-    /// An unsaved form owns the current realm, so the operator confirms first.
+    /// An unsaved form owns the current realm, so the User confirms first.
     Confirm(String),
 }
 
@@ -585,8 +587,6 @@ fn route_realm(route: &Route) -> Option<String> {
         Route::RealmOverview { realm_id }
         | Route::Clients { realm_id, .. }
         | Route::ClientDetail { realm_id, .. }
-        | Route::Users { realm_id, .. }
-        | Route::UserDetail { realm_id, .. }
         | Route::Resources { realm_id }
         | Route::ResourceDetail { realm_id, .. }
         | Route::SigningKeys { realm_id }
@@ -606,7 +606,6 @@ mod shell_tests {
     };
     use crate::routes::{
         AuditEventId, AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route,
-        UserId,
     };
     const STYLESHEET: &str = include_str!("../assets/main.css");
 
@@ -644,14 +643,6 @@ mod shell_tests {
             Route::ClientDetail {
                 realm_id: realm(),
                 client_id: ClientId("cli_example".into()),
-            },
-            Route::Users {
-                realm_id: realm(),
-                query: CollectionRouteQuery::default(),
-            },
-            Route::UserDetail {
-                realm_id: realm(),
-                user_id: UserId("usr_0123456789abcdef0123456789abcdef".into()),
             },
             Route::Resources { realm_id: realm() },
             Route::ResourceDetail {
@@ -869,10 +860,9 @@ mod shell_tests {
 
     #[test]
     fn branding_uses_the_supplied_lock_and_publishes_all_application_icons() {
-        const SURFACES: [&str; 4] = [
+        const SURFACES: [&str; 3] = [
             include_str!("main.rs"),
             include_str!("routes.rs"),
-            include_str!("features/login.rs"),
             include_str!("auth/server.rs"),
         ];
         let placeholder = ["class: \"brand-mark\"", "\"A\""].join(", ");
@@ -895,10 +885,9 @@ mod shell_tests {
 
     #[test]
     fn feature_json_and_code_blocks_use_the_shared_copyable_components() {
-        const FEATURES: [&str; 6] = [
+        const FEATURES: [&str; 5] = [
             include_str!("features/realms/mod.rs"),
             include_str!("features/clients/mod.rs"),
-            include_str!("features/users/mod.rs"),
             include_str!("features/security/mod.rs"),
             include_str!("features/audit/mod.rs"),
             include_str!("features/developer/mod.rs"),

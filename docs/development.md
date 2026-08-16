@@ -40,38 +40,25 @@ closed, and the local signing backend is refused outside development/test.
 OAuth metadata and JWKS are public. OIDC discovery returns not found until a
 usable OpenID Provider exists.
 
-### Realm User administration
+### Workspace User administration
 
-The Principal/User migration is applied at API startup but its routes and
-capabilities remain disabled by default. After the control plane is configured,
-enable the capability locally with a separate unpadded base64url 32-byte pepper:
-
-```sh
-AUTH360_PRINCIPAL_IDENTITY_ENABLED=true
-AUTH360_USER_CREDENTIAL_PEPPER=<separate-unpadded-base64url-32-byte-key>
-```
-
-Do not reuse the operator credential pepper. Missing or invalid configuration
-fails startup rather than exposing partial credential management. This enables
-administrative User lifecycle only, not User login, OAuth/OIDC, or Sessions.
-See [`principal-identity.md`](principal-identity.md).
-
-### Realm User authentication
-
-After Principal identity is enabled and the authentication migration is live,
-local hosted password login can be enabled with distinct key material:
+There is one human identity model. Sign-in credentials belong to an Account,
+Workspace membership and profile belong to a Workspace User, and a Realm names
+that person through a credential-free subject link. Enable it locally with
+distinct unpadded base64url 32-byte key material:
 
 ```sh
-AUTH360_USER_AUTHENTICATION_ENABLED=true
-AUTH360_USER_SESSION_KEY=<separate-unpadded-base64url-32-byte-key>
-AUTH360_HOSTED_LOGIN_BASE=http://localhost:3000/login
+AUTH360_UNIFIED_IDENTITY_ENABLED=true
+AUTH360_ACCOUNT_CREDENTIAL_PEPPER=<unpadded-base64url-32-byte-key>
+AUTH360_ACCOUNT_SESSION_KEY=<separate-unpadded-base64url-32-byte-key>
 ```
 
-The API defaults interactions to five minutes, idle expiry to thirty minutes,
-and absolute expiry to eight hours. Use the API to create an interaction, then
-open its returned `login_url`. The hosted page creates only an application User
-Session; OAuth/OIDC is still unavailable. See
-[`user-authentication.md`](user-authentication.md).
+Do not reuse one value for both. Missing or invalid configuration fails startup
+rather than exposing partial credential management, and `/ready` stays closed
+until the cutover migrations report complete. There is no per-Realm human login:
+people sign in once against their Account and reach an application through an
+explicit assignment. See
+[`unified-identity-migration.md`](unified-identity-migration.md).
 
 ## Development loop
 

@@ -1,9 +1,7 @@
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
-    http::{Request, StatusCode, header},
-    middleware::Next,
-    response::Response,
+    http::StatusCode,
     routing::{delete, get, post, put},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -30,7 +28,7 @@ use crate::{
         validate_slug,
     },
     error::KernelError,
-    operator::{
+    management::{
         ManagementContext, require_client_permission_in_transaction,
         require_permission_in_transaction, require_workspace_permission_in_transaction,
     },
@@ -88,52 +86,12 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-pub async fn require_admin(
-    State(state): State<AppState>,
-    mut request: Request<axum::body::Body>,
-    next: Next,
-) -> Result<Response, KernelError> {
-    let Some(expected) = state.security().bootstrap_admin.as_ref() else {
-        return Err(KernelError::unauthorized());
-    };
-    let Some(value) = request.headers().get(header::AUTHORIZATION) else {
-        return Err(KernelError::unauthorized());
-    };
-    let Ok(value) = value.to_str() else {
-        return Err(KernelError::unauthorized());
-    };
-    let Some(candidate) = value.strip_prefix("Bearer ") else {
-        return Err(KernelError::unauthorized());
-    };
-    if !expected.matches(candidate.as_bytes()) {
-        return Err(KernelError::unauthorized());
-    }
-    let correlation_id = request
-        .headers()
-        .get("x-request-id")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| !value.is_empty() && value.len() <= 128)
-        .map(str::to_owned);
-    request.extensions_mut().insert(ManagementContext {
-        operator_id: None,
-        session_id: None,
-        client_id: None,
-        account_id: None,
-        workspace_id: None,
-        workspace_user_id: None,
-        authorization_revision: 0,
-        session_revision: 0,
-        legacy_bootstrap: true,
-        correlation_id,
-    });
-    Ok(next.run(request).await)
-}
-
 #[derive(FromRow)]
 struct RealmRow {
     id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     slug: String,
     name: String,
     issuer: String,
@@ -149,7 +107,8 @@ impl RealmRow {
         Ok(Realm {
             id: self.id,
             workspace_id: self.workspace_id,
-            created_by_operator_id: self.created_by_operator_id,
+            created_by_account_id: self.created_by_account_id,
+            created_by_workspace_user_id: self.created_by_workspace_user_id,
             slug: self.slug,
             name: self.name,
             issuer: self.issuer,
@@ -181,17 +140,15 @@ async fn create_realm(
         &input.workspace_id,
     )
     .await?;
-    let creator = context.operator_id.as_deref();
     let row = sqlx::query_as::<_, RealmRow>(
-        "INSERT INTO realms (id, workspace_id, created_by_operator_id, created_by_account_id,
+        "INSERT INTO realms (id, workspace_id, created_by_account_id,
                              created_by_workspace_user_id, slug, name, issuer, security_config)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-         RETURNING id, workspace_id, created_by_operator_id, slug, name, issuer, status, security_config, config_revision,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, workspace_id, created_by_account_id, created_by_workspace_user_id, slug, name, issuer, status, security_config, config_revision,
                    created_at, updated_at",
     )
     .bind(&id)
     .bind(&input.workspace_id)
-    .bind(creator)
     .bind(context.account_id.as_deref())
     .bind(context.workspace_user_id.as_deref())
     .bind(&input.slug)
@@ -248,7 +205,7 @@ async fn update_realm(
          SET name = $3, status = $4, security_config = $5,
              config_revision = config_revision + 1, updated_at = NOW()
          WHERE id = $1 AND config_revision = $2
-         RETURNING id, workspace_id, created_by_operator_id, slug, name, issuer, status, security_config, config_revision,
+         RETURNING id, workspace_id, created_by_account_id, created_by_workspace_user_id, slug, name, issuer, status, security_config, config_revision,
                    created_at, updated_at",
     )
     .bind(&realm_id)
@@ -292,7 +249,7 @@ async fn update_realm(
 
 async fn fetch_realm(pool: &sqlx::PgPool, realm_id: &str) -> Result<RealmRow, KernelError> {
     sqlx::query_as::<_, RealmRow>(
-        "SELECT id, workspace_id, created_by_operator_id, slug, name, issuer, status, security_config, config_revision,
+        "SELECT id, workspace_id, created_by_account_id, created_by_workspace_user_id, slug, name, issuer, status, security_config, config_revision,
                 created_at, updated_at
          FROM realms WHERE id = $1",
     )
@@ -307,7 +264,8 @@ struct ClientRow {
     id: String,
     realm_id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     name: String,
     client_type: String,
     status: String,
@@ -325,7 +283,8 @@ impl ClientRow {
             id: self.id,
             realm_id: self.realm_id,
             workspace_id: self.workspace_id,
-            created_by_operator_id: self.created_by_operator_id,
+            created_by_account_id: self.created_by_account_id,
+            created_by_workspace_user_id: self.created_by_workspace_user_id,
             name: self.name,
             client_type: client_type(&self.client_type)?,
             status: lifecycle(&self.status)?,
@@ -353,15 +312,14 @@ async fn create_client(
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, ClientRow>(
         "INSERT INTO oauth_clients
-         (id, realm_id, workspace_id, created_by_operator_id, created_by_account_id,
+         (id, realm_id, workspace_id, created_by_account_id,
           created_by_workspace_user_id, name, client_type, token_endpoint_auth_method, grant_types, require_dpop)
-         SELECT $1, r.id, r.workspace_id, $3, $4, $5, $6, $7, $8, $9, $10 FROM realms r WHERE r.id=$2
-         RETURNING id, realm_id, workspace_id, created_by_operator_id, name, client_type, status, token_endpoint_auth_method,
+         SELECT $1, r.id, r.workspace_id, $3, $4, $5, $6, $7, $8, $9 FROM realms r WHERE r.id=$2
+         RETURNING id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, client_type, status, token_endpoint_auth_method,
                    grant_types, require_pkce, require_dpop, created_at, updated_at",
     )
     .bind(&id)
     .bind(&realm_id)
-    .bind(context.operator_id.as_deref())
     .bind(context.account_id.as_deref())
     .bind(context.workspace_user_id.as_deref())
     .bind(&name)
@@ -415,7 +373,7 @@ async fn update_client(
         "UPDATE oauth_clients
          SET name = $3, status = $4, require_dpop = $5, updated_at = NOW()
          WHERE realm_id = $1 AND id = $2
-         RETURNING id, realm_id, workspace_id, created_by_operator_id, name, client_type, status, token_endpoint_auth_method,
+         RETURNING id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, client_type, status, token_endpoint_auth_method,
                    grant_types, require_pkce, require_dpop, created_at, updated_at",
     )
     .bind(&realm_id)
@@ -452,7 +410,7 @@ async fn fetch_client(
     client_id: &str,
 ) -> Result<ClientRow, KernelError> {
     sqlx::query_as::<_, ClientRow>(
-        "SELECT id, realm_id, workspace_id, created_by_operator_id, name, client_type, status, token_endpoint_auth_method,
+        "SELECT id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, client_type, status, token_endpoint_auth_method,
                 grant_types, require_pkce, require_dpop, created_at, updated_at
          FROM oauth_clients WHERE realm_id = $1 AND id = $2",
     )
@@ -769,7 +727,8 @@ struct ResourceRow {
     id: String,
     realm_id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     name: String,
     audience: String,
     status: String,
@@ -788,7 +747,8 @@ impl ResourceRow {
             id: self.id,
             realm_id: self.realm_id,
             workspace_id: self.workspace_id,
-            created_by_operator_id: self.created_by_operator_id,
+            created_by_account_id: self.created_by_account_id,
+            created_by_workspace_user_id: self.created_by_workspace_user_id,
             name: self.name,
             audience: self.audience,
             status: lifecycle(&self.status)?,
@@ -820,15 +780,14 @@ async fn create_resource_server(
     ensure_realm(&mut transaction, &realm_id).await?;
     let row = sqlx::query_as::<_, ResourceRow>(
         "INSERT INTO resource_servers
-         (id, realm_id, workspace_id, created_by_operator_id, created_by_account_id,
+         (id, realm_id, workspace_id, created_by_account_id,
           created_by_workspace_user_id, name, audience, token_profile, require_dpop)
-         SELECT $1,r.id,r.workspace_id,$3,$4,$5,$6,$7,'jwt',$8 FROM realms r WHERE r.id=$2
-         RETURNING id, realm_id, workspace_id, created_by_operator_id, name, audience, status, token_profile, require_dpop,
+         SELECT $1,r.id,r.workspace_id,$3,$4,$5,$6,'jwt',$7 FROM realms r WHERE r.id=$2
+         RETURNING id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, audience, status, token_profile, require_dpop,
                    created_at, updated_at",
     )
     .bind(&id)
     .bind(&realm_id)
-    .bind(context.operator_id.as_deref())
     .bind(context.account_id.as_deref())
     .bind(context.workspace_user_id.as_deref())
     .bind(&name)
@@ -879,7 +838,7 @@ async fn update_resource_server(
         "UPDATE resource_servers
          SET name = $3, status = $4, require_dpop = $5, updated_at = NOW()
          WHERE realm_id = $1 AND id = $2
-         RETURNING id, realm_id, workspace_id, created_by_operator_id, name, audience, status, token_profile, require_dpop,
+         RETURNING id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, audience, status, token_profile, require_dpop,
                    created_at, updated_at",
     )
     .bind(&realm_id)
@@ -910,7 +869,7 @@ async fn fetch_resource(
     resource_id: &str,
 ) -> Result<ResourceRow, KernelError> {
     sqlx::query_as::<_, ResourceRow>(
-        "SELECT id, realm_id, workspace_id, created_by_operator_id, name, audience, status, token_profile, require_dpop,
+        "SELECT id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, audience, status, token_profile, require_dpop,
                 created_at, updated_at
          FROM resource_servers WHERE realm_id = $1 AND id = $2",
     )
@@ -926,7 +885,8 @@ struct ScopeRow {
     id: String,
     realm_id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     resource_server_id: String,
     name: String,
     description: String,
@@ -939,7 +899,8 @@ impl From<ScopeRow> for Scope {
             id: row.id,
             realm_id: row.realm_id,
             workspace_id: row.workspace_id,
-            created_by_operator_id: row.created_by_operator_id,
+            created_by_account_id: row.created_by_account_id,
+            created_by_workspace_user_id: row.created_by_workspace_user_id,
             resource_server_id: row.resource_server_id,
             name: row.name,
             description: row.description,
@@ -971,17 +932,16 @@ async fn create_scope(
     )
     .await?;
     let row = sqlx::query_as::<_, ScopeRow>(
-        "INSERT INTO scopes (id, realm_id, workspace_id, created_by_operator_id,
-                             created_by_account_id, created_by_workspace_user_id,
+        "INSERT INTO scopes (id, realm_id, workspace_id, created_by_account_id,
+                             created_by_workspace_user_id,
                              resource_server_id, name, description)
-         SELECT $1,s.realm_id,s.workspace_id,$4,$5,$6,s.id,$7,$8 FROM resource_servers s
+         SELECT $1,s.realm_id,s.workspace_id,$4,$5,s.id,$6,$7 FROM resource_servers s
          WHERE s.realm_id=$2 AND s.id=$3
-         RETURNING id, realm_id, workspace_id, created_by_operator_id, resource_server_id, name, description, created_at",
+         RETURNING id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, resource_server_id, name, description, created_at",
     )
     .bind(&id)
     .bind(&realm_id)
     .bind(&resource_id)
-    .bind(context.operator_id.as_deref())
     .bind(context.account_id.as_deref())
     .bind(context.workspace_user_id.as_deref())
     .bind(&input.name)
@@ -1009,7 +969,7 @@ async fn list_scopes(
 ) -> Result<Json<Vec<Scope>>, KernelError> {
     fetch_resource(state.db(), &realm_id, &resource_id).await?;
     let rows = sqlx::query_as::<_, ScopeRow>(
-        "SELECT id, realm_id, workspace_id, created_by_operator_id, resource_server_id, name, description, created_at
+        "SELECT id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, resource_server_id, name, description, created_at
          FROM scopes WHERE realm_id = $1 AND resource_server_id = $2
          ORDER BY name, id",
     )

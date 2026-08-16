@@ -15,9 +15,6 @@ pub struct ClientId(pub String);
 pub struct ResourceId(pub String);
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct UserId(pub String);
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct WorkspaceUserRouteId(pub String);
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -159,27 +156,6 @@ impl fmt::Display for ResourceId {
     }
 }
 
-impl fmt::Display for UserId {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl FromStr for UserId {
-    type Err = &'static str;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let suffix = value.strip_prefix("usr_");
-        if suffix.is_some_and(|suffix| {
-            suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-        }) {
-            Ok(Self(value.into()))
-        } else {
-            Err("invalid User identifier")
-        }
-    }
-}
-
 impl fmt::Display for AuditEventId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
@@ -227,8 +203,6 @@ impl FromStr for WorkspaceUserRouteId {
 
 #[derive(Routable, Clone, PartialEq)]
 pub enum Route {
-    #[route("/login/:interaction")]
-    HostedUserLogin { interaction: String },
     #[route("/")]
     Landing {},
     #[route("/signup")]
@@ -260,13 +234,6 @@ pub enum Route {
         realm_id: RealmId,
         client_id: ClientId,
     },
-    #[route("/realms/:realm_id/users?:..query")]
-    Users {
-        realm_id: RealmId,
-        query: CollectionRouteQuery,
-    },
-    #[route("/realms/:realm_id/users/:user_id")]
-    UserDetail { realm_id: RealmId, user_id: UserId },
     #[route("/realms/:realm_id/resources")]
     Resources { realm_id: RealmId },
     #[route("/realms/:realm_id/resources/:resource_id")]
@@ -295,11 +262,6 @@ pub enum Route {
     },
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
-}
-
-#[component]
-pub fn HostedUserLogin(interaction: String) -> Element {
-    rsx! { crate::features::login::HostedUserLoginPage { interaction } }
 }
 
 #[component]
@@ -361,7 +323,7 @@ pub fn Landing() -> Element {
                 div { class: "landing-section-heading",
                     p { class: "landing-kicker", "Operational foundation" }
                     h2 { id: "platform-title", "The control plane behind secure products." }
-                    p { "Keep trust boundaries explicit and sensitive authority on the server while giving operators a focused, inspectable workflow." }
+                    p { "Keep trust boundaries explicit and sensitive authority on the server while giving Workspace Users a focused, inspectable workflow." }
                 }
                 div { class: "landing-feature-grid",
                     article {
@@ -638,16 +600,6 @@ pub fn ClientDetail(realm_id: RealmId, client_id: ClientId) -> Element {
 }
 
 #[component]
-pub fn Users(realm_id: RealmId, query: CollectionRouteQuery) -> Element {
-    rsx! { crate::features::users::UsersPage { realm_id, query } }
-}
-
-#[component]
-pub fn UserDetail(realm_id: RealmId, user_id: UserId) -> Element {
-    rsx! { crate::features::users::UserDetailPage { realm_id, user_id } }
-}
-
-#[component]
 pub fn Resources(realm_id: RealmId) -> Element {
     rsx! { crate::features::resources::ResourcesPage { realm_id } }
 }
@@ -691,9 +643,7 @@ pub fn NotFound(segments: Vec<String>) -> Element {
 mod tests {
     use std::str::FromStr;
 
-    use super::{
-        AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route, UserId,
-    };
+    use super::{AuditRouteQuery, ClientId, CollectionRouteQuery, RealmId, ResourceId, Route};
 
     const ROUTES_SOURCE: &str = include_str!("routes.rs");
 
@@ -748,8 +698,6 @@ mod tests {
         assert!(RealmId::from_str("cli_example").is_err());
         assert!(ClientId::from_str("cli_example").is_ok());
         assert!(ResourceId::from_str("res_example").is_ok());
-        assert!(UserId::from_str("usr_0123456789abcdef0123456789abcdef").is_ok());
-        assert!(UserId::from_str("opr_0123456789abcdef0123456789abcdef").is_err());
     }
 
     #[test]
@@ -759,14 +707,6 @@ mod tests {
             client_id: ClientId("cli_example".into()),
         };
         assert_eq!(route.to_string(), "/realms/rlm_example/clients/cli_example");
-        let user = Route::UserDetail {
-            realm_id: RealmId("rlm_example".into()),
-            user_id: UserId("usr_0123456789abcdef0123456789abcdef".into()),
-        };
-        assert_eq!(
-            user.to_string(),
-            "/realms/rlm_example/users/usr_0123456789abcdef0123456789abcdef"
-        );
     }
 
     #[test]

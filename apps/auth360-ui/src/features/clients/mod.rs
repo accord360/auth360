@@ -186,6 +186,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                 .and_then(Result::ok)
                 .map(|page| page.items.len());
             rsx! {
+                div { class: "management-detail",
                 header { class: "page-header", div { h1 { class: "page-title", "{client_record.name}" } p { class: "page-description", InlineCopy { label: "Client ID".to_string(), value: client_record.id.clone(), mono: true } } } div { class: "page-actions", StatusBadge { label: format!("{:?}", client_record.status), tone: if client_record.status == LifecycleStatus::Active { "success".to_string() } else { "danger".to_string() } } if can_manage { Button { onclick: { let current_name = client_record.name.clone(); let current_dpop = client_record.require_dpop; move |_| { edit_name.set(current_name.clone()); edit_dpop.set(current_dpop); if editing() { dirty.set(false); } editing.set(!editing()); } }, if editing() { "Cancel" } else { "Edit client" } } } } }
                 Tabs { default_value: "overview", horizontal: true,
                     TabList {
@@ -195,7 +196,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                         TabTrigger { value: "activity", index: 3usize, "Activity" }
                         TabTrigger { value: "raw", index: 4usize, "Raw" }
                     }
-                    TabContent { value: "overview", index: 0usize, dl { class: "definition-list", dt { "Client ID" } dd { InlineCopy { label: "Client ID".to_string(), value: client_record.id.clone(), mono: true } } dt { "Workspace" } dd { InlineCopy { label: "Workspace ID".to_string(), value: client_record.workspace_id.clone(), mono: true } } dt { "Created by" } dd { class: "mono", {client_record.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} } dt { "Lifecycle" } dd { "{client_record.status:?}" } dt { "Created" } dd { "{client_record.created_at}" } dt { "Updated" } dd { "{client_record.updated_at}" } } }
+                    TabContent { value: "overview", index: 0usize, dl { class: "definition-list", dt { "Client ID" } dd { InlineCopy { label: "Client ID".to_string(), value: client_record.id.clone(), mono: true } } dt { "Workspace" } dd { InlineCopy { label: "Workspace ID".to_string(), value: client_record.workspace_id.clone(), mono: true } } dt { "Created by Account" } dd { InlineCopy { label: "Creator Account ID".to_string(), value: client_record.created_by_account_id.clone().unwrap_or_else(|| "Migration provenance".into()), mono: true } } dt { "Created by Workspace User" } dd { InlineCopy { label: "Creator Workspace User ID".to_string(), value: client_record.created_by_workspace_user_id.clone().unwrap_or_else(|| "Migration provenance".into()), mono: true } } dt { "Lifecycle" } dd { "{client_record.status:?}" } dt { "Created" } dd { "{client_record.created_at}" } dt { "Updated" } dd { "{client_record.updated_at}" } } }
                     TabContent { value: "oauth", index: 1usize, dl { class: "definition-list", dt { "Client type" } dd { "{client_record.client_type:?}" } dt { "Authentication" } dd { class: "mono", "{client_record.token_endpoint_auth_method:?}" } dt { "Grant types" } dd { class: "mono", {client_record.grant_types.join(", ")} } dt { "PKCE" } dd { if client_record.require_pkce { "Required (S256)" } else { "Not required" } } dt { "DPoP" } dd { if client_record.require_dpop { "Required" } else { "Optional" } } } }
                     TabContent { value: "security", index: 2usize, dl { class: "definition-list", dt { "Exact redirect URIs" } dd { {count_or_loading(redirect_count)} } dt { "Credential metadata records" } dd { {count_or_loading(credential_count)} } dt { "Allowed scope assignments" } dd { {count_or_loading(scope_count)} } } p { class: "field-help", "Manage the exact values in the sections below. Credential plaintext is never included in this view." } }
                     TabContent { value: "activity", index: 3usize, p { class: "field-help", "A client-scoped activity projection is not implemented. Use the realm Audit Log and filter by object type and this Client ID." } Link { class: "entity-link", to: Route::Audit { realm_id: realm_id.clone(), query: crate::routes::AuditRouteQuery { object_type: "client".into(), object_id: client_record.id.clone(), ..Default::default() } }, "Open filtered Audit Log" } }
@@ -264,6 +265,7 @@ pub fn ClientDetailPage(realm_id: RealmId, client_id: ClientId) -> Element {
                         match allowed_scopes() { None => rsx! { LoadingTable { rows: 2 } }, Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }, Some(Ok(page)) if page.items.is_empty() => rsx! { p { class: "field-help", "No scopes are allowed for this client." } }, Some(Ok(page)) => rsx! { ul { for value in page.items { li { class: "copy-field", span { class: "mono copy-value", "{value.scope_id}" } if can_manage { Button { onclick: { let id = value.scope_id.clone(); move |_| pending_removal.set(Some(("scope assignment".into(), id.clone()))) }, "Remove" } } } } } } }
                     }
                 }
+                }
             }
         }
     }
@@ -295,7 +297,8 @@ mod tests {
             id: "cli_example".into(),
             realm_id: "rlm_example".into(),
             workspace_id: "wsp_example".into(),
-            created_by_operator_id: Some("opr_creator".into()),
+            created_by_account_id: Some("acc_creator".into()),
+            created_by_workspace_user_id: Some("wusr_creator".into()),
             name: "Backend".into(),
             client_type: OAuthClientType::Confidential,
             status: LifecycleStatus::Active,
@@ -334,7 +337,8 @@ mod tests {
             [
                 "client_type",
                 "created_at",
-                "created_by_operator_id",
+                "created_by_account_id",
+                "created_by_workspace_user_id",
                 "grant_types",
                 "id",
                 "name",
@@ -403,10 +407,7 @@ mod tests {
         );
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
-        assert!(
-            html.contains(SECRET),
-            "the operator must be able to copy it"
-        );
+        assert!(html.contains(SECRET), "the User must be able to copy it");
         assert!(html.contains("readonly"));
 
         secret.acknowledge();

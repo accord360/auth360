@@ -30,12 +30,9 @@ Dioxus page → typed server function → UI server → Axum API → SQLx/Postgr
 ```
 
 The realm-aware UI exposes only capabilities advertised by the API. Current
-collections cover realms, Users, clients, resource servers, signing keys, and
-audit events; public developer views cover metadata and JWKS. Realm Users use
-the separate Principal identity plane documented in
-[`principal-identity.md`](principal-identity.md). Realm User password
-authentication and application Sessions are a separate, capability-gated plane
-documented in [`user-authentication.md`](user-authentication.md). OAuth/OIDC,
+collections cover realms, Workspace Users, clients, resource servers, signing
+keys, and audit events; public developer views cover metadata and JWKS. Human
+identity is unified: see the Realm identity plane below. OAuth/OIDC,
 authorization-policy, and agent domains remain visibly unavailable. Production
 console login is now a complete BFF slice: the browser holds only opaque
 pending-login and console-session cookies, while the API owns encrypted pending
@@ -101,21 +98,17 @@ process or browser.
 
 ## Realm identity plane
 
-Realm-owned application subjects do not reuse control-plane Operators. The
-canonical `principals` table owns immutable Realm and kind plus lifecycle and
-revision; the `users` subtype owns human profile data, while identifiers and
-password credentials have independent lifecycle tables. The User ID is the
-Principal ID. Same-Realm constraints, route predicates, transaction-time
+A Realm is an issuer boundary, not an authentication boundary. There is one
+human identity model: an `accounts` row holds global sign-in credentials and
+verified identifiers, and a `workspace_users` row holds the person's membership,
+profile, and lifecycle in one Workspace. A Realm names that person through a
+credential-free `realm_user_subjects` link, which preserves the original `usr_`
+identifier so previously emitted audit and protocol references stay meaningful.
+
+Humans therefore authenticate once against their Account; no per-Realm password
+login exists. Application access is an explicit `client_user_assignments`
+relationship, independent of management authority in both directions. Same-
+Workspace composite constraints, route predicates, transaction-time
 authorization, optimistic revisions, and append-only audit preserve the trust
-boundary. See [`principal-identity.md`](principal-identity.md) for the schema,
-API, permissions, console, rollout, and explicit protocol non-goals.
-
-## Realm User authentication plane
-
-Realm User authentication does not reuse Operator, Operator Session, or console
-vault persistence. The API owns opaque, single-use authentication interactions,
-Argon2id password verification, verifier-only `uss_` Session records, live Realm/
-Principal/credential revalidation, idle and absolute expiry, and audit. The
-Dioxus hosted-login route presents API-trusted Realm data and stores the rotated
-Session handle only in an HttpOnly/SameSite browser cookie. No OAuth code, token,
-ID token, UserInfo response, or refresh token is issued by this capability.
+boundary. See [`unified-identity-migration.md`](unified-identity-migration.md)
+for the migration from the retired Operator and Realm-owned User models.

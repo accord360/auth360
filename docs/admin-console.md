@@ -16,8 +16,8 @@ The console exposes only the implemented authorization-kernel capabilities:
 | Resource Servers and scopes | point operations plus realm collection | list/detail, create/update, owned scopes, and client assignments |
 | Signing keys | lifecycle mutations plus safe list/get | public metadata, staged generation, activation, and retirement |
 | Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
-| Realm Users | revision-safe User, identifier, lifecycle, and password administration | filtered collection, focused create, backed User detail, credentials, and Activity |
-| User authentication and Sessions | password interaction plus bounded Session list/get/revoke APIs | Realm-aware hosted login and capability/permission-gated Session evidence and revocation |
+| Workspace Users | revision-safe Workspace User, membership, role, and lifecycle administration | filtered collection, backed User detail with Account-safe security metadata, Realm subjects, assignments, and Activity |
+| Account authentication and sessions | Account sign-in plus revocable Account sessions and Workspace selection | one sign-in surface behind the opaque HttpOnly BFF handle, with Workspace switching |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
 The API and BFF now implement production operator login, exact callback,

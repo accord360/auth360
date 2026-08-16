@@ -11,6 +11,21 @@ use crate::routes::RealmId;
 #[derive(Clone, Copy)]
 pub struct RealmContext(pub Signal<Option<RealmId>>);
 
+/// Refreshes the shell's Realm directory.
+///
+/// The shell and the Realms page each load their own Realm collection, so a
+/// mutation on the page would otherwise leave the sidebar selector showing a
+/// stale list until a full reload. Anything that creates or renames a Realm
+/// calls this so both views agree.
+#[derive(Clone, Copy)]
+pub struct RealmDirectoryContext(pub Callback<()>);
+
+impl RealmDirectoryContext {
+    pub fn refresh(&self) {
+        self.0.call(());
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct CapabilityContext(pub Signal<Vec<ConsoleCapability>>);
 
@@ -42,6 +57,19 @@ impl WorkspaceStateContext {
                     matches!(&access.target, ManagementTarget::Realm { realm_id: target } if target == realm_id)
                         && access.permissions.contains(&permission)
                 })
+        })
+    }
+
+    /// The Workspace the console is currently acting in.
+    ///
+    /// Workspace-owned collections are read back scoped to this Workspace, so
+    /// anything that creates a Workspace-owned object must target it rather
+    /// than an arbitrary Workspace the Account happens to own.
+    pub fn selected_workspace_id(&self) -> Option<String> {
+        (self.0)().and_then(|context| {
+            context
+                .selected_workspace
+                .map(|selected| selected.workspace.id.0)
         })
     }
 

@@ -66,17 +66,6 @@ pub fn validate_name(name: &str) -> Result<String, KernelError> {
     Ok(trimmed.to_owned())
 }
 
-pub fn validate_user_id(value: &str) -> Result<(), KernelError> {
-    let suffix = value.strip_prefix("usr_");
-    if suffix.is_some_and(|suffix| {
-        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-    }) {
-        Ok(())
-    } else {
-        Err(KernelError::not_found("user"))
-    }
-}
-
 pub fn normalize_email(value: &str) -> Result<(String, String), KernelError> {
     let display = value.trim();
     if !(3..=320).contains(&display.len()) || !display.is_ascii() {
@@ -293,7 +282,7 @@ mod tests {
 
     use super::{
         RuntimeEnvironment, normalize_email, validate_client, validate_issuer,
-        validate_redirect_uri, validate_security_config, validate_user_id,
+        validate_redirect_uri, validate_security_config,
     };
 
     #[test]
@@ -362,9 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn user_ids_and_emails_are_deterministic_and_conservative() {
-        assert!(validate_user_id("usr_0123456789abcdef0123456789abcdef").is_ok());
-        assert!(validate_user_id("opr_0123456789abcdef0123456789abcdef").is_err());
+    fn emails_are_deterministic_and_conservative() {
         assert_eq!(
             normalize_email(" Person.Name+tag@Example.COM ").unwrap(),
             (

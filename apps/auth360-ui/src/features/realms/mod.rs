@@ -22,11 +22,18 @@ use crate::{
 #[component]
 pub fn RealmsPage() -> Element {
     let operator = try_consume_context::<crate::state::WorkspaceStateContext>();
-    let owner_workspace_id = operator.and_then(|operator| operator.owner_workspace_id());
-    let can_create = operator.is_some_and(|operator| {
-        operator.permits(ConsolePermission::PlatformManage, None) || owner_workspace_id.is_some()
-    });
-    let creation_workspace_id = owner_workspace_id.unwrap_or_else(|| "wsp_legacy_platform".into());
+    // Realms are read back scoped to the selected Workspace, so a new Realm has
+    // to be created there. Creating it in some other Workspace the Account owns
+    // would leave it invisible in the collection that just created it.
+    let creation_workspace_id = operator.and_then(|operator| operator.selected_workspace_id());
+    let can_create = creation_workspace_id.is_some()
+        && operator.is_some_and(|operator| {
+            operator.permits(ConsolePermission::RealmManage, None)
+                || operator
+                    .owner_workspace_id()
+                    .is_some_and(|owned| creation_workspace_id.as_deref() == Some(owned.as_str()))
+        });
+    let creation_workspace_id = creation_workspace_id.unwrap_or_default();
     let mut realms = use_server_future(|| {
         list_realms(CollectionQuery {
             limit: Some(50),
@@ -34,6 +41,7 @@ pub fn RealmsPage() -> Element {
         })
     })?;
     let issuer_base = use_server_future(get_realm_issuer_base)?;
+    let realm_directory = try_consume_context::<crate::state::RealmDirectoryContext>();
     let navigator = use_navigator();
     let mut creating = use_signal(|| false);
     let mut name = use_signal(String::new);
@@ -70,6 +78,9 @@ pub fn RealmsPage() -> Element {
                         match create_realm(input).await {
                             Ok(realm) => {
                                 realms.restart();
+                                if let Some(directory) = realm_directory {
+                                    directory.refresh();
+                                }
                                 creating.set(false);
                                 mutation_error.set(None);
                                 navigator.push(Route::RealmOverview { realm_id: RealmId(realm.id) });
@@ -148,6 +159,7 @@ fn RealmDetails(realm: Realm) -> Element {
         .is_some_and(|operator| operator.owns_workspace(&value.workspace_id));
     let raw = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into());
     rsx! {
+        div { class: "management-detail",
         header { class: "page-header",
             div { h1 { class: "page-title", "{value.name}" } p { class: "page-description", InlineCopy { label: "Realm ID".to_string(), value: value.id.clone(), mono: true } } }
             div { class: "page-actions", StatusBadge { label: format!("{:?}", value.status), tone: status_tone(value.status).to_string() } if can_manage { Button { onclick: move |_| { if editing() { name.set(current().name.clone()); access_ttl.set(current().security.access_token_ttl_seconds.to_string()); dirty.set(false); } editing.set(!editing()); }, if editing() { "Cancel" } else { "Edit" } } } }
@@ -167,7 +179,8 @@ fn RealmDetails(realm: Realm) -> Element {
                 div { class: "panel-body", dl { class: "definition-list",
                     dt { "Issuer" } dd { InlineCopy { label: "Realm issuer".to_string(), value: value.issuer.clone(), mono: true } }
                     dt { "Workspace" } dd { InlineCopy { label: "Workspace ID".to_string(), value: value.workspace_id.clone(), mono: true } }
-                    dt { "Created by" } dd { class: "mono", {value.created_by_operator_id.clone().unwrap_or_else(|| "Legacy import".into())} }
+                    dt { "Created by Account" } dd { InlineCopy { label: "Creator Account ID".to_string(), value: value.created_by_account_id.clone().unwrap_or_else(|| "Migration provenance".into()), mono: true } }
+                    dt { "Created by Workspace User" } dd { InlineCopy { label: "Creator Workspace User ID".to_string(), value: value.created_by_workspace_user_id.clone().unwrap_or_else(|| "Migration provenance".into()), mono: true } }
                     dt { "Slug" } dd { "{value.slug}" }
                     dt { "Revision" } dd { "{value.revision}" }
                     dt { "Access-token TTL" } dd { "{value.security.access_token_ttl_seconds} seconds" }
@@ -180,6 +193,7 @@ fn RealmDetails(realm: Realm) -> Element {
             }
         }
         if can_share { crate::features::access::AccessPanel { workspace_id: value.workspace_id.clone(), realm_id: value.id.clone(), client_id: None } }
+        }
     }
 }
 
@@ -207,11 +221,42 @@ mod tests {
     use super::{RealmDetails, derive_realm_issuer};
     use crate::state::DirtyStateContext;
 
+    const REALMS_SOURCE: &str = include_str!("mod.rs");
+
+    #[test]
+    fn realm_creation_targets_the_selected_workspace_and_never_a_hardcoded_one() {
+        // A Realm is read back scoped to the selected Workspace. Creating it
+        // anywhere else — an arbitrary owned Workspace, or a hardcoded fallback
+        // such as the reserved platform Workspace — makes it invisible in the
+        // collection that just created it.
+        assert!(REALMS_SOURCE.contains("selected_workspace_id()"));
+        // Test fixtures legitimately name example Workspaces, so only the
+        // production half of this module is checked.
+        let production = REALMS_SOURCE
+            .split_once("#[cfg(test)]")
+            .expect("this module has a test section")
+            .0;
+        let hardcoded_workspace = ["\"", "wsp", "_"].concat();
+        assert!(
+            !production.contains(&hardcoded_workspace),
+            "Realm creation must not fall back to a hardcoded Workspace identifier"
+        );
+    }
+
+    #[test]
+    fn creating_a_realm_refreshes_the_shell_realm_directory() {
+        // The shell and this page each load their own Realm collection, so a
+        // create that only restarts the local one leaves the sidebar selector
+        // showing a stale list.
+        assert!(REALMS_SOURCE.contains("directory.refresh()"));
+    }
+
     fn realm(status: LifecycleStatus) -> Realm {
         Realm {
             id: "rlm_example".into(),
             workspace_id: "wsp_example".into(),
-            created_by_operator_id: Some("opr_creator".into()),
+            created_by_account_id: Some("acc_creator".into()),
+            created_by_workspace_user_id: Some("wusr_creator".into()),
             slug: "agents-prod".into(),
             name: "Agents Production".into(),
             issuer: "https://auth.example/realms/agents-prod".into(),
@@ -288,7 +333,8 @@ mod tests {
             fields,
             [
                 "created_at",
-                "created_by_operator_id",
+                "created_by_account_id",
+                "created_by_workspace_user_id",
                 "id",
                 "issuer",
                 "name",

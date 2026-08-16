@@ -68,7 +68,7 @@ impl KernelError {
     }
 
     pub fn forbidden() -> Self {
-        Self::Forbidden("operator is not permitted to perform this action".into())
+        Self::Forbidden("user is not permitted to perform this action".into())
     }
 
     pub fn conflict(message: impl Into<String>) -> Self {

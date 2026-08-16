@@ -14,7 +14,7 @@ use shared::{
 };
 use sqlx::FromRow;
 
-use crate::{AppState, error::KernelError, operator::ManagementContext};
+use crate::{AppState, error::KernelError, management::ManagementContext};
 
 const DEFAULT_LIMIT: i64 = 25;
 const MAX_LIMIT: i64 = 100;
@@ -51,25 +51,16 @@ async fn capabilities(State(state): State<AppState>) -> Json<CapabilityManifest>
         ConsoleCapability::Jwks,
         ConsoleCapability::SecurityAuditQuery,
     ];
-    if state.security().operator_access_enabled {
+    if state.security().unified_identity_enabled {
         capabilities.extend([
-            ConsoleCapability::OperatorAuthentication,
+            ConsoleCapability::AccountAuthentication,
+            ConsoleCapability::WorkspaceUserManagement,
+            ConsoleCapability::WorkspaceContextSelection,
+            ConsoleCapability::ClientUserAssignmentManagement,
+            ConsoleCapability::RealmUserSubjectManagement,
+            ConsoleCapability::WorkspaceInvitationManagement,
             ConsoleCapability::SessionManagement,
             ConsoleCapability::AuthorizationManagement,
-        ]);
-    }
-    if state.security().principal_identity_enabled {
-        capabilities.extend([
-            ConsoleCapability::UserRead,
-            ConsoleCapability::UserManagement,
-            ConsoleCapability::UserPasswordCredentials,
-        ]);
-    }
-    if state.security().user_authentication_enabled {
-        capabilities.extend([
-            ConsoleCapability::UserAuthentication,
-            ConsoleCapability::UserSessionRead,
-            ConsoleCapability::UserSessionRevocation,
         ]);
     }
     Json(CapabilityManifest {
@@ -167,7 +158,8 @@ fn lifecycle(value: &str) -> Result<LifecycleStatus, KernelError> {
 struct RealmRow {
     id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     slug: String,
     name: String,
     issuer: String,
@@ -183,7 +175,8 @@ impl RealmRow {
         Ok(Realm {
             id: self.id,
             workspace_id: self.workspace_id,
-            created_by_operator_id: self.created_by_operator_id,
+            created_by_account_id: self.created_by_account_id,
+            created_by_workspace_user_id: self.created_by_workspace_user_id,
             slug: self.slug,
             name: self.name,
             issuer: self.issuer,
@@ -207,50 +200,37 @@ async fn list_realms(
     let status = lifecycle_filter(query.status)?;
     let (cursor_time, cursor_id) = decode_cursor(query.cursor.as_deref())?;
     let mut rows = sqlx::query_as::<_, RealmRow>(
-        "SELECT id, workspace_id, created_by_operator_id, slug, name, issuer, status, security_config, config_revision,
+        "SELECT id, workspace_id, created_by_account_id, created_by_workspace_user_id, slug, name, issuer, status, security_config, config_revision,
                 created_at, updated_at
          FROM realms
          WHERE ($1::TEXT IS NULL OR status = $1)
            AND ($2::TEXT IS NULL OR name ILIKE $2 OR slug ILIKE $2 OR id ILIKE $2)
            AND ($3::TIMESTAMPTZ IS NULL OR (created_at, id) > ($3, $4))
-           AND ($5::BOOLEAN OR EXISTS(
-             SELECT 1 FROM operator_role_assignments a
-             JOIN operator_role_permissions rp ON rp.role_id=a.role_id
-             WHERE a.operator_id=$6 AND a.revoked_at IS NULL
-               AND rp.permission_code='realm_read'
-               AND (a.realm_id IS NULL OR a.realm_id=realms.id))
-             OR EXISTS(SELECT 1 FROM customer_workspace_memberships m
-               WHERE m.operator_id=$6 AND m.workspace_id=realms.workspace_id
-                 AND m.role='owner' AND m.revoked_at IS NULL)
-             OR EXISTS(SELECT 1 FROM management_access_grants g
-               WHERE g.operator_id=$6 AND g.realm_id=realms.id AND g.revoked_at IS NULL))
-           OR ($7::TEXT IS NOT NULL AND realms.workspace_id=$7 AND EXISTS(
+           AND $5::TEXT IS NOT NULL AND realms.workspace_id=$5 AND EXISTS(
              SELECT 1 FROM workspace_users selected
-             WHERE selected.workspace_id=$7 AND selected.id=$8 AND selected.status='active'
+             WHERE selected.workspace_id=$5 AND selected.id=$6 AND selected.status='active'
                AND (selected.membership_role='owner'
                  OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
                    JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
-                   WHERE assignment.workspace_id=$7 AND assignment.workspace_user_id=$8
+                   WHERE assignment.workspace_id=$5 AND assignment.workspace_user_id=$6
                      AND assignment.revoked_at IS NULL AND permission.permission_code='realm:read'
                      AND (assignment.target_type='workspace'
                        OR (assignment.target_type='realm' AND assignment.realm_id=realms.id)))
                  OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
                    JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
-                   WHERE grant_record.workspace_id=$7 AND grant_record.workspace_user_id=$8
+                   WHERE grant_record.workspace_id=$5 AND grant_record.workspace_user_id=$6
                      AND grant_record.revoked_at IS NULL
                      AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
                      AND permission.permission_code='realm:read'
                      AND (grant_record.target_type='workspace'
-                       OR (grant_record.target_type='realm' AND grant_record.realm_id=realms.id))))))
+                       OR (grant_record.target_type='realm' AND grant_record.realm_id=realms.id)))))
          ORDER BY created_at, id
-         LIMIT $9",
+         LIMIT $7",
     )
     .bind(status)
     .bind(search)
     .bind(cursor_time)
     .bind(cursor_id)
-    .bind(context.legacy_bootstrap)
-    .bind(context.operator_id.as_deref())
     .bind(context.workspace_id.as_deref())
     .bind(context.workspace_user_id.as_deref())
     .bind(limit + 1)
@@ -277,7 +257,8 @@ struct ClientRow {
     id: String,
     realm_id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     name: String,
     client_type: String,
     status: String,
@@ -295,7 +276,8 @@ impl ClientRow {
             id: self.id,
             realm_id: self.realm_id,
             workspace_id: self.workspace_id,
-            created_by_operator_id: self.created_by_operator_id,
+            created_by_account_id: self.created_by_account_id,
+            created_by_workspace_user_id: self.created_by_workspace_user_id,
             name: self.name,
             client_type: match self.client_type.as_str() {
                 "public" => OAuthClientType::Public,
@@ -329,54 +311,40 @@ async fn list_clients(
     let status = lifecycle_filter(query.status)?;
     let (cursor_time, cursor_id) = decode_cursor(query.cursor.as_deref())?;
     let mut rows = sqlx::query_as::<_, ClientRow>(
-        "SELECT id, realm_id, workspace_id, created_by_operator_id, name, client_type, status, token_endpoint_auth_method,
+        "SELECT id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, client_type, status, token_endpoint_auth_method,
                 grant_types, require_pkce, require_dpop, created_at, updated_at
          FROM oauth_clients
          WHERE realm_id = $1
            AND ($2::TEXT IS NULL OR status = $2)
            AND ($3::TEXT IS NULL OR name ILIKE $3 OR id ILIKE $3)
            AND ($4::TIMESTAMPTZ IS NULL OR (created_at, id) > ($4, $5))
-           AND ($6::BOOLEAN OR EXISTS(SELECT 1 FROM operator_role_assignments a
-             JOIN operator_role_permissions p ON p.role_id=a.role_id
-             WHERE a.operator_id=$7 AND a.revoked_at IS NULL AND p.permission_code='client_read'
-               AND (a.realm_id IS NULL OR a.realm_id=oauth_clients.realm_id))
-             OR EXISTS(SELECT 1 FROM customer_workspace_memberships m
-               WHERE m.operator_id=$7 AND m.workspace_id=oauth_clients.workspace_id
-                 AND m.role='owner' AND m.revoked_at IS NULL)
-             OR EXISTS(SELECT 1 FROM management_access_grants g
-               JOIN management_access_grant_permissions p ON p.grant_id=g.id
-               WHERE g.operator_id=$7 AND g.realm_id=oauth_clients.realm_id AND g.revoked_at IS NULL
-                 AND p.permission_code='client_read'
-                 AND (g.target_type='realm' OR g.client_id=oauth_clients.id)))
-           OR ($8::TEXT IS NOT NULL AND oauth_clients.workspace_id=$8 AND EXISTS(
+           AND $6::TEXT IS NOT NULL AND oauth_clients.workspace_id=$6 AND EXISTS(
              SELECT 1 FROM workspace_users selected
-             WHERE selected.workspace_id=$8 AND selected.id=$9 AND selected.status='active'
+             WHERE selected.workspace_id=$6 AND selected.id=$7 AND selected.status='active'
                AND (selected.membership_role='owner'
                  OR EXISTS(SELECT 1 FROM workspace_user_role_assignments assignment
                    JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
-                   WHERE assignment.workspace_id=$8 AND assignment.workspace_user_id=$9
+                   WHERE assignment.workspace_id=$6 AND assignment.workspace_user_id=$7
                      AND assignment.revoked_at IS NULL AND permission.permission_code='client:read'
                      AND (assignment.target_type='workspace'
                        OR (assignment.target_type='realm' AND assignment.realm_id=oauth_clients.realm_id)
                        OR (assignment.target_type='client' AND assignment.realm_id=oauth_clients.realm_id AND assignment.client_id=oauth_clients.id)))
                  OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
                    JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
-                   WHERE grant_record.workspace_id=$8 AND grant_record.workspace_user_id=$9
+                   WHERE grant_record.workspace_id=$6 AND grant_record.workspace_user_id=$7
                      AND grant_record.revoked_at IS NULL
                      AND (grant_record.expires_at IS NULL OR grant_record.expires_at>NOW())
                      AND permission.permission_code='client:read'
                      AND (grant_record.target_type='workspace'
                        OR (grant_record.target_type='realm' AND grant_record.realm_id=oauth_clients.realm_id)
-                       OR (grant_record.target_type='client' AND grant_record.realm_id=oauth_clients.realm_id AND grant_record.client_id=oauth_clients.id))))))
-         ORDER BY created_at, id LIMIT $10",
+                       OR (grant_record.target_type='client' AND grant_record.realm_id=oauth_clients.realm_id AND grant_record.client_id=oauth_clients.id)))))
+         ORDER BY created_at, id LIMIT $8",
     )
     .bind(realm_id)
     .bind(status)
     .bind(search)
     .bind(cursor_time)
     .bind(cursor_id)
-    .bind(context.legacy_bootstrap)
-    .bind(context.operator_id.as_deref())
     .bind(context.workspace_id.as_deref())
     .bind(context.workspace_user_id.as_deref())
     .bind(limit + 1)
@@ -397,7 +365,8 @@ struct ResourceRow {
     id: String,
     realm_id: String,
     workspace_id: String,
-    created_by_operator_id: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_workspace_user_id: Option<String>,
     name: String,
     audience: String,
     status: String,
@@ -416,7 +385,8 @@ impl ResourceRow {
             id: self.id,
             realm_id: self.realm_id,
             workspace_id: self.workspace_id,
-            created_by_operator_id: self.created_by_operator_id,
+            created_by_account_id: self.created_by_account_id,
+            created_by_workspace_user_id: self.created_by_workspace_user_id,
             name: self.name,
             audience: self.audience,
             status: lifecycle(&self.status)?,
@@ -438,7 +408,7 @@ async fn list_resources(
     let status = lifecycle_filter(query.status)?;
     let (cursor_time, cursor_id) = decode_cursor(query.cursor.as_deref())?;
     let mut rows = sqlx::query_as::<_, ResourceRow>(
-        "SELECT id, realm_id, workspace_id, created_by_operator_id, name, audience, status, token_profile, require_dpop,
+        "SELECT id, realm_id, workspace_id, created_by_account_id, created_by_workspace_user_id, name, audience, status, token_profile, require_dpop,
                 created_at, updated_at FROM resource_servers
          WHERE realm_id = $1 AND ($2::TEXT IS NULL OR status = $2)
            AND ($3::TEXT IS NULL OR name ILIKE $3 OR audience ILIKE $3 OR id ILIKE $3)
@@ -609,8 +579,9 @@ struct AuditRow {
     outcome: String,
     request_id: Option<String>,
     trace_id: Option<String>,
-    actor_operator_id: Option<String>,
-    actor_session_id: Option<String>,
+    actor_account_id: Option<String>,
+    actor_workspace_user_id: Option<String>,
+    actor_realm_subject_id: Option<String>,
     actor_client_id: Option<String>,
     correlation_id: Option<String>,
     metadata: Value,
@@ -628,8 +599,9 @@ impl AuditRow {
             outcome: self.outcome,
             request_id: self.request_id,
             trace_id: self.trace_id,
-            actor_operator_id: self.actor_operator_id,
-            actor_session_id: self.actor_session_id,
+            actor_account_id: self.actor_account_id,
+            actor_workspace_user_id: self.actor_workspace_user_id,
+            actor_realm_subject_id: self.actor_realm_subject_id,
             actor_client_id: self.actor_client_id,
             correlation_id: self.correlation_id,
             metadata: self.metadata,
@@ -644,8 +616,8 @@ async fn get_audit_event(
 ) -> Result<Json<AuditEventRecord>, KernelError> {
     let row = sqlx::query_as::<_, AuditRow>(
         "SELECT id, realm_id, event_type, object_type, object_id, outcome,
-                request_id, trace_id, actor_operator_id, actor_session_id,
-                actor_client_id, correlation_id, metadata, occurred_at FROM audit_events
+                request_id, trace_id, actor_account_id, actor_workspace_user_id,
+                actor_realm_subject_id, actor_client_id, correlation_id, metadata, occurred_at FROM audit_events
          WHERE realm_id = $1 AND id = $2",
     )
     .bind(realm_id)
@@ -678,8 +650,8 @@ async fn list_audit_events(
     let trace_id = bounded_filter("trace_id", query.trace_id, 128)?;
     let mut rows = sqlx::query_as::<_, AuditRow>(
         "SELECT id, realm_id, event_type, object_type, object_id, outcome,
-                request_id, trace_id, actor_operator_id, actor_session_id,
-                actor_client_id, correlation_id, metadata, occurred_at FROM audit_events
+                request_id, trace_id, actor_account_id, actor_workspace_user_id,
+                actor_realm_subject_id, actor_client_id, correlation_id, metadata, occurred_at FROM audit_events
          WHERE realm_id = $1
            AND ($2::TEXT IS NULL OR event_type = $2)
            AND ($3::TEXT IS NULL OR object_type = $3)

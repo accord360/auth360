@@ -38,14 +38,6 @@ services:
       AUTH360_UNIFIED_IDENTITY_ENABLED: "true"
       AUTH360_ACCOUNT_CREDENTIAL_PEPPER: BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
       AUTH360_ACCOUNT_SESSION_KEY: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
-      # Administrative Realm Users only; this does not enable User login.
-      # Replace the example pepper and enable only after migrations are live.
-      AUTH360_PRINCIPAL_IDENTITY_ENABLED: "false"
-      AUTH360_USER_CREDENTIAL_PEPPER: BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ
-      # Hosted User login remains disabled until explicitly rolled out.
-      AUTH360_USER_AUTHENTICATION_ENABLED: "false"
-      AUTH360_USER_SESSION_KEY: BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU
-      AUTH360_HOSTED_LOGIN_BASE: http://localhost:3000/login
       # Enable after registering the console Client and completing the
       # first-operator setup in docs/operator-access.md.
       AUTH360_CONSOLE_SESSION_VAULT_ENABLED: "false"
