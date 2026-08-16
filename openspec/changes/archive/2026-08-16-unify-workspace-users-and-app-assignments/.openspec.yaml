@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2026-08-15
+# human-user-lifecycle and operator-identity carry REMOVED-only deltas: Operator
+# ceases to exist as a human identity, and Realm-scoped human lifecycle moves to
+# workspace-user-directory. Both capabilities are retired rather than emptied.
+retire_capabilities: true
