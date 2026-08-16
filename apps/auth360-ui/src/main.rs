@@ -747,6 +747,62 @@ mod shell_tests {
         assert!(STYLESHEET.contains(":focus-visible"));
     }
 
+    /// Console inputs carry `.text-input` and selects `.select-input`. A control without them gets
+    /// browser defaults — different height, border, and background from every other field on the
+    /// page — which is how the Groups form shipped visibly inconsistent while every test passed.
+    #[test]
+    fn every_form_control_uses_the_console_input_classes() {
+        const FEATURES: [(&str, &str); 6] = [
+            ("groups", include_str!("features/groups.rs")),
+            ("realms", include_str!("features/realms/mod.rs")),
+            ("clients", include_str!("features/clients/mod.rs")),
+            ("resources", include_str!("features/resources/mod.rs")),
+            ("access", include_str!("features/access.rs")),
+            (
+                "workspace_users",
+                include_str!("features/workspace_users.rs"),
+            ),
+        ];
+
+        fn element_starts(source: &str, element: &str) -> usize {
+            let needle = format!("{element} {{");
+            source
+                .match_indices(&needle)
+                .filter(|(index, _)| {
+                    *index == 0
+                        || !source[..*index]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                })
+                .count()
+        }
+
+        for (feature, source) in FEATURES {
+            let inputs = element_starts(source, "input");
+            // Checkboxes and radios live in .checkbox-field and are styled as controls, not text
+            // fields, so they are counted as already conforming.
+            let classed = source.matches("input { class: \"text-input").count()
+                + source.matches("input { class: \"password-input").count()
+                + source.matches("input { r#type: \"hidden").count()
+                + source.matches("input { r#type: \"checkbox").count()
+                + source.matches("input { r#type: \"radio").count();
+            assert!(
+                classed >= inputs,
+                "{feature} renders {} input(s) without a console input class",
+                inputs.saturating_sub(classed)
+            );
+
+            let selects = element_starts(source, "select");
+            let classed_selects = source.matches("select { class: \"select-input").count();
+            assert!(
+                classed_selects >= selects,
+                "{feature} renders {} select(s) without .select-input",
+                selects.saturating_sub(classed_selects)
+            );
+        }
+    }
+
     /// A `.form-grid` cell stretches to the tallest column, and `.field` is itself a grid — so
     /// without `align-content: start` the shorter column distributes its spare height across its
     /// rows, pushing its input down and inflating it. Two inputs on one row then visibly fail to

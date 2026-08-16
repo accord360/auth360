@@ -86,16 +86,16 @@ pub fn WorkspaceGroupsPage() -> Element {
                                 });
                             },
                             div { class: "form-grid",
-                                div { class: "field",
-                                    label { r#for: "group-name", "Name" }
-                                    input { id: "group-name", value: "{name}", maxlength: 200, required: true,
+                                label { class: "field",
+                                    span { "Name" }
+                                    input { class: "text-input", value: "{name}", maxlength: 200, required: true,
                                         oninput: move |event| name.set(event.value()) }
                                 }
-                                div { class: "field",
-                                    label { r#for: "group-slug", "Slug" }
-                                    input { id: "group-slug", value: "{slug}", maxlength: 64, required: true,
+                                label { class: "field",
+                                    span { "Slug" }
+                                    input { class: "text-input", value: "{slug}", maxlength: 64, required: true,
                                         oninput: move |event| slug.set(event.value()) }
-                                    p { class: "field-help", "Lowercase letters, digits, and hyphens. Unique within this workspace." }
+                                    span { class: "field-help", "Lowercase letters, digits, and hyphens. Unique within this workspace." }
                                 }
                             }
                             if let Some(message) = error() {
@@ -287,9 +287,9 @@ pub fn WorkspaceGroupDetailPage(group_id: String) -> Element {
                                     });
                                 }
                             },
-                            div { class: "field",
-                                label { r#for: "group-member", "Add a workspace user" }
-                                select { id: "group-member", value: "{selected_user}",
+                            label { class: "field",
+                                span { "Add a workspace user" }
+                                select { class: "select-input", value: "{selected_user}",
                                     oninput: move |event| selected_user.set(event.value()),
                                     option { value: "", "Select a user" }
                                     for candidate in candidates {
@@ -434,16 +434,16 @@ pub fn ClientAccessPanel(workspace_id: String, client_id: String, can_manage: bo
                                 });
                             }
                         },
-                        div { class: "field",
-                            label { r#for: "assign-group", "Grant to a group" }
-                            select { id: "assign-group", value: "{selected_group}",
+                        label { class: "field",
+                            span { "Grant to a group" }
+                            select { class: "select-input", value: "{selected_group}",
                                 oninput: move |event| selected_group.set(event.value()),
                                 option { value: "", "Select a group" }
                                 for group in available.clone() {
                                     option { key: "{group.id.0}", value: "{group.id.0}", "{group.name}" }
                                 }
                             }
-                            p { class: "field-help", "Everyone in the group gains access. This grants no administration." }
+                            span { class: "field-help", "Everyone in the group gains access. This grants no administration." }
                         }
                         div { class: "form-actions", Button { r#type: "submit", "Assign group" } }
                     }
