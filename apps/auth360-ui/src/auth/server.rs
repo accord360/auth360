@@ -176,6 +176,22 @@ fn account_login_document(return_to: &str, error: Option<&str>) -> String {
     login_document("account-password", "Email", "email", return_to, error)
 }
 
+const PASSWORD_TOGGLE_SCRIPT: &str = r#"<script>(()=>{const input=document.getElementById('__PASSWORD_ID__');const button=document.getElementById('password-visibility-toggle');const show=document.getElementById('password-show-icon');const hide=document.getElementById('password-hide-icon');button.addEventListener('click',()=>{const reveal=input.type==='password';input.type=reveal?'text':'password';const label=reveal?'Hide password':'Show password';button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(reveal));button.setAttribute('title',label);show.hidden=reveal;hide.hidden=!reveal;});})();</script>"#;
+
+const AUTH_PAGE_STYLE: &str = r#":root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}*{box-sizing:border-box}body{margin:0}.account-login-shell{min-height:100vh;display:grid;place-items:center;padding:1.5rem}.account-login-card{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}.account-login-brand{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}.account-login-mark{display:block;width:2rem;height:2rem;object-fit:contain}h1{margin:0 0 .5rem;font-size:1.75rem}p{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}.login-error{padding:.7rem;border:1px solid #8c3b42;border-radius:.5rem;color:#ffc2c7;background:#36171a}.signup-link{margin:1rem 0 0;text-align:center;font-size:.9rem}.signup-link a{color:#5ee0a1}form,label{display:grid;gap:.45rem}form{gap:1rem}label{font-size:.85rem;font-weight:650}input{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}input:focus{border-color:#39c783;outline:3px solid #39c7832b}.password-input-control{position:relative;display:flex;align-items:center}.password-input-control input{padding-right:3rem}#password-visibility-toggle{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}#password-visibility-toggle:hover{color:#fff;background:#1c2822}#password-visibility-toggle:focus-visible{outline:2px solid #39c783;outline-offset:1px}#password-visibility-toggle span{display:grid}#password-visibility-toggle span[hidden]{display:none}.account-login-submit{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}.account-login-submit:hover{background:#17a467}"#;
+
+/// Signed-out pages (sign in, sign out, unusable links) are plain server-rendered HTML with no
+/// hydration, so they carry their own styling. Sharing one shell keeps them from drifting into
+/// looking like different products — or, worse, like a broken page.
+fn auth_document(title: &str, body: &str, script: &str) -> String {
+    let favicon = asset!("/assets/favicon.ico");
+    let apple_touch_icon = asset!("/assets/web/apple-touch-icon.png");
+    format!(
+        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="{favicon}"><link rel="apple-touch-icon" href="{apple_touch_icon}"><title>{title}</title><style>{style}</style></head><body>{body}{script}</body></html>"#,
+        style = AUTH_PAGE_STYLE
+    )
+}
+
 fn login_document(
     password_id: &str,
     identity_label: &str,
@@ -183,8 +199,6 @@ fn login_document(
     continuation: &str,
     error: Option<&str>,
 ) -> String {
-    let favicon = asset!("/assets/favicon.ico");
-    let apple_touch_icon = asset!("/assets/web/apple-touch-icon.png");
     let body = dioxus::ssr::render_element(rsx! {
         main { class: "account-login-shell",
             section { class: "account-login-card",
@@ -225,9 +239,9 @@ fn login_document(
             }
         }
     });
-    format!(
-        r#"<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="{favicon}"><link rel="apple-touch-icon" href="{apple_touch_icon}"><title>Sign in to Auth360</title><style>:root{{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}}*{{box-sizing:border-box}}body{{margin:0}}.account-login-shell{{min-height:100vh;display:grid;place-items:center;padding:1.5rem}}.account-login-card{{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}}.account-login-brand{{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}}.account-login-mark{{display:block;width:2rem;height:2rem;object-fit:contain}}h1{{margin:0 0 .5rem;font-size:1.75rem}}p{{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}}.login-error{{padding:.7rem;border:1px solid #8c3b42;border-radius:.5rem;color:#ffc2c7;background:#36171a}}.signup-link{{margin:1rem 0 0;text-align:center;font-size:.9rem}}.signup-link a{{color:#5ee0a1}}form,label{{display:grid;gap:.45rem}}form{{gap:1rem}}label{{font-size:.85rem;font-weight:650}}input{{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}}input:focus{{border-color:#39c783;outline:3px solid #39c7832b}}.password-input-control{{position:relative;display:flex;align-items:center}}.password-input-control input{{padding-right:3rem}}#password-visibility-toggle{{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}}#password-visibility-toggle:hover{{color:#fff;background:#1c2822}}#password-visibility-toggle:focus-visible{{outline:2px solid #39c783;outline-offset:1px}}#password-visibility-toggle span{{display:grid}}#password-visibility-toggle span[hidden]{{display:none}}.account-login-submit{{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}}.account-login-submit:hover{{background:#17a467}}</style></head><body>{body}<script>(()=>{{const input=document.getElementById('{password_id}');const button=document.getElementById('password-visibility-toggle');const show=document.getElementById('password-show-icon');const hide=document.getElementById('password-hide-icon');button.addEventListener('click',()=>{{const reveal=input.type==='password';input.type=reveal?'text':'password';const label=reveal?'Hide password':'Show password';button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(reveal));button.setAttribute('title',label);show.hidden=reveal;hide.hidden=!reveal;}});}})();</script></body></html>"#
-    )
+    // Braces are literal JavaScript here, so substitute rather than format!.
+    let script = PASSWORD_TOGGLE_SCRIPT.replace("__PASSWORD_ID__", password_id);
+    auth_document("Sign in to Auth360", &body, &script)
 }
 
 #[derive(Deserialize)]
@@ -286,13 +300,29 @@ async fn authenticate(Form(form): Form<LoginForm>) -> Result<Response, StatusCod
     Ok(response)
 }
 
+/// Signing out has to be a CSRF-protected POST — a plain `GET /auth/logout` link could be fired by
+/// an attacker's `<img>` tag — so the nav link lands on a confirmation that turns it into a form
+/// submission. That step only reads as deliberate if it looks like the rest of the product; an
+/// unstyled page with a second "Sign out" button reads as the first click having failed.
 async fn logout_page(headers: HeaderMap) -> Result<Html<String>, StatusCode> {
     let csrf = cookie(&headers, CSRF_COOKIE)
         .filter(|value| valid_secret(value, "csrf"))
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    Ok(Html(format!(
-        "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>Sign out of Auth360</title></head><body><main><h1>Sign out?</h1><form method=\"post\" action=\"/auth/logout\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button type=\"submit\">Sign out</button></form><a href=\"/\">Cancel</a></main></body></html>"
-    )))
+    let body = dioxus::ssr::render_element(rsx! {
+        main { class: "account-login-shell",
+            section { class: "account-login-card",
+                div { class: "account-login-brand", ProductMark { class: "account-login-mark" } strong { "Auth360" } }
+                h1 { "Sign out of Auth360?" }
+                p { "This ends your session on this device. You will need to sign in again to reach your workspaces." }
+                form { method: "post", action: "/auth/logout",
+                    input { r#type: "hidden", name: "csrf_token", value: csrf }
+                    button { class: "account-login-submit", r#type: "submit", "Sign out" }
+                }
+                p { class: "signup-link", a { href: "/console", "Stay signed in" } }
+            }
+        }
+    });
+    Ok(Html(auth_document("Sign out of Auth360", &body, "")))
 }
 
 #[derive(Deserialize)]
@@ -550,9 +580,9 @@ fn unauthenticated(message: &str) -> ServerFnError {
 #[cfg(test)]
 mod tests {
     use super::{
-        SESSION_COOKIE, account_login_document, append_cookie, expired_cookie_value,
-        login_location, session_cookie_max_age, valid_secret, validate_return_to,
-        verification_link_failure,
+        AUTH_PAGE_STYLE, SESSION_COOKIE, account_login_document, append_cookie, auth_document,
+        expired_cookie_value, login_location, session_cookie_max_age, valid_secret,
+        validate_return_to, verification_link_failure,
     };
     use axum::{body::Body, http::header, response::Response};
     use chrono::{Duration, SecondsFormat, Utc};
@@ -633,6 +663,33 @@ mod tests {
                 .unwrap()
                 .contains("Max-Age=0; HttpOnly; Secure")
         );
+    }
+
+    /// Every signed-out page renders from one shell. An unstyled page reads as a failure, which is
+    /// how the sign-out confirmation came across: a white page whose only control said "Sign out"
+    /// again, giving no sign the first click had done anything.
+    #[test]
+    fn signed_out_pages_share_one_styled_shell() {
+        let login = account_login_document("/console", None);
+        let logout = auth_document(
+            "Sign out of Auth360",
+            "<main class=\"account-login-shell\"></main>",
+            "",
+        );
+        for (name, document) in [("login", &login), ("logout", &logout)] {
+            assert!(
+                document.contains(AUTH_PAGE_STYLE),
+                "{name} page ships without the shared stylesheet"
+            );
+            assert!(
+                document.contains("account-login-shell"),
+                "{name} page does not use the shared layout"
+            );
+            assert!(
+                document.contains("apple-touch-icon"),
+                "{name} page drops the brand icons"
+            );
+        }
     }
 
     #[test]
