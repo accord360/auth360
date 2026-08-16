@@ -21,19 +21,19 @@
 
 ## 4. Resource-Set Authorization
 
-- [ ] 4.1 Implement resource set and binding repositories and routes, including `exact` and `all` selectors.
+- [x] 4.1 Implement resource set and binding repositories and routes, including `exact` and `all` selectors.
 - [x] 4.2 Implement role assignment to Workspace Users and Groups over a resource set, replacing the single-target path.
 - [x] 4.3 Implement effective-permission resolution as the union of direct and Group-derived assignments over resolved resources, with Workspace predicates on every branch.
-- [ ] 4.4 Implement Workspace-defined custom roles and reject any composition or assignment exceeding the acting administrator's own permissions, verified inside the mutation transaction.
+- [x] 4.4 Implement Workspace-defined custom roles and reject any composition or assignment exceeding the acting administrator's own permissions, verified inside the mutation transaction.
 - [x] 4.5 Verify per-User effective `(permission, resource)` parity between the single-target and resource-set paths and gate enabling new reads on equality.
-- [ ] 4.6 Advance authorization revisions on binding, assignment, role, Group membership, and Group status changes so stale contexts fail closed.
-- [ ] 4.7 Add database-backed authorization tests for kind-wide sets, newly created resources entering an `all` set, revoked Group roles, overlapping assignments, self-escalation attempts, and built-in role immutability.
+- [x] 4.6 Advance authorization revisions on binding, assignment, role, Group membership, and Group status changes so stale contexts fail closed.
+- [x] 4.7 Add database-backed authorization tests for kind-wide sets, newly created resources entering an `all` set, revoked Group roles, overlapping assignments, self-escalation attempts, and built-in role immutability.
 - [x] 4.8 Drop the single-target `target_type`, `realm_id`, and `client_id` columns from role assignments in a later forward-only migration once parity holds.
 
 ## 5. Independence from Client Access
 
-- [ ] 5.1 Prove an administration role over a Client confers no ability to authenticate to it, and a Client assignment confers no management permission, with tests in both directions.
-- [ ] 5.2 Prove a Group that grants Client access grants no management permission, and a Group holding an administration role grants no Client access.
+- [x] 5.1 Prove an administration role over a Client confers no ability to authenticate to it, and a Client assignment confers no management permission, with tests in both directions.
+- [x] 5.2 Prove a Group that grants Client access grants no management permission, and a Group holding an administration role grants no Client access.
 
 ## 6. Console BFF and Dioxus UI
 

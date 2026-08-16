@@ -976,7 +976,7 @@ fn validate_slug(value: &str) -> Result<String, KernelError> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use axum::{
@@ -994,13 +994,13 @@ mod tests {
 
     const PASSWORD: &str = "correct horse battery";
 
-    pub(super) fn test_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+    pub(crate) fn test_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
         let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
         config.unified_identity_enabled = true;
         app(AppState::from_config(pool, config).with_communication(communication))
     }
 
-    pub(super) async fn send(
+    pub(crate) async fn send(
         app: &Router,
         method: Method,
         uri: &str,
@@ -1023,14 +1023,14 @@ mod tests {
             .unwrap()
     }
 
-    pub(super) async fn decode<T: DeserializeOwned>(response: Response<Body>) -> T {
+    pub(crate) async fn decode<T: DeserializeOwned>(response: Response<Body>) -> T {
         let bytes = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
         serde_json::from_slice(&bytes).unwrap()
     }
 
     /// Signs a new Account up, verifies it, and returns its session handle plus its Workspace and
     /// Workspace User identifiers.
-    pub(super) async fn owner(
+    pub(crate) async fn owner(
         app: &Router,
         communication: &TestCommunication,
         email: &str,
@@ -1095,7 +1095,7 @@ mod tests {
         (session, workspace, user)
     }
 
-    pub(super) async fn create_group(
+    pub(crate) async fn create_group(
         app: &Router,
         session: &str,
         workspace: &str,

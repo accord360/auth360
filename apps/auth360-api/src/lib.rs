@@ -9,6 +9,7 @@ mod error;
 mod groups;
 mod management;
 mod password;
+mod resource_sets;
 mod signing;
 mod unified_identity;
 
@@ -149,6 +150,7 @@ pub fn app(state: AppState) -> Router {
         let protected = protected.merge(
             unified_identity::management_router()
                 .merge(groups::router())
+                .merge(resource_sets::router())
                 .route_layer(middleware::from_fn_with_state(
                     state.clone(),
                     unified_identity::require_account_management,
