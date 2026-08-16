@@ -37,11 +37,11 @@
 
 ## 6. Console BFF and Dioxus UI
 
-- [ ] 6.1 Add Group collection and detail views with membership management and lifecycle controls.
-- [ ] 6.2 Show inherited Client access with its conferring Group, and direct revocation to the correct target rather than silently doing nothing.
-- [ ] 6.3 Keep Group controls visually and textually distinct from administration role controls.
-- [ ] 6.4 Validate both the Dioxus server build and the `wasm32-unknown-unknown` web build after each contract change.
-- [ ] 6.5 Add BFF and component tests proving no secret or management token reaches SSR, hydration, URLs, storage, logs, or raw inspectors in the new views.
+- [x] 6.1 Add Group collection and detail views with membership management and lifecycle controls.
+- [x] 6.2 Show inherited Client access with its conferring Group, and direct revocation to the correct target rather than silently doing nothing.
+- [x] 6.3 Keep Group controls visually and textually distinct from administration role controls.
+- [x] 6.4 Validate both the Dioxus server build and the `wasm32-unknown-unknown` web build after each contract change.
+- [x] 6.5 Add BFF and component tests proving no secret or management token reaches SSR, hydration, URLs, storage, logs, or raw inspectors in the new views.
 
 ## 7. Documentation
 

@@ -1,16 +1,19 @@
 use dioxus::prelude::*;
 use shared::{
     AccountContext, AccountSignupSubmission, AccountSignupVerification, AddRedirectUriRequest,
-    AuditEventQuery, AuditEventRecord, AuthorizationServerMetadata, CapabilityManifest,
-    ClientAllowedScope, ClientCredentialMetadata, ClientUserAssignmentSummary, CollectionQuery,
-    CreateClientSecretRequest, CreateClientUserAssignmentRequest, CreateOAuthClientRequest,
-    CreateRealmRequest, CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
-    CreateWorkspaceInvitationRequest, CreatedClientSecret, JwkSet, ManagementAccessGrantSummary,
-    OAuthClient, Page, PutManagementAccessGrantRequest, Realm, RedirectUri,
-    ResendAccountSignupRequest, ResourceServer, Scope, SelectWorkspaceRequest, SigningKeyMetadata,
-    StartAccountSignupRequest, UpdateClientUserAssignmentRequest,
+    AddWorkspaceGroupMemberRequest, AuditEventQuery, AuditEventRecord, AuthorizationServerMetadata,
+    CapabilityManifest, ClientAccessEntry, ClientAllowedScope, ClientCredentialMetadata,
+    ClientGroupAssignmentSummary, ClientUserAssignmentSummary, CollectionQuery,
+    CreateClientGroupAssignmentRequest, CreateClientSecretRequest,
+    CreateClientUserAssignmentRequest, CreateOAuthClientRequest, CreateRealmRequest,
+    CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
+    CreateWorkspaceGroupRequest, CreateWorkspaceInvitationRequest, CreatedClientSecret, JwkSet,
+    ManagementAccessGrantSummary, OAuthClient, Page, PutManagementAccessGrantRequest, Realm,
+    RedirectUri, ResendAccountSignupRequest, ResourceServer, Scope, SelectWorkspaceRequest,
+    SigningKeyMetadata, StartAccountSignupRequest, UpdateClientUserAssignmentRequest,
     UpdateManagementAccessGrantRequest, UpdateOAuthClientRequest, UpdateRealmRequest,
     UpdateResourceServerRequest, UpdateWorkspaceUserRequest, VerifyAccountSignupRequest,
+    WorkspaceGroupDetail, WorkspaceGroupRevisionRequest, WorkspaceGroupSummary,
     WorkspaceInvitationSummary, WorkspaceUserDetail, WorkspaceUserLifecycleRequest,
     WorkspaceUserSummary,
 };
@@ -180,6 +183,146 @@ pub async fn get_account_context() -> Result<AccountContext> {
 #[post("/api/management/account-context/workspace")]
 pub async fn select_account_workspace(input: SelectWorkspaceRequest) -> Result<AccountContext> {
     Ok(backend::json("POST", "/v1/account-context/select-workspace", &input).await?)
+}
+
+/// The API returns Groups unpaginated for a Workspace; the console shows them all rather than
+/// inventing a page boundary the API does not have.
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WorkspaceGroupCollection {
+    pub items: Vec<WorkspaceGroupSummary>,
+}
+
+#[get("/api/management/workspaces/{workspace_id}/groups")]
+pub async fn list_workspace_groups(workspace_id: String) -> Result<WorkspaceGroupCollection> {
+    Ok(backend::get(&format!("/v1/workspaces/{workspace_id}/groups"), &[]).await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/groups/{group_id}")]
+pub async fn get_workspace_group(
+    workspace_id: String,
+    group_id: String,
+) -> Result<WorkspaceGroupDetail> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/groups/{group_id}"),
+        &[],
+    )
+    .await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/groups")]
+pub async fn create_workspace_group(
+    workspace_id: String,
+    input: CreateWorkspaceGroupRequest,
+) -> Result<WorkspaceGroupSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/groups"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/groups/{group_id}/members")]
+pub async fn add_workspace_group_member(
+    workspace_id: String,
+    group_id: String,
+    input: AddWorkspaceGroupMemberRequest,
+) -> Result<WorkspaceGroupDetail> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/groups/{group_id}/members"),
+        &input,
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/workspaces/{workspace_id}/groups/{group_id}/members/{workspace_user_id}/remove"
+)]
+pub async fn remove_workspace_group_member(
+    workspace_id: String,
+    group_id: String,
+    workspace_user_id: String,
+) -> Result<()> {
+    backend::empty(
+        "DELETE",
+        &format!("/v1/workspaces/{workspace_id}/groups/{group_id}/members/{workspace_user_id}"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/management/workspaces/{workspace_id}/groups/{group_id}/lifecycle")]
+pub async fn change_workspace_group_lifecycle(
+    workspace_id: String,
+    group_id: String,
+    enable: bool,
+    input: WorkspaceGroupRevisionRequest,
+) -> Result<WorkspaceGroupSummary> {
+    let action = if enable { "enable" } else { "disable" };
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/groups/{group_id}/{action}"),
+        &input,
+    )
+    .await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/clients/{client_id}/access")]
+pub async fn list_client_access(
+    workspace_id: String,
+    client_id: String,
+) -> Result<Vec<ClientAccessEntry>> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/clients/{client_id}/access"),
+        &[],
+    )
+    .await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/clients/{client_id}/group-assignments")]
+pub async fn list_client_group_assignments(
+    workspace_id: String,
+    client_id: String,
+) -> Result<Vec<ClientGroupAssignmentSummary>> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/clients/{client_id}/group-assignments"),
+        &[],
+    )
+    .await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/clients/{client_id}/group-assignments")]
+pub async fn create_client_group_assignment(
+    workspace_id: String,
+    client_id: String,
+    input: CreateClientGroupAssignmentRequest,
+) -> Result<ClientGroupAssignmentSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/clients/{client_id}/group-assignments"),
+        &input,
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/workspaces/{workspace_id}/clients/{client_id}/group-assignments/{assignment_id}/revoke"
+)]
+pub async fn revoke_client_group_assignment(
+    workspace_id: String,
+    client_id: String,
+    assignment_id: String,
+    input: WorkspaceGroupRevisionRequest,
+) -> Result<ClientGroupAssignmentSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!(
+            "/v1/workspaces/{workspace_id}/clients/{client_id}/group-assignments/{assignment_id}/revoke"
+        ),
+        &input,
+    )
+    .await?)
 }
 
 #[get("/api/management/workspaces/{workspace_id}/users?:query")]

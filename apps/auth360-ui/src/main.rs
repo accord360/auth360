@@ -457,7 +457,7 @@ fn AppShell() -> Element {
                 }
                 nav { class: "nav", aria_label: "Console navigation",
                     if permits(ConsolePermission::RealmRead, None) || permits(ConsolePermission::UserRead, None) {
-                        NavGroup { title: "Workspace", links: vec![("Realms".into(), Route::Realms {}), ("Users".into(), Route::WorkspaceUsers {})] }
+                        NavGroup { title: "Workspace", links: vec![("Realms".into(), Route::Realms {}), ("Users".into(), Route::WorkspaceUsers {}), ("Groups".into(), Route::WorkspaceGroups {})] }
                     }
                     if let Some(realm_id) = realm_id.clone() {
                         if permits(ConsolePermission::RealmRead, Some(&realm_id)) { NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] } }
@@ -811,11 +811,81 @@ mod shell_tests {
         );
     }
 
+    /// Groups grant application access and never administration. The console has to say so, and
+    /// must not offer a role or permission control on a Group surface — a Group that looks like it
+    /// grants administration is the specific confusion this capability is required to avoid.
+    #[test]
+    fn group_views_never_offer_administration_controls() {
+        const GROUPS: &str = include_str!("features/groups.rs");
+
+        // The distinction is stated, not implied by layout.
+        assert!(GROUPS.contains("never confer administration"));
+        assert!(GROUPS.contains("This grants no administration."));
+
+        // No role or permission mutation is reachable from a Group surface.
+        for forbidden in [
+            "assign_workspace_user_role",
+            "revoke_workspace_user_role",
+            "put_workspace_user_grant",
+            "ConsolePermission::RoleManage",
+        ] {
+            assert!(
+                !GROUPS.contains(forbidden),
+                "the Group feature must not reach {forbidden}"
+            );
+        }
+
+        // Group administration is gated on its own permission rather than user:write, so a Group
+        // administrator cannot edit Workspace Users by side effect.
+        assert!(GROUPS.contains("ConsolePermission::GroupManage"));
+        assert!(!GROUPS.contains("ConsolePermission::UserManage"));
+    }
+
+    /// Access held through a Group is revoked by editing the Group, not the User. If the console
+    /// showed one row per User it would send "revoke" to the wrong place and report success while
+    /// access persisted.
+    #[test]
+    fn client_access_view_names_the_path_and_where_to_revoke_it() {
+        const GROUPS: &str = include_str!("features/groups.rs");
+
+        assert!(GROUPS.contains("ClientAccessPath::Direct"));
+        assert!(GROUPS.contains("ClientAccessPath::Group"));
+        assert!(GROUPS.contains("Inherited"));
+        // The conferring Group is named and linked, not just flagged.
+        assert!(GROUPS.contains("Route::WorkspaceGroupDetail"));
+        assert!(GROUPS.contains("Remove them from {group_name}"));
+        assert!(
+            GROUPS.contains(
+                "Removing a direct assignment does not remove access a group still grants."
+            )
+        );
+    }
+
+    /// Group surfaces carry no secret, and must not start carrying one silently.
+    #[test]
+    fn group_views_render_no_secret_material() {
+        const GROUPS: &str = include_str!("features/groups.rs");
+
+        for forbidden in [
+            "client_secret",
+            "session_handle",
+            "password",
+            "SecretInput",
+            "csrf",
+        ] {
+            assert!(
+                !GROUPS.contains(forbidden),
+                "the Group feature must not reference {forbidden}"
+            );
+        }
+    }
+
     /// A dense operational table is only navigable with a screen reader when each
     /// header announces the column it governs, so no `th` may ship without `scope`.
     #[test]
     fn every_data_table_header_declares_its_scope() {
-        const FEATURES: [(&str, &str); 5] = [
+        const FEATURES: [(&str, &str); 6] = [
+            ("groups", include_str!("features/groups.rs")),
             ("realms", include_str!("features/realms/mod.rs")),
             ("clients", include_str!("features/clients/mod.rs")),
             ("resources", include_str!("features/resources/mod.rs")),
@@ -823,8 +893,24 @@ mod shell_tests {
             ("audit", include_str!("features/audit/mod.rs")),
         ];
 
+        // `matches("th {")` also fires inside identifiers ending in "th", such as
+        // `match &entry.path {`, so only count occurrences at a word boundary.
+        fn element_starts(source: &str, element: &str) -> usize {
+            let needle = format!("{element} {{");
+            source
+                .match_indices(&needle)
+                .filter(|(index, _)| {
+                    *index == 0
+                        || !source[..*index]
+                            .chars()
+                            .next_back()
+                            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+                })
+                .count()
+        }
+
         for (feature, source) in FEATURES {
-            let headers = source.matches("th {").count();
+            let headers = element_starts(source, "th");
             let scoped = source.matches("th { scope:").count();
             assert_eq!(
                 headers,
