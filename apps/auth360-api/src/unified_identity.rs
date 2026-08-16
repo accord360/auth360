@@ -3460,35 +3460,115 @@ async fn revoke_client_user_assignment(
     Ok(Json(row.into_summary()?))
 }
 
+/// Effective Client access is the union of an active direct assignment and active membership of an
+/// actively assigned Group. Both branches carry the same Workspace, Realm, and status predicates;
+/// the Group branch adds active Group status and active membership.
+///
+/// Every failure returns the same `application access` not-found, so a caller cannot tell a missing
+/// assignment from a disabled Client, a foreign Workspace, or a disabled Realm subject.
 pub(crate) async fn require_active_client_assignment(
     transaction: &mut Transaction<'_, Postgres>,
     account_id: &str,
     realm_id: &str,
     client_id: &str,
 ) -> Result<(String, String), KernelError> {
-    sqlx::query_as(
-        "SELECT workspace_user.id,subject.subject_id
+    // The Account's active Workspace User in the Client's Workspace, with the Client and Realm
+    // active. Resolved first so both access branches share one Workspace scope.
+    let resolved: Option<(String, String)> = sqlx::query_as(
+        "SELECT workspace_user.id,client.workspace_id
          FROM oauth_clients client
          JOIN realms realm ON realm.workspace_id=client.workspace_id AND realm.id=client.realm_id
          JOIN workspace_users workspace_user ON workspace_user.workspace_id=client.workspace_id
-         JOIN realm_user_subjects subject
-           ON subject.workspace_id=client.workspace_id AND subject.realm_id=client.realm_id
-          AND subject.workspace_user_id=workspace_user.id
-         JOIN client_user_assignments assignment
-           ON assignment.workspace_id=client.workspace_id AND assignment.realm_id=client.realm_id
-          AND assignment.client_id=client.id AND assignment.workspace_user_id=workspace_user.id
-          AND assignment.realm_subject_id=subject.subject_id
          WHERE client.realm_id=$1 AND client.id=$2 AND client.status='active'
            AND realm.status='active' AND workspace_user.account_id=$3
-           AND workspace_user.status='active' AND subject.status='active'
-           AND assignment.status='active' AND assignment.revoked_at IS NULL",
+           AND workspace_user.status='active'",
     )
     .bind(realm_id)
     .bind(client_id)
     .bind(account_id)
     .fetch_optional(&mut **transaction)
-    .await?
-    .ok_or_else(|| KernelError::not_found("application access"))
+    .await?;
+    let (workspace_user_id, workspace_id) =
+        resolved.ok_or_else(|| KernelError::not_found("application access"))?;
+
+    // A direct assignment already carries the Realm subject it was created with, and that binding
+    // is still required: the assignment authorizes exactly the subject it names.
+    let direct: Option<String> = sqlx::query_scalar(
+        "SELECT subject.subject_id
+         FROM client_user_assignments assignment
+         JOIN realm_user_subjects subject
+           ON subject.workspace_id=assignment.workspace_id
+          AND subject.realm_id=assignment.realm_id
+          AND subject.workspace_user_id=assignment.workspace_user_id
+          AND subject.subject_id=assignment.realm_subject_id
+         WHERE assignment.workspace_id=$1 AND assignment.realm_id=$2 AND assignment.client_id=$3
+           AND assignment.workspace_user_id=$4
+           AND assignment.status='active' AND assignment.revoked_at IS NULL
+           AND subject.status='active'",
+    )
+    .bind(&workspace_id)
+    .bind(realm_id)
+    .bind(client_id)
+    .bind(&workspace_user_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some(subject_id) = direct {
+        return Ok((workspace_user_id, subject_id));
+    }
+
+    let via_group: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM client_group_assignments assignment
+            JOIN workspace_groups grp
+              ON grp.workspace_id=assignment.workspace_id AND grp.id=assignment.group_id
+            JOIN workspace_group_members member
+              ON member.workspace_id=assignment.workspace_id
+             AND member.group_id=assignment.group_id
+            WHERE assignment.workspace_id=$1 AND assignment.realm_id=$2
+              AND assignment.client_id=$3 AND member.workspace_user_id=$4
+              AND assignment.status='active' AND assignment.revoked_at IS NULL
+              AND grp.status='active')",
+    )
+    .bind(&workspace_id)
+    .bind(realm_id)
+    .bind(client_id)
+    .bind(&workspace_user_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if !via_group {
+        return Err(KernelError::not_found("application access"));
+    }
+
+    // Group-derived access has no assignment row to carry a subject, so one is created here inside
+    // the authorizing transaction. DO NOTHING rather than DO UPDATE: reactivating a subject that an
+    // administrator deliberately disabled would let Group membership silently undo a per-Realm
+    // disablement. The unique constraint makes concurrent first authorizations converge on one row.
+    sqlx::query(
+        "INSERT INTO realm_user_subjects(
+            subject_id,workspace_id,realm_id,workspace_user_id,status
+         ) VALUES($1,$2,$3,$4,'active')
+         ON CONFLICT(workspace_id,realm_id,workspace_user_id) DO NOTHING",
+    )
+    .bind(new_id("usr"))
+    .bind(&workspace_id)
+    .bind(realm_id)
+    .bind(&workspace_user_id)
+    .execute(&mut **transaction)
+    .await?;
+    let subject_id: Option<String> = sqlx::query_scalar(
+        "SELECT subject_id FROM realm_user_subjects
+         WHERE workspace_id=$1 AND realm_id=$2 AND workspace_user_id=$3 AND status='active'",
+    )
+    .bind(&workspace_id)
+    .bind(realm_id)
+    .bind(&workspace_user_id)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    // Absent here means the subject exists but is disabled, so access is denied rather than
+    // restored.
+    let subject_id = subject_id.ok_or_else(|| KernelError::not_found("application access"))?;
+    Ok((workspace_user_id, subject_id))
 }
 
 async fn resolve_application_access(

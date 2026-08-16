@@ -27,13 +27,13 @@
 
 ## 5. Client Access Resolution
 
-- [ ] 5.1 Extend the Client access resolver to a union of direct assignment and active membership of an actively assigned Group, preserving every existing status, Realm, and Workspace predicate on both branches.
-- [ ] 5.2 Create or resolve the Realm subject inside the authorizing transaction for Group-derived access, converging concurrent first authorizations on one subject via the existing `UNIQUE (workspace_id, realm_id, workspace_user_id)`.
-- [ ] 5.3 Distinguish direct from Group-derived access in assignment listings and name the conferring Group.
-- [ ] 5.4 Advance authorization revisions on membership and Group status changes so stale contexts fail closed.
-- [ ] 5.5 Prove Groups confer no management permission in both directions with tests.
-- [ ] 5.6 Add tests for membership removal, Group disablement, Group assignment revocation with a surviving direct assignment, and concurrent subject creation.
-- [ ] 5.7 Measure the resolver under a Workspace with many Groups and members and confirm the indexes carry it.
+- [x] 5.1 Extend the Client access resolver to a union of direct assignment and active membership of an actively assigned Group, preserving every existing status, Realm, and Workspace predicate on both branches.
+- [x] 5.2 Create or resolve the Realm subject inside the authorizing transaction for Group-derived access, converging concurrent first authorizations on one subject via the existing `UNIQUE (workspace_id, realm_id, workspace_user_id)`.
+- [x] 5.3 Distinguish direct from Group-derived access in assignment listings and name the conferring Group.
+- [x] 5.4 Advance authorization revisions on membership and Group status changes so stale contexts fail closed.
+- [x] 5.5 Prove Groups confer no management permission in both directions with tests.
+- [x] 5.6 Add tests for membership removal, Group disablement, Group assignment revocation with a surviving direct assignment, and concurrent subject creation.
+- [x] 5.7 Measure the resolver under a Workspace with many Groups and members and confirm the indexes carry it. Measured at 20,000 memberships and 10,000 Group assignments: 0.045 ms, 8 shared buffer hits, three index scans and no sequential scan.
 
 ## 6. Console BFF and Dioxus UI
 

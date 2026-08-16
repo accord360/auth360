@@ -62,7 +62,7 @@ Auth360 SHALL support assigning a Group to a Client, and SHALL resolve a User's 
 - **THEN** Auth360 returns a non-disclosing response and creates no assignment
 
 ### Requirement: Resolve Realm subjects just in time
-When a Workspace User first exercises Client access earned through a Group, Auth360 SHALL create or resolve exactly one stable Realm subject for that User in the Client's Realm within the authorizing transaction.
+When a Workspace User first exercises Client access earned through a Group, Auth360 SHALL create or resolve exactly one stable Realm subject for that User in the Client's Realm within the authorizing transaction. Resolving a subject SHALL NOT change the status of one that already exists.
 
 #### Scenario: First authorization through a Group
 - **WHEN** a User with Group-derived access authorizes to a Client in a Realm where the User has no subject
@@ -71,6 +71,17 @@ When a Workspace User first exercises Client access earned through a Group, Auth
 #### Scenario: Concurrent first authorizations
 - **WHEN** two authorization requests for the same User and Realm resolve a subject at the same time
 - **THEN** exactly one subject exists afterward and both requests observe the same subject identifier
+
+#### Scenario: Subject was disabled in that Realm
+- **WHEN** a User with Group-derived access authorizes to a Client in a Realm where that User's subject is disabled
+- **THEN** Auth360 denies access and leaves the subject disabled, because Group membership must not reactivate a subject an administrator disabled
+
+### Requirement: Preserve the subject a direct assignment names
+A direct Client assignment SHALL authorize only the Realm subject recorded on that assignment, and the addition of Group-derived access SHALL NOT widen it to any other subject for the same User and Realm.
+
+#### Scenario: Assignment names a subject that is no longer active
+- **WHEN** a User holds an active direct assignment whose recorded subject is disabled
+- **THEN** Auth360 denies access through that assignment rather than substituting another subject
 
 ### Requirement: Keep Group access separate from administration
 A Group assignment to a Client SHALL confer Client access only, and SHALL NOT confer any management permission.
