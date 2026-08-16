@@ -747,6 +747,70 @@ mod shell_tests {
         assert!(STYLESHEET.contains(":focus-visible"));
     }
 
+    /// Realm and OAuth Client detail are the widest console pages: long identifiers, issuer URLs,
+    /// JSON inspectors, and dense tables all land there. They must share one gutter, one section
+    /// gap, and one panel rhythm, and must not push the page sideways at narrow widths.
+    #[test]
+    fn realm_and_client_detail_share_one_responsive_layout_without_overflow() {
+        const DETAIL_PAGES: [(&str, &str); 2] = [
+            ("realms", include_str!("features/realms/mod.rs")),
+            ("clients", include_str!("features/clients/mod.rs")),
+        ];
+
+        // Both pages opt into the shared detail container rather than spacing themselves.
+        for (feature, source) in DETAIL_PAGES {
+            assert!(
+                source.contains(r#"class: "management-detail""#),
+                "{feature} detail must use the shared .management-detail container"
+            );
+        }
+
+        // One responsive outer gutter and one section gap, defined once.
+        assert!(STYLESHEET.contains(
+            ".content { width: min(100%, 92rem); margin: 0 auto; padding: clamp(1rem, 3vw, 2rem); }"
+        ));
+        assert!(STYLESHEET.contains(
+            ".management-detail { display: grid; min-width: 0; gap: clamp(1rem, 2vw, 1.4rem); }"
+        ));
+
+        // A grid item defaults to min-width:auto, which lets wide content push the page sideways.
+        // These two declarations are what actually prevent horizontal overflow.
+        assert!(STYLESHEET.contains(".app-main { min-width: 0; }"));
+        assert!(STYLESHEET.contains(".management-detail > * { min-width: 0; }"));
+
+        // Wide content scrolls or wraps inside its own box instead of widening the page.
+        for guard in [
+            ".table-wrap { overflow-x: auto; }",
+            ".definition-list dd { overflow-wrap: anywhere; }",
+        ] {
+            assert!(
+                STYLESHEET.contains(guard),
+                "missing overflow guard: {guard}"
+            );
+        }
+        assert!(STYLESHEET.contains(".json-inspector { max-height: 32rem; overflow: auto;"));
+        assert!(STYLESHEET.contains(".code-snippet pre { overflow: auto;"));
+
+        // Narrow widths tighten the same tokens rather than introducing a second system.
+        let small_screen = STYLESHEET
+            .split("@media (max-width: 42rem)")
+            .nth(1)
+            .expect("the console defines a small-screen breakpoint");
+        assert!(small_screen.contains(".content { padding: 1rem; }"));
+        assert!(small_screen.contains(".management-detail { gap: 1rem; }"));
+
+        // Multi-column blocks collapse instead of overflowing.
+        assert!(small_screen.contains(".definition-list { grid-template-columns: 1fr; }"));
+        assert!(small_screen.contains(".form-grid { grid-template-columns: 1fr; }"));
+        assert!(
+            STYLESHEET
+                .split("@media (max-width: 68rem)")
+                .nth(1)
+                .expect("the console defines a mid-width breakpoint")
+                .contains(".detail-grid { grid-template-columns: 1fr; }")
+        );
+    }
+
     /// A dense operational table is only navigable with a screen reader when each
     /// header announces the column it governs, so no `th` may ship without `scope`.
     #[test]

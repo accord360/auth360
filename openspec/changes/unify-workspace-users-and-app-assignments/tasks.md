@@ -57,7 +57,7 @@
 - [x] 7.7 Validate both Dioxus server and `wasm32-unknown-unknown` web feature builds after every shared/UI contract change.
 - [x] 7.8 Inventory every JSON/code block and user-useful identifier, issuer, URL, command, and intentionally displayed one-time value; render the shared Dioxus clipboard-icon copy control consistently and add component/SSR tests for exact copying, accessible labels, feedback, and prohibited-secret absence.
 - [x] 7.9 Replace every placeholder Auth360 `A` mark with the supplied teal lock asset, wire the matching favicon/touch/application icon variants, preserve accessible product naming, and add source/render tests covering all branding surfaces.
-- [ ] 7.10 Apply and verify a shared responsive outer gutter, section gap, and panel spacing on Realm and OAuth Client detail pages, including narrow-width behavior without horizontal overflow.
+- [x] 7.10 Apply and verify a shared responsive outer gutter, section gap, and panel spacing on Realm and OAuth Client detail pages, including narrow-width behavior without horizontal overflow.
 - [x] 7.11 Replace the bare transport statuses returned by the console verification-link route with a rendered signed-out page offering sign-in and resend, using identical wording for consumed, expired, malformed, and claimed-email links, and add BFF tests asserting the rendered page and the absence of any cause-revealing difference.
 
 ## 8. Compatibility Cutover and Cleanup
