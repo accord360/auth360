@@ -30,4 +30,4 @@
 - [x] 6.2 Run PostgreSQL-backed SQLx tests including the new drop migration.
 - [x] 6.3 Confirm the running API returns 404 for every retired `/api/todos` path.
 - [x] 6.4 Run `openspec validate retire-todo-scaffolding --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.
-- [ ] 6.5 Archive the change and remove `openspec/specs/todo-management` when the deltas are synced.
+- [x] 6.5 Archive the change and remove `openspec/specs/todo-management` when the deltas are synced.

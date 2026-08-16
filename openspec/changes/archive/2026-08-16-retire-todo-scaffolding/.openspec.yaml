@@ -1,0 +1,5 @@
+schema: spec-driven
+created: 2026-08-16
+# todo-management carries a REMOVED-only delta: the capability is retired outright,
+# not emptied. It described template scaffolding rather than Auth360 behavior.
+retire_capabilities: true
