@@ -169,7 +169,7 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
 .filters { display: flex; flex: 1; flex-wrap: wrap; gap: .55rem; }
-.field { display: grid; gap: .38rem; }
+.field { display: grid; align-content: start; gap: .38rem; }
 .field > label { color: var(--text-muted); font-size: .78rem; font-weight: 650; }
 .field-help { color: var(--text-muted); font-size: .72rem; line-height: 1.4; }
 .field-error, .error-text { color: var(--danger); font-size: .76rem; }

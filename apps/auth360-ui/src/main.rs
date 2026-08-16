@@ -747,6 +747,18 @@ mod shell_tests {
         assert!(STYLESHEET.contains(":focus-visible"));
     }
 
+    /// A `.form-grid` cell stretches to the tallest column, and `.field` is itself a grid — so
+    /// without `align-content: start` the shorter column distributes its spare height across its
+    /// rows, pushing its input down and inflating it. Two inputs on one row then visibly fail to
+    /// line up whenever one has help text and the other does not.
+    #[test]
+    fn form_fields_align_to_the_top_of_their_row() {
+        assert!(
+            STYLESHEET.contains(".field { display: grid; align-content: start; gap: .38rem; }")
+        );
+        assert!(STYLESHEET.contains(".form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }"));
+    }
+
     /// Realm and OAuth Client detail are the widest console pages: long identifiers, issuer URLs,
     /// JSON inspectors, and dense tables all land there. They must share one gutter, one section
     /// gap, and one panel rhythm, and must not push the page sideways at narrow widths.
