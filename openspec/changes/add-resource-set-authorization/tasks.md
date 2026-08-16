@@ -1,0 +1,58 @@
+## 1. Preconditions and Mapping
+
+- [ ] 1.1 Confirm `add-workspace-groups` is archived and synced, so `workspace_groups` and `workspace_group_members` exist and a role can be granted to a Group.
+- [ ] 1.2 Define the built-in role catalog and its exact permission composition, and the new `user:*` and `role:*` permission codes, with tests.
+- [ ] 1.3 Define the single-target to resource-set mapping and add fixtures covering Workspace, Realm, Client, and platform targets, duplicate single-binding sets, and disabled resources.
+
+## 2. Shared Contracts
+
+- [ ] 2.1 Add resource set, resource-set binding, custom role, and Group role assignment DTOs and identifiers to `packages/shared`.
+- [ ] 2.2 Replace the single-target role assignment contract with the resource-set shape and mark the break explicitly.
+- [ ] 2.3 Add parsing and validation tests for the new permission codes and binding selector combinations without adding API, SQLx, or Dioxus dependencies.
+
+## 3. Forward-Only Schema
+
+- [ ] 3.1 Add `workspace_resource_sets` and `workspace_resource_set_bindings` with the selector and target-type CHECK constraints.
+- [ ] 3.2 Add `resource_set_id` to `workspace_user_role_assignments` and add `workspace_group_role_assignments` with composite same-Workspace foreign keys.
+- [ ] 3.3 Add nullable `workspace_id` plus `UNIQUE (workspace_id, code)` to `management_roles` so custom roles are Workspace-owned.
+- [ ] 3.4 Seed the new permission codes, the built-in role catalog, and one built-in Workspace-wide resource set per Workspace.
+- [ ] 3.5 Backfill existing single-target assignments into deduplicated single-binding resource sets and emit bounded parity counts without leaking identifiers.
+- [ ] 3.6 Add SQLx migration tests for cross-Workspace rejection, binding CHECK coverage, deduplication, and retry safety.
+
+## 4. Resource-Set Authorization
+
+- [ ] 4.1 Implement resource set and binding repositories and routes, including `exact` and `all` selectors.
+- [ ] 4.2 Implement role assignment to Workspace Users and Groups over a resource set, replacing the single-target path.
+- [ ] 4.3 Implement effective-permission resolution as the union of direct and Group-derived assignments over resolved resources, with Workspace predicates on every branch.
+- [ ] 4.4 Implement Workspace-defined custom roles and reject any composition or assignment exceeding the acting administrator's own permissions, verified inside the mutation transaction.
+- [ ] 4.5 Verify per-User effective `(permission, resource)` parity between the single-target and resource-set paths and gate enabling new reads on equality.
+- [ ] 4.6 Advance authorization revisions on binding, assignment, role, Group membership, and Group status changes so stale contexts fail closed.
+- [ ] 4.7 Add database-backed authorization tests for kind-wide sets, newly created resources entering an `all` set, revoked Group roles, overlapping assignments, self-escalation attempts, and built-in role immutability.
+- [ ] 4.8 Drop the single-target `target_type`, `realm_id`, and `client_id` columns from role assignments in a later forward-only migration once parity holds.
+
+## 5. Independence from Client Access
+
+- [ ] 5.1 Prove an administration role over a Client confers no ability to authenticate to it, and a Client assignment confers no management permission, with tests in both directions.
+- [ ] 5.2 Prove a Group that grants Client access grants no management permission, and a Group holding an administration role grants no Client access.
+
+## 6. Console BFF and Dioxus UI
+
+- [ ] 6.1 Add resource set management and show the resolved resource list before a role assignment is submitted.
+- [ ] 6.2 Add role assignment to Groups using controls distinct from Client assignment.
+- [ ] 6.3 State plainly where an `all` selector is chosen that the set will widen to cover resources created later.
+- [ ] 6.4 Validate both the Dioxus server build and the `wasm32-unknown-unknown` web build after each contract change.
+- [ ] 6.5 Add BFF and component tests proving no secret or management token reaches SSR, hydration, URLs, storage, logs, or raw inspectors in the new views.
+
+## 7. Documentation
+
+- [ ] 7.1 Document resource sets, custom roles, and the built-in catalog in the management authorization and database documents.
+- [ ] 7.2 Document that an `all` selector widens with newly created resources, and the revocation semantics for role assignments held through a Group.
+
+## 8. Validation and Acceptance
+
+- [ ] 8.1 Run `cargo fmt --all --check`, strict locked Clippy for API and shared, and both UI feature builds.
+- [ ] 8.2 Run PostgreSQL-backed SQLx tests for resource sets, role resolution, parity, and custom roles.
+- [ ] 8.3 Measure effective-permission resolution under a Workspace with many Groups, sets, and assignments and confirm the indexes carry it.
+- [ ] 8.4 Extend `scripts/unified-identity-journeys.sh` with resource-set role assignment and revocation for both a User and a Group.
+- [ ] 8.5 Extend `scripts/unified-identity-security-checks.sh` with self-escalation through custom roles and stale revisions after a membership change.
+- [ ] 8.6 Run `openspec validate add-resource-set-authorization --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.
