@@ -19,11 +19,11 @@
 
 ## 4. Group Directory API
 
-- [ ] 4.1 Implement Group collection, detail, create, update, disable, and enable repositories and Workspace-scoped routes with optimistic revisions.
-- [ ] 4.2 Implement membership add and remove with authorization, attribution, idempotent re-add, and revision advancement.
-- [ ] 4.3 Implement Group Client assignment list, create, and revoke with audit evidence.
-- [ ] 4.4 Reject every cross-Workspace Group, member, and assignment reference with non-disclosing responses.
-- [ ] 4.5 Add API and PostgreSQL tests for foreign Groups, disabled Groups, duplicate membership, concurrent membership changes, and non-disclosing denials.
+- [x] 4.1 Implement Group collection, detail, create, update, disable, and enable repositories and Workspace-scoped routes with optimistic revisions.
+- [x] 4.2 Implement membership add and remove with authorization, attribution, idempotent re-add, and revision advancement.
+- [x] 4.3 Implement Group Client assignment list, create, and revoke with audit evidence.
+- [x] 4.4 Reject every cross-Workspace Group, member, and assignment reference with non-disclosing responses.
+- [x] 4.5 Add API and PostgreSQL tests for foreign Groups, disabled Groups, duplicate membership, concurrent membership changes, and non-disclosing denials.
 
 ## 5. Client Access Resolution
 

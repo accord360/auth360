@@ -366,14 +366,14 @@ async fn load_account_summary(
 }
 
 #[derive(Clone, Copy)]
-struct UnifiedAuditTarget<'a> {
+pub(crate) struct UnifiedAuditTarget<'a> {
     workspace_id: Option<&'a str>,
     realm_id: Option<&'a str>,
     client_id: Option<&'a str>,
 }
 
 impl<'a> UnifiedAuditTarget<'a> {
-    const fn new(
+    pub(crate) const fn new(
         workspace_id: Option<&'a str>,
         realm_id: Option<&'a str>,
         client_id: Option<&'a str>,
@@ -386,7 +386,7 @@ impl<'a> UnifiedAuditTarget<'a> {
     }
 }
 
-async fn append_unified_audit(
+pub(crate) async fn append_unified_audit(
     transaction: &mut Transaction<'_, Postgres>,
     context: Option<&AccountManagementContext>,
     target: UnifiedAuditTarget<'_>,
@@ -1412,7 +1412,7 @@ async fn enable_account(
     ))
 }
 
-async fn require_workspace_permission(
+pub(crate) async fn require_workspace_permission(
     state: &AppState,
     context: &AccountManagementContext,
     workspace_id: &str,
@@ -1479,7 +1479,7 @@ async fn require_workspace_permission(
     }
 }
 
-async fn require_workspace_permission_in_transaction(
+pub(crate) async fn require_workspace_permission_in_transaction(
     transaction: &mut Transaction<'_, Postgres>,
     context: &AccountManagementContext,
     workspace_id: &str,

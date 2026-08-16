@@ -6,6 +6,7 @@ mod control;
 mod discovery;
 mod domain;
 mod error;
+mod groups;
 mod management;
 mod password;
 mod signing;
@@ -149,12 +150,14 @@ pub fn app(state: AppState) -> Router {
             state.clone(),
             management::require_management,
         ));
-        let protected = protected.merge(unified_identity::management_router().route_layer(
-            middleware::from_fn_with_state(
-                state.clone(),
-                unified_identity::require_account_management,
-            ),
-        ));
+        let protected = protected.merge(
+            unified_identity::management_router()
+                .merge(groups::router())
+                .route_layer(middleware::from_fn_with_state(
+                    state.clone(),
+                    unified_identity::require_account_management,
+                )),
+        );
         router = router.nest("/v1", protected);
     }
 
