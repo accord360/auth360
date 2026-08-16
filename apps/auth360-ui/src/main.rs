@@ -457,7 +457,7 @@ fn AppShell() -> Element {
                 }
                 nav { class: "nav", aria_label: "Console navigation",
                     if permits(ConsolePermission::RealmRead, None) || permits(ConsolePermission::UserRead, None) {
-                        NavGroup { title: "Workspace", links: vec![("Realms".into(), Route::Realms {}), ("Users".into(), Route::WorkspaceUsers {}), ("Groups".into(), Route::WorkspaceGroups {})] }
+                        NavGroup { title: "Workspace", links: vec![("Realms".into(), Route::Realms {}), ("Users".into(), Route::WorkspaceUsers {}), ("Groups".into(), Route::WorkspaceGroups {}), ("Resource sets".into(), Route::ResourceSets {})] }
                     }
                     if let Some(realm_id) = realm_id.clone() {
                         if permits(ConsolePermission::RealmRead, Some(&realm_id)) { NavGroup { title: "Realm", links: vec![("Overview".into(), Route::RealmOverview { realm_id: RealmId(realm_id.clone()) })] } }
@@ -879,6 +879,43 @@ mod shell_tests {
         );
     }
 
+    /// An `all` binding covers resources that do not exist yet, so a role assigned over it widens
+    /// silently as realms and clients are created. That is the intended behavior and the one thing
+    /// an administrator cannot infer from the set's name, so the console has to say it.
+    #[test]
+    fn resource_set_views_state_that_kind_wide_sets_widen() {
+        const SETS: &str = include_str!("features/resource_sets.rs");
+
+        assert!(SETS.contains("This set widens on its own"));
+        assert!(SETS.contains("covers resources created later"));
+        // The resolved list is shown before an assignment is submitted, not after.
+        assert!(SETS.contains("This assignment will cover"));
+        assert!(SETS.contains("widens_with_new_resources"));
+
+        // A custom role is bounded by the composer's own permissions, and the console says so
+        // rather than letting the refusal come as a surprise.
+        assert!(SETS.contains("may only carry permissions you already hold"));
+    }
+
+    /// Resource sets decide how far administration reaches; they must not be presented as, or
+    /// mixed into, application access.
+    #[test]
+    fn resource_set_views_do_not_grant_application_access() {
+        const SETS: &str = include_str!("features/resource_sets.rs");
+
+        for forbidden in [
+            "create_client_user_assignment",
+            "create_client_group_assignment",
+            "list_client_access",
+        ] {
+            assert!(
+                !SETS.contains(forbidden),
+                "the resource-set feature must not reach {forbidden}"
+            );
+        }
+        assert!(SETS.contains("ConsolePermission::RoleManage"));
+    }
+
     /// Groups grant application access and never administration. The console has to say so, and
     /// must not offer a role or permission control on a Group surface — a Group that looks like it
     /// grants administration is the specific confusion this capability is required to avoid.
@@ -952,8 +989,9 @@ mod shell_tests {
     /// header announces the column it governs, so no `th` may ship without `scope`.
     #[test]
     fn every_data_table_header_declares_its_scope() {
-        const FEATURES: [(&str, &str); 6] = [
+        const FEATURES: [(&str, &str); 7] = [
             ("groups", include_str!("features/groups.rs")),
+            ("resource_sets", include_str!("features/resource_sets.rs")),
             ("realms", include_str!("features/realms/mod.rs")),
             ("clients", include_str!("features/clients/mod.rs")),
             ("resources", include_str!("features/resources/mod.rs")),

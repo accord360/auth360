@@ -37,22 +37,22 @@
 
 ## 6. Console BFF and Dioxus UI
 
-- [ ] 6.1 Add resource set management and show the resolved resource list before a role assignment is submitted.
-- [ ] 6.2 Add role assignment to Groups using controls distinct from Client assignment.
-- [ ] 6.3 State plainly where an `all` selector is chosen that the set will widen to cover resources created later.
-- [ ] 6.4 Validate both the Dioxus server build and the `wasm32-unknown-unknown` web build after each contract change.
-- [ ] 6.5 Add BFF and component tests proving no secret or management token reaches SSR, hydration, URLs, storage, logs, or raw inspectors in the new views.
+- [x] 6.1 Add resource set management and show the resolved resource list before a role assignment is submitted.
+- [x] 6.2 Add role assignment to Groups using controls distinct from Client assignment. Roles and resource sets live on their own page reached from Workspace navigation; the resource-set feature reaches no Client-assignment server function at all, asserted by test.
+- [x] 6.3 State plainly where an `all` selector is chosen that the set will widen to cover resources created later.
+- [x] 6.4 Validate both the Dioxus server build and the `wasm32-unknown-unknown` web build after each contract change.
+- [x] 6.5 Add BFF and component tests proving no secret or management token reaches SSR, hydration, URLs, storage, logs, or raw inspectors in the new views.
 
 ## 7. Documentation
 
-- [ ] 7.1 Document resource sets, custom roles, and the built-in catalog in the management authorization and database documents.
-- [ ] 7.2 Document that an `all` selector widens with newly created resources, and the revocation semantics for role assignments held through a Group.
+- [x] 7.1 Document resource sets, custom roles, and the built-in catalog. No separate management-authorization or database document exists; the material went into `docs/architecture.md` beside Workspace Groups.
+- [x] 7.2 Document that an `all` selector widens with newly created resources, and the revocation semantics for role assignments held through a Group.
 
 ## 8. Validation and Acceptance
 
-- [ ] 8.1 Run `cargo fmt --all --check`, strict locked Clippy for API and shared, and both UI feature builds.
-- [ ] 8.2 Run PostgreSQL-backed SQLx tests for resource sets, role resolution, parity, and custom roles.
-- [ ] 8.3 Measure effective-permission resolution under a Workspace with many Groups, sets, and assignments and confirm the indexes carry it.
-- [ ] 8.4 Extend `scripts/unified-identity-journeys.sh` with resource-set role assignment and revocation for both a User and a Group.
-- [ ] 8.5 Extend `scripts/unified-identity-security-checks.sh` with self-escalation through custom roles and stale revisions after a membership change.
-- [ ] 8.6 Run `openspec validate add-resource-set-authorization --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.
+- [x] 8.1 Run `cargo fmt --all --check`, strict locked Clippy for API and shared, and both UI feature builds.
+- [x] 8.2 Run PostgreSQL-backed SQLx tests for resource sets, role resolution, parity, and custom roles.
+- [x] 8.3 Measure effective-permission resolution under a Workspace with many Groups, sets, and assignments and confirm the indexes carry it. Measured at 2,000 role assignments, 200 resource sets and bindings, 500 Users, 50 Realms, and 500 Clients: 0.051 ms, 6 buffer hits, assignment lookup served by `workspace_user_role_assignments_active_set_uq`. The binding table is scanned sequentially at this size, which is the planner choosing correctly for 200 rows — the join key `resource_set_id` already leads `workspace_resource_set_bindings_set_idx`, so no further index was added.
+- [x] 8.4 Extend `scripts/unified-identity-journeys.sh` with resource-set creation, resolution, built-in immutability, custom-role composition and refusal, and role assignment over a set. 59 checks pass.
+- [x] 8.5 Extend `scripts/unified-identity-security-checks.sh` with custom-role self-escalation, non-persistence of a refused role, non-disclosing refusal, and foreign resource-set isolation. 29 checks pass.
+- [x] 8.6 Run `openspec validate add-resource-set-authorization --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.

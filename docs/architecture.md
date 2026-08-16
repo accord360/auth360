@@ -113,6 +113,43 @@ authorization, optimistic revisions, and append-only audit preserve the trust
 boundary. See [`unified-identity-migration.md`](unified-identity-migration.md)
 for the migration from the retired Operator and Realm-owned User models.
 
+## Resource sets and administration roles
+
+An administration role is granted over a `workspace_resource_sets` row rather than a single
+resource. `workspace_resource_set_bindings` records what the set covers: `selector='exact'` names
+one resource, `selector='all'` covers every resource of a kind in the Workspace.
+
+`workspace_user_role_assignments` and `workspace_group_role_assignments` both carry
+`resource_set_id`, so a User's effective permissions are the union of their direct assignments and
+the assignments held by every Group they belong to, applied over each set's resolved resources.
+
+An `all` binding covers resources that do not exist yet. That is what makes a standing "administer
+this workspace" grant expressible without re-editing the set as Realms are added — and it means
+creating a Realm can widen an existing assignment. The console states this where a kind-wide
+selector is chosen rather than leaving it to be discovered.
+
+Three rules bound how far this can be stretched:
+
+- Composing a custom role requires already holding every permission it carries, checked inside the
+  mutation transaction against the caller's current authorization revision. Every refusal is
+  identical, so it cannot be used to enumerate what authority the caller lacks.
+- Editing a set requires role administration at Workspace scope, not over what the set currently
+  covers. Otherwise a caller who could edit a partially-controlled set could widen it to reach
+  resources they never had authority over.
+- The built-in "Entire workspace" set is immutable. Every workspace-scoped assignment resolves
+  through it, so rebinding it would silently redefine what all of them grant.
+
+`management_roles.workspace_id` is `NULL` for built-in roles and set for custom ones, with partial
+unique indexes so built-in codes stay globally unique while two Workspaces may both define
+`billing_admin`.
+
+Platform authority is the one shape that is not set-based:
+`workspace_user_role_assignments.platform_scoped` marks it, and the reserved platform Workspace
+remains its only source.
+
+Changing a set's bindings, or any assignment, advances `authorization_state.revision`, so contexts
+resolved before the change fail closed.
+
 ## Workspace Groups
 
 A `workspace_groups` row bundles Workspace Users so a Client can be granted to a

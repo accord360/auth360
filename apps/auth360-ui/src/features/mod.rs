@@ -4,6 +4,7 @@ pub mod clients;
 pub mod developer;
 pub mod groups;
 pub mod realms;
+pub mod resource_sets;
 pub mod resources;
 pub mod security;
 pub mod workspace_users;

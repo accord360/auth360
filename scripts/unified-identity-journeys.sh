@@ -152,9 +152,57 @@ TREV=$(body | sed -n 's/.*"revision":\([0-9]*\).*/\1/p' | head -1)
 [ -z "$TREV" ] && TREV=1
 echo "   target_user=$TARGET revision=$TREV"
 
-step "role delegation (realm administrator over the realm)"
+step "list resource sets (built-in present)"
+c=$(code "$API/v1/workspaces/$WS/resource-sets" -H "$AUTH")
+expect "$c" 200
+BUILTIN=$(body | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((s["id"] for s in d if s["built_in"]), ""))')
+echo "   built-in set=$BUILTIN"
+
+step "create a resource set naming one realm"
+c=$(code -X POST "$API/v1/workspaces/$WS/resource-sets" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"name\":\"Realm ${STAMP}\",\"bindings\":[{\"selector\":\"exact\",\"target\":{\"kind\":\"realm\",\"realm_id\":\"$REALM\"}}]}")
+expect "$c" 201
+RSET=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+
+step "a set with no bindings is rejected"
+c=$(code -X POST "$API/v1/workspaces/$WS/resource-sets" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"name\":\"Empty ${STAMP}\",\"bindings\":[]}")
+expect "$c" 400
+
+step "a binding naming a foreign realm is not found"
+c=$(code -X POST "$API/v1/workspaces/$WS/resource-sets" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"name\":\"Foreign ${STAMP}\",\"bindings\":[{\"selector\":\"exact\",\"target\":{\"kind\":\"realm\",\"realm_id\":\"rlm_not_yours\"}}]}")
+expect "$c" 404
+
+step "resolved set reports its realm and does not widen"
+c=$(code "$API/v1/workspaces/$WS/resource-sets/$RSET/resolved" -H "$AUTH")
+expect "$c" 200
+WIDENS=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["widens_with_new_resources"])')
+step "  widens_with_new_resources is False"
+expect "$WIDENS" False
+
+step "built-in set cannot be edited"
+c=$(code -X PATCH "$API/v1/workspaces/$WS/resource-sets/$BUILTIN" -H "$AUTH" -H 'content-type: application/json' \
+  -d '{"expected_revision":1,"name":"Renamed"}')
+expect "$c" 409
+
+step "list roles (built-in catalog plus custom)"
+c=$(code "$API/v1/workspaces/$WS/roles" -H "$AUTH")
+expect "$c" 200
+
+step "custom role composed from held permissions"
+c=$(code -X POST "$API/v1/workspaces/$WS/roles" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"code\":\"reader${STAMP}\",\"name\":\"Reader\",\"permissions\":[\"client:read\"]}")
+expect "$c" 201
+
+step "custom role carrying an unheld permission is refused"
+c=$(code -X POST "$API/v1/workspaces/$WS/roles" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"code\":\"escalate${STAMP}\",\"name\":\"Escalate\",\"permissions\":[\"platform:write\"]}")
+expect "$c" 403 404
+
+step "role delegation over a resource set"
 c=$(code -X POST "$API/v1/workspaces/$WS/users/$TARGET/roles" -H "$AUTH" -H 'content-type: application/json' \
-  -d "{\"role_id\":\"rol_realm_administrator\",\"target\":{\"kind\":\"realm\",\"realm_id\":\"$REALM\"},\"expected_user_revision\":$TREV}")
+  -d "{\"role_id\":\"rol_realm_administrator\",\"resource_set_id\":\"$RSET\",\"expected_user_revision\":$TREV}")
 expect "$c" 201 200
 ROLE_ASSIGN=$(body | grep -o 'wra_[a-zA-Z0-9]*' | head -1)
 [ -z "$ROLE_ASSIGN" ] && ROLE_ASSIGN=$(body | sed -n 's/.*"id":"\([^"]*\)".*/\1/p' | head -1)

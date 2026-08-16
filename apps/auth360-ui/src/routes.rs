@@ -216,6 +216,8 @@ pub enum Route {
     Onboarding {},
     #[route("/realms")]
     Realms {},
+    #[route("/resource-sets")]
+    ResourceSets {},
     #[route("/groups")]
     WorkspaceGroups {},
     #[route("/groups/:group_id")]
@@ -532,6 +534,11 @@ pub fn Onboarding() -> Element {
         header { class: "page-header", div { h1 { class: "page-title", "Create your first Realm" } p { class: "page-description", "Your workspace is ready. Add its first isolated trust boundary to start managing clients, resources, scopes, users, and audit evidence." } } }
         crate::features::realms::RealmsPage {}
     }
+}
+
+#[component]
+pub fn ResourceSets() -> Element {
+    rsx! { crate::features::resource_sets::ResourceSetsPage {} }
 }
 
 #[component]

@@ -152,6 +152,45 @@ step "group routes reject a forged bearer"
 a=$(code "$API/v1/workspaces/$WS2/groups" -H "Authorization: Bearer acs.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
 chk "$a" 401
 
+echo "== resource set and custom role escalation =="
+
+WS1=$(curl -s "$API/v1/account-context" -H "Authorization: Bearer $SH1" | grep -o 'wsp_[a-zA-Z0-9]*' | head -1)
+
+step "a custom role cannot carry a permission the composer lacks"
+a=$(code -X POST "$API/v1/workspaces/$WS1/roles" -H "Authorization: Bearer $SH1" \
+  -H 'content-type: application/json' \
+  -d "{\"code\":\"esc$S\",\"name\":\"Escalate\",\"permissions\":[\"platform:write\"]}")
+cp /tmp/s.body /tmp/s.refusal
+if [ "$a" = "403" ] || [ "$a" = "404" ]; then pass "$a"; else bad "got $a, wanted 403/404"; fi
+
+step "the refusal names no specific permission"
+# Grep the refusal itself, not whatever the next request leaves behind. The built-in catalog
+# legitimately lists platform_administrator, so checking the roles listing proves nothing.
+if grep -qiE 'platform|permission_code|client:read' /tmp/s.refusal; then
+  bad "refusal body names the missing authority"
+else
+  pass "clean"
+fi
+
+step "the refused role is not persisted"
+code "$API/v1/workspaces/$WS1/roles" -H "Authorization: Bearer $SH1" >/dev/null
+grep -q "esc$S" /tmp/s.body && bad "the refused role is listed" || pass "absent"
+
+step "a foreign workspace's resource sets are not listed"
+a=$(code "$API/v1/workspaces/$WS2/resource-sets" -H "Authorization: Bearer $SH1")
+chk "$a" 404
+
+step "the built-in resource set is immutable"
+BUILTIN=$(curl -s "$API/v1/workspaces/$WS1/resource-sets" -H "Authorization: Bearer $SH1" \
+  | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((s["id"] for s in d if s["built_in"]), ""))')
+a=$(code -X PATCH "$API/v1/workspaces/$WS1/resource-sets/$BUILTIN" -H "Authorization: Bearer $SH1" \
+  -H 'content-type: application/json' -d '{"expected_revision":1,"name":"Widened"}')
+chk "$a" 409
+
+step "resource set routes reject an unauthenticated caller"
+a=$(code "$API/v1/workspaces/$WS1/resource-sets")
+chk "$a" 401
+
 echo "== cross-workspace access =="
 step "foreign workspace is not found, not forbidden"
 a=$(code "$API/v1/workspaces/wsp_legacy_platform/users" -H "Authorization: Bearer $SH")

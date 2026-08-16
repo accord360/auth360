@@ -5,11 +5,12 @@ use shared::{
     CapabilityManifest, ClientAccessEntry, ClientAllowedScope, ClientCredentialMetadata,
     ClientGroupAssignmentSummary, ClientUserAssignmentSummary, CollectionQuery,
     CreateClientGroupAssignmentRequest, CreateClientSecretRequest,
-    CreateClientUserAssignmentRequest, CreateOAuthClientRequest, CreateRealmRequest,
-    CreateResourceServerRequest, CreateScopeRequest, CreateSigningKeyRequest,
-    CreateWorkspaceGroupRequest, CreateWorkspaceInvitationRequest, CreatedClientSecret, JwkSet,
-    ManagementAccessGrantSummary, OAuthClient, Page, PutManagementAccessGrantRequest, Realm,
-    RedirectUri, ResendAccountSignupRequest, ResourceServer, Scope, SelectWorkspaceRequest,
+    CreateClientUserAssignmentRequest, CreateCustomRoleRequest, CreateOAuthClientRequest,
+    CreateRealmRequest, CreateResourceServerRequest, CreateResourceSetRequest, CreateScopeRequest,
+    CreateSigningKeyRequest, CreateWorkspaceGroupRequest, CreateWorkspaceInvitationRequest,
+    CreatedClientSecret, JwkSet, ManagementAccessGrantSummary, ManagementRoleSummary, OAuthClient,
+    Page, PutManagementAccessGrantRequest, Realm, RedirectUri, ResendAccountSignupRequest,
+    ResolvedResourceSet, ResourceServer, ResourceSetSummary, Scope, SelectWorkspaceRequest,
     SigningKeyMetadata, StartAccountSignupRequest, UpdateClientUserAssignmentRequest,
     UpdateManagementAccessGrantRequest, UpdateOAuthClientRequest, UpdateRealmRequest,
     UpdateResourceServerRequest, UpdateWorkspaceUserRequest, VerifyAccountSignupRequest,
@@ -190,6 +191,56 @@ pub async fn select_account_workspace(input: SelectWorkspaceRequest) -> Result<A
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct WorkspaceGroupCollection {
     pub items: Vec<WorkspaceGroupSummary>,
+}
+
+#[get("/api/management/workspaces/{workspace_id}/resource-sets")]
+pub async fn list_resource_sets(workspace_id: String) -> Result<Vec<ResourceSetSummary>> {
+    Ok(backend::get(&format!("/v1/workspaces/{workspace_id}/resource-sets"), &[]).await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/resource-sets")]
+pub async fn create_resource_set(
+    workspace_id: String,
+    input: CreateResourceSetRequest,
+) -> Result<ResourceSetSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/resource-sets"),
+        &input,
+    )
+    .await?)
+}
+
+/// What a set covers right now. Fetched before an assignment is submitted so the console can show
+/// the resources a grant will reach rather than leaving them to be inferred.
+#[get("/api/management/workspaces/{workspace_id}/resource-sets/{resource_set_id}/resolved")]
+pub async fn resolve_resource_set(
+    workspace_id: String,
+    resource_set_id: String,
+) -> Result<ResolvedResourceSet> {
+    Ok(backend::get(
+        &format!("/v1/workspaces/{workspace_id}/resource-sets/{resource_set_id}/resolved"),
+        &[],
+    )
+    .await?)
+}
+
+#[get("/api/management/workspaces/{workspace_id}/roles")]
+pub async fn list_management_roles(workspace_id: String) -> Result<Vec<ManagementRoleSummary>> {
+    Ok(backend::get(&format!("/v1/workspaces/{workspace_id}/roles"), &[]).await?)
+}
+
+#[post("/api/management/workspaces/{workspace_id}/roles")]
+pub async fn create_custom_role(
+    workspace_id: String,
+    input: CreateCustomRoleRequest,
+) -> Result<ManagementRoleSummary> {
+    Ok(backend::json(
+        "POST",
+        &format!("/v1/workspaces/{workspace_id}/roles"),
+        &input,
+    )
+    .await?)
 }
 
 #[get("/api/management/workspaces/{workspace_id}/groups")]
