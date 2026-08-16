@@ -195,6 +195,91 @@ c=$(code -X POST "$API/v1/workspaces/$WS/clients/$CLIENT/user-assignments/$ASSIG
   -d "{\"expected_revision\":$AREV}")
 expect "$c" 200 204
 
+echo "== workspace groups =="
+
+step "create group"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"name\":\"Engineering\",\"slug\":\"engineering${STAMP}\"}")
+expect "$c" 201
+GROUP=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+GREV=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')
+echo "   group=$GROUP revision=$GREV"
+
+step "duplicate slug in the same workspace is rejected"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"name\":\"Other\",\"slug\":\"engineering${STAMP}\"}")
+expect "$c" 409 400
+
+step "list groups"
+c=$(code "$API/v1/workspaces/$WS/groups" -H "$AUTH")
+expect "$c" 200
+
+step "stale group revision is rejected on member add"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups/$GROUP/members" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"workspace_user_id\":\"$TARGET\",\"expected_group_revision\":99}")
+expect "$c" 409
+
+step "add member"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups/$GROUP/members" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"workspace_user_id\":\"$TARGET\",\"expected_group_revision\":$GREV}")
+expect "$c" 201
+GREV=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["group"]["revision"])')
+
+step "re-adding the same member is idempotent"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups/$GROUP/members" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"workspace_user_id\":\"$TARGET\",\"expected_group_revision\":$GREV}")
+expect "$c" 201
+MEMBERS=$(body | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["members"]))')
+step "  member count stays 1"
+expect "$MEMBERS" 1
+
+step "assign group to client"
+c=$(code -X POST "$API/v1/workspaces/$WS/clients/$CLIENT/group-assignments" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"group_id\":\"$GROUP\",\"expected_group_revision\":$GREV}")
+expect "$c" 201
+GASSIGN=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+GAREV=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')
+
+step "access listing shows the inherited path and names the group"
+c=$(code "$API/v1/workspaces/$WS/clients/$CLIENT/access" -H "$AUTH")
+expect "$c" 200
+KIND=$(body | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["path"]["kind"] if d else "none")')
+step "  path kind is group"
+expect "$KIND" group
+
+step "disable group"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups/$GROUP/disable" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"expected_revision\":$GREV}")
+expect "$c" 200
+DREV=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')
+
+step "disabled group refuses new members"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups/$GROUP/members" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"workspace_user_id\":\"$TARGET\",\"expected_group_revision\":$DREV}")
+expect "$c" 409
+
+step "enable group"
+c=$(code -X POST "$API/v1/workspaces/$WS/groups/$GROUP/enable" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"expected_revision\":$DREV}")
+expect "$c" 200
+GREV=$(body | python3 -c 'import json,sys; print(json.load(sys.stdin)["revision"])')
+
+step "revoke the group assignment"
+c=$(code -X POST "$API/v1/workspaces/$WS/clients/$CLIENT/group-assignments/$GASSIGN/revoke" -H "$AUTH" -H 'content-type: application/json' \
+  -d "{\"expected_revision\":$GAREV}")
+expect "$c" 200
+
+step "access listing is empty once the assignment is revoked"
+c=$(code "$API/v1/workspaces/$WS/clients/$CLIENT/access" -H "$AUTH")
+expect "$c" 200
+COUNT=$(body | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+step "  no remaining access paths"
+expect "$COUNT" 0
+
+step "remove member"
+c=$(code -X DELETE "$API/v1/workspaces/$WS/groups/$GROUP/members/$TARGET" -H "$AUTH")
+expect "$c" 204
+
 echo "== cross-workspace non-disclosure =="
 
 step "invitee cannot read owner's realm list as foreign"

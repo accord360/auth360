@@ -45,13 +45,13 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Document Groups, membership, and Group-based Client access in the management authorization and database documents.
-- [ ] 7.2 Document the revocation semantics for inherited access, including that removing a direct assignment does not remove Group-derived access.
+- [x] 7.1 Document Groups, membership, and Group-based Client access. There is no separate management-authorization or database document in this repository; the material went into the `Workspace Groups` section of `docs/architecture.md`, alongside the Realm identity plane it extends.
+- [x] 7.2 Document the revocation semantics for inherited access, including that removing a direct assignment does not remove Group-derived access.
 
 ## 8. Validation and Acceptance
 
-- [ ] 8.1 Run `cargo fmt --all --check`, strict locked Clippy for API and shared, and both UI feature builds.
-- [ ] 8.2 Run PostgreSQL-backed SQLx tests for Groups, membership, Group assignment, and Client access resolution.
-- [ ] 8.3 Extend `scripts/unified-identity-journeys.sh` with Group creation, membership change, Group Client assignment, and inherited access gain and loss.
-- [ ] 8.4 Extend `scripts/unified-identity-security-checks.sh` with cross-Workspace Group access and non-disclosing denials.
-- [ ] 8.5 Run `openspec validate add-workspace-groups --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.
+- [x] 8.1 Run `cargo fmt --all --check`, strict locked Clippy for API and shared, and both UI feature builds.
+- [x] 8.2 Run PostgreSQL-backed SQLx tests for Groups, membership, Group assignment, and Client access resolution.
+- [x] 8.3 Extend `scripts/unified-identity-journeys.sh` with Group creation, membership change, Group Client assignment, and inherited access gain and loss. 49 checks pass.
+- [x] 8.4 Extend `scripts/unified-identity-security-checks.sh` with cross-Workspace Group access and non-disclosing denials. 23 checks pass.
+- [x] 8.5 Run `openspec validate add-workspace-groups --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.

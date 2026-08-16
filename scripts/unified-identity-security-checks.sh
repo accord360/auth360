@@ -109,6 +109,49 @@ echo "$h" | grep -qi '^content-security-policy' && echo "$h" | grep -qi '^x-fram
 step "console responses are no-store"
 echo "$h" | grep -qi '^cache-control: no-store' && pass "no-store" || bad "cacheable"
 
+echo "== workspace group isolation =="
+
+# A second Account with its own Workspace, used as the foreign caller below.
+E2="sec2+$S@example.com"
+curl -s -X POST "$API/account/signup/start" -H 'content-type: application/json' \
+  -d "{\"email\":\"$E2\",\"display_name\":\"S2\",\"workspace_name\":\"S2 WS\",\"password\":\"$PASS\"}" >/dev/null
+sleep 0.4
+T2=$(grep -a "recipient=$E2 " "$LOG" | tail -1 | sed 's/.*token=//')
+curl -s -X POST "$API/account/signup/verify" -H 'content-type: application/json' -d "{\"token\":\"$T2\"}" > /tmp/s.verify2
+SH2=$(sed -n 's/.*"session_handle":"\([^"]*\)".*/\1/p' /tmp/s.verify2)
+WS2=$(curl -s "$API/v1/account-context" -H "Authorization: Bearer $SH2" | grep -o 'wsp_[a-zA-Z0-9]*' | head -1)
+
+# A Group owned by the second Workspace.
+G2=$(curl -s -X POST "$API/v1/workspaces/$WS2/groups" -H "Authorization: Bearer $SH2" \
+  -H 'content-type: application/json' -d "{\"name\":\"Private\",\"slug\":\"private$S\"}" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin).get("id",""))')
+
+# The first Account's session was deliberately revoked by the replay check above, so obtain a
+# live one — otherwise these assert 401 for the wrong reason and prove nothing about isolation.
+SH1=$(curl -s -X POST "$API/account/authenticate" -H 'content-type: application/json' \
+  -d "{\"email\":\"$E\",\"password\":\"$PASS\"}" \
+  | sed -n 's/.*"session_handle":"\([^"]*\)".*/\1/p')
+
+step "a live session in another Workspace reads foreign groups as absent"
+a=$(code "$API/v1/workspaces/$WS2/groups" -H "Authorization: Bearer $SH1")
+chk "$a" 404
+
+step "a foreign group identifier does not resolve"
+a=$(code "$API/v1/workspaces/$WS2/groups/$G2" -H "Authorization: Bearer $SH1")
+chk "$a" 404
+
+step "group denials disclose no identifier"
+code "$API/v1/workspaces/$WS2/groups/$G2" -H "Authorization: Bearer $SH1" >/dev/null
+if grep -qE "$G2|$WS2" /tmp/s.body 2>/dev/null; then bad "response echoed a foreign identifier"; else pass "clean"; fi
+
+step "unauthenticated group access is denied"
+a=$(code "$API/v1/workspaces/$WS2/groups")
+chk "$a" 401
+
+step "group routes reject a forged bearer"
+a=$(code "$API/v1/workspaces/$WS2/groups" -H "Authorization: Bearer acs.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+chk "$a" 401
+
 echo "== cross-workspace access =="
 step "foreign workspace is not found, not forbidden"
 a=$(code "$API/v1/workspaces/wsp_legacy_platform/users" -H "Authorization: Bearer $SH")

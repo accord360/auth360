@@ -112,3 +112,50 @@ Workspace composite constraints, route predicates, transaction-time
 authorization, optimistic revisions, and append-only audit preserve the trust
 boundary. See [`unified-identity-migration.md`](unified-identity-migration.md)
 for the migration from the retired Operator and Realm-owned User models.
+
+## Workspace Groups
+
+A `workspace_groups` row bundles Workspace Users so a Client can be granted to a
+whole team at once. `workspace_group_members` records membership and
+`client_group_assignments` records the grant; both are owned by exactly one
+Workspace.
+
+Cross-Workspace containment is structural rather than procedural. Both tables
+carry composite foreign keys — `(workspace_id, group_id)` and
+`(workspace_id, workspace_user_id)` — so a foreign member or a foreign Client
+assignment is unrepresentable, the same technique `realm_user_subjects` uses.
+Isolation therefore does not depend on every future query remembering a
+predicate.
+
+Effective Client access is the union of two paths:
+
+- an active `client_user_assignments` row naming the User, whose recorded
+  `realm_subject_id` must still point at an active subject, and
+- active membership of an active Group holding an active
+  `client_group_assignments` row for that Client.
+
+Membership is present or absent rather than active or revoked: removing a member
+deletes the row, so the resolver never carries a status predicate on that table.
+Removing a member, disabling a Group, and revoking a Group's assignment each
+advance `authorization_state.revision`, so contexts resolved before the change
+fail closed instead of retaining access.
+
+Group-derived access has no assignment row to carry a Realm subject, so
+`require_active_client_assignment` creates or resolves one inside the authorizing
+transaction. It inserts with `ON CONFLICT DO NOTHING` and then re-reads requiring
+`status='active'`: the unique constraint on
+`(workspace_id, realm_id, workspace_user_id)` makes concurrent first
+authorizations converge on one subject, and a subject an administrator disabled
+stays disabled rather than being reactivated by Group membership.
+
+Groups confer Client access only. `require_workspace_permission` reads
+`workspace_user_role_assignments` and `workspace_user_management_grants` and
+joins no Group table, so a Group cannot grant a management permission. Granting
+administration roles to Groups requires resource-set targeting and is deferred to
+`add-resource-set-authorization`.
+
+Access held through a Group is revoked by editing the Group, not the User. A
+User may hold both paths at once, so
+`GET /v1/workspaces/{id}/clients/{id}/access` returns one entry per path with the
+identifier to revoke for each; removing a direct assignment does not remove
+access a Group still confers.
