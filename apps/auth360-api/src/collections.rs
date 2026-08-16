@@ -214,8 +214,14 @@ async fn list_realms(
                    JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
                    WHERE assignment.workspace_id=$5 AND assignment.workspace_user_id=$6
                      AND assignment.revoked_at IS NULL AND permission.permission_code='realm:read'
-                     AND (assignment.target_type='workspace'
-                       OR (assignment.target_type='realm' AND assignment.realm_id=realms.id)))
+                     AND EXISTS(
+                         SELECT 1 FROM workspace_resource_set_bindings binding
+                         WHERE binding.resource_set_id=assignment.resource_set_id
+                           AND binding.workspace_id=assignment.workspace_id
+                           AND ((binding.selector='all'
+                                 AND binding.target_type IN ('workspace','realm'))
+                                OR (binding.selector='exact' AND binding.target_type='realm'
+                                    AND binding.realm_id=realms.id))))
                  OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
                    JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
                    WHERE grant_record.workspace_id=$5 AND grant_record.workspace_user_id=$6
@@ -326,9 +332,17 @@ async fn list_clients(
                    JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
                    WHERE assignment.workspace_id=$6 AND assignment.workspace_user_id=$7
                      AND assignment.revoked_at IS NULL AND permission.permission_code='client:read'
-                     AND (assignment.target_type='workspace'
-                       OR (assignment.target_type='realm' AND assignment.realm_id=oauth_clients.realm_id)
-                       OR (assignment.target_type='client' AND assignment.realm_id=oauth_clients.realm_id AND assignment.client_id=oauth_clients.id)))
+                     AND EXISTS(
+                         SELECT 1 FROM workspace_resource_set_bindings binding
+                         WHERE binding.resource_set_id=assignment.resource_set_id
+                           AND binding.workspace_id=assignment.workspace_id
+                           AND ((binding.selector='all'
+                                 AND binding.target_type IN ('workspace','client'))
+                                OR (binding.selector='exact' AND binding.target_type='realm'
+                                    AND binding.realm_id=oauth_clients.realm_id)
+                                OR (binding.selector='exact' AND binding.target_type='client'
+                                    AND binding.realm_id=oauth_clients.realm_id
+                                    AND binding.client_id=oauth_clients.id))))
                  OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
                    JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
                    WHERE grant_record.workspace_id=$6 AND grant_record.workspace_user_id=$7

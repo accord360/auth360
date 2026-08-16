@@ -6,9 +6,9 @@
 
 ## 2. Shared Contracts
 
-- [ ] 2.1 Add resource set, resource-set binding, custom role, and Group role assignment DTOs and identifiers to `packages/shared`.
-- [ ] 2.2 Replace the single-target role assignment contract with the resource-set shape and mark the break explicitly.
-- [ ] 2.3 Add parsing and validation tests for binding selector combinations and resource-set contracts without adding API, SQLx, or Dioxus dependencies. No permission codes are added, so there are none to cover.
+- [x] 2.1 Add resource set, resource-set binding, custom role, and Group role assignment DTOs and identifiers to `packages/shared`.
+- [x] 2.2 Replace the single-target role assignment contract with the resource-set shape and mark the break explicitly.
+- [x] 2.3 Add parsing and validation tests for binding selector combinations and resource-set contracts without adding API, SQLx, or Dioxus dependencies. No permission codes are added, so there are none to cover.
 
 ## 3. Forward-Only Schema
 
@@ -22,13 +22,13 @@
 ## 4. Resource-Set Authorization
 
 - [ ] 4.1 Implement resource set and binding repositories and routes, including `exact` and `all` selectors.
-- [ ] 4.2 Implement role assignment to Workspace Users and Groups over a resource set, replacing the single-target path.
-- [ ] 4.3 Implement effective-permission resolution as the union of direct and Group-derived assignments over resolved resources, with Workspace predicates on every branch.
+- [x] 4.2 Implement role assignment to Workspace Users and Groups over a resource set, replacing the single-target path.
+- [x] 4.3 Implement effective-permission resolution as the union of direct and Group-derived assignments over resolved resources, with Workspace predicates on every branch.
 - [ ] 4.4 Implement Workspace-defined custom roles and reject any composition or assignment exceeding the acting administrator's own permissions, verified inside the mutation transaction.
-- [ ] 4.5 Verify per-User effective `(permission, resource)` parity between the single-target and resource-set paths and gate enabling new reads on equality.
+- [x] 4.5 Verify per-User effective `(permission, resource)` parity between the single-target and resource-set paths and gate enabling new reads on equality.
 - [ ] 4.6 Advance authorization revisions on binding, assignment, role, Group membership, and Group status changes so stale contexts fail closed.
 - [ ] 4.7 Add database-backed authorization tests for kind-wide sets, newly created resources entering an `all` set, revoked Group roles, overlapping assignments, self-escalation attempts, and built-in role immutability.
-- [ ] 4.8 Drop the single-target `target_type`, `realm_id`, and `client_id` columns from role assignments in a later forward-only migration once parity holds.
+- [x] 4.8 Drop the single-target `target_type`, `realm_id`, and `client_id` columns from role assignments in a later forward-only migration once parity holds.
 
 ## 5. Independence from Client Access
 

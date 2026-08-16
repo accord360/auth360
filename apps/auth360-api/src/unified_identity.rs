@@ -20,15 +20,15 @@ use shared::{
     ManagementAccessSource, ManagementAssignmentId, ManagementGrantStatus, ManagementRoleId,
     ManagementTarget, ManagementTargetAccess, Page, PutWorkspaceUserManagementGrantRequest,
     RealmSubjectId, RealmSubjectStatus, RealmUserSubjectSummary, ResendAccountSignupRequest,
-    ResolveAccountSessionRequest, ResolveApplicationAccessRequest, RevokeAccountSessionRequest,
-    RevokeClientUserAssignmentRequest, RevokeManagementAssignmentRequest, SecretInput,
-    SelectWorkspaceRequest, SelectedWorkspaceContext, StartAccountSignupRequest,
-    UpdateClientUserAssignmentRequest, UpdateWorkspaceUserRequest, VerifyAccountSignupRequest,
-    WorkspaceId, WorkspaceIdentitySummary, WorkspaceInvitationId, WorkspaceInvitationStatus,
-    WorkspaceInvitationSummary, WorkspaceMembershipRole, WorkspaceMembershipSummary,
-    WorkspaceUserDetail, WorkspaceUserId, WorkspaceUserLifecycleRequest,
-    WorkspaceUserManagementGrantSummary, WorkspaceUserRoleAssignmentSummary, WorkspaceUserStatus,
-    WorkspaceUserSummary,
+    ResolveAccountSessionRequest, ResolveApplicationAccessRequest, ResourceSetId,
+    RevokeAccountSessionRequest, RevokeClientUserAssignmentRequest,
+    RevokeManagementAssignmentRequest, SecretInput, SelectWorkspaceRequest,
+    SelectedWorkspaceContext, StartAccountSignupRequest, UpdateClientUserAssignmentRequest,
+    UpdateWorkspaceUserRequest, VerifyAccountSignupRequest, WorkspaceId, WorkspaceIdentitySummary,
+    WorkspaceInvitationId, WorkspaceInvitationStatus, WorkspaceInvitationSummary,
+    WorkspaceMembershipRole, WorkspaceMembershipSummary, WorkspaceUserDetail, WorkspaceUserId,
+    WorkspaceUserLifecycleRequest, WorkspaceUserManagementGrantSummary,
+    WorkspaceUserRoleAssignmentSummary, WorkspaceUserStatus, WorkspaceUserSummary,
 };
 use sqlx::{FromRow, Postgres, Transaction};
 
@@ -586,13 +586,26 @@ async fn effective_access(
         });
     }
 
+    // Role assignments project their resource set back into the per-target shape the console
+    // consumes: one row per binding, so a set covering three Clients reports three targets.
     let rows: Vec<(String, Option<String>, Option<String>, String)> = sqlx::query_as(
-        "SELECT assignment.target_type,assignment.realm_id,assignment.client_id,
+        "SELECT CASE
+                    WHEN assignment.platform_scoped THEN 'platform'
+                    WHEN binding.selector='all' AND binding.target_type='workspace' THEN 'workspace'
+                    ELSE binding.target_type
+                END,
+                binding.realm_id,binding.client_id,
                 permission.permission_code
          FROM workspace_user_role_assignments assignment
          JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
+         LEFT JOIN workspace_resource_set_bindings binding
+           ON binding.resource_set_id=assignment.resource_set_id
+          AND binding.workspace_id=assignment.workspace_id
          WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
            AND assignment.revoked_at IS NULL
+           AND (assignment.platform_scoped
+                OR binding.selector='exact'
+                OR (binding.selector='all' AND binding.target_type='workspace'))
          UNION ALL
          SELECT direct_grant.target_type,direct_grant.realm_id,direct_grant.client_id,permission.permission_code
          FROM workspace_user_management_grants direct_grant
@@ -864,20 +877,28 @@ async fn activate_verified_invitations(
             .fetch_all(&mut **transaction)
             .await?;
         for (role_id, target_type, realm_id, client_id) in invitation_roles {
+            let platform_scoped = target_type == "platform";
+            let resource_set_id = resource_set_for_legacy_target(
+                transaction,
+                &workspace_id,
+                &target_type,
+                realm_id.as_deref(),
+                client_id.as_deref(),
+            )
+            .await?;
             sqlx::query(
                 "INSERT INTO workspace_user_role_assignments(
-                    id,workspace_id,workspace_user_id,role_id,target_type,realm_id,client_id,
+                    id,workspace_id,workspace_user_id,role_id,resource_set_id,platform_scoped,
                     created_by_account_id,created_by_workspace_user_id
-                 ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+                 ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
                  ON CONFLICT DO NOTHING",
             )
             .bind(new_id("wra"))
             .bind(&workspace_id)
             .bind(&workspace_user_id)
             .bind(role_id)
-            .bind(target_type)
-            .bind(realm_id)
-            .bind(client_id)
+            .bind(resource_set_id)
+            .bind(platform_scoped)
             .bind(&creator_account)
             .bind(&creator_user)
             .execute(&mut **transaction)
@@ -1001,11 +1022,38 @@ async fn verify_signup(
     .bind(&pending.password_hash)
     .execute(&mut *transaction)
     .await?;
+    // Every Workspace needs its built-in "Entire workspace" resource set from the moment it
+    // exists. The resource-set migration seeded one per Workspace present when it ran; a Workspace
+    // created afterwards would otherwise have nothing for a workspace-scoped role to target.
     sqlx::query("INSERT INTO customer_workspaces(id,name) VALUES($1,$2)")
         .bind(&workspace_id)
         .bind(&pending.workspace_name)
         .execute(&mut *transaction)
         .await?;
+    let resource_set_id = new_id("rsc");
+    sqlx::query(
+        "INSERT INTO workspace_resource_sets(id,workspace_id,name,description,built_in)
+         VALUES($1,$2,'Entire workspace',
+                'Every realm, client, and group in this workspace, including ones created later.',
+                TRUE)",
+    )
+    .bind(&resource_set_id)
+    .bind(&workspace_id)
+    .execute(&mut *transaction)
+    .await?;
+    for kind in ["workspace", "realm", "client", "group"] {
+        sqlx::query(
+            "INSERT INTO workspace_resource_set_bindings(
+                id,resource_set_id,workspace_id,target_type,selector)
+             VALUES($1,$2,$3,$4,'all')",
+        )
+        .bind(new_id("rsb"))
+        .bind(&resource_set_id)
+        .bind(&workspace_id)
+        .bind(kind)
+        .execute(&mut *transaction)
+        .await?;
+    }
     sqlx::query(
         "INSERT INTO workspace_users(
             id,workspace_id,account_id,display_name,membership_role,status
@@ -1019,14 +1067,15 @@ async fn verify_signup(
     .await?;
     sqlx::query(
         "INSERT INTO workspace_user_role_assignments(
-            id,workspace_id,workspace_user_id,role_id,target_type,
+            id,workspace_id,workspace_user_id,role_id,resource_set_id,
             created_by_account_id,created_by_workspace_user_id
-         ) VALUES($1,$2,$3,'rol_workspace_owner','workspace',$4,$3)",
+         ) VALUES($1,$2,$3,'rol_workspace_owner',$5,$4,$3)",
     )
     .bind(new_id("wra"))
     .bind(&workspace_id)
     .bind(&workspace_user_id)
     .bind(&account_id)
+    .bind(&resource_set_id)
     .execute(&mut *transaction)
     .await?;
     activate_verified_invitations(
@@ -1412,6 +1461,86 @@ async fn enable_account(
     ))
 }
 
+/// The resource set matching a legacy single target, creating a generated one if needed.
+///
+/// `workspace_invitation_role_assignments` still records a single target, because an invitation
+/// written before this change has to keep meaning what it meant. Activation maps it onto a set the
+/// same way the backfill migration did, so both paths produce identical sets rather than divergent
+/// ones for the same target.
+async fn resource_set_for_legacy_target(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace_id: &str,
+    target_type: &str,
+    realm_id: Option<&str>,
+    client_id: Option<&str>,
+) -> Result<Option<String>, KernelError> {
+    match (target_type, realm_id, client_id) {
+        ("workspace", _, _) => Ok(sqlx::query_scalar(
+            "SELECT id FROM workspace_resource_sets WHERE workspace_id=$1 AND built_in",
+        )
+        .bind(workspace_id)
+        .fetch_optional(&mut **transaction)
+        .await?),
+        ("realm", Some(realm), _) => {
+            let name = format!("Realm {realm}");
+            let id: String = sqlx::query_scalar(
+                "INSERT INTO workspace_resource_sets(id,workspace_id,name,description,built_in)
+                 VALUES($1,$2,$3,'Generated from an invitation role assignment.',FALSE)
+                 ON CONFLICT (workspace_id,name) DO UPDATE SET updated_at=NOW()
+                 RETURNING id",
+            )
+            .bind(new_id("rsc"))
+            .bind(workspace_id)
+            .bind(&name)
+            .fetch_one(&mut **transaction)
+            .await?;
+            sqlx::query(
+                "INSERT INTO workspace_resource_set_bindings(
+                    id,resource_set_id,workspace_id,target_type,selector,realm_id)
+                 VALUES($1,$2,$3,'realm','exact',$4)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(new_id("rsb"))
+            .bind(&id)
+            .bind(workspace_id)
+            .bind(realm)
+            .execute(&mut **transaction)
+            .await?;
+            Ok(Some(id))
+        }
+        ("client", Some(realm), Some(client)) => {
+            let name = format!("Client {client}");
+            let id: String = sqlx::query_scalar(
+                "INSERT INTO workspace_resource_sets(id,workspace_id,name,description,built_in)
+                 VALUES($1,$2,$3,'Generated from an invitation role assignment.',FALSE)
+                 ON CONFLICT (workspace_id,name) DO UPDATE SET updated_at=NOW()
+                 RETURNING id",
+            )
+            .bind(new_id("rsc"))
+            .bind(workspace_id)
+            .bind(&name)
+            .fetch_one(&mut **transaction)
+            .await?;
+            sqlx::query(
+                "INSERT INTO workspace_resource_set_bindings(
+                    id,resource_set_id,workspace_id,target_type,selector,realm_id,client_id)
+                 VALUES($1,$2,$3,'client','exact',$4,$5)
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(new_id("rsb"))
+            .bind(&id)
+            .bind(workspace_id)
+            .bind(realm)
+            .bind(client)
+            .execute(&mut **transaction)
+            .await?;
+            Ok(Some(id))
+        }
+        // A platform-targeted invitation confers platform authority, which is not set-based.
+        _ => Ok(None),
+    }
+}
+
 pub(crate) async fn require_workspace_permission(
     state: &AppState,
     context: &AccountManagementContext,
@@ -1435,15 +1564,23 @@ pub(crate) async fn require_workspace_permission(
                     SELECT 1 FROM workspace_user_role_assignments assignment
                     JOIN management_role_permissions role_permission
                       ON role_permission.role_id=assignment.role_id
+                    LEFT JOIN workspace_resource_set_bindings binding
+                      ON binding.resource_set_id=assignment.resource_set_id
+                     AND binding.workspace_id=assignment.workspace_id
                     WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
                       AND assignment.revoked_at IS NULL
                       AND role_permission.permission_code=$3
                       AND (
-                        assignment.target_type='workspace'
-                        OR (assignment.target_type='platform' AND $1='wsp_legacy_platform')
-                        OR (assignment.target_type='realm' AND assignment.realm_id=$4)
-                        OR (assignment.target_type='client' AND assignment.realm_id=$4
-                            AND assignment.client_id=$5)
+                        (assignment.platform_scoped AND $1='wsp_legacy_platform')
+                        OR (binding.selector='all' AND binding.target_type='workspace')
+                        OR (binding.selector='all' AND binding.target_type='realm'
+                            AND $4 IS NOT NULL)
+                        OR (binding.selector='all' AND binding.target_type='client'
+                            AND $5 IS NOT NULL)
+                        OR (binding.selector='exact' AND binding.target_type='realm'
+                            AND binding.realm_id=$4)
+                        OR (binding.selector='exact' AND binding.target_type='client'
+                            AND binding.realm_id=$4 AND binding.client_id=$5)
                       )
                 )
                 OR EXISTS(
@@ -1501,15 +1638,23 @@ pub(crate) async fn require_workspace_permission_in_transaction(
                     SELECT 1 FROM workspace_user_role_assignments assignment
                     JOIN management_role_permissions role_permission
                       ON role_permission.role_id=assignment.role_id
+                    LEFT JOIN workspace_resource_set_bindings binding
+                      ON binding.resource_set_id=assignment.resource_set_id
+                     AND binding.workspace_id=assignment.workspace_id
                     WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
                       AND assignment.revoked_at IS NULL
                       AND role_permission.permission_code=$3
                       AND (
-                        assignment.target_type='workspace'
-                        OR (assignment.target_type='platform' AND $1='wsp_legacy_platform')
-                        OR (assignment.target_type='realm' AND assignment.realm_id=$4)
-                        OR (assignment.target_type='client' AND assignment.realm_id=$4
-                            AND assignment.client_id=$5)
+                        (assignment.platform_scoped AND $1='wsp_legacy_platform')
+                        OR (binding.selector='all' AND binding.target_type='workspace')
+                        OR (binding.selector='all' AND binding.target_type='realm'
+                            AND $4 IS NOT NULL)
+                        OR (binding.selector='all' AND binding.target_type='client'
+                            AND $5 IS NOT NULL)
+                        OR (binding.selector='exact' AND binding.target_type='realm'
+                            AND binding.realm_id=$4)
+                        OR (binding.selector='exact' AND binding.target_type='client'
+                            AND binding.realm_id=$4 AND binding.client_id=$5)
                       )
                 )
                 OR EXISTS(
@@ -1638,9 +1783,7 @@ async fn list_workspace_users(
 struct WorkspaceRoleAssignmentRow {
     id: String,
     role_id: String,
-    target_type: String,
-    realm_id: Option<String>,
-    client_id: Option<String>,
+    resource_set_id: Option<String>,
     revision: i64,
     created_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
@@ -1694,7 +1837,7 @@ async fn load_workspace_user_detail(
     let account = load_account_summary(&mut transaction, &user.account_id).await?;
 
     let role_rows = sqlx::query_as::<_, WorkspaceRoleAssignmentRow>(
-        "SELECT id,role_id,target_type,realm_id,client_id,revision,created_at,revoked_at
+        "SELECT id,role_id,resource_set_id,revision,created_at,revoked_at
          FROM workspace_user_role_assignments
          WHERE workspace_id=$1 AND workspace_user_id=$2 ORDER BY created_at,id",
     )
@@ -1709,12 +1852,9 @@ async fn load_workspace_user_detail(
                 id: ManagementAssignmentId(row.id),
                 workspace_user_id: WorkspaceUserId(workspace_user_id.to_owned()),
                 role_id: ManagementRoleId(row.role_id),
-                target: management_target(
-                    &row.target_type,
-                    workspace_id,
-                    row.realm_id,
-                    row.client_id,
-                )?,
+                // A backfilled platform assignment has no set; it is reported with an empty
+                // identifier rather than omitted, so the listing still accounts for it.
+                resource_set_id: ResourceSetId(row.resource_set_id.unwrap_or_default()),
                 revision: row.revision,
                 created_at: row.created_at.to_rfc3339(),
                 revoked_at: row.revoked_at.map(|value| value.to_rfc3339()),
@@ -2332,31 +2472,100 @@ async fn bump_authorization(
     Ok(())
 }
 
+/// The resources a set currently resolves to, as `(realm_id, client_id)` scopes to check
+/// authority against. An `all` binding yields the Workspace scope, which is the broadest thing a
+/// caller can be required to hold.
+async fn resource_set_scopes(
+    transaction: &mut Transaction<'_, Postgres>,
+    workspace_id: &str,
+    resource_set_id: &str,
+) -> Result<Vec<(Option<String>, Option<String>)>, KernelError> {
+    let bindings: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT target_type,selector,realm_id,client_id
+         FROM workspace_resource_set_bindings
+         WHERE workspace_id=$1 AND resource_set_id=$2",
+    )
+    .bind(workspace_id)
+    .bind(resource_set_id)
+    .fetch_all(&mut **transaction)
+    .await?;
+    if bindings.is_empty() {
+        // A set with no bindings resolves to nothing, so an assignment over it would be a silent
+        // no-op rather than a grant.
+        return Err(KernelError::validation("resource set has no bindings"));
+    }
+    let mut scopes = Vec::new();
+    for (target_type, selector, realm_id, client_id) in bindings {
+        match (selector.as_str(), target_type.as_str()) {
+            // Any kind-wide binding requires Workspace-scoped authority: it covers resources that
+            // do not exist yet, so nothing narrower could be checked honestly.
+            ("all", _) => scopes.push((None, None)),
+            ("exact", "realm") => scopes.push((realm_id, None)),
+            ("exact", "client") => scopes.push((realm_id, client_id)),
+            ("exact", "group") => scopes.push((None, None)),
+            _ => return Err(KernelError::validation("unsupported resource set binding")),
+        }
+    }
+    Ok(scopes)
+}
+
+/// Requires the acting administrator to hold every permission over every resource the set covers.
+/// Checking only one resource would let an administrator of one Realm grant a role over a set that
+/// also covers another.
+async fn require_permissions_over_resource_set(
+    transaction: &mut Transaction<'_, Postgres>,
+    context: &AccountManagementContext,
+    workspace_id: &str,
+    permissions: &[ConsolePermission],
+    scopes: &[(Option<String>, Option<String>)],
+) -> Result<(), KernelError> {
+    for (realm_id, client_id) in scopes {
+        for permission in permissions {
+            require_workspace_permission_in_transaction(
+                transaction,
+                context,
+                workspace_id,
+                *permission,
+                realm_id.as_deref(),
+                client_id.as_deref(),
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 async fn assign_workspace_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<AccountManagementContext>,
     Path((workspace_id, workspace_user_id)): Path<(String, String)>,
     Json(input): Json<AssignWorkspaceUserRoleRequest>,
 ) -> Result<(StatusCode, Json<WorkspaceUserRoleAssignmentSummary>), KernelError> {
-    let (target_type, realm_id, client_id) =
-        assignment_target_columns(&input.target, &workspace_id)?;
-    require_workspace_permission(
-        &state,
-        &context,
+    let mut transaction = state.db().begin().await?;
+    // The set must belong to this Workspace. A foreign identifier reads as absent.
+    let set_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM workspace_resource_sets
+         WHERE workspace_id=$1 AND id=$2)",
+    )
+    .bind(&workspace_id)
+    .bind(input.resource_set_id.as_ref())
+    .fetch_one(&mut *transaction)
+    .await?;
+    if !set_exists {
+        return Err(KernelError::not_found("resource set"));
+    }
+    let scopes = resource_set_scopes(
+        &mut transaction,
         &workspace_id,
-        ConsolePermission::RoleManage,
-        realm_id,
-        client_id,
+        input.resource_set_id.as_ref(),
     )
     .await?;
-    let mut transaction = state.db().begin().await?;
-    require_workspace_permission_in_transaction(
+    require_permissions_over_resource_set(
         &mut transaction,
         &context,
         &workspace_id,
-        ConsolePermission::RoleManage,
-        realm_id,
-        client_id,
+        &[ConsolePermission::RoleManage],
+        &scopes,
     )
     .await?;
     lock_workspace_user_revision(
@@ -2366,39 +2575,30 @@ async fn assign_workspace_user_role(
         input.expected_user_revision,
     )
     .await?;
-    validate_management_target(
-        &mut transaction,
-        &workspace_id,
-        target_type,
-        realm_id,
-        client_id,
-    )
-    .await?;
     let role_permissions = load_role_permissions(&mut transaction, input.role_id.as_ref()).await?;
-    require_delegable_permissions(
+    // Self-escalation guard: the assigner must already hold everything the role carries, over every
+    // resource the set covers, verified inside this transaction rather than at request validation.
+    require_permissions_over_resource_set(
         &mut transaction,
         &context,
         &workspace_id,
         &role_permissions,
-        realm_id,
-        client_id,
+        &scopes,
     )
     .await?;
     let assignment_id = new_id("wra");
     let (revision, created_at): (i64, DateTime<Utc>) = sqlx::query_as(
         "INSERT INTO workspace_user_role_assignments(
-            id,workspace_id,workspace_user_id,role_id,target_type,realm_id,client_id,
+            id,workspace_id,workspace_user_id,role_id,resource_set_id,
             created_by_account_id,created_by_workspace_user_id
-         ) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         ) VALUES($1,$2,$3,$4,$5,$6,$7)
          RETURNING revision,created_at",
     )
     .bind(&assignment_id)
     .bind(&workspace_id)
     .bind(&workspace_user_id)
     .bind(input.role_id.as_ref())
-    .bind(target_type)
-    .bind(realm_id)
-    .bind(client_id)
+    .bind(input.resource_set_id.as_ref())
     .bind(&context.account_id)
     .bind(context.selected_workspace_user_id.as_deref())
     .fetch_one(&mut *transaction)
@@ -2408,11 +2608,14 @@ async fn assign_workspace_user_role(
     append_unified_audit(
         &mut transaction,
         Some(&context),
-        UnifiedAuditTarget::new(Some(&workspace_id), realm_id, client_id),
+        UnifiedAuditTarget::new(Some(&workspace_id), None, None),
         "workspace_user.role.assigned",
         "workspace_user_role_assignment",
         &assignment_id,
-        json!({"role_id": input.role_id.as_ref()}),
+        json!({
+            "role_id": input.role_id.as_ref(),
+            "resource_set_id": input.resource_set_id.as_ref()
+        }),
     )
     .await?;
     transaction.commit().await?;
@@ -2422,7 +2625,7 @@ async fn assign_workspace_user_role(
             id: ManagementAssignmentId(assignment_id),
             workspace_user_id: WorkspaceUserId(workspace_user_id),
             role_id: input.role_id,
-            target: input.target,
+            resource_set_id: input.resource_set_id,
             revision,
             created_at: created_at.to_rfc3339(),
             revoked_at: None,
@@ -2437,8 +2640,8 @@ async fn revoke_workspace_user_role(
     Json(input): Json<RevokeManagementAssignmentRequest>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
-    let assignment: Option<(String, Option<String>, Option<String>, i64)> = sqlx::query_as(
-        "SELECT target_type,realm_id,client_id,revision
+    let assignment: Option<(Option<String>, i64)> = sqlx::query_as(
+        "SELECT resource_set_id,revision
          FROM workspace_user_role_assignments
          WHERE id=$1 AND workspace_id=$2 AND workspace_user_id=$3 AND revoked_at IS NULL
          FOR UPDATE",
@@ -2448,17 +2651,34 @@ async fn revoke_workspace_user_role(
     .bind(&workspace_user_id)
     .fetch_optional(&mut *transaction)
     .await?;
-    let (_, realm_id, client_id, current_revision) =
+    let (resource_set_id, current_revision) =
         assignment.ok_or_else(|| KernelError::not_found("role assignment"))?;
-    require_workspace_permission_in_transaction(
-        &mut transaction,
-        &context,
-        &workspace_id,
-        ConsolePermission::RoleManage,
-        realm_id.as_deref(),
-        client_id.as_deref(),
-    )
-    .await?;
+    // Revoking requires the same authority assigning did: over every resource the set covers, not
+    // just one of them. A platform assignment carries no set and is checked at Workspace scope.
+    match resource_set_id.as_deref() {
+        Some(set) => {
+            let scopes = resource_set_scopes(&mut transaction, &workspace_id, set).await?;
+            require_permissions_over_resource_set(
+                &mut transaction,
+                &context,
+                &workspace_id,
+                &[ConsolePermission::RoleManage],
+                &scopes,
+            )
+            .await?;
+        }
+        None => {
+            require_workspace_permission_in_transaction(
+                &mut transaction,
+                &context,
+                &workspace_id,
+                ConsolePermission::RoleManage,
+                None,
+                None,
+            )
+            .await?;
+        }
+    }
     if current_revision != input.expected_revision {
         return Err(KernelError::revision_conflict(
             "Role assignment changed",
@@ -3660,6 +3880,17 @@ mod tests {
             .oneshot(request.body(body).unwrap())
             .await
             .unwrap()
+    }
+
+    /// The Workspace's built-in "Entire workspace" resource set, created with the Workspace.
+    async fn built_in_resource_set(pool: &PgPool, workspace_id: &str) -> String {
+        sqlx::query_scalar::<_, String>(
+            "SELECT id FROM workspace_resource_sets WHERE workspace_id=$1 AND built_in",
+        )
+        .bind(workspace_id)
+        .fetch_one(pool)
+        .await
+        .expect("every workspace has a built-in resource set")
     }
 
     async fn decode<T: DeserializeOwned>(response: Response) -> T {
@@ -4865,12 +5096,13 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
+            // Platform authority is the one shape that carries no resource set.
             "INSERT INTO workspace_user_role_assignments(
-                id,workspace_id,workspace_user_id,role_id,target_type,
+                id,workspace_id,workspace_user_id,role_id,platform_scoped,
                 created_by_account_id,created_by_workspace_user_id
              ) VALUES(
                 'wra_platform_administrator','wsp_legacy_platform',
-                'wusr_platform_administrator','rol_platform_administrator','platform',$1,
+                'wusr_platform_administrator','rol_platform_administrator',TRUE,$1,
                 'wusr_platform_administrator'
              )",
         )
@@ -5004,7 +5236,9 @@ mod tests {
             ),
             Some(json!({
                 "role_id":"rol_developer",
-                "target":{"kind":"realm","realm_id":"rlm_delegated"},
+                // BREAKING: targeting moved from a single resource to a named resource set. The
+                // built-in "Entire workspace" set exists from the moment a Workspace is created.
+                "resource_set_id": built_in_resource_set(&pool, &owner_workspace).await,
                 "expected_user_revision":member_user.revision
             })),
             Some(&owner_session),

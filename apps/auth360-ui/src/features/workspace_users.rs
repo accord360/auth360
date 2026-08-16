@@ -270,7 +270,7 @@ pub fn WorkspaceUserDetailPage(workspace_user_id: WorkspaceUserRouteId) -> Eleme
                     }
                     section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Administration roles and grants" } } div { class: "panel-body",
                         if item.roles.is_empty() && item.grants.is_empty() { p { "No delegated administration. Workspace ownership remains separate." } }
-                        for role in item.roles { p { key: "{role.id}", strong { "Role " } span { class: "mono", "{role.role_id}" } " on {role.target:?}" } }
+                        for role in item.roles { p { key: "{role.id}", strong { "Role " } span { class: "mono", "{role.role_id}" } " over resource set " span { class: "mono", "{role.resource_set_id.0}" } } }
                         for grant in item.grants { p { key: "{grant.id}", strong { "Direct grant " } "{grant.permissions:?} on {grant.target:?}" } }
                     } }
                     section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Realm subjects" } } div { class: "panel-body",

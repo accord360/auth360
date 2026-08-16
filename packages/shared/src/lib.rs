@@ -498,6 +498,9 @@ string_identifier!(ClientUserAssignmentId);
 string_identifier!(WorkspaceGroupId);
 string_identifier!(WorkspaceGroupMemberId);
 string_identifier!(ClientGroupAssignmentId);
+string_identifier!(ResourceSetId);
+string_identifier!(ResourceSetBindingId);
+string_identifier!(GroupRoleAssignmentId);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -660,7 +663,105 @@ pub struct ManagementRoleSummary {
     pub version: i64,
     pub built_in: bool,
     pub permits_platform_scope: bool,
+    /// `None` for built-in roles, which every Workspace shares. A custom role names its owning
+    /// Workspace, so two Workspaces may define the same code without colliding.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace_id: Option<WorkspaceId>,
     pub permissions: Vec<ConsolePermission>,
+}
+
+/// Which resources one binding covers. `Exact` names a single resource; `All` covers every
+/// resource of that kind in the Workspace, **including ones created later** — that is what makes a
+/// standing "administer this workspace" grant expressible, and it means creating a Realm can widen
+/// an existing assignment.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "selector", rename_all = "snake_case")]
+pub enum ResourceSetBinding {
+    Exact { target: ManagementTarget },
+    All { target_kind: ResourceKind },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceKind {
+    Workspace,
+    Realm,
+    Client,
+    Group,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResourceSetSummary {
+    pub id: ResourceSetId,
+    pub workspace_id: WorkspaceId,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub built_in: bool,
+    pub revision: i64,
+    pub bindings: Vec<ResourceSetBinding>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// What a set currently resolves to. Returned before a role assignment is submitted so an
+/// administrator sees the resources a grant will actually cover rather than inferring them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResolvedResourceSet {
+    pub resource_set_id: ResourceSetId,
+    pub realm_ids: Vec<String>,
+    pub client_ids: Vec<String>,
+    pub group_ids: Vec<WorkspaceGroupId>,
+    /// True when any binding uses `All`, so the set will widen as resources are created.
+    pub widens_with_new_resources: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateResourceSetRequest {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub bindings: Vec<ResourceSetBinding>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateResourceSetRequest {
+    pub expected_revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bindings: Option<Vec<ResourceSetBinding>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateCustomRoleRequest {
+    pub code: String,
+    pub name: String,
+    pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupRoleAssignmentSummary {
+    pub id: GroupRoleAssignmentId,
+    pub workspace_id: WorkspaceId,
+    pub group_id: WorkspaceGroupId,
+    pub group_name: String,
+    pub role_id: ManagementRoleId,
+    pub resource_set_id: ResourceSetId,
+    pub revision: i64,
+    pub created_at: String,
+    pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssignGroupRoleRequest {
+    pub role_id: ManagementRoleId,
+    pub resource_set_id: ResourceSetId,
+    pub expected_group_revision: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -668,7 +769,9 @@ pub struct WorkspaceUserRoleAssignmentSummary {
     pub id: ManagementAssignmentId,
     pub workspace_user_id: WorkspaceUserId,
     pub role_id: ManagementRoleId,
-    pub target: ManagementTarget,
+    /// **BREAKING**: replaces the single `target`. Targeting lives in the resource set, so one
+    /// assignment can cover several resources and the collection is named and reviewable.
+    pub resource_set_id: ResourceSetId,
     pub revision: i64,
     pub created_at: String,
     pub revoked_at: Option<String>,
@@ -995,7 +1098,8 @@ pub struct CreateRealmUserSubjectRequest {
 #[serde(deny_unknown_fields)]
 pub struct AssignWorkspaceUserRoleRequest {
     pub role_id: ManagementRoleId,
-    pub target: ManagementTarget,
+    /// **BREAKING**: replaces `target`. A caller names a resource set rather than one resource.
+    pub resource_set_id: ResourceSetId,
     pub expected_user_revision: i64,
 }
 

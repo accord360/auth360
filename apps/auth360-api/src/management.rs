@@ -288,10 +288,20 @@ async fn require_canonical_permission_in_transaction(
                  JOIN management_role_permissions permission ON permission.role_id=assignment.role_id
                  WHERE assignment.workspace_id=$1 AND assignment.workspace_user_id=$2
                    AND assignment.revoked_at IS NULL AND permission.permission_code=$4
-                   AND (assignment.target_type='workspace'
-                     OR (assignment.target_type='platform' AND $1='wsp_legacy_platform')
-                     OR (assignment.target_type='realm' AND assignment.realm_id=$5)
-                     OR (assignment.target_type='client' AND assignment.realm_id=$5 AND assignment.client_id=$6)))
+                   AND EXISTS(
+                       SELECT 1 FROM workspace_resource_set_bindings binding
+                       WHERE binding.resource_set_id=assignment.resource_set_id
+                         AND binding.workspace_id=assignment.workspace_id
+                         AND ((binding.selector='all' AND binding.target_type='workspace')
+                              OR (binding.selector='all' AND binding.target_type='realm'
+                                  AND $5 IS NOT NULL)
+                              OR (binding.selector='all' AND binding.target_type='client'
+                                  AND $6 IS NOT NULL)
+                              OR (binding.selector='exact' AND binding.target_type='realm'
+                                  AND binding.realm_id=$5)
+                              OR (binding.selector='exact' AND binding.target_type='client'
+                                  AND binding.realm_id=$5 AND binding.client_id=$6)))
+                   OR (assignment.platform_scoped AND $1='wsp_legacy_platform'))
                OR EXISTS(SELECT 1 FROM workspace_user_management_grants grant_record
                  JOIN workspace_user_management_grant_permissions permission ON permission.grant_id=grant_record.id
                  WHERE grant_record.workspace_id=$1 AND grant_record.workspace_user_id=$2

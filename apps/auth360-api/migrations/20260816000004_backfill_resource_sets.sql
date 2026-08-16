@@ -6,6 +6,27 @@
 -- Deduplication is by content. A Workspace with forty assignments to the same Realm gets one set,
 -- not forty, so the resulting sets are reviewable by a human.
 
+-- 0. Ensure every Workspace has a built-in set. The previous migration seeded one per Workspace
+--    that existed when it ran; a Workspace created between the two migrations would otherwise have
+--    nothing for its workspace-scoped assignments to map onto.
+INSERT INTO workspace_resource_sets(id, workspace_id, name, description, built_in)
+SELECT 'rsc_all_' || substr(md5(w.id), 1, 24), w.id, 'Entire workspace',
+       'Every realm, client, and group in this workspace, including ones created later.', TRUE
+FROM customer_workspaces w
+WHERE NOT EXISTS (
+    SELECT 1 FROM workspace_resource_sets s WHERE s.workspace_id = w.id AND s.built_in
+)
+ON CONFLICT (workspace_id, name) DO NOTHING;
+
+INSERT INTO workspace_resource_set_bindings(
+    id, resource_set_id, workspace_id, target_type, selector)
+SELECT 'rsb_' || substr(md5(s.id || kind.target_type), 1, 26), s.id, s.workspace_id,
+       kind.target_type, 'all'
+FROM workspace_resource_sets s
+CROSS JOIN (VALUES ('workspace'), ('realm'), ('client'), ('group')) AS kind(target_type)
+WHERE s.built_in
+ON CONFLICT (id) DO NOTHING;
+
 -- 1. Workspace-wide assignments point at the built-in "Entire workspace" set.
 UPDATE workspace_user_role_assignments assignment
 SET resource_set_id = (
