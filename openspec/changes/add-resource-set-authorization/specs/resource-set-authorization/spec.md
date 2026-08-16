@@ -58,7 +58,7 @@ Auth360 SHALL allow a Workspace to define custom roles composed of management pe
 - **THEN** Auth360 returns a non-disclosing not-found response
 
 ### Requirement: Provide a built-in administration role catalog
-Auth360 SHALL publish built-in roles covering Workspace administration, Realm administration, Client administration, Group administration, and read-only administration, composed only from canonical permission codes and assignable over any resource set in the Workspace.
+Auth360 SHALL publish built-in roles covering Workspace administration, Realm administration, Client administration, Group administration, and read-only administration, composed only from canonical permission codes and assignable over any resource set in the Workspace. Roles already published SHALL keep their codes and compositions; this catalog is extended rather than replaced.
 
 #### Scenario: Built-in role is assigned
 - **WHEN** an administrator assigns the read-only administration role over a Workspace-wide resource set

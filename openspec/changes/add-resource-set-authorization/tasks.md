@@ -8,7 +8,7 @@
 
 - [ ] 2.1 Add resource set, resource-set binding, custom role, and Group role assignment DTOs and identifiers to `packages/shared`.
 - [ ] 2.2 Replace the single-target role assignment contract with the resource-set shape and mark the break explicitly.
-- [ ] 2.3 Add parsing and validation tests for the new permission codes and binding selector combinations without adding API, SQLx, or Dioxus dependencies.
+- [ ] 2.3 Add parsing and validation tests for binding selector combinations and resource-set contracts without adding API, SQLx, or Dioxus dependencies. No permission codes are added, so there are none to cover.
 
 ## 3. Forward-Only Schema
 

@@ -228,6 +228,18 @@ async fn binding_selectors_reject_malformed_combinations(pool: PgPool) {
     bind("rsb_x3", "client", "exact", None, Some("cli_b"))
         .await
         .expect_err("an exact client binding must name its realm too");
+
+    // realm_id and group_id are validated by composite foreign keys; client_id must be too, or a
+    // typo silently creates a binding that grants nothing and reports success.
+    bind(
+        "rsb_x4",
+        "client",
+        "exact",
+        Some("rlm_b"),
+        Some("cli_absent"),
+    )
+    .await
+    .expect_err("a binding must not name a Client that does not exist");
 }
 
 #[sqlx::test(migrations = "./migrations")]

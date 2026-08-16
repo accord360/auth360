@@ -35,6 +35,7 @@ CREATE TABLE workspace_resource_sets (
 );
 
 CREATE TABLE workspace_resource_set_bindings (
+    id TEXT PRIMARY KEY CHECK (id LIKE 'rsb\_%' ESCAPE '\'),
     resource_set_id TEXT NOT NULL,
     workspace_id TEXT NOT NULL,
     target_type TEXT NOT NULL
@@ -45,6 +46,12 @@ CREATE TABLE workspace_resource_set_bindings (
     group_id TEXT NULL,
     FOREIGN KEY (workspace_id, resource_set_id)
         REFERENCES workspace_resource_sets(workspace_id, id) ON DELETE CASCADE,
+    -- Each nameable resource is validated by a composite foreign key, so a binding cannot name a
+    -- resource that does not exist or belongs to another Workspace.
+    FOREIGN KEY (workspace_id, realm_id) REFERENCES realms(workspace_id, id),
+    FOREIGN KEY (workspace_id, realm_id, client_id)
+        REFERENCES oauth_clients(workspace_id, realm_id, id),
+    FOREIGN KEY (workspace_id, group_id) REFERENCES workspace_groups(workspace_id, id),
     CHECK (
         (selector = 'all' AND realm_id IS NULL AND client_id IS NULL AND group_id IS NULL)
         OR (selector = 'exact' AND target_type = 'realm'
@@ -95,7 +102,7 @@ No new permission codes are required. `user:read`, `user:write`, `role:read`, an
 ## Migration Plan
 
 1. Add resource set, binding, and Group role assignment tables, plus `resource_set_id` on existing role assignments and `workspace_id` on `management_roles`, without changing reads.
-2. Seed the new permission codes, the built-in role catalog, and one built-in Workspace-wide resource set per Workspace.
+2. Seed `client_admin` and `group_admin`, and one built-in Workspace-wide resource set per Workspace. No permission codes are seeded; every code this change composes already exists.
 3. Backfill each existing single-target assignment into a deduplicated single-binding resource set and emit bounded parity counts.
 4. Verify effective-permission parity per Workspace User between the single-target and resource-set paths.
 5. Enable resource-set reads, then writes.

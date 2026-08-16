@@ -44,6 +44,8 @@ CREATE TABLE workspace_resource_set_bindings (
     -- A binding names a resource inside its own Workspace. Composite keys make a foreign
     -- reference unrepresentable rather than merely rejected.
     FOREIGN KEY (workspace_id, realm_id) REFERENCES realms(workspace_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (workspace_id, realm_id, client_id)
+        REFERENCES oauth_clients(workspace_id, realm_id, id) ON DELETE RESTRICT,
     FOREIGN KEY (workspace_id, group_id)
         REFERENCES workspace_groups(workspace_id, id) ON DELETE RESTRICT
 );
