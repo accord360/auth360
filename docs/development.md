@@ -186,6 +186,7 @@ Create a monotonically named SQL file under `apps/auth360-api/migrations`:
 YYYYMMDDHHMMSS_short_description.sql
 ```
 
-Keep migrations forward-only once they have been shared. During very early
-template customization, it is fine to replace the example Todo migration before
-any environment depends on it.
+Keep migrations forward-only once they have been shared. Add a corrective
+migration rather than editing one that may already have run — that is why the
+retired Todo scaffolding was dropped by a new migration instead of by deleting
+the one that created it.

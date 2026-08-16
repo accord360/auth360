@@ -16,20 +16,19 @@ use std::{iter, sync::Arc};
 
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::State,
     http::{StatusCode, header},
     middleware,
     response::{IntoResponse, Response},
-    routing::{delete, get, patch},
+    routing::get,
 };
 use config::SecurityConfig;
 use domain::{Clock, RandomSource, RingRandomSource, SystemClock};
 use error::KernelError;
-use shared::{ApiError, CreateTodo, Todo};
+use shared::ApiError;
 use signing::{KeyBackend, LocalDevelopmentKeyBackend};
-use sqlx::{FromRow, PgPool};
+use sqlx::PgPool;
 use tower_http::{sensitive_headers::SetSensitiveRequestHeadersLayer, trace::TraceLayer};
-use uuid::Uuid;
 
 pub use control::verify_client_secret;
 
@@ -135,9 +134,6 @@ pub fn app(state: AppState) -> Router {
     let mut router = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
-        .route("/api/todos", get(list_todos).post(create_todo))
-        .route("/api/todos/{id}/toggle", patch(toggle_todo))
-        .route("/api/todos/{id}", delete(delete_todo))
         .merge(discovery::router());
 
     if state.security.unified_identity_enabled {
@@ -196,102 +192,9 @@ async fn ready(State(state): State<AppState>) -> Response {
     (StatusCode::OK, "ready").into_response()
 }
 
-#[derive(FromRow)]
-struct TodoRow {
-    id: Uuid,
-    title: String,
-    completed: bool,
-}
-
-impl From<TodoRow> for Todo {
-    fn from(row: TodoRow) -> Self {
-        Self {
-            id: row.id,
-            title: row.title,
-            completed: row.completed,
-        }
-    }
-}
-
-async fn list_todos(State(state): State<AppState>) -> Result<Json<Vec<Todo>>, LegacyError> {
-    let rows = sqlx::query_as::<_, TodoRow>(
-        "SELECT id, title, completed FROM todos ORDER BY created_at, id",
-    )
-    .fetch_all(&state.db)
-    .await?;
-
-    Ok(Json(rows.into_iter().map(Todo::from).collect()))
-}
-
-async fn create_todo(
-    State(state): State<AppState>,
-    Json(input): Json<CreateTodo>,
-) -> Result<(StatusCode, Json<Todo>), LegacyError> {
-    let title = input.title.trim();
-    if title.is_empty() {
-        return Err(LegacyError::bad_request("title cannot be empty"));
-    }
-
-    let row = sqlx::query_as::<_, TodoRow>(
-        "INSERT INTO todos (id, title) VALUES ($1, $2) RETURNING id, title, completed",
-    )
-    .bind(Uuid::new_v4())
-    .bind(title)
-    .fetch_one(&state.db)
-    .await?;
-
-    Ok((StatusCode::CREATED, Json(row.into())))
-}
-
-async fn toggle_todo(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<Todo>, LegacyError> {
-    let row = sqlx::query_as::<_, TodoRow>(
-        "UPDATE todos SET completed = NOT completed WHERE id = $1 RETURNING id, title, completed",
-    )
-    .bind(id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or_else(|| LegacyError::not_found("todo not found"))?;
-
-    Ok(Json(row.into()))
-}
-
-async fn delete_todo(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<StatusCode, LegacyError> {
-    let result = sqlx::query("DELETE FROM todos WHERE id = $1")
-        .bind(id)
-        .execute(&state.db)
-        .await?;
-
-    match result.rows_affected() {
-        0 => Err(LegacyError::not_found("todo not found")),
-        _ => Ok(StatusCode::NO_CONTENT),
-    }
-}
-
 struct LegacyError {
     status: StatusCode,
     message: String,
-}
-
-impl LegacyError {
-    fn bad_request(message: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::BAD_REQUEST,
-            message: message.into(),
-        }
-    }
-
-    fn not_found(message: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::NOT_FOUND,
-            message: message.into(),
-        }
-    }
 }
 
 impl From<sqlx::Error> for LegacyError {

@@ -8,8 +8,9 @@ A deliberately small Rust monorepo for starting a full-stack application:
 | `apps/auth360-ui` | Dioxus full-stack UI with its own SSR server and mobile clients |
 | `packages/shared` | Types shared by the API and UI |
 
-The Todo feature is an example vertical slice, not an architecture you must keep.
-It uses PostgreSQL through SQLx and an embedded migration.
+Auth360 is an identity product: Accounts and Workspace Users, Realms as issuer
+boundaries, OAuth 2.1 Clients, and Groups for granting Client access at team
+scale. It uses PostgreSQL through SQLx with embedded, forward-only migrations.
 
 ## Prerequisites
 
@@ -92,9 +93,7 @@ cargo clippy --locked -p auth360-ui --no-default-features --features web --targe
 ## Turn this into a new app
 
 1. Rename the package names if desired.
-2. Replace the Todo types and routes with your first real feature.
-3. Replace the example migration with your first schema before publishing a new app.
-4. Keep transport-safe request/response types in `packages/shared` so the UI server, native clients, and API stay aligned.
+2. Keep transport-safe request/response types in `packages/shared` so the UI server, native clients, and API stay aligned.
 5. Add authentication, tracing exporters, and deployment manifests when the app requires them.
 
 ## AI coding agents
@@ -128,7 +127,7 @@ tasks before using `openspec-apply-change` to implement them. Run
 - [`docs/development.md`](docs/development.md): local setup, checks, and migrations
 - [`docs/deployment.md`](docs/deployment.md): images, Compose, and production notes
 - [`docs/ci-cd.md`](docs/ci-cd.md): CI checks, GHCR publishing, and optional GitOps delivery
-- [`docs/template-guide.md`](docs/template-guide.md): renaming and replacing the Todo slice
+- [`docs/template-guide.md`](docs/template-guide.md): renaming packages and keeping the codebase small
 
 The root `scripts/` directory is intentionally empty (apart from `.gitkeep`) and
 reserved for project automation added later.

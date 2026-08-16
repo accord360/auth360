@@ -11,17 +11,18 @@ Search for these intentionally generic identifiers and replace them if useful:
 
 Keeping the short Cargo package names is also reasonable for a private monorepo.
 
-## Replace the example feature
+## Add a feature
 
-The Todo slice exists to prove the entire stack works. A clean replacement order
-is:
+A feature is a vertical slice. The order that keeps each boundary compiling:
 
-1. Add the first real API contract to `packages/shared`.
-2. Add or replace migrations in `apps/auth360-api/migrations`.
+1. Add the API contract to `packages/shared`.
+2. Add a forward-only migration in `apps/auth360-api/migrations`.
 3. Implement the Axum route and SQLx query.
-4. Add the typed server function in `apps/auth360-ui/src/server_functions.rs`.
-5. Replace the Todo page with the first real screen.
-6. Delete the Todo contracts, routes, tests, and migration after nothing uses them.
+4. Add the typed server function in `apps/auth360-ui/src/api/server_functions.rs`.
+5. Add the console screen.
+
+The Todo example the template shipped with has been removed; see
+`openspec/changes/archive/` for that change.
 
 ## Keep the template small
 
