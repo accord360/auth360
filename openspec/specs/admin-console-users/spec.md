@@ -74,3 +74,7 @@ The console SHALL use distinct controls and explanations for administration role
 - **WHEN** an administrator attempts to revoke access a User holds only through a Group
 - **THEN** the console directs the action to the Group assignment or membership rather than silently doing nothing
 
+#### Scenario: Administrator assigns a role over a resource set
+- **WHEN** an administrator assigns an administration role to a User or Group
+- **THEN** the console requires an explicit resource set and shows which resources the assignment will cover before submission
+
