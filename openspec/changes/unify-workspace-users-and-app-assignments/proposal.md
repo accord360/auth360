@@ -24,7 +24,7 @@ Auth360 will adopt an Okta-inspired model: a person signs in through one Auth360
 
 - `workspace-user-directory`: Global Accounts, Workspace-scoped Users, memberships, lifecycle, verified identifiers, and Workspace switching without a separate Operator identity.
 - `customer-account-onboarding`: Public signup, verification, login, personal Workspace creation, invitation activation, and safe account-recovery boundaries.
-- `application-user-assignment`: Explicit Workspace User access to Realm Clients, assignment lifecycle, non-disclosing enforcement, and separation from administration roles.
+- `client-user-assignment`: Explicit Workspace User access to Realm Clients, assignment lifecycle, non-disclosing enforcement, and separation from administration roles.
 
 ### Modified Capabilities
 

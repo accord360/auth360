@@ -11,7 +11,7 @@ Auth360 SHALL model Client assignment independently from Workspace, Realm, or Cl
 - **WHEN** a Workspace administrator lacks an active assignment to a Client
 - **THEN** the administrator may manage the Client when authorized but cannot authenticate to it as an application User
 
-#### Scenario: Application User has no administration role
+#### Scenario: Client User has no administration role
 - **WHEN** an active Workspace User is assigned to a Client without management permissions
 - **THEN** the User may authenticate to that Client but cannot access protected console management operations
 

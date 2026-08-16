@@ -49,7 +49,9 @@ Realm protocol isolation still requires a stable subject bound to a Realm and is
 
 Existing `usr_` Principal IDs remain usable as Realm subject identifiers so already emitted audit and protocol references stay meaningful. Workspace User identifiers use a distinct opaque identifier and are returned by directory/console APIs.
 
-Alternative: use one subject value across every Realm. Rejected because Realm issuers are independent security domains and require independent lifecycle and non-disclosure behavior.
+A Realm is therefore an issuer boundary, not an authentication boundary. Humans authenticate once against their Account; the Realm subject only names them inside a Realm's protocol context. The Realm-owned human identity tables and the per-Realm password login built on them are consequently retired rather than rehosted, and no replacement per-Realm human login is introduced by this change.
+
+Alternative: use one subject value across every Realm. Rejected because Realm issuers are independent security domains and require independent lifecycle and non-disclosure behavior. Alternative: keep the per-Realm human login and rebase it on Workspace Users. Rejected because it would preserve a second credential-bearing login surface for the same human and reintroduce the duplication this change exists to remove.
 
 ### 3. Model administration and application access independently
 
@@ -79,7 +81,7 @@ Alternative: rename `operator_principals` directly to `users`. Rejected because 
 
 Shared contracts introduce Account, Workspace User, current Workspace context, role/grant, invitation, and Client assignment DTOs. New management resources live below `/v1/workspaces/{workspace_id}/...`; public signup/verification and console OAuth routes resolve the Account first. Secret-bearing requests retain redacted `Debug` behavior.
 
-During the migration release, the API can read legacy sessions long enough to exchange them for a new Account session after verifying the migrated Account. Legacy Operator write routes are disabled when new writes begin. Operator response types and routes are removed after the UI switches and the compatibility deadline expires.
+During the migration release, the API can read legacy sessions long enough to exchange them for a new Account session after verifying the migrated Account. Legacy Operator and Realm User write routes are disabled when new writes begin. Operator and Realm User response types and routes are removed after the UI switches and the compatibility deadline expires, together with the configuration flags that gated them, so the router exposes exactly one human identity runtime.
 
 The BFF stores Account session and selected Workspace context server-side behind the existing opaque HttpOnly browser handle. Workspace switching rotates or revises BFF state and clears cached data. SSR, hydration, URLs, browser storage, logs, and raw inspectors never receive credentials, management tokens, verification secrets, or invitation secrets.
 
@@ -88,6 +90,8 @@ Alternative: maintain permanent dual routes. Rejected because it would preserve 
 ### 6. Keep the UI centered on Workspace context
 
 Landing login authenticates the Account. If it has one active Workspace User, the console selects it; otherwise the console shows a Workspace picker containing only visible memberships. Console Users lists are Workspace-scoped. User detail clearly separates Account security, Workspace roles, Realm subjects, and application assignments.
+
+Realm and OAuth Client detail views use the same responsive page gutter and vertical section rhythm. Their heading/action rows, grids, panels, and forms keep consistent spacing at desktop widths and collapse without edge crowding or horizontal overflow at narrow widths.
 
 Role and Client assignment forms use distinct endpoints, permissions, confirmations, and audit descriptions. UI visibility is advisory; API enforcement remains authoritative. Password fields continue using the shared Dioxus icon-based visibility control.
 
@@ -102,7 +106,7 @@ Auth360 branding reuses the supplied teal lock raster assets already maintained 
 - **[Ambiguous legacy User ownership]** → Preserve Realm subject IDs and record migration provenance instead of fabricating a merge.
 - **[Session confusion during cutover]** → Use a short compatibility window, one-way verified exchange, authorization revision bumps, and forced reauthentication at final cutover.
 - **[Permission widening during rename]** → Define an explicit old-to-new permission mapping and compare effective access before enabling writes.
-- **[Application assignment revocation semantics]** → Deny new authorization immediately and bind later protocol tokens/sessions to assignment revision; do not claim token revocation until that protocol capability exists.
+- **[Client assignment revocation semantics]** → Deny new authorization immediately and bind later protocol tokens/sessions to assignment revision; do not claim token revocation until that protocol capability exists.
 - **[Large cross-boundary rollout]** → Deliver database, API, BFF, and UI as gated vertical slices and keep old storage intact until parity checks pass.
 
 ## Migration Plan
@@ -113,7 +117,7 @@ Auth360 branding reuses the supplied teal lock raster assets already maintained 
 4. Add unified shared contracts and API repositories/routes behind disabled-by-default readiness. Dual-read only where required; all new writes target the unified model.
 5. Add Account login/session exchange, Workspace selection, invitations, roles, and Client assignments in the BFF and UI. Run browser journeys on ports 3001/3000.
 6. Enable unified reads, then writes, then UI routing. Disable legacy Operator writes and advance global authorization/session revisions.
-7. End the compatibility window, revoke remaining Operator sessions/tokens, remove Operator routes/types/copy, and publish only unified capabilities.
-8. After production parity and rollback windows close, apply a later forward-only cleanup migration that drops obsolete Operator tables/columns and update main documentation/specs.
+7. End the compatibility window, revoke remaining Operator and Realm User sessions/tokens, remove both legacy human identity runtimes — Operator routes/types/copy and the Realm-owned User management and per-Realm authentication modules — retire their configuration flags and console surfaces, and publish only unified capabilities.
+8. After production parity and rollback windows close, apply a later forward-only cleanup migration that drops obsolete Operator tables/columns and the Realm-owned human identity tables, then update main documentation/specs.
 
 Before step 6, rollback means disabling unified readiness and deploying the previous API/UI while leaving additive tables intact. After step 6, rollback requires the compatibility API and forced reauthentication; no reverse data migration or restoration of legacy writes is supported.

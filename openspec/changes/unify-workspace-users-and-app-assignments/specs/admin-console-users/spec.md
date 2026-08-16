@@ -54,6 +54,14 @@ The console SHALL use the supplied teal lock asset as the Auth360 brand mark whe
 - **WHEN** a browser, bookmark, home-screen installation, or application shell requests an Auth360 icon
 - **THEN** Auth360 serves the matching supplied favicon, touch-icon, or application-icon variant
 
+### Requirement: Keep management detail layouts consistently spaced
+The console SHALL use a consistent responsive content gutter, section gap, and panel padding on Realm and OAuth Client detail pages so content does not crowd the viewport or adjacent panels at supported desktop and narrow widths.
+
+#### Scenario: Realm and Client detail pages use the shared content rhythm
+- **WHEN** a User opens a Realm detail page or an OAuth Client detail page
+- **THEN** the page keeps a visible outer gutter around the heading, actions, panels, and forms
+- **AND** stacked or side-by-side sections retain consistent separation without horizontal overflow
+
 ## REMOVED Requirements
 
 ### Requirement: Gate User administration by capability and permission

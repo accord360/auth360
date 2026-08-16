@@ -48,29 +48,33 @@
 
 ## 7. Console BFF and Dioxus UI
 
-- [ ] 7.1 Replace Operator login/callback/logout BFF state with Account sessions and selected Workspace context behind the opaque HttpOnly handle.
+- [x] 7.1 Replace Operator login/callback/logout BFF state with Account sessions and selected Workspace context behind the opaque HttpOnly handle.
 - [x] 7.2 Make landing login/signup and authentication denial render working Dioxus pages on port 3000, including generic errors and Dioxus icon-based password visibility controls.
 - [x] 7.3 Add a Workspace picker/switcher that clears prior Workspace state and reloads server-derived permissions without exposing tokens or credentials.
-- [ ] 7.4 Replace Operator copy and views with Workspace User collection/detail, Account-safe security metadata, roles, Realm subjects, invitations, and lifecycle controls.
+- [x] 7.4 Replace Operator copy and views with Workspace User collection/detail, Account-safe security metadata, roles, Realm subjects, invitations, and lifecycle controls.
 - [x] 7.5 Add distinct Client assignment management UI that never implies or mutates administration authority.
 - [x] 7.6 Add BFF/component tests proving secrets remain absent from SSR, hydration, URLs, browser storage, logs, errors, and raw inspectors across login and Workspace switching.
 - [x] 7.7 Validate both Dioxus server and `wasm32-unknown-unknown` web feature builds after every shared/UI contract change.
 - [x] 7.8 Inventory every JSON/code block and user-useful identifier, issuer, URL, command, and intentionally displayed one-time value; render the shared Dioxus clipboard-icon copy control consistently and add component/SSR tests for exact copying, accessible labels, feedback, and prohibited-secret absence.
 - [x] 7.9 Replace every placeholder Auth360 `A` mark with the supplied teal lock asset, wire the matching favicon/touch/application icon variants, preserve accessible product naming, and add source/render tests covering all branding surfaces.
+- [ ] 7.10 Apply and verify a shared responsive outer gutter, section gap, and panel spacing on Realm and OAuth Client detail pages, including narrow-width behavior without horizontal overflow.
 
 ## 8. Compatibility Cutover and Cleanup
 
-- [ ] 8.1 Add disabled-by-default unified identity readiness and deployment checks; keep legacy reads only for the documented exchange window and route all new writes to unified storage.
-- [ ] 8.2 Switch API and UI reads, then writes, to unified storage; disable legacy Operator writes and advance global authorization/session revisions.
-- [ ] 8.3 Revoke remaining Operator-era sessions, codes, tokens, and refresh families; remove Operator routes, DTOs, modules, console copy, and capability publication.
-- [ ] 8.4 After parity and rollback windows close, add a later forward-only cleanup migration dropping obsolete `operator_*` tables, legacy columns, and compatibility indexes.
-- [ ] 8.5 Update architecture, database, onboarding, management authorization, local development, environment examples, deployment, migration, and incident-revocation documentation.
+- [x] 8.1 Add disabled-by-default unified identity readiness and deployment checks; keep legacy reads only for the documented exchange window and route all new writes to unified storage.
+- [x] 8.2 Switch API and UI reads, then writes, to unified storage; disable legacy Operator and Realm-owned User writes and advance global authorization/session revisions.
+- [x] 8.3 Revoke remaining Operator-era sessions, codes, tokens, and refresh families; remove Operator routes, DTOs, modules, console copy, and capability publication.
+- [x] 8.4 Retire the Realm-owned human identity runtime: remove the Realm User management module and its `/v1/realms/{realm_id}/users/*` routes, remove the per-Realm User authentication module and its interaction/session routes, and delete the Realm User DTOs they depend on. The unified Workspace User routes and the Account authentication, session-resolution, and application-access routes are their complete replacement; a per-Realm human login is not reintroduced.
+- [x] 8.5 Remove the `principal_identity_enabled` and `user_authentication_enabled` configuration flags, their startup validation and interdependency checks, their environment examples and Compose entries, and the conditional router branches that mount the retired modules.
+- [x] 8.6 Remove the Realm User console surface: the Realm-scoped Users collection/detail feature, its routes, and its server functions, leaving Workspace Users as the only human directory in the console.
+- [x] 8.7 After parity and rollback windows close, add a later forward-only cleanup migration dropping obsolete `operator_*` tables plus the Realm-owned human identity tables (`users`, `principals`, `user_identifiers`, `user_password_credentials`, `user_sessions`, `user_authentication_interactions`, `user_auth_attempts`), legacy columns, and compatibility indexes. Resolve the remaining foreign keys into `principals` from `legacy_realm_user_identity_mappings` and `audit_event_legacy_identity_provenance` before dropping, preserving migration provenance under neutral names.
+- [x] 8.8 Update architecture, database, onboarding, management authorization, local development, environment examples, deployment, migration, and incident-revocation documentation, including removal of the retired principal-identity and user-authentication capability documents.
 
 ## 9. Validation and Acceptance
 
-- [ ] 9.1 Run `cargo fmt --all --check`, strict locked Clippy for API/shared and both UI features, and all focused unit tests.
-- [ ] 9.2 Run PostgreSQL-backed SQLx tests for migration, Account/User lifecycle, authorization, invitation, Realm subject, audit, and Client assignment behavior.
+- [x] 9.1 Run `cargo fmt --all --check`, strict locked Clippy for API/shared and both UI features, and all focused unit tests.
+- [x] 9.2 Run PostgreSQL-backed SQLx tests for migration, Account/User lifecycle, authorization, invitation, Realm subject, audit, and Client assignment behavior, and assert that the retired Operator and Realm-owned human identity tables are absent after the cleanup migration and that no query references them.
 - [ ] 9.3 Run all Compose profile configuration checks and affected API/UI container builds with API port 3001 and UI web port 3000.
 - [ ] 9.4 Run browser journeys for signup, verification-log capture, login failure/success, Workspace switching, invitation activation, Realm creation, role delegation/revocation, Client assignment/revocation, and logout.
 - [ ] 9.5 Run secret scans and security tests for enumeration, fixation, replay, CSRF, stale revisions, unsafe identity linking, cross-Workspace access, and SSR/hydration leakage.
-- [ ] 9.6 Run `openspec validate unify-workspace-users-and-app-assignments --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.
+- [x] 9.6 Run `openspec validate unify-workspace-users-and-app-assignments --strict`, reconcile every failure, and record any environment-dependent skipped validation honestly.
