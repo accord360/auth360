@@ -79,7 +79,11 @@ The gate on enabling resource-set reads is an effective-permission parity check:
 
 `management_roles` gains `workspace_id TEXT NULL` — `NULL` for built-in roles, `NOT NULL` for custom — with `UNIQUE (workspace_id, code)` replacing the global unique code. Creating or assigning a custom role requires the acting administrator to already hold every permission the role carries over the target resource set, checked inside the mutation transaction. Without that rule a Group administrator could compose a role granting Realm write and assign it to itself.
 
-Built-in roles to seed, composed from canonical codes: `workspace_admin`, `realm_admin`, `client_admin`, `group_admin`, and `read_only_admin`, alongside the existing `workspace_owner`. New permission codes `group:read`, `group:write`, `user:read`, `user:write`, `role:read`, and `role:write` all satisfy the existing `management_permission_definitions.code` pattern.
+The built-in catalog is extended, not replaced. `management_roles` already carries seven built-in roles — `platform_administrator`, `workspace_owner`, `realm_administrator`, `security_administrator`, `developer`, `agent_operator`, and `auditor` — and the earlier draft of this change proposed `workspace_admin`, `realm_admin`, and `read_only_admin` alongside them. Those are the same roles under different names; seeding both would leave two catalogs meaning nearly the same thing and no rule for choosing between them.
+
+Only the genuinely missing roles are added: `client_admin`, scoped to Client administration, and `group_admin`, scoped to Group administration. Existing roles keep their codes and compositions and simply become assignable over a resource set.
+
+No new permission codes are required. `user:read`, `user:write`, `role:read`, and `role:write` were seeded by the unified identity migration, and `group:read` and `group:write` by `add-workspace-groups`. This change composes existing codes rather than extending the vocabulary.
 
 ## Risks
 

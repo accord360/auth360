@@ -1,8 +1,8 @@
 ## 1. Preconditions and Mapping
 
-- [ ] 1.1 Confirm `add-workspace-groups` is archived and synced, so `workspace_groups` and `workspace_group_members` exist and a role can be granted to a Group.
-- [ ] 1.2 Define the built-in role catalog and its exact permission composition. `user:read`, `user:write`, `role:read`, and `role:write` are already seeded and already present in `ConsolePermission`, so no new permission codes are required — verify this rather than re-adding them.
-- [ ] 1.3 Define the single-target to resource-set mapping and add fixtures covering Workspace, Realm, Client, and platform targets, duplicate single-binding sets, and disabled resources.
+- [x] 1.1 Confirm `add-workspace-groups` is archived and synced, so `workspace_groups` and `workspace_group_members` exist and a role can be granted to a Group.
+- [x] 1.2 Define the compositions for the two new built-in roles, `client_admin` and `group_admin`, from existing canonical codes, and verify the seven already-seeded roles need no change. No new permission codes are required: `user:*` and `role:*` came with unified identity, `group:*` with `add-workspace-groups`.
+- [x] 1.3 Define the single-target to resource-set mapping and add fixtures covering Workspace, Realm, Client, and platform targets, duplicate single-binding sets, and disabled resources.
 
 ## 2. Shared Contracts
 
@@ -12,12 +12,12 @@
 
 ## 3. Forward-Only Schema
 
-- [ ] 3.1 Add `workspace_resource_sets` and `workspace_resource_set_bindings` with the selector and target-type CHECK constraints.
-- [ ] 3.2 Add `resource_set_id` to `workspace_user_role_assignments` and add `workspace_group_role_assignments` with composite same-Workspace foreign keys.
-- [ ] 3.3 Add nullable `workspace_id` plus `UNIQUE (workspace_id, code)` to `management_roles` so custom roles are Workspace-owned.
-- [ ] 3.4 Seed the new permission codes, the built-in role catalog, and one built-in Workspace-wide resource set per Workspace.
-- [ ] 3.5 Backfill existing single-target assignments into deduplicated single-binding resource sets and emit bounded parity counts without leaking identifiers.
-- [ ] 3.6 Add SQLx migration tests for cross-Workspace rejection, binding CHECK coverage, deduplication, and retry safety.
+- [x] 3.1 Add `workspace_resource_sets` and `workspace_resource_set_bindings` with the selector and target-type CHECK constraints.
+- [x] 3.2 Add `resource_set_id` to `workspace_user_role_assignments` and add `workspace_group_role_assignments` with composite same-Workspace foreign keys.
+- [x] 3.3 Add nullable `workspace_id` plus `UNIQUE (workspace_id, code)` to `management_roles` so custom roles are Workspace-owned.
+- [x] 3.4 Seed `client_admin` and `group_admin` and one built-in Workspace-wide resource set per Workspace. Seed no permission codes; they all already exist.
+- [x] 3.5 Backfill existing single-target assignments into deduplicated single-binding resource sets and emit bounded parity counts without leaking identifiers.
+- [x] 3.6 Add SQLx migration tests for cross-Workspace rejection, binding CHECK coverage, deduplication, and retry safety.
 
 ## 4. Resource-Set Authorization
 

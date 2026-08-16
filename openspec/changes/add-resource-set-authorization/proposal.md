@@ -11,8 +11,7 @@ A resource set fixes that: name a collection of resource bindings, and assign a 
 - **BREAKING** Replace the single-target administration role assignment with a resource set: a named, Workspace-owned collection of resource bindings. A binding selects either one exact resource or every resource of a kind in the Workspace.
 - Grant administration roles to Groups as well as to individual Users, with the same resource-set targeting.
 - Allow Workspace-defined custom roles alongside the built-in catalog, composed only from permissions the assigning administrator already holds.
-- Seed a built-in role catalog covering Workspace administration, Realm administration, Client administration, Group administration, and read-only administration.
-- Add `user:read`, `user:write`, `role:read`, and `role:write` management permission codes.
+- Extend the existing built-in role catalog with `client_admin` and `group_admin`. The seven roles already seeded keep their codes and compositions and become assignable over a resource set.
 - Keep administration and Client access independent in both directions: a role over a Client grants no ability to authenticate to it, and a Client assignment grants no management permission.
 - Drop the single-target `target_type`, `realm_id`, and `client_id` columns only after per-User effective-permission parity holds.
 
