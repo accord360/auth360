@@ -134,6 +134,35 @@ SQLx creates an isolated database for each `#[sqlx::test]`, applies migrations,
 and removes it after the test. The configured Postgres user therefore needs
 permission to create databases.
 
+### End-to-end journeys and security checks
+
+Two scripts exercise a running stack rather than a test harness. Start the API
+on 3001 and the UI on 3000 first, and pass the path to the file capturing the
+API's stderr — both scripts read one-time verification links out of it, which
+requires `AUTH360_COMMUNICATION_MODE=development_log`.
+
+```sh
+cargo run -p auth360-api > api.log 2>&1 &
+dx serve --web --package auth360-ui --port 3000 &
+
+scripts/unified-identity-journeys.sh api.log
+scripts/unified-identity-security-checks.sh api.log
+```
+
+`unified-identity-journeys.sh` walks signup, verification, login failure and
+success, Workspace switching, invitation activation, Realm and Client creation,
+role delegation and revocation, Client assignment and revocation, and logout.
+It also asserts the negative paths those flows depend on: single-use
+verification tokens, stale-revision conflicts, and non-disclosing responses for
+foreign objects.
+
+`unified-identity-security-checks.sh` covers secret scanning, enumeration
+resistance, token and session replay, CSRF/same-origin refusal, SSR leakage,
+security headers, and cross-Workspace access.
+
+Both create throwaway accounts stamped with the current time, so they can be run
+repeatedly against the same database.
+
 ## Mobile and desktop
 
 The UI crate supports `web`, `desktop`, `mobile`, and `server` features. Dioxus
