@@ -508,6 +508,9 @@ string_identifier!(ManagementRoleId);
 string_identifier!(ManagementAssignmentId);
 string_identifier!(WorkspaceInvitationId);
 string_identifier!(ClientUserAssignmentId);
+string_identifier!(WorkspaceGroupId);
+string_identifier!(WorkspaceGroupMemberId);
+string_identifier!(ClientGroupAssignmentId);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -545,6 +548,28 @@ pub enum WorkspaceInvitationStatus {
 pub enum ClientUserAssignmentStatus {
     Active,
     Revoked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceGroupStatus {
+    Active,
+    Disabled,
+}
+
+/// How a Workspace User holds access to a Client. A User may hold both at once, so this describes
+/// one path rather than the User's overall access.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClientAccessPath {
+    /// An assignment naming the User directly.
+    Direct,
+    /// Membership of a Group that holds the assignment. Revoking this path means editing the Group
+    /// assignment or the membership, never the User's direct assignment.
+    Group {
+        group_id: WorkspaceGroupId,
+        group_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -696,6 +721,118 @@ pub struct WorkspaceInvitationSummary {
 pub struct InvitationManagementGrant {
     pub target: ManagementTarget,
     pub permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroupSummary {
+    pub id: WorkspaceGroupId,
+    pub workspace_id: WorkspaceId,
+    pub name: String,
+    pub slug: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub status: WorkspaceGroupStatus,
+    pub revision: i64,
+    pub member_count: i64,
+    pub created_by_account_id: AccountId,
+    pub created_by_workspace_user_id: WorkspaceUserId,
+    pub created_at: String,
+    pub updated_at: String,
+    pub disabled_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroupMemberSummary {
+    pub id: WorkspaceGroupMemberId,
+    pub group_id: WorkspaceGroupId,
+    pub workspace_user_id: WorkspaceUserId,
+    pub display_name: String,
+    pub created_by_account_id: AccountId,
+    pub created_by_workspace_user_id: WorkspaceUserId,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceGroupDetail {
+    pub group: WorkspaceGroupSummary,
+    pub members: Vec<WorkspaceGroupMemberSummary>,
+    pub client_assignments: Vec<ClientGroupAssignmentSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientGroupAssignmentSummary {
+    pub id: ClientGroupAssignmentId,
+    pub workspace_id: WorkspaceId,
+    pub realm_id: String,
+    pub client_id: String,
+    pub group_id: WorkspaceGroupId,
+    pub group_name: String,
+    pub status: ClientUserAssignmentStatus,
+    pub revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
+    pub created_by_account_id: AccountId,
+    pub created_by_workspace_user_id: WorkspaceUserId,
+    pub created_at: String,
+    pub updated_at: String,
+    pub revoked_at: Option<String>,
+}
+
+/// One way a User reaches a Client. A listing returns one entry per path, so a User holding both a
+/// direct assignment and Group-derived access appears twice — revoking the direct assignment must
+/// not be presented as removing access the Group still confers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientAccessEntry {
+    pub workspace_user_id: WorkspaceUserId,
+    pub display_name: String,
+    pub path: ClientAccessPath,
+    pub status: ClientUserAssignmentStatus,
+    /// The assignment row conferring this path: a Client User assignment for `Direct`, a Client
+    /// Group assignment for `Group`. Revocation targets this identifier.
+    pub assignment_id: String,
+    pub revision: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateWorkspaceGroupRequest {
+    pub name: String,
+    pub slug: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateWorkspaceGroupRequest {
+    pub expected_revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WorkspaceGroupRevisionRequest {
+    pub expected_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AddWorkspaceGroupMemberRequest {
+    pub workspace_user_id: WorkspaceUserId,
+    pub expected_group_revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CreateClientGroupAssignmentRequest {
+    pub group_id: WorkspaceGroupId,
+    pub expected_group_revision: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1457,6 +1594,11 @@ mod tests {
         RealmSecurityConfig, SecretInput, SetAccountPasswordRequest, StartAccountSignupRequest,
         VerifyAccountSignupRequest, WorkspaceId,
     };
+    use super::{
+        AddWorkspaceGroupMemberRequest, ClientAccessEntry, ClientAccessPath,
+        ClientUserAssignmentStatus, CreateWorkspaceGroupRequest, WorkspaceGroupId, WorkspaceUserId,
+    };
+    use serde_json::json;
 
     #[test]
     fn defaults_keep_oidc_disabled_and_rotation_enabled() {
@@ -1500,6 +1642,80 @@ mod tests {
             !BuiltInManagementRole::Auditor
                 .permissions()
                 .contains(&ConsolePermission::RealmManage)
+        );
+    }
+
+    /// A Group listing must never let a caller distinguish "no such Group" from "a Group in
+    /// another Workspace", and a Group contract carries no secret at all — so the interesting
+    /// property is that these types stay transport-safe as fields are added.
+    #[test]
+    fn workspace_group_contracts_are_transport_safe_and_reject_unknown_fields() {
+        let request: CreateWorkspaceGroupRequest =
+            serde_json::from_value(json!({"name": "Engineering", "slug": "engineering"}))
+                .expect("a Group is created from a name and slug alone");
+        assert_eq!(request.slug, "engineering");
+        assert!(request.description.is_none());
+
+        // deny_unknown_fields keeps a typo from silently becoming a no-op.
+        let typo = serde_json::from_value::<CreateWorkspaceGroupRequest>(
+            json!({"name": "Engineering", "slug": "engineering", "descriptoin": "oops"}),
+        );
+        assert!(typo.is_err(), "an unknown field must be rejected");
+
+        // Membership and assignment mutations both carry the Group revision they expect, so a
+        // concurrent rename or disable cannot be overwritten blind.
+        let add: AddWorkspaceGroupMemberRequest = serde_json::from_value(
+            json!({"workspace_user_id": "wusr_1", "expected_group_revision": 3}),
+        )
+        .expect("member add");
+        assert_eq!(add.expected_group_revision, 3);
+        assert!(
+            serde_json::from_value::<AddWorkspaceGroupMemberRequest>(
+                json!({"workspace_user_id": "wusr_1"})
+            )
+            .is_err(),
+            "membership changes must state the revision they expect"
+        );
+    }
+
+    /// Access held through a Group is revoked by editing the Group, not the User. The wire format
+    /// has to say which path an entry describes, or the console cannot direct the action.
+    #[test]
+    fn client_access_entries_name_the_path_that_confers_them() {
+        let direct = ClientAccessEntry {
+            workspace_user_id: WorkspaceUserId::from("wusr_1".to_owned()),
+            display_name: "Ada".into(),
+            path: ClientAccessPath::Direct,
+            status: ClientUserAssignmentStatus::Active,
+            assignment_id: "cua_1".into(),
+            revision: 1,
+            created_at: "2026-08-16T00:00:00Z".into(),
+        };
+        let value = serde_json::to_value(&direct).expect("serialize");
+        assert_eq!(value["path"]["kind"], "direct");
+        assert!(
+            value["path"].get("group_id").is_none(),
+            "a direct path names no Group"
+        );
+
+        let inherited = ClientAccessEntry {
+            path: ClientAccessPath::Group {
+                group_id: WorkspaceGroupId::from("grp_1".to_owned()),
+                group_name: "Engineering".into(),
+            },
+            assignment_id: "cga_1".into(),
+            ..direct.clone()
+        };
+        let value = serde_json::to_value(&inherited).expect("serialize");
+        assert_eq!(value["path"]["kind"], "group");
+        assert_eq!(value["path"]["group_id"], "grp_1");
+        assert_eq!(value["path"]["group_name"], "Engineering");
+        // The identifier to revoke differs by path; conflating them would revoke the wrong row.
+        assert_ne!(direct.assignment_id, inherited.assignment_id);
+
+        assert_eq!(
+            serde_json::from_value::<ClientAccessEntry>(value).expect("round trip"),
+            inherited
         );
     }
 

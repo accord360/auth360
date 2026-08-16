@@ -5,9 +5,9 @@
 
 ## 2. Shared Contracts
 
-- [ ] 2.1 Add Group, Group membership, and Group Client assignment DTOs and identifiers to `packages/shared`.
-- [ ] 2.2 Extend the Client assignment listing contract to distinguish direct from Group-derived access and name the conferring Group.
-- [ ] 2.3 Add parsing and validation tests for the new permission codes without adding API, SQLx, or Dioxus dependencies.
+- [x] 2.1 Add Group, Group membership, and Group Client assignment DTOs and identifiers to `packages/shared`.
+- [x] 2.2 Extend the Client assignment listing contract to distinguish direct from Group-derived access and name the conferring Group.
+- [x] 2.3 Add parsing and validation tests for the new permission codes without adding API, SQLx, or Dioxus dependencies.
 
 ## 3. Forward-Only Schema
 
