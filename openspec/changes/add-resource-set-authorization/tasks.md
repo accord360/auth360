@@ -1,7 +1,7 @@
 ## 1. Preconditions and Mapping
 
 - [ ] 1.1 Confirm `add-workspace-groups` is archived and synced, so `workspace_groups` and `workspace_group_members` exist and a role can be granted to a Group.
-- [ ] 1.2 Define the built-in role catalog and its exact permission composition, and the new `user:*` and `role:*` permission codes, with tests.
+- [ ] 1.2 Define the built-in role catalog and its exact permission composition. `user:read`, `user:write`, `role:read`, and `role:write` are already seeded and already present in `ConsolePermission`, so no new permission codes are required — verify this rather than re-adding them.
 - [ ] 1.3 Define the single-target to resource-set mapping and add fixtures covering Workspace, Realm, Client, and platform targets, duplicate single-binding sets, and disabled resources.
 
 ## 2. Shared Contracts

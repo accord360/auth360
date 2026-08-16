@@ -1,7 +1,7 @@
 ## 1. Preconditions
 
-- [ ] 1.1 Confirm `unify-workspace-users-and-app-assignments` is archived and synced, so `workspace_users`, `client_user_assignments`, and `realm_user_subjects` exist in `openspec/specs` and in the schema.
-- [ ] 1.2 Define the `group:read` and `group:write` permission codes and confirm they satisfy the existing `management_permission_definitions.code` pattern, with tests.
+- [x] 1.1 Confirm `unify-workspace-users-and-app-assignments` is archived and synced, so `workspace_users`, `client_user_assignments`, and `realm_user_subjects` exist in `openspec/specs` and in the schema.
+- [x] 1.2 Define the `group:read` and `group:write` permission codes and confirm they satisfy the existing `management_permission_definitions.code` pattern, with tests.
 
 ## 2. Shared Contracts
 
@@ -11,11 +11,11 @@
 
 ## 3. Forward-Only Schema
 
-- [ ] 3.1 Add `workspace_groups` with `UNIQUE (workspace_id, id)`, slug/name uniqueness within a Workspace, lifecycle, and revision.
-- [ ] 3.2 Add `workspace_group_members` with composite same-Workspace foreign keys to both the Group and the Workspace User.
-- [ ] 3.3 Add `client_group_assignments` with lifecycle, revision, metadata, and composite same-Workspace foreign keys to the Group and the Client.
-- [ ] 3.4 Seed the `group:read` and `group:write` permission codes.
-- [ ] 3.5 Add SQLx migration tests proving cross-Workspace membership and cross-Workspace Group assignment are rejected by the schema rather than only by application code, plus name uniqueness and retry safety.
+- [x] 3.1 Add `workspace_groups` with `UNIQUE (workspace_id, id)`, slug/name uniqueness within a Workspace, lifecycle, and revision.
+- [x] 3.2 Add `workspace_group_members` with composite same-Workspace foreign keys to both the Group and the Workspace User.
+- [x] 3.3 Add `client_group_assignments` with lifecycle, revision, metadata, and composite same-Workspace foreign keys to the Group and the Client.
+- [x] 3.4 Seed the `group:read` and `group:write` permission codes.
+- [x] 3.5 Add SQLx migration tests proving cross-Workspace membership and cross-Workspace Group assignment are rejected by the schema rather than only by application code, plus name uniqueness and retry safety.
 
 ## 4. Group Directory API
 

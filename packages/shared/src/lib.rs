@@ -161,6 +161,8 @@ pub enum ConsolePermission {
     WorkloadManage,
     ClientRead,
     ClientManage,
+    GroupRead,
+    GroupManage,
     ResourceRead,
     ResourceManage,
     RoleRead,
@@ -207,7 +209,7 @@ impl<'de> Deserialize<'de> for ConsolePermission {
 }
 
 impl ConsolePermission {
-    pub const ALL: [Self; 40] = [
+    pub const ALL: [Self; 42] = [
         Self::PlatformManage,
         Self::RealmRead,
         Self::RealmManage,
@@ -225,6 +227,8 @@ impl ConsolePermission {
         Self::WorkloadManage,
         Self::ClientRead,
         Self::ClientManage,
+        Self::GroupRead,
+        Self::GroupManage,
         Self::ResourceRead,
         Self::ResourceManage,
         Self::RoleRead,
@@ -269,6 +273,8 @@ impl ConsolePermission {
             Self::WorkloadManage => "workload_manage",
             Self::ClientRead => "client_read",
             Self::ClientManage => "client_manage",
+            Self::GroupRead => "group_read",
+            Self::GroupManage => "group_manage",
             Self::ResourceRead => "resource_read",
             Self::ResourceManage => "resource_manage",
             Self::RoleRead => "role_read",
@@ -319,6 +325,8 @@ impl ConsolePermission {
             Self::WorkloadManage => "workload:write",
             Self::ClientRead => "client:read",
             Self::ClientManage => "client:write",
+            Self::GroupRead => "group:read",
+            Self::GroupManage => "group:write",
             Self::ResourceRead => "resource:read",
             Self::ResourceManage => "resource:write",
             Self::RoleRead => "role:read",
@@ -1492,6 +1500,38 @@ mod tests {
             !BuiltInManagementRole::Auditor
                 .permissions()
                 .contains(&ConsolePermission::RealmManage)
+        );
+    }
+
+    /// `management_permission_definitions.code` enforces
+    /// `^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$`. A canonical code that violates it is only caught when
+    /// the seeding migration runs, so check the shape here where the codes are defined.
+    #[test]
+    fn canonical_permission_codes_satisfy_the_stored_code_pattern() {
+        for permission in ConsolePermission::ALL {
+            let code = permission.canonical_code();
+            let (resource, action) = code
+                .split_once(':')
+                .unwrap_or_else(|| panic!("{code} is not resource:action"));
+            for (part, label) in [(resource, "resource"), (action, "action")] {
+                assert!(
+                    part.starts_with(|c: char| c.is_ascii_lowercase()),
+                    "{code}: {label} must start with a lowercase letter"
+                );
+                assert!(
+                    part.bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'),
+                    "{code}: {label} may only contain lowercase letters, digits, and underscores"
+                );
+            }
+        }
+
+        // Groups are administered through their own permission rather than reusing user:*, so a
+        // Group administrator cannot edit Workspace Users by side effect.
+        assert_eq!(ConsolePermission::GroupRead.canonical_code(), "group:read");
+        assert_eq!(
+            ConsolePermission::GroupManage.canonical_code(),
+            "group:write"
         );
     }
 
