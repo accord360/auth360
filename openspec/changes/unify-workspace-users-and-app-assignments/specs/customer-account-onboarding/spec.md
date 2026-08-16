@@ -33,6 +33,21 @@ Auth360 SHALL bind an invitation to one normalized email, target Workspace, invi
 - **WHEN** no verified Account owns the normalized email
 - **THEN** Auth360 retains an expiring invitation and activates it only after that exact email is verified
 
+### Requirement: Present a spent or invalid verification link as a recoverable page
+A one-time verification link SHALL succeed at most once. When the console receives a link it cannot exercise — already consumed, expired, malformed, or belonging to a claimed email — it SHALL render a signed-out page that states the link is no longer usable and offers sign-in and resend, rather than surfacing a bare transport status to the browser. The page SHALL NOT distinguish which of those causes applied.
+
+#### Scenario: Verification link is opened a second time
+- **WHEN** an Account holder reopens a verification link whose token was already consumed
+- **THEN** the console renders the recoverable page offering sign-in and resend, and creates no additional Account, Workspace, or session
+
+#### Scenario: Verification link has expired
+- **WHEN** an Account holder opens a verification link after its expiry
+- **THEN** the console renders the same page with the same wording used for a consumed link
+
+#### Scenario: Verification link is malformed
+- **WHEN** a request carries a missing or malformed verification token
+- **THEN** the console renders the same page without revealing whether any token value exists
+
 ### Requirement: Keep communication delivery replaceable
 Auth360 SHALL emit verification and invitation messages through a communication boundary, permit link logging only in explicit development/test mode, and fail closed when production delivery is unavailable.
 

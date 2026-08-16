@@ -91,15 +91,20 @@ struct SignupVerificationQuery {
     token: Option<String>,
 }
 
-async fn verify_signup_link(
-    Query(query): Query<SignupVerificationQuery>,
-) -> Result<Response, StatusCode> {
-    let config = access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let token = query
-        .token
-        .filter(|value| valid_secret(value, "vfy"))
-        .ok_or(StatusCode::BAD_REQUEST)?;
-    let verification: AccountSignupVerification = account_api_json(
+/// A verification link is opened by hand in a browser, so every failure has to arrive as a page a
+/// person can act on rather than a bare transport status the browser renders as an error screen.
+fn verification_link_failure(error: &str) -> Response {
+    Redirect::to(&login_location("/console", Some(error))).into_response()
+}
+
+async fn verify_signup_link(Query(query): Query<SignupVerificationQuery>) -> Response {
+    let Ok(config) = access_config() else {
+        return verification_link_failure("unavailable");
+    };
+    let Some(token) = query.token.filter(|value| valid_secret(value, "vfy")) else {
+        return verification_link_failure("verification_link");
+    };
+    let verification: AccountSignupVerification = match account_api_json(
         &config,
         "/account/signup/verify",
         &VerifyAccountSignupRequest {
@@ -107,19 +112,28 @@ async fn verify_signup_link(
         },
     )
     .await
-    .map_err(|error| match error {
-        ServerFnError::ServerError { code: 401, .. } => StatusCode::UNAUTHORIZED,
-        _ => StatusCode::SERVICE_UNAVAILABLE,
-    })?;
+    {
+        Ok(value) => value,
+        // The API answers 401 identically for consumed, expired, malformed, and claimed-email
+        // tokens; the console keeps them indistinguishable.
+        Err(ServerFnError::ServerError { code: 401, .. }) => {
+            return verification_link_failure("verification_link");
+        }
+        Err(_) => return verification_link_failure("unavailable"),
+    };
     if !verification.verified {
-        return Err(StatusCode::UNAUTHORIZED);
+        return verification_link_failure("verification_link");
     }
-    let (handle, expires_at) = verification
+    let Some((handle, expires_at)) = verification
         .session_handle
         .zip(verification.session_expires_at)
-        .ok_or(StatusCode::BAD_GATEWAY)?;
-    let (session_cookie, csrf_cookie) = account_session_cookie_values(&handle.0, &expires_at)
-        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    else {
+        return verification_link_failure("unavailable");
+    };
+    let Ok((session_cookie, csrf_cookie)) = account_session_cookie_values(&handle.0, &expires_at)
+    else {
+        return verification_link_failure("unavailable");
+    };
     let mut response = Redirect::to("/onboarding").into_response();
     response
         .headers_mut()
@@ -127,7 +141,7 @@ async fn verify_signup_link(
     response
         .headers_mut()
         .append(header::SET_COOKIE, csrf_cookie);
-    Ok(response)
+    response
 }
 
 #[derive(Deserialize)]
@@ -181,6 +195,15 @@ fn login_document(
                     p { class: "login-error", role: "alert", "Email or password is incorrect." }
                 } else if error == Some("unavailable") {
                     p { class: "login-error", role: "alert", "Sign-in is temporarily unavailable. Please try again." }
+                } else if error == Some("verification_link") {
+                    // One wording for every unusable-link cause. Distinguishing consumed from
+                    // expired, malformed, or already-claimed would disclose through the console
+                    // exactly what the API refuses to disclose in its response.
+                    p { class: "login-error", role: "alert",
+                        "This verification link is no longer usable. Sign in below, or "
+                        a { href: "/signup", "request a new link" }
+                        "."
+                    }
                 }
                 form { method: "post", action: "/auth/authenticate",
                     input { r#type: "hidden", name: "return_to", value: continuation }
@@ -528,7 +551,8 @@ fn unauthenticated(message: &str) -> ServerFnError {
 mod tests {
     use super::{
         SESSION_COOKIE, account_login_document, append_cookie, expired_cookie_value,
-        session_cookie_max_age, valid_secret, validate_return_to,
+        login_location, session_cookie_max_age, valid_secret, validate_return_to,
+        verification_link_failure,
     };
     use axum::{body::Body, http::header, response::Response};
     use chrono::{Duration, SecondsFormat, Utc};
@@ -609,6 +633,46 @@ mod tests {
                 .unwrap()
                 .contains("Max-Age=0; HttpOnly; Secure")
         );
+    }
+
+    #[test]
+    fn unusable_verification_links_render_a_recoverable_page() {
+        let document = account_login_document("/console", Some("verification_link"));
+        assert!(document.contains("This verification link is no longer usable."));
+        // Sign-in and resend are both reachable from the page.
+        assert!(document.contains(r#"action="/auth/authenticate""#));
+        assert!(document.contains(r#"href="/signup""#));
+        // A rendered document, not a bare transport status.
+        assert!(document.starts_with("<!doctype html>"));
+    }
+
+    #[test]
+    fn every_unusable_verification_cause_renders_identical_wording() {
+        // Consumed, expired, malformed, and claimed-email all reach the same failure value, so the
+        // console cannot disclose which one applied.
+        let response = verification_link_failure("verification_link");
+        let location = response
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            location,
+            login_location("/console", Some("verification_link"))
+        );
+        assert!(!location.contains("consumed"));
+        assert!(!location.contains("expired"));
+        assert!(!location.contains("malformed"));
+        assert!(!location.contains("claimed"));
+    }
+
+    #[test]
+    fn verification_failure_pages_disclose_no_token_or_secret() {
+        let document = account_login_document("/console", Some("verification_link"));
+        assert!(!document.contains("vfy."));
+        assert!(!document.contains("token"));
     }
 
     #[test]
