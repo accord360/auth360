@@ -1,3 +1,8 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: Manage roles and application assignments separately`
+- TO: `### Requirement: Manage roles and Client assignments separately`
+
 ## MODIFIED Requirements
 
 ### Requirement: Manage roles and Client assignments separately

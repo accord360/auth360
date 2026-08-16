@@ -18,13 +18,6 @@ The console SHALL require an active Workspace selection for Workspace-owned mana
 - **WHEN** an Account selects another active Workspace membership
 - **THEN** the console discards prior Workspace state and loads only the new Workspace's authorized navigation and data
 
-### Requirement: Manage roles and application assignments separately
-The console SHALL use distinct controls and explanations for administration roles and Client assignments.
-
-#### Scenario: Administrator edits Client access
-- **WHEN** an authorized administrator changes a User's Client assignment
-- **THEN** the console does not imply or modify management authority unless a separate role operation is submitted
-
 ### Requirement: Preserve the BFF security boundary
 The console SHALL keep Account credentials and management tokens out of SSR output, hydration data, URLs, browser storage, logs, and raw inspectors.
 
@@ -65,4 +58,19 @@ The console SHALL use a consistent responsive content gutter, section gap, and p
 - **WHEN** a User opens a Realm detail page or an OAuth Client detail page
 - **THEN** the page keeps a visible outer gutter around the heading, actions, panels, and forms
 - **AND** stacked or side-by-side sections retain consistent separation without horizontal overflow
+
+### Requirement: Manage roles and Client assignments separately
+The console SHALL use distinct controls and explanations for administration roles and Client assignments, and SHALL make the source of each access path visible without implying that one confers the other.
+
+#### Scenario: Administrator edits Client access
+- **WHEN** an authorized administrator changes a User's Client assignment
+- **THEN** the console does not imply or modify management authority unless a separate role operation is submitted
+
+#### Scenario: Administrator views inherited access
+- **WHEN** a User holds Client access through Group membership
+- **THEN** the console shows that the access is inherited and names the conferring Group rather than presenting it as a direct assignment
+
+#### Scenario: Administrator removes inherited access
+- **WHEN** an administrator attempts to revoke access a User holds only through a Group
+- **THEN** the console directs the action to the Group assignment or membership rather than silently doing nothing
 
