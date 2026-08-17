@@ -1,35 +1,113 @@
 ## 1. Shared Contracts
 
-- [ ] 1.1 Replace Account, Workspace, Workspace User, and Realm subject identifiers with distinct `UserId`, `GroupId`, `TenantId`, `TenantUserMappingId`, `RealmUserId`, and `RealmGroupId` types without cross-plane conversions.
-- [ ] 1.2 Add separate management User identifier, credential, session, authentication, lifecycle, and security-summary contracts with secret-safe `Debug` behavior.
-- [ ] 1.3 Add Tenant, Tenant User mapping, invitation, management Group, Group User mapping, selected-Tenant context, role, permission, and resource-set contracts.
-- [ ] 1.4 Add Realm User, Realm Group, identifier, credential, session, Client access, application role, permission, and claim contracts.
-- [ ] 1.5 Add hosted authorization interaction, login, consent, authorization-code, token, OAuth error, deployment-mode, bootstrap-state, and readiness contracts.
+- [x] 1.1 Replace Account, Workspace, Workspace User, and Realm subject identifiers with distinct `UserId`, `GroupId`, `TenantId`, `TenantUserMappingId`, `RealmUserId`, and `RealmGroupId` types without cross-plane conversions.
+- [x] 1.2 Add separate management User identifier, credential, session, authentication, lifecycle, and security-summary contracts with secret-safe `Debug` behavior.
+- [x] 1.3 Add Tenant, Tenant User mapping, invitation, management Group, Group User mapping, selected-Tenant context, role, permission, and resource-set contracts.
+- [x] 1.4 Add Realm User, Realm Group, identifier, credential, session, Client access, application role, permission, and claim contracts.
+- [x] 1.5 Add hosted authorization interaction, login, consent, authorization-code, token, OAuth error, deployment-mode, bootstrap-state, and readiness contracts.
 - [ ] 1.6 Rename management routes and serialized Workspace fields to Tenant vocabulary and update capability declarations.
-- [ ] 1.7 Add serialization, parsing, ID-separation, and secret-redaction tests for every new contract family.
+      **Deferred to 12.2 by design.** `design.md` Migration Plan step 1 lands new
+      contracts "without routing production traffic to them", and the rename is
+      breaking at the contract boundary, so it must land atomically with the API,
+      BFF, SSR, and UI switch rather than ahead of them. The new contracts
+      already use Tenant vocabulary; the legacy Account/Workspace types remain
+      until cutover and are removed by 12.7.
+- [x] 1.7 Add serialization, parsing, ID-separation, and secret-redaction tests for every new contract family.
 
 ## 2. Shared Authentication Mechanics
 
-- [ ] 2.1 Extract identifier normalization and bounded lookup behavior from `unified_identity.rs` into API-private authentication utilities with non-enumeration tests.
-- [ ] 2.2 Reuse password policy, Argon2 hashing, dummy verification, and concurrency bounds through plane-neutral mechanics and concrete management and Realm repositories.
-- [ ] 2.3 Extract verifier generation, keyed digest comparison, expiry, revocation, and one-time consumption mechanics with replay and timing-safe comparison tests.
-- [ ] 2.4 Extract throttling and bounded failure shaping while retaining separate management and Realm attempt stores.
-- [ ] 2.5 Define separate management and Realm session-cookie, CSRF, expiry, and revocation policies and prove their handles and middleware contexts are not interchangeable.
+All mechanics live in the API-private `auth_mechanics` module and are covered by
+28 tests. **The mechanics exist and are proven; the existing `unified_identity.rs`
+call sites still use their own inlined copies.** Rewiring them requires the module
+split, so it lands with 5.1/5.4 and the plane repositories in 6.1 and 7.2. The
+module carries a `cfg(not(test))` `expect(dead_code)` that fails the build once
+the last mechanic has a real caller, so the suppression cannot outlive its reason.
+
+- [x] 2.1 Extract identifier normalization and bounded lookup behavior from `unified_identity.rs` into API-private authentication utilities with non-enumeration tests.
+      `identifier.rs`: `NormalizedIdentifier` plus `BoundedLookup`, whose
+      `require` never short-circuits so unknown identifier, wrong credential,
+      disabled User, missing credential, and throttled attempt all produce one
+      byte-identical failure. Tested by comparing the rendered errors.
+- [x] 2.2 Reuse password policy, Argon2 hashing, dummy verification, and concurrency bounds through plane-neutral mechanics and concrete management and Realm repositories.
+      `credential.rs`: `PasswordMechanics` always performs exactly one Argon2
+      verification, falling back to a per-plane dummy hash on a miss, and holds
+      the semaphore across it. Proven that a management credential does not verify
+      under the Realm pepper. Concrete repositories are 6.1 and 7.2.
+- [x] 2.3 Extract verifier generation, keyed digest comparison, expiry, revocation, and one-time consumption mechanics with replay and timing-safe comparison tests.
+      `verifier.rs`: handles are 256-bit and stored only as HMAC-SHA256 verifiers
+      domain-separated by plane *and* purpose; comparison is `subtle::ct_eq`;
+      `SecretLifecycle` reports replay ahead of expiry so a leaked refresh token
+      still revokes its family.
+- [x] 2.4 Extract throttling and bounded failure shaping while retaining separate management and Realm attempt stores.
+      `throttle.rs`: owns the policy and the keyed bucket only. The previous
+      implementation chose its table with `format!("INSERT INTO {table}…")`; per
+      design decision 4 no mechanic takes a runtime table name, so each plane
+      keeps one literal query against its own attempts table.
+- [x] 2.5 Define separate management and Realm session-cookie, CSRF, expiry, and revocation policies and prove their handles and middleware contexts are not interchangeable.
+      `session_policy.rs`: separated three independent ways — distinct cookie
+      names, distinct keyed verifiers for identical handle bytes, and distinct
+      non-convertible handle types. CSRF is required for management only;
+      `SessionState` fails closed on revocation, expiry, and security-revision
+      change. Middleware contexts themselves are 5.2/5.5.
 
 ## 3. Expand Schema
 
-- [ ] 3.1 Add a forward-only migration creating management `users`, identifiers, credentials, sessions, and authentication attempts without modifying published migrations.
-- [ ] 3.2 Create `tenants`, `tenant_user_mappings`, Tenant-owned `groups`, and `group_user_mappings` with lifecycle, uniqueness, and same-Tenant constraints.
-- [ ] 3.3 Create `tenant_realm_mappings` with exactly one Tenant owner per managed Realm while permitting the standalone Realm to have no Tenant.
-- [ ] 3.4 Create management resource sets, roles, permissions, and User and Group role mappings, including built-in platform-operator and Realm-administrator roles.
-- [ ] 3.5 Create Realm Users, identifiers, credentials, sessions, and attempts with Realm-local uniqueness and composite foreign keys.
-- [ ] 3.6 Create Realm Groups, Realm Group User mappings, direct Client User mappings, and Client Group mappings with structural Realm isolation.
-- [ ] 3.7 Create Realm application roles, permissions, User role mappings, and Group role mappings with same-Realm constraints.
-- [ ] 3.8 Replace every physical many-to-many relationship with a `*_mappings` table, including role permissions, Client scopes, Client access, and resource-set resources.
-- [ ] 3.9 Create authorization interactions, consent decisions, authorization codes, refresh families, refresh tokens, and issued-token evidence using verifier-only secret storage and replay constraints.
-- [ ] 3.10 Create singleton bootstrap state, migration gates, parity reports, identity provenance, and separate-plane audit attribution.
-- [ ] 3.11 Add SQLx tests for uniqueness, mapping-pair validity, and cross-Tenant, cross-Realm, and cross-plane constraint failures.
-- [ ] 3.12 Add a migration-history fixture that applies every published migration unchanged before the expand migration.
+Four forward-only migrations, additive throughout. No published migration is modified, and no
+legacy table is read differently: `accounts`, `workspace_users`, and the Workspace authorization
+tables stay authoritative until the gate advances at 12.1.
+
+- `20260817000001_expand_management_identity.sql` — 19 tables (3.1–3.4)
+- `20260817000002_expand_realm_identity.sql` — 16 tables (3.5–3.7)
+- `20260817000003_expand_oauth_protocol.sql` — 6 tables (3.9)
+- `20260817000004_expand_migration_control.sql` — 5 tables (3.10)
+
+- [x] 3.1 Add a forward-only migration creating management `users`, identifiers, credentials, sessions, and authentication attempts without modifying published migrations.
+      Management identifiers are globally unique via a partial index over verified, enabled rows.
+      `security_revision` is separate from `revision` so a credential or lifecycle change
+      invalidates every existing session without having to find its rows.
+- [x] 3.2 Create `tenants`, `tenant_user_mappings`, Tenant-owned `groups`, and `group_user_mappings` with lifecycle, uniqueness, and same-Tenant constraints.
+      The same-Tenant rule is a composite foreign key to `tenant_user_mappings(tenant_id, user_id)`,
+      so adding a foreign User is unrepresentable rather than handler-checked.
+- [x] 3.3 Create `tenant_realm_mappings` with exactly one Tenant owner per managed Realm while permitting the standalone Realm to have no Tenant.
+      `UNIQUE (realm_id)` gives exactly one owner; a standalone Realm simply has no row.
+- [x] 3.4 Create management resource sets, roles, permissions, and User and Group role mappings, including built-in platform-operator and Realm-administrator roles.
+      All six built-in roles are seeded and their permission counts (42/41/18/13/5/10) are asserted
+      against `BuiltInRole::permissions()` by test, so the SQL seed cannot drift from the contract.
+      `user_role_mappings` carries two mutually exclusive shapes — Tenant + resource set, or a
+      direct Realm mapping for the standalone administrator (9.5) — rather than a second table.
+- [x] 3.5 Create Realm Users, identifiers, credentials, sessions, and attempts with Realm-local uniqueness and composite foreign keys.
+      Identifier uniqueness is `(realm_id, kind, normalized_value)`, so one address is independent
+      per Realm. Attempts are bucketed per Realm as well.
+- [x] 3.6 Create Realm Groups, Realm Group User mappings, direct Client User mappings, and Client Group mappings with structural Realm isolation.
+      Every satellite keys on `realm_users(realm_id, id)` / `realm_groups(realm_id, id)`, so both
+      sides of a membership must agree on the Realm.
+- [x] 3.7 Create Realm application roles, permissions, User role mappings, and Group role mappings with same-Realm constraints.
+      `realm_permissions` carries a CHECK reserving the entire Auth360 management vocabulary; a
+      test asserts every `ConsolePermission` canonical code is rejected.
+- [x] 3.8 Replace every physical many-to-many relationship with a `*_mappings` table, including role permissions, Client scopes, Client access, and resource-set resources.
+      New tables created: `role_permission_mappings`, `client_scope_mappings`,
+      `client_user_mappings`, `client_group_mappings`, `resource_set_resource_mappings`, plus the
+      Tenant/Group/Realm mapping families. The superseded `client_allowed_scopes`,
+      `management_role_permissions`, `workspace_group_members`, and `*_assignments` tables are
+      still present by design and are dropped by the cleanup migration at 12.6.
+- [x] 3.9 Create authorization interactions, consent decisions, authorization codes, refresh families, refresh tokens, and issued-token evidence using verifier-only secret storage and replay constraints.
+      No code, token, or handle is stored — only 32-byte keyed digests. `code_challenge_method` is
+      constrained to `S256`, so a PKCE downgrade is unrepresentable. A partial unique index gives a
+      refresh family at most one live token, which is what makes rotation safe under concurrency;
+      consumed rows are retained so replay is detectable rather than looking merely expired.
+- [x] 3.10 Create singleton bootstrap state, migration gates, parity reports, identity provenance, and separate-plane audit attribution.
+      `bootstrap_state` uses a `singleton BOOLEAN PRIMARY KEY CHECK (singleton)` guard, so
+      concurrent first starts race on one primary key and exactly one wins. `plane_audit_events`
+      enforces by CHECK that an actor is management or application or absent — never hybrid.
+      `identity_plane_parity_reports` enforces `passed = (expected = actual)`, so a backfill cannot
+      record a passing metric while the counts disagree.
+- [x] 3.11 Add SQLx tests for uniqueness, mapping-pair validity, and cross-Tenant, cross-Realm, and cross-plane constraint failures.
+      `apps/auth360-api/tests/identity_plane_schema.rs`, 15 tests, all provoking a violation and
+      requiring the database to reject it.
+- [x] 3.12 Add a migration-history fixture that applies every published migration unchanged before the expand migration.
+      Asserts all 16 published versions applied, that the 4 expand versions sort after them, and
+      that no two migrations share a checksum — so editing a published file is detectable.
+      Separately verified by a clean install of all 20 migrations into an empty database.
 
 ## 4. Backfill And Parity
 

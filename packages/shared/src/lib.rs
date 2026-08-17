@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+pub mod deployment;
+pub mod ids;
+pub mod management;
+pub mod oauth;
+pub mod realm;
+pub mod tenant;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
     pub message: String,
