@@ -3,7 +3,7 @@
 The admin console is a Rust/Dioxus backend-for-frontend (BFF) for the Auth360
 control plane. The browser calls typed Dioxus server functions; only the UI
 server calls the Axum management API. The browser never connects to PostgreSQL,
-receives the bootstrap bearer, or evaluates authorization policy.
+receives a management credential, or evaluates authorization policy.
 
 ## Current readiness
 
@@ -17,28 +17,34 @@ The console exposes only the implemented authorization-kernel capabilities:
 | Signing keys | lifecycle mutations plus safe list/get | public metadata, staged generation, activation, and retirement |
 | Security audit | append-only writes plus bounded list/get query | URL-filtered newest-first log and immutable event detail |
 | Workspace Users | revision-safe Workspace User, membership, role, and lifecycle administration | filtered collection, backed User detail with Account-safe security metadata, Realm subjects, assignments, and Activity |
+| Workspace Groups | Group directory, membership, and Client Group assignments | Group list, detail with membership, and per-Client access showing both grant paths |
+| Resource sets and roles | resource-set CRUD, resolution, role catalog, custom roles | resource-set list, single-binding creation, and a resolved-membership preview that names what a set currently covers |
 | Account authentication and sessions | Account sign-in plus revocable Account sessions and Workspace selection | one sign-in surface behind the opaque HttpOnly BFF handle, with Workspace switching |
 | OAuth metadata and JWKS | public discovery endpoints | trusted JSON inspection |
 
-The API and BFF now implement production operator login, exact callback,
-API-owned session-vault resolution, permission-aware navigation/mutation
-presentation, and CSRF-protected logout. Realm User password authentication and
-application Sessions are available when their complete readiness flag is enabled.
-General User OAuth/OIDC, authorization decisions, Policies, Agents, Agent Instances, Workloads,
-Delegations, Approvals,
-connections, MCP tools, and global search remain unavailable.
+Console sign-in is Account password authentication over the BFF, with
+permission-aware navigation and mutation presentation. OAuth token issuance
+(there is no `/authorize` or `/token`), authorization decisions, Policies,
+Agents, Agent Instances, Workloads, Delegations, Approvals, connections, MCP
+tools, and global search remain unavailable.
 
 ## Capability discovery
 
-`GET /v1/capabilities` requires control-plane authentication and returns an
-explicit `v1` manifest. Unknown capability enum values fail deserialization so
-version skew cannot silently broaden behavior. Capability presence describes
-backend readiness; it is not an operator permission.
+`GET /v1/capabilities` requires an authenticated management context but no
+particular permission, and returns an explicit `v1` manifest. Unknown capability
+enum values fail deserialization so version skew cannot silently broaden
+behavior. Capability presence describes backend readiness; it is not a
+permission.
+
+The manifest lists seven always-present capabilities plus eight more when
+`AUTH360_UNIFIED_IDENTITY_ENABLED` is set. Note that Workspace Groups and
+resource sets have console surfaces and routes but no capability enum entry, so
+the manifest currently understates what the API serves.
 
 ## Collection query contract
 
-All collections use opaque cursor pagination with `limit` from 1 through 100
-(default 25). Cursors must be treated as opaque and are specific to the
+Realm-owned collections use opaque cursor pagination with `limit` from 1 through
+100 (default 25). Cursors must be treated as opaque and are specific to the
 collection's deterministic order.
 
 | Endpoint | Order | Filters |
@@ -49,47 +55,51 @@ collection's deterministic order.
 | `GET /v1/realms/{realm}/clients/{client}/allowed-scopes` | `(created_at, scope_id)` ascending | none |
 | `GET /v1/realms/{realm}/signing-keys` | `(created_at, id)` ascending | lifecycle `status` |
 | `GET /v1/realms/{realm}/audit-events` | `(occurred_at, id)` descending | exact `event_type`, `object_type`, `object_id`, `outcome`, `request_id`, `trace_id`; RFC 3339 `from`/`until` |
-| `GET /v1/realms/{realm}/users` | `(created_at, id)` ascending | exact normalized `email`, lifecycle `status` |
-| `GET /v1/realms/{realm}/users/{user}/sessions` | `(authenticated_at, id)` descending | derived Session `status` |
 
-Realm-owned endpoints always apply the realm predicate. A foreign-realm ID is
-not returned. Audit results contain only fields already stored by the immutable
-kernel schema. Signing-key responses contain `public_jwk` and lifecycle
-metadata, never encrypted private material.
+Workspace-owned collections do not use this contract.
+`GET /v1/workspaces/{workspace}/users` takes `search`, `status`, and a `limit`
+clamped to 1–100, but has no cursor. `GET /v1/workspaces/{workspace}/groups`,
+the resource-set list, and the role catalog are unpaginated and unfiltered —
+they return every row in the Workspace ordered by `(created_at, id)`. These will
+need the cursor contract before a Workspace can hold an unbounded number of
+Groups or sets.
 
-Normal operator access now uses the permission matrix documented in
-[`operator-access.md`](operator-access.md). Legacy bootstrap grants the existing
-control surface only during an explicit development transition and stops after
-irreversible handoff disablement.
+Workspace-owned collections are keyed by the Workspace selected on the calling
+session; a Workspace ID other than the selected one is a non-disclosing
+not-found. Realm-owned endpoints always apply the realm predicate, and a
+foreign-realm ID is not returned. Audit results contain only fields already
+stored by the immutable kernel schema. Signing-key responses contain
+`public_jwk` and lifecycle metadata, never encrypted private material.
 
-## Production operator access
+The permission required by each endpoint is documented in
+[`management-authorization.md`](management-authorization.md).
 
-The browser begins at `/auth/start`, signs in through the control Realm's
-interaction, and returns to the exact `/auth/callback`. The browser receives
-only bounded `HttpOnly`, `SameSite=Lax` session and CSRF cookies (`Secure` on
-HTTPS). Pending state and established handles are verifier-backed in PostgreSQL;
-PKCE material is short-lived authenticated ciphertext. Every protected SSR
-render and typed server function resolves the handle through the API using the
-confidential console Client, holds the returned short-lived management token
-only for that upstream request, and reloads `OperatorContext` from current
-server evidence. API authorization remains authoritative even when the UI hides
-an unavailable mutation.
+## Console sign-in
 
-Production UI configuration is:
+Sign-in is Account password authentication, not an OAuth flow. The browser
+posts credentials to a typed server function; the UI server calls
+`POST /account/authenticate` and receives an opaque `acs.` session handle, which
+it stores in a bounded `HttpOnly`, `SameSite=Lax` cookie (`Secure` on HTTPS).
+The handle never reaches browser JavaScript.
+
+Every protected SSR render and typed server function forwards that handle to the
+API, which resolves it against the verifier-only `account_sessions` record and
+re-reads the caller's permissions from current database state. API
+authorization remains authoritative even when the UI hides an unavailable
+mutation.
+
+UI configuration is:
 
 ```text
-AUTH360_UI_ACCESS_MODE=operator
+AUTH360_UI_ACCESS_MODE=account
 API_URL=https://auth360-api.internal
-AUTH360_CONSOLE_CLIENT_ID=cli_redacted
-AUTH360_CONSOLE_CLIENT_SECRET=<deployment-secret>
-AUTH360_CONSOLE_CALLBACK_URL=https://console.example.com/auth/callback
-AUTH360_OPERATOR_REALM_SLUG=control
+AUTH360_UI_SECURE_COOKIES=true
 ```
 
-The API vault configuration and rotation/incident runbook are in
-[`operator-access.md`](operator-access.md). Because vault state is in shared
-PostgreSQL, UI and API replicas can restart or load-balance without sticky
-sessions or UI-process token memory.
+`AUTH360_UI_ACCESS_MODE` accepts only `account`; any other value fails closed.
+Because session state is in shared PostgreSQL, UI and API replicas can restart
+or load-balance without sticky sessions or UI-process token memory. API replicas
+must share `AUTH360_ACCOUNT_SESSION_KEY`.
 
 ## Typed route map
 
@@ -104,26 +114,32 @@ URL:
 /console                               platform console dashboard
 /onboarding                            protected first-Realm guidance
 /realms
+/resource-sets                         Workspace resource sets and roles
+/groups                                Workspace Groups
+/groups/:group_id
+/users                                 Workspace Users
+/users/:workspace_user_id
 /realms/:realm_id
 /realms/:realm_id/clients?search=&status=&cursor=
 /realms/:realm_id/clients/:client_id
 /realms/:realm_id/resources
 /realms/:realm_id/resources/:resource_id
-/realms/:realm_id/users?search=&status=&cursor=
-/realms/:realm_id/users/:user_id
-/login/:interaction
 /realms/:realm_id/security/keys
 /realms/:realm_id/audit?event_type=&object_type=&object_id=&outcome=&request_id=&trace_id=&from=&until=&cursor=
 /realms/:realm_id/audit/:audit_event_id
 /realms/:realm_id/developer
 ```
 
-The landing page does not request operator context, capabilities, or Realm data.
-Its `Log in` action enters `/auth/start?return_to=/console`; `Sign up` enters the
-public signup route. Unauthenticated console access offers
-`Sign in`; a normal operator Session offers CSRF-protected `Sign out`; development
-bootstrap offers `Leave console`, which returns to `/` without claiming to revoke
-the server-held bootstrap credential.
+Workspace-owned surfaces — Users, Groups, and resource sets — sit at the top
+level rather than under a Realm, because they belong to the Workspace selected
+on the session, not to any one Realm.
+
+The landing page does not request account context, capabilities, or Realm data.
+Its `Log in` action enters the console sign-in surface; `Sign up` enters the
+public signup route, which appears only when the API advertises that
+fail-closed capability. Unauthenticated console access offers `Sign in`; an
+established Account session offers `Sign out`, which revokes the session
+server-side.
 
 Only the listed, typed query keys are accepted and restored. Cursor values are
 opaque. Changing realm clears realm-owned data, and a dirty form requires an
@@ -144,28 +160,30 @@ explicit discard confirmation before the switch proceeds.
   than fabricating a Client activity projection.
 - Audit explanations are deterministic mappings of structured event types.
   Unknown event types use a neutral fallback and never invoke an LLM.
-- User detail displays bounded application Session metadata only when the API
-  advertises Session-read readiness and the operator has `user_session_read` in
-  that Realm. Exact and all-Session revocation require their separate API
-  permissions and never expose cookie handles, verifiers, or protocol tokens.
+- Workspace User detail displays Account-safe security metadata, Realm subjects,
+  role assignments, and Activity. It never exposes cookie handles, credential
+  verifiers, or protocol tokens.
+- Group detail lists membership and the Clients the Group grants. Per-Client
+  access shows both grant paths separately, because revoking a direct assignment
+  does not remove what a Group still confers.
+- Choosing a kind-wide (`all`) resource-set binding is stated explicitly in the
+  console, because such a set silently widens as Realms, Clients, and Groups are
+  created.
 
-## Development bootstrap
-
-Set the same development credential on the API and UI server:
+## Server configuration
 
 ```text
-AUTH360_UI_BOOTSTRAP_MODE=development
-AUTH360_BOOTSTRAP_ADMIN_TOKEN=<at-least-32-byte-development-secret>
+AUTH360_UI_ACCESS_MODE=account
 API_URL=http://localhost:3001
 ```
 
-The UI server reads and forwards this value. It is never an argument or result
-of a server function. Missing mode, an unsupported mode, or a short/missing
-credential fails closed. Responses use `no-store`, CSP, framing, MIME-sniffing,
+The UI server holds the session handle and forwards it; it is never an argument
+or result of a server function. An unsupported access mode or an unparseable
+`API_URL` fails closed. Responses use `no-store`, CSP, framing, MIME-sniffing,
 referrer, and permissions-policy headers. Unsafe requests with a cross-site
 origin or Fetch Metadata signal are rejected.
 
-Realm creation also derives the trusted issuer base from server configuration.
+Realm creation derives the trusted issuer base from server configuration.
 For example, `API_URL=http://localhost:3001` and slug `finsnap-dev` produce the
 read-only issuer `http://localhost:3001/realms/finsnap-dev`. Browser Host and
 forwarded headers are never used to derive it.
@@ -173,22 +191,10 @@ forwarded headers are never used to derive it.
 A Realm issuer is a durable public identifier, so it must name an origin relying
 parties can resolve. When the UI server reaches the API over a private network —
 a Compose service name such as `http://api:3001`, or a cluster-internal Service —
-set `AUTH360_PUBLIC_API_URL` to the operator-facing origin. It defaults to
+set `AUTH360_PUBLIC_API_URL` to the administrator-facing origin. It defaults to
 `API_URL`. The API rejects a non-HTTPS, non-loopback issuer, so leaving a private
 hostname in place makes Realm creation fail closed rather than mint an
 unresolvable issuer.
-
-This mode is not production authentication. Use it only for the following
-one-way handoff:
-
-1. configure the control Realm and register the confidential console Client
-   with its exact callback;
-2. provision the first operator through the bounded initialization endpoint;
-3. switch the UI to operator mode and verify login, current context, an
-   attributed read, and an attributed mutation;
-4. irreversibly disable bootstrap and remove the bearer from both deployables;
-5. verify the former bearer and a logged-out cookie handle fail while normal
-   operator access still works.
 
 ## Component tiers
 
@@ -203,12 +209,15 @@ one-way handoff:
 
 ## Backend readiness gates
 
-The following console phases are intentionally not implemented by this change:
+The following console surfaces are not implemented:
 
-| Gate | Required separately approved backend capability |
+| Gate | Required backend capability |
 | --- | --- |
-| Remaining identity administration | Service, Workload, refresh-family, role/grant, and effective-access APIs; Realm Users and application Sessions are already backed |
-| Authorization administration | Role, Grant, Policy revision, Relationship, check/explain, approval-obligation, and stored-decision contracts |
+| OAuth token issuance | `/authorize` and `/token`, authorization-code and interaction storage, token minting against registered scopes. The tables were dropped in the unified-identity cutover; `openspec/specs/oauth-authorization-code/` still specifies the flow |
+| Group management authority | a permission-query path through `workspace_group_members` into `workspace_group_role_assignments`. The table exists and is unread; see [`management-authorization.md`](management-authorization.md) |
+| Application sessions | end-user Session records and revocation for a customer's own users; the Realm-owned `user_sessions` table was dropped with the Operator model |
+| Remaining identity administration | Service, Workload, and effective-access APIs |
+| Authorization administration | Policy revision, Relationship, check/explain, approval-obligation, and stored-decision contracts |
 | Agent control plane | Agent Definition/Version/principal, Agent Instance, Workload, Delegation, Approval, termination, and provider-connection contracts |
 | Global search | permission-filtered, realm-aware, bounded multi-entity search |
 
@@ -220,7 +229,13 @@ inventing authority, or treating hidden controls as enforcement.
 
 Recorded honestly: a check is listed as verified only where it actually ran.
 
-| Check | Status |
+**This evidence predates the unified-identity cutover.** It was recorded against
+the Operator console and its OAuth login, both of which have since been removed.
+The checks below have not been re-run against the current Account-based console,
+so treat the table as history rather than as current assurance. Re-validation
+should follow `.agents/skills/validate-fullstack-project/SKILL.md`.
+
+| Check | Status when recorded |
 | --- | --- |
 | `cargo fmt --all --check`, workspace Clippy, both UI feature Clippy builds | verified |
 | PostgreSQL-backed API/shared tests, plus the `test` Compose profile against its isolated database | verified |
@@ -240,40 +255,12 @@ where a static check is meaningful — notably that a destructive dialog is neve
 mounted already-open and that a confirm handler never reads back the pending
 signal it is about to clear.
 
-### Operator-vault validation (2026-08-09)
+## Role composition
 
-For phase 9, formatting and warnings-as-errors Clippy passed for API/shared,
-the UI server feature, and the UI web feature targeting
-`wasm32-unknown-unknown`. The PostgreSQL-backed workspace suite passed with 31
-API tests and 6 shared tests; the UI server suite passed with 49 tests. The
-isolated Compose test profile passed, all four maintained profile definitions
-validated, and both production images built. Focused coverage includes state
-mismatch and replay, verifier-only handles, authenticated pending PKCE storage,
-confidential Client binding, stolen-cookie rejection without Client auth,
-operator disablement, stale authorization, bounded secure cookies, same-origin
-CSRF controls, and logout revocation. Secret-pattern scanning, diff whitespace
-validation, and `openspec validate add-auth360-admin-console --strict` passed.
-
-The new production operator browser journey was not run in this session because
-the in-app browser-control runtime was unavailable. OpenSpec task 9.9 therefore
-remains unchecked; the earlier development-bootstrap browser evidence in the
-table above must not be read as production-vault evidence.
-
-## Operator role composition
-
-These active backend roles are composed from explicit permissions and enforced
-by the API. The UI may use returned effective permissions only for presentation.
-The exact endpoint prerequisites and complete compositions are documented in
-[`operator-access.md`](operator-access.md).
-
-| Role | Intended boundary |
-| --- | --- |
-| Platform Administrator | Realm creation and platform-wide high-risk operations |
-| Realm Administrator | Administrative control only in assigned Realms |
-| Security Administrator | Policies, authorization, Delegations, key/security configuration, credentials, and audit |
-| Developer | OAuth Clients, Resources, integration configuration, and read-oriented debugging |
-| Agent Operator | Agents, Instances, Delegations, Approvals, and agent operational state |
-| Auditor | Read-only identity, authorization, security, and audit evidence |
+Backend roles are composed from explicit permission codes and enforced by the
+API. The UI may use returned effective permissions only for presentation. The
+complete catalog, the endpoint permission matrix, and the resource-set model are
+documented in [`management-authorization.md`](management-authorization.md).
 
 There is deliberately no `is_admin` shortcut. Partially authorized pages must
 remain inspectable where read permission exists while unauthorized actions are

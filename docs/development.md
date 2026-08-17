@@ -26,19 +26,26 @@ Control-plane routes are disabled by default. To exercise them, configure:
 ```sh
 AUTH360_ENV=development
 AUTH360_CONTROL_ENABLED=true
-AUTH360_BOOTSTRAP_ADMIN_TOKEN=<at-least-32-byte-development-secret>
 AUTH360_CLIENT_SECRET_KEY=<unpadded-base64url-encoded-32-byte-key>
 AUTH360_SIGNING_BACKEND=local_dev
 AUTH360_DEV_KEY_ENCRYPTION_KEY=<different-unpadded-base64url-32-byte-key>
 ```
 
-Use distinct random keys, not the `.env.example` placeholders. Control requests
-require `Authorization: Bearer <bootstrap token>`. This is a bootstrap mechanism,
-not production administrator identity. Unsafe or missing configuration fails
-closed, and the local signing backend is refused outside development/test.
+Use distinct random keys, not the `.env.example` placeholders. Unsafe or missing
+configuration fails closed, and the local signing backend is refused outside
+development/test.
+
+`AUTH360_CONTROL_ENABLED` alone is not enough: the `/v1` router is mounted only
+when `AUTH360_UNIFIED_IDENTITY_ENABLED` is also set, because management requests
+authenticate as an Account. Configure both, per the next section.
+
+Management requests carry `Authorization: Bearer acs.<session handle>`, obtained
+from `POST /account/authenticate`. There is no bootstrap bearer; that mechanism
+was removed with the Operator model.
 
 OAuth metadata and JWKS are public. OIDC discovery returns not found until a
-usable OpenID Provider exists.
+usable OpenID Provider exists — and note that no authorization or token endpoint
+is implemented, so metadata advertises no grant types.
 
 ### Workspace User administration
 
@@ -86,13 +93,11 @@ In debug builds the UI server loads `apps/auth360-ui/.env` using its manifest
 path, so the same file works whether `dx serve` starts in the UI directory or
 at the workspace root.
 
-During the development-only bootstrap phase, set
-`AUTH360_UI_ACCESS_MODE=development_bootstrap`,
-`AUTH360_UI_BOOTSTRAP_MODE=development`, and the same
-`AUTH360_BOOTSTRAP_ADMIN_TOKEN` as the API. For the normal operator flow, set
-`AUTH360_UI_ACCESS_MODE=operator` and the console Client configuration described
-in [`operator-access.md`](operator-access.md). Both modes fail closed when their
-required values are absent or unsafe.
+The UI server requires `AUTH360_UI_ACCESS_MODE=account` — the only accepted
+value — and an absolute HTTP(S) `API_URL`. Set `AUTH360_UI_SECURE_COOKIES=true`
+when serving over HTTPS. Any other access mode, or an unparseable `API_URL`,
+fails closed. See [`management-authorization.md`](management-authorization.md)
+for how the session handle is resolved and authorized.
 
 The default addresses are:
 

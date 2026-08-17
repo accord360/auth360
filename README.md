@@ -42,8 +42,8 @@ cd apps/auth360-ui
 dx serve --web --port 3000
 ```
 
-Open the public landing page at <http://localhost:3000>. Its `Log in` action uses
-the Operator OAuth flow and `Sign up` opens customer onboarding when that
+Open the public landing page at <http://localhost:3000>. Its `Log in` action
+signs in against an Account, and `Sign up` opens customer onboarding when that
 fail-closed API capability is enabled. The console remains at
 <http://localhost:3000/console>. The first response is rendered by the
 Dioxus UI server and then hydrated in the browser. The API listens separately on
@@ -124,6 +124,7 @@ tasks before using `openspec-apply-change` to implement them. Run
 ## Documentation
 
 - [`docs/architecture.md`](docs/architecture.md): boundaries and dependency rules
+- [`docs/management-authorization.md`](docs/management-authorization.md): permissions, roles, resource sets, and how a request is authorized
 - [`docs/development.md`](docs/development.md): local setup, checks, and migrations
 - [`docs/deployment.md`](docs/deployment.md): images, Compose, and production notes
 - [`docs/ci-cd.md`](docs/ci-cd.md): CI checks, GHCR publishing, and optional GitOps delivery

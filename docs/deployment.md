@@ -11,9 +11,13 @@ docker build -f apps/auth360-ui/Dockerfile -t auth360-ui .
 ```
 
 The API image expects `DATABASE_URL` at runtime. Optional settings are `HOST`,
-`PORT`, and `RUST_LOG`. Enabling the production control plane additionally
-requires the fail-closed operator configuration and staged first-operator
-handoff in [`operator-access.md`](operator-access.md).
+`PORT`, and `RUST_LOG`. Enabling the control plane requires both
+`AUTH360_CONTROL_ENABLED=true` and `AUTH360_UNIFIED_IDENTITY_ENABLED=true` with
+their fail-closed key material — `AUTH360_CLIENT_SECRET_KEY`,
+`AUTH360_ACCOUNT_CREDENTIAL_PEPPER`, and `AUTH360_ACCOUNT_SESSION_KEY`, each a
+distinct unpadded base64url 32-byte value. Startup refuses a partial
+configuration. See
+[`management-authorization.md`](management-authorization.md).
 
 The UI image contains the Dioxus SSR server executable and its web assets.
 `API_URL` is runtime configuration for the UI server:
@@ -28,11 +32,11 @@ Web browsers call same-origin Dioxus server functions. Those functions forward
 domain operations to `API_URL`, so the API service is not responsible for SSR,
 frontend assets, or hydration.
 
-Production UI instances also require `AUTH360_UI_ACCESS_MODE=operator`, the
-confidential console Client ID/secret, its exact public callback URL, and the
-operator Realm slug. The API requires its vault flag and a separate 32-byte
-pending-login encryption key. Complete redacted examples are committed in both
-application `.env.example` files.
+Production UI instances also require `AUTH360_UI_ACCESS_MODE=account` and
+`AUTH360_UI_SECURE_COOKIES=true`. All API replicas must share the same
+`AUTH360_ACCOUNT_SESSION_KEY` and `AUTH360_CLIENT_SECRET_KEY`, or a session
+handle issued by one replica will not resolve on another. Complete redacted
+examples are committed in both application `.env.example` files.
 
 The console also derives new Realm issuers as `{issuer base}/realms/{slug}`. The
 issuer base is `AUTH360_PUBLIC_API_URL` when set and `API_URL` otherwise, and
@@ -77,9 +81,6 @@ docker compose down --volumes
 - Run at least two API replicas only after migrations are safe to execute concurrently.
 - Deploy the digest-pinned images produced by the release workflow; see
   [`ci-cd.md`](ci-cd.md) for registry and GitOps configuration.
-- Do not enable `AUTH360_LEGACY_BOOTSTRAP_ENABLED`; production startup rejects
-  it. Verify normal login and an attributed mutation before irreversibly
-  disabling bootstrap, and never use rollback to restore the old bearer.
 - Human identity is unified behind `AUTH360_UNIFIED_IDENTITY_ENABLED`. The
   control plane refuses to start without it, and `/ready` fails closed until the
   cutover migrations report complete. Supply `AUTH360_ACCOUNT_CREDENTIAL_PEPPER`
@@ -89,12 +90,12 @@ docker compose down --volumes
 - Rotate the Account Session verifier key as an incident-revocation action: all
   outstanding handles become unusable. Prefer exact or per-Account session
   revocation for ordinary response so unaffected Accounts retain sessions.
-- Keep the console Client credential in deployment secret storage. The browser
-  receives only verifier-backed HttpOnly handles; OAuth codes, PKCE material,
-  access tokens, and refresh tokens must not enter browser storage, SSR payloads,
-  or container logs.
-- All UI replicas must use the same confidential Client configuration. All API
-  replicas must use the same `AUTH360_CLIENT_SECRET_KEY` and
-  `AUTH360_CONSOLE_SESSION_KEY` and share PostgreSQL. Rolling restarts preserve
-  established sessions. Rotate the console Client with overlapping credentials;
-  drain the short pending-login TTL before replacing the vault encryption key.
+- The browser receives only a verifier-backed `HttpOnly` session handle. Handles,
+  credential verifiers, and Client secrets must not enter browser storage, SSR
+  payloads, or container logs.
+- All API replicas must use the same `AUTH360_CLIENT_SECRET_KEY` and
+  `AUTH360_ACCOUNT_SESSION_KEY` and share PostgreSQL. Rolling restarts preserve
+  established sessions.
+- Rotating `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` invalidates every stored password
+  verifier and requires a planned credential-reprovisioning path. It is not an
+  online recovery action.

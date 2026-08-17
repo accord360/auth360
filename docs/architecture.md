@@ -30,15 +30,18 @@ Dioxus page → typed server function → UI server → Axum API → SQLx/Postgr
 ```
 
 The realm-aware UI exposes only capabilities advertised by the API. Current
-collections cover realms, Workspace Users, clients, resource servers, signing
-keys, and audit events; public developer views cover metadata and JWKS. Human
-identity is unified: see the Realm identity plane below. OAuth/OIDC,
-authorization-policy, and agent domains remain visibly unavailable. Production
-console login is now a complete BFF slice: the browser holds only opaque
-pending-login and console-session cookies, while the API owns encrypted pending
-PKCE, verifier-only session records, operator Session binding, and request-local
-management-token issuance. See `docs/admin-console.md` for the readiness and
-query matrix.
+collections cover realms, Workspace Users, Groups, resource sets, clients,
+resource servers, signing keys, and audit events; public developer views cover
+metadata and JWKS. Human identity is unified: see the Realm identity plane
+below. OAuth/OIDC token issuance, authorization-policy, and agent domains
+remain visibly unavailable.
+
+Console login is a BFF slice over Account password authentication. The browser
+holds only an opaque `HttpOnly` session cookie; the UI server forwards it to the
+API, which resolves it against a verifier-only `account_sessions` record. No
+OAuth flow is involved and no token plaintext exists in the UI process or the
+browser. See `docs/admin-console.md` for the readiness and query matrix and
+`docs/management-authorization.md` for the permission model.
 
 ## Growing the template
 
@@ -59,16 +62,21 @@ backend.
 
 ## Authorization kernel
 
-The API hosts the authorization-platform kernel as three separate router
-surfaces in the same modular-monolith process:
+The API hosts the authorization-platform kernel as three router surfaces in the
+same modular-monolith process:
 
 ```text
-operator/BFF ── opaque management token ──► /v1 control routes ──► PostgreSQL
-console BFF ── Authorization Code + PKCE ─► Realm OAuth routes ──► PostgreSQL
-browser ── opaque HttpOnly handle ─► console BFF ── Client auth + handle ─► API vault
-standards client ─────────────────────────► metadata/JWKS routes ──► PostgreSQL
-initializer ── one-time bootstrap bearer ► initialization route ─► PostgreSQL
+browser ── opaque HttpOnly cookie ─► console BFF ── acs. handle ─► /v1 management routes ──► PostgreSQL
+anyone ────────────────────────────────────────► public account routes ──────────────────► PostgreSQL
+standards client ──────────────────────────────► metadata/JWKS routes ───────────────────► PostgreSQL
 ```
+
+The public surface is `/account/*`: signup, verification, authentication,
+session resolve/logout, and application-access resolution. `/v1` is everything
+management. Both are gated by configuration —
+`AUTH360_UNIFIED_IDENTITY_ENABLED` for the public surface, and that plus
+`AUTH360_CONTROL_ENABLED` for `/v1` — so an unconfigured deployment serves only
+health and discovery.
 
 Feature modules in `auth360-api` own realm, OAuth client, resource/scope,
 signing-key, discovery, and audit behavior. Database rows, credential verifiers,
@@ -79,22 +87,31 @@ A realm is the trust boundary. Realm-owned queries include realm context, and
 security relationships also use same-realm database foreign keys. Control
 mutations and their allowlisted audit events commit in one transaction.
 
-Control, OAuth protocol, initialization, and public-discovery routers have
-distinct middleware so they can be deployed separately later. Management
-handlers resolve explicit platform/Realm permissions and repeat authorization
-inside mutation transactions. Public metadata derives from configured issuers,
-never request host headers, and advertises only implemented behavior. Operator
-access uses opaque verifier-backed tokens, so it does not depend on the local
-ES256 signing backend. That signing backend remains development/test-only for
-other protocol work. See [`operator-access.md`](operator-access.md) for the
-session, role, bootstrap, and endpoint-permission model.
+Management, public-account, and discovery routers have distinct middleware so
+they can be deployed separately later. Management handlers resolve explicit
+permissions and repeat authorization inside mutation transactions. Public
+metadata derives from configured issuers, never request host headers, and
+advertises only implemented behavior. Management access uses opaque
+verifier-backed session handles, so it does not depend on the local ES256
+signing backend; that backend remains development/test-only. See
+[`management-authorization.md`](management-authorization.md) for the permission,
+role, resource-set, and endpoint model.
 
-The session vault lives in PostgreSQL rather than UI-process memory. Every UI
-replica authenticates as the same registered confidential console Client and
-resolves a cookie handle through the API. API replicas must share the same
-verifier and vault-encryption keys. Established browser sessions survive UI/API
-restarts and replica changes; no OAuth token plaintext is stored in the UI
-process or browser.
+Session state lives in PostgreSQL rather than UI-process memory. API replicas
+must share the same `AUTH360_ACCOUNT_SESSION_KEY` so a handle issued by one
+resolves on another. Established browser sessions survive UI/API restarts and
+replica changes.
+
+### OAuth is registered, not issued
+
+`oauth_clients`, `resource_servers`, `scopes`, `client_allowed_scopes`,
+`client_redirect_uris`, and `signing_keys` are fully administrable, and
+discovery and JWKS are published. Nothing issues a token against them:
+`discovery.rs` reports `authorization_endpoint: None` and `token_endpoint: None`
+with empty `grant_types_supported`, and the authorization-code tables were
+dropped when the Operator model was retired. OAuth here is a registration model
+awaiting an issuance path; `openspec/specs/oauth-authorization-code/` still
+specifies one.
 
 ## Realm identity plane
 
@@ -119,9 +136,12 @@ An administration role is granted over a `workspace_resource_sets` row rather th
 resource. `workspace_resource_set_bindings` records what the set covers: `selector='exact'` names
 one resource, `selector='all'` covers every resource of a kind in the Workspace.
 
-`workspace_user_role_assignments` and `workspace_group_role_assignments` both carry
-`resource_set_id`, so a User's effective permissions are the union of their direct assignments and
-the assignments held by every Group they belong to, applied over each set's resolved resources.
+`workspace_user_role_assignments` carries `resource_set_id`, so a User's effective permissions are
+their direct assignments applied over each set's resolved resources, unioned with any direct
+`workspace_user_management_grants`.
+
+`workspace_group_role_assignments` carries `resource_set_id` too, but no code reads it yet — see
+"Known gap" below.
 
 An `all` binding covers resources that do not exist yet. That is what makes a standing "administer
 this workspace" grant expressible without re-editing the set as Realms are added — and it means
@@ -185,11 +205,18 @@ transaction. It inserts with `ON CONFLICT DO NOTHING` and then re-reads requirin
 authorizations converge on one subject, and a subject an administrator disabled
 stays disabled rather than being reactivated by Group membership.
 
-Groups confer Client access only. `require_workspace_permission` reads
-`workspace_user_role_assignments` and `workspace_user_management_grants` and
-joins no Group table, so a Group cannot grant a management permission. Granting
-administration roles to Groups requires resource-set targeting and is deferred to
-`add-resource-set-authorization`.
+### Known gap: Groups confer Client access only
+
+The permission query in `management.rs` reads `workspace_user_role_assignments`
+and `workspace_user_management_grants` and joins no Group table, so a Group
+cannot currently grant a management permission.
+
+`add-resource-set-authorization` added the `workspace_group_role_assignments`
+table for exactly this, but the resolver was never extended: the table appears
+only in `20260816000003_add_resource_sets.sql` and has no reads or writes
+anywhere in `apps/auth360-api`. `openspec/specs/resource-set-authorization/spec.md`
+specifies the behavior, so the spec and the implementation disagree here. The
+schema is ready; the resolver is the remaining work.
 
 Access held through a Group is revoked by editing the Group, not the User. A
 User may hold both paths at once, so
