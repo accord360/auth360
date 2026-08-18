@@ -254,7 +254,23 @@ tables stay authoritative until the gate advances at 12.1.
       Five tests, including a duplicate slug proving a rejected Realm leaves no orphan ownership
       mapping and no audit event describing a Realm that does not exist.
       Also replaced `tenant_groups`' local slug validator with the shared `domain::validate_slug`.
-- [ ] 6.7 Implement resource sets for exact and kind-wide Tenant resources with revision-safe resolution.
+- [x] 6.7 Implement resource sets for exact and kind-wide Tenant resources with revision-safe resolution.
+      `tenant_resource_sets.rs`: create, list, read, revision-checked update, delete, and a
+      resolution endpoint. `resolve` is `pub(crate)` and shared with authorization, so a
+      permission check and a console preview cannot disagree about what a set means.
+      Resolution returns the revision it resolved at and whether the set `widens_with_new_resources`
+      — the difference between "these three Realms" and "every Realm this Tenant will ever have".
+      A test proves creating a Realm widens a kind-wide set and leaves an exact one untouched.
+      Selector shapes are validated per field as well as by the table CHECK: the CHECK returns one
+      opaque violation for every malformed shape, and a caller needs to know which field was
+      wrong. Realms resolve through `tenant_realm_mappings` rather than a column, so a Realm the
+      Tenant does not own cannot be resolved even if a stale row named it.
+      Deletion checks referencing role mappings explicitly instead of relying on
+      `ON DELETE RESTRICT`, because a foreign key violation surfaces as not-found through
+      `KernelError::from_write` — the wrong answer for a set the caller can plainly read. Naming a
+      foreign Tenant's resource keeps the not-found answer, which is correct there: the caller
+      must not learn the resource exists.
+      Seven tests, including built-in set immutability and a stale-revision update.
 - [ ] 6.8 Implement immutable built-in roles, bounded Tenant custom roles, and direct User and Group role mappings over resource sets.
 - [ ] 6.9 Resolve management permissions as the union of direct and active Group-derived mappings with transaction-time revision rechecks.
 - [ ] 6.10 Reject role, mapping, and resource-set mutations that grant authority the acting User does not hold.
