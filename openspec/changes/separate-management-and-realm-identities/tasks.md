@@ -240,7 +240,20 @@ tables stay authoritative until the gate advances at 12.1.
       so removal is a delete and re-admission means re-adding them to the Groups.
       Six tests, including a stale-revision update and the disable/re-enable cycle that proves the
       `disabled_at` CHECK stays consistent.
-- [ ] 6.6 Implement Tenant-owned Realm creation and immutable ownership through Tenant Realm mappings.
+- [x] 6.6 Implement Tenant-owned Realm creation and immutable ownership through Tenant Realm mappings.
+      `tenant_realms.rs`: create, list, and read, with ownership recorded only in
+      `tenant_realm_mappings`. Immutability is the absence of a route — there is no transfer and
+      no ownership update anywhere, and `UNIQUE (realm_id)` refuses a second claim, so a Realm
+      cannot be moved between Tenants by editing a row. Reads join through the mapping rather than
+      filtering a column, so a Realm with no mapping (a standalone deployment's) or one owned by
+      another Tenant cannot appear, and addressing a foreign Realm is answered exactly as a
+      nonexistent one.
+      `realms.workspace_id` is deliberately not written: it is a compatibility column dropped at
+      12.6, and a Tenant created in the new model has no Workspace to name. Nothing routes here
+      before 12.2, so no production Realm takes this path while legacy readers still exist.
+      Five tests, including a duplicate slug proving a rejected Realm leaves no orphan ownership
+      mapping and no audit event describing a Realm that does not exist.
+      Also replaced `tenant_groups`' local slug validator with the shared `domain::validate_slug`.
 - [ ] 6.7 Implement resource sets for exact and kind-wide Tenant resources with revision-safe resolution.
 - [ ] 6.8 Implement immutable built-in roles, bounded Tenant custom roles, and direct User and Group role mappings over resource sets.
 - [ ] 6.9 Resolve management permissions as the union of direct and active Group-derived mappings with transaction-time revision rechecks.

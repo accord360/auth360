@@ -17,7 +17,7 @@
 use crate::{
     AppState,
     context::ManagementRequestContext,
-    domain::{new_id, validate_name},
+    domain::{new_id, validate_name, validate_slug},
     error::KernelError,
     management_identity::no_store_headers,
     tenant_directory::require_tenant_owner,
@@ -88,25 +88,6 @@ struct GroupRow {
     member_count: i64,
 }
 
-fn validate_slug(slug: &str) -> Result<&str, KernelError> {
-    let valid = (1..=63).contains(&slug.len())
-        && slug
-            .chars()
-            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '-')
-        && slug
-            .chars()
-            .next()
-            .is_some_and(|ch| ch.is_ascii_alphanumeric());
-    if valid {
-        Ok(slug)
-    } else {
-        Err(KernelError::field_validation(
-            "slug",
-            "slug must be 1-63 lowercase alphanumeric or hyphen characters starting with a letter or digit",
-        ))
-    }
-}
-
 async fn create_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -114,7 +95,7 @@ async fn create_group(
     Json(input): Json<CreateGroupRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<GroupSummary>), KernelError> {
     let name = validate_name(&input.name)?;
-    let slug = validate_slug(&input.slug)?;
+    validate_slug(&input.slug)?;
     if let Some(description) = &input.description
         && description.len() > 1000
     {
@@ -135,7 +116,7 @@ async fn create_group(
     .bind(&group_id)
     .bind(&tenant_id)
     .bind(&name)
-    .bind(slug)
+    .bind(&input.slug)
     .bind(input.description.as_deref())
     .bind(&context.user_id)
     .execute(&mut *transaction)

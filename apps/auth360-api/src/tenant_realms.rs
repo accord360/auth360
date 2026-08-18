@@ -1,0 +1,513 @@
+//! Tenant-owned Realms.
+//!
+//! Ownership lives in `tenant_realm_mappings`, not in a column on `realms`, because Tenant
+//! ownership belongs to the optional managed control plane: a standalone deployment's Realm has
+//! no row here at all and its schema must not require Tenant concepts.
+//!
+//! Ownership is immutable. There is no transfer endpoint and no update path — `UNIQUE (realm_id)`
+//! gives a managed Realm exactly one owner for its lifetime, so a Realm cannot be moved between
+//! Tenants by editing a row.
+//!
+//! This module is not yet routed: `unified_identity` and `control` remain authoritative until the
+//! cutover at section 12.2.
+#![allow(dead_code)]
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    routing::get,
+};
+use chrono::{DateTime, Utc};
+use shared::RealmSecurityConfig;
+
+use crate::{
+    AppState,
+    context::ManagementRequestContext,
+    domain::{new_id, validate_issuer, validate_name, validate_security_config, validate_slug},
+    error::KernelError,
+    management_identity::no_store_headers,
+    tenant_directory::require_tenant_owner,
+};
+
+/// Bounds the Realm listing. A Tenant with more Realms than this pages through them.
+const MAX_REALMS: i64 = 200;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/tenants/{tenant_id}/realms",
+            get(list_realms).post(create_realm),
+        )
+        .route("/tenants/{tenant_id}/realms/{realm_id}", get(read_realm))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateTenantRealmRequest {
+    slug: String,
+    name: String,
+    issuer: String,
+    #[serde(default)]
+    security: RealmSecurityConfig,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct TenantRealm {
+    id: String,
+    tenant_id: String,
+    mapping_id: String,
+    slug: String,
+    name: String,
+    issuer: String,
+    status: String,
+    config_revision: i64,
+    created_at: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct RealmRow {
+    id: String,
+    mapping_id: String,
+    slug: String,
+    name: String,
+    issuer: String,
+    status: String,
+    config_revision: i64,
+    created_at: DateTime<Utc>,
+}
+
+async fn create_realm(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Json(input): Json<CreateTenantRealmRequest>,
+) -> Result<(StatusCode, HeaderMap, Json<TenantRealm>), KernelError> {
+    validate_slug(&input.slug)?;
+    let name = validate_name(&input.name)?;
+    let issuer = validate_issuer(&input.issuer, state.security().environment)?;
+    validate_security_config(&input.security)?;
+
+    let mut transaction = state.db().begin().await?;
+    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+
+    let realm_id = new_id("rlm");
+    // `realms.workspace_id` is deliberately not written. It is a compatibility column from the
+    // Workspace model that the cleanup migration drops at 12.6, and a Tenant created in the new
+    // model has no Workspace to name. Nothing routes here before the cutover at 12.2, so no
+    // production Realm is created through this path while legacy readers still exist.
+    let created_at: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO realms(id, slug, name, issuer, security_config)
+         VALUES($1, $2, $3, $4, $5)
+         RETURNING created_at",
+    )
+    .bind(&realm_id)
+    .bind(&input.slug)
+    .bind(&name)
+    .bind(issuer.as_str().trim_end_matches('/'))
+    .bind(serde_json::to_value(&input.security).map_err(|_| KernelError::Internal)?)
+    .fetch_one(&mut *transaction)
+    .await
+    .map_err(|error| KernelError::from_write(error, "realm slug or issuer already exists"))?;
+
+    // The ownership record. `UNIQUE (realm_id)` is what makes ownership exclusive and permanent:
+    // a second Tenant claiming this Realm fails here rather than silently sharing it.
+    let mapping_id = new_id("trm");
+    sqlx::query(
+        "INSERT INTO tenant_realm_mappings(id, tenant_id, realm_id, created_by_user_id)
+         VALUES($1, $2, $3, $4)",
+    )
+    .bind(&mapping_id)
+    .bind(&tenant_id)
+    .bind(&realm_id)
+    .bind(&context.user_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| KernelError::from_write(error, "realm is already owned by a tenant"))?;
+
+    audit(&mut transaction, &context, &tenant_id, &realm_id).await?;
+    transaction.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(TenantRealm {
+            id: realm_id,
+            tenant_id,
+            mapping_id,
+            slug: input.slug,
+            name,
+            issuer: input.issuer,
+            status: "active".to_owned(),
+            config_revision: 1,
+            created_at: created_at.to_rfc3339(),
+        }),
+    ))
+}
+
+/// Lists the Realms this Tenant owns.
+///
+/// Joined through `tenant_realm_mappings` rather than filtered on a column, so a Realm with no
+/// mapping — a standalone deployment's Realm, or one owned by another Tenant — cannot appear.
+async fn list_realms(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<Vec<TenantRealm>>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+
+    let rows: Vec<RealmRow> = sqlx::query_as(
+        "SELECT r.id, trm.id AS mapping_id, r.slug, r.name, r.issuer, r.status,
+                r.config_revision, r.created_at
+         FROM tenant_realm_mappings trm
+         JOIN realms r ON r.id = trm.realm_id
+         WHERE trm.tenant_id=$1
+         ORDER BY r.name, r.id
+         LIMIT $2",
+    )
+    .bind(&tenant_id)
+    .bind(MAX_REALMS)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    Ok((
+        no_store_headers(),
+        Json(
+            rows.into_iter()
+                .map(|row| into_model(row, &tenant_id))
+                .collect(),
+        ),
+    ))
+}
+
+async fn read_realm(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id)): Path<(String, String)>,
+) -> Result<(HeaderMap, Json<TenantRealm>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+
+    // The mapping is part of the lookup, so addressing another Tenant's Realm is answered exactly
+    // as a nonexistent one: the Realm is not found *for this Tenant*, and nothing distinguishes
+    // the two cases.
+    let row: Option<RealmRow> = sqlx::query_as(
+        "SELECT r.id, trm.id AS mapping_id, r.slug, r.name, r.issuer, r.status,
+                r.config_revision, r.created_at
+         FROM tenant_realm_mappings trm
+         JOIN realms r ON r.id = trm.realm_id
+         WHERE trm.tenant_id=$1 AND trm.realm_id=$2",
+    )
+    .bind(&tenant_id)
+    .bind(&realm_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+
+    let row = row.ok_or_else(|| KernelError::not_found("realm"))?;
+    Ok((no_store_headers(), Json(into_model(row, &tenant_id))))
+}
+
+fn into_model(row: RealmRow, tenant_id: &str) -> TenantRealm {
+    TenantRealm {
+        id: row.id,
+        tenant_id: tenant_id.to_owned(),
+        mapping_id: row.mapping_id,
+        slug: row.slug,
+        name: row.name,
+        issuer: row.issuer,
+        status: row.status,
+        config_revision: row.config_revision,
+        created_at: row.created_at.to_rfc3339(),
+    }
+}
+
+async fn audit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context: &ManagementRequestContext,
+    tenant_id: &str,
+    realm_id: &str,
+) -> Result<(), KernelError> {
+    // A management actor acting on a Realm: the Realm is the *target*, never the actor. The
+    // CHECK on `plane_audit_events` makes the hybrid shape unrecordable.
+    sqlx::query(
+        "INSERT INTO plane_audit_events(
+            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
+            target_kind, target_id, target_realm_id, authorization_revision
+         ) VALUES($1, 'management', 'tenant_realm.created', 'succeeded', $2, $3, $4,
+                  'realm', $5, $5, $6)",
+    )
+    .bind(new_id("pae"))
+    .bind(&context.user_id)
+    .bind(&context.session_id)
+    .bind(tenant_id)
+    .bind(realm_id)
+    .bind(context.authorization_revision)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        Router,
+        body::Body,
+        http::{Method, Request, Response, StatusCode},
+        middleware::from_fn_with_state,
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+
+    use super::router;
+    use crate::{
+        AppState,
+        communication::TestCommunication,
+        config::SecurityConfig,
+        management_identity::{
+            public_router, require_management,
+            tests::{decode, signup},
+        },
+    };
+
+    fn realms_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let state = AppState::from_config(pool, SecurityConfig::for_tests("test"))
+            .with_communication(communication);
+        public_router()
+            .merge(
+                router()
+                    .merge(crate::tenant_onboarding::router())
+                    .layer(from_fn_with_state(state.clone(), require_management)),
+            )
+            .with_state(state)
+    }
+
+    async fn authenticated(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        session: &str,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("cookie", format!("auth360_management_session={session}"));
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&body).unwrap())
+            }
+            None => Body::empty(),
+        };
+        app.clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn owner(
+        app: &Router,
+        communication: &TestCommunication,
+        email: &str,
+    ) -> (String, String) {
+        let verified = signup(app, communication, email).await;
+        (
+            verified["session_handle"].as_str().unwrap().to_owned(),
+            verified["tenant_id"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    async fn create_realm(app: &Router, session: &str, tenant: &str, slug: &str) -> Response<Body> {
+        authenticated(
+            app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms"),
+            session,
+            Some(json!({
+                "slug": slug,
+                "name": slug,
+                "issuer": format!("https://{slug}.example.test")
+            })),
+        )
+        .await
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_realm_is_created_owned_and_listed_through_its_tenant_mapping(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realms_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+
+        let response = create_realm(&app, &session, &tenant, "production").await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let realm: Value = decode(response).await;
+        let realm_id = realm["id"].as_str().unwrap();
+        assert_eq!(realm["tenant_id"], tenant);
+
+        // Ownership is a mapping row, not a column on the Realm.
+        let owner_tenant: String =
+            sqlx::query_scalar("SELECT tenant_id FROM tenant_realm_mappings WHERE realm_id=$1")
+                .bind(realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(owner_tenant, tenant);
+
+        let listed: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/realms"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+        assert_eq!(listed[0]["id"], realm_id);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn ownership_is_exclusive_and_has_no_transfer_path(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realms_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (_, other_tenant) = owner(&app, &communication, "other@example.test").await;
+
+        let realm: Value = decode(create_realm(&app, &session, &tenant, "production").await).await;
+        let realm_id = realm["id"].as_str().unwrap();
+
+        // No route can move a Realm between Tenants, and the database refuses a second owner.
+        let second_claim = sqlx::query(
+            "INSERT INTO tenant_realm_mappings(id, tenant_id, realm_id) VALUES($1, $2, $3)",
+        )
+        .bind("trm_second_claim")
+        .bind(&other_tenant)
+        .bind(realm_id)
+        .execute(&pool)
+        .await;
+        assert!(
+            second_claim.is_err(),
+            "UNIQUE (realm_id) must give a managed Realm exactly one owner"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_foreign_tenants_realm_is_not_disclosed(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realms_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (other_session, other_tenant) = owner(&app, &communication, "other@example.test").await;
+
+        let realm: Value = decode(create_realm(&app, &session, &tenant, "production").await).await;
+        let realm_id = realm["id"].as_str().unwrap();
+
+        // Addressed through the other Tenant, which the caller does own: the Realm exists, but
+        // not for that Tenant, and the answer is identical to a nonexistent identifier.
+        let foreign = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{other_tenant}/realms/{realm_id}"),
+            &other_session,
+            None,
+        )
+        .await;
+        assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+        let unknown = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{other_tenant}/realms/rlm_does_not_exist"),
+            &other_session,
+            None,
+        )
+        .await;
+        assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+
+        // Addressed through the owning Tenant by someone with no authority over it.
+        let outsider = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/realms/{realm_id}"),
+            &other_session,
+            None,
+        )
+        .await;
+        assert_eq!(outsider.status(), StatusCode::NOT_FOUND);
+
+        // The other Tenant's listing stays empty rather than leaking a count.
+        let listed: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{other_tenant}/realms"),
+                &other_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(listed.as_array().unwrap().len(), 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_rejected_realm_leaves_no_partial_ownership(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realms_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        create_realm(&app, &session, &tenant, "production").await;
+
+        // A duplicate slug fails after the Realm insert is attempted; the mapping must not
+        // survive on its own, and no audit event may describe a Realm that does not exist.
+        let duplicate = create_realm(&app, &session, &tenant, "production").await;
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        let realms: i64 = sqlx::query_scalar("SELECT count(*) FROM realms WHERE slug='production'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(realms, 1);
+        let mappings: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM tenant_realm_mappings WHERE tenant_id=$1")
+                .bind(&tenant)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(mappings, 1);
+        let events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM plane_audit_events WHERE event_type='tenant_realm.created'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(events, 1);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_member_cannot_create_a_realm(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realms_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (member_session, _) = owner(&app, &communication, "member@example.test").await;
+        authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/invitations"),
+            &owner_session,
+            Some(json!({ "email": "member@example.test", "membership_role": "member" })),
+        )
+        .await;
+
+        let response = create_realm(&app, &member_session, &tenant, "production").await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let realms: i64 = sqlx::query_scalar("SELECT count(*) FROM realms WHERE slug='production'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(realms, 0);
+    }
+}
