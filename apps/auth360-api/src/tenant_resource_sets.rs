@@ -418,12 +418,12 @@ async fn update_resource_set(
     }
 
     let mut transaction = state.db().begin().await?;
-    require_permission(
+    // Non-disclosure first. Authority is then checked over the set's own resources rather than
+    // Tenant-wide, so an administrator scoped to one Realm can curate a set describing it.
+    crate::management_authorization::require_tenant_mapping(
         &mut transaction,
-        &context,
+        &context.user_id,
         &tenant_id,
-        ConsolePermission::ResourceManage,
-        AuthorityTarget::Tenant,
     )
     .await?;
 
@@ -452,6 +452,18 @@ async fn update_resource_set(
         ));
     }
 
+    // `resource:write` over what the set covers today, before anything is changed.
+    crate::management_authorization::require_grantable_over_set(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &[ConsolePermission::ResourceManage
+            .canonical_code()
+            .to_owned()],
+        &resource_set_id,
+    )
+    .await?;
+
     let name = name.unwrap_or(current.name);
     let description = input.description.or(current.description);
 
@@ -469,11 +481,38 @@ async fn update_resource_set(
     .map_err(|error| KernelError::from_write(error, "a resource set with that name exists"))?;
 
     let resources = if let Some(resources) = input.resources {
+        // Widening a set silently widens every mapping over it. Measure the edit against what
+        // those mappings already confer: an administrator must not be able to grant themselves
+        // authority over Production by editing a set a stronger role is mapped to.
+        let mut conferred = vec![
+            ConsolePermission::ResourceManage
+                .canonical_code()
+                .to_owned(),
+        ];
+        conferred.extend(
+            crate::management_authorization::permissions_conferred_by_set(
+                &mut transaction,
+                &tenant_id,
+                &resource_set_id,
+            )
+            .await?,
+        );
+
         sqlx::query("DELETE FROM resource_set_resource_mappings WHERE resource_set_id=$1")
             .bind(&resource_set_id)
             .execute(&mut *transaction)
             .await?;
         write_resources(&mut transaction, &tenant_id, &resource_set_id, &resources).await?;
+        // Checked after the rows are written, so the guard sees exactly what the set now resolves
+        // to rather than a prediction of it.
+        crate::management_authorization::require_grantable_over_set(
+            &mut transaction,
+            &context,
+            &tenant_id,
+            &conferred,
+            &resource_set_id,
+        )
+        .await?;
         resources
     } else {
         let rows = load_resources(&mut transaction, std::slice::from_ref(&resource_set_id)).await?;

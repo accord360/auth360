@@ -31,7 +31,7 @@ use crate::{
     context::ManagementRequestContext,
     domain::{new_id, validate_name},
     error::KernelError,
-    management_authorization::{AuthorityTarget, require_permission},
+    management_authorization::{AuthorityTarget, require_permission, require_tenant_mapping},
     management_identity::no_store_headers,
 };
 
@@ -210,6 +210,16 @@ async fn create_role(
         &tenant_id,
         ConsolePermission::RoleManage,
         AuthorityTarget::Tenant,
+    )
+    .await?;
+
+    // A role must not contain authority the composer never held: minting it and then assigning
+    // it to themselves would be escalation in two steps.
+    crate::management_authorization::require_composable(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &input.permissions,
     )
     .await?;
 
@@ -435,6 +445,29 @@ async fn bind_role_and_set(
     Ok(revision)
 }
 
+/// Refuses a mapping that would confer more than the acting User holds over the same resources.
+async fn require_grantable(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context: &ManagementRequestContext,
+    tenant_id: &str,
+    role_id: &str,
+    resource_set_id: &str,
+) -> Result<(), KernelError> {
+    // `role:write` over the same resources, plus every permission the role itself confers.
+    let mut codes = vec![ConsolePermission::RoleManage.canonical_code().to_owned()];
+    codes.extend(
+        crate::management_authorization::role_permission_codes(transaction, role_id).await?,
+    );
+    crate::management_authorization::require_grantable_over_set(
+        transaction,
+        context,
+        tenant_id,
+        &codes,
+        resource_set_id,
+    )
+    .await
+}
+
 async fn create_user_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -442,14 +475,10 @@ async fn create_user_role_mapping(
     Json(input): Json<CreateUserRoleMappingRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RoleMappingCreated>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_permission(
-        &mut transaction,
-        &context,
-        &tenant_id,
-        ConsolePermission::RoleManage,
-        AuthorityTarget::Tenant,
-    )
-    .await?;
+    // Non-disclosure first, then authority over the resources actually being targeted. Checking
+    // `role:write` Tenant-wide instead would mean a Realm-scoped administrator could never
+    // delegate inside their own Realm.
+    require_tenant_mapping(&mut transaction, &context.user_id, &tenant_id).await?;
 
     let revision = bind_role_and_set(
         &mut transaction,
@@ -457,6 +486,15 @@ async fn create_user_role_mapping(
         &input.role_id,
         &input.resource_set_id,
         input.expected_resource_set_revision,
+    )
+    .await?;
+
+    require_grantable(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &input.role_id,
+        &input.resource_set_id,
     )
     .await?;
 
@@ -518,14 +556,10 @@ async fn create_group_role_mapping(
     Json(input): Json<CreateGroupRoleMappingRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RoleMappingCreated>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_permission(
-        &mut transaction,
-        &context,
-        &tenant_id,
-        ConsolePermission::RoleManage,
-        AuthorityTarget::Tenant,
-    )
-    .await?;
+    // Non-disclosure first, then authority over the resources actually being targeted. Checking
+    // `role:write` Tenant-wide instead would mean a Realm-scoped administrator could never
+    // delegate inside their own Realm.
+    require_tenant_mapping(&mut transaction, &context.user_id, &tenant_id).await?;
 
     let revision = bind_role_and_set(
         &mut transaction,
@@ -533,6 +567,15 @@ async fn create_group_role_mapping(
         &input.role_id,
         &input.resource_set_id,
         input.expected_resource_set_revision,
+    )
+    .await?;
+
+    require_grantable(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &input.role_id,
+        &input.resource_set_id,
     )
     .await?;
 

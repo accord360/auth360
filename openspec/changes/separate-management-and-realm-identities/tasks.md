@@ -308,7 +308,27 @@ tables stay authoritative until the gate advances at 12.1.
       Platform-scoped mappings are checked first and separately, since deployment-wide authority
       is not Tenant-scoped. Disabled Groups confer nothing.
       Five tests here plus the 37 existing Tenant tests, which now exercise real resolution.
-- [ ] 6.10 Reject role, mapping, and resource-set mutations that grant authority the acting User does not hold.
+- [x] 6.10 Reject role, mapping, and resource-set mutations that grant authority the acting User does not hold.
+      `require_composable` guards role definition and `require_grantable_over_set` guards role
+      mappings and resource-set edits, both built on the same `holds_code` predicate the request
+      check uses — so "holding a permission" cannot mean one thing when granting and another when
+      acting.
+      The bar is **per resource, not per Tenant**: holding `realm:manage` over Staging does not
+      entitle you to grant it over a set covering Production. A set that widens with new resources
+      demands Tenant-wide authority, because tomorrow it covers things that do not exist today.
+      Editing a set is measured against what the mappings over it already confer, since widening
+      a set silently widens every mapping on it — checked after the new rows are written so the
+      guard sees what the set actually resolves to rather than a prediction.
+      This changed two authority models found to be wrong while testing: role mappings and
+      resource-set edits were requiring Tenant-wide authority, which would have meant a
+      Realm-scoped administrator could never delegate inside their own Realm. Both now gate
+      non-disclosure on an active Tenant mapping and then check authority over the targeted
+      resources. Failures are a uniform forbidden regardless of which permission was missing, so
+      the response does not enumerate the caller's own gaps.
+      Two tests: a Staging administrator refused the identical grant over Production but allowed
+      it over Staging, and refused when composing a role from a permission they lack; and a
+      widening edit refused with the set left at revision 1, proving the refusal rolled back
+      rather than half-applying.
 - [ ] 6.11 Add SQLx and API tests for multi-Tenant Users, revocation, Group authority, stale revisions, escalation, foreign resources, and onboarding non-enumeration.
 
 ## 7. Realm Identity And Application Authorization
