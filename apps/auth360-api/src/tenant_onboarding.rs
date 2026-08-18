@@ -23,6 +23,8 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 
+use shared::ConsolePermission;
+
 use crate::{
     AppState,
     auth_mechanics::{
@@ -33,8 +35,8 @@ use crate::{
     context::ManagementRequestContext,
     domain::{new_id, validate_name},
     error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
     management_identity::{no_store_headers, session_key},
-    tenant_directory::require_tenant_owner,
 };
 
 /// A Tenant directory response never returns more than this many invitations. The console pages
@@ -106,7 +108,14 @@ async fn create_invitation(
         .transpose()?;
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     // Does a verified, enabled management User already own this address? If so the invitation is
     // satisfied the moment it is created — there is nobody to verify, because the address is
@@ -273,7 +282,14 @@ async fn list_invitations(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<InvitationSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let rows: Vec<InvitationRow> = sqlx::query_as(
         "SELECT id, email, intended_membership_role, status, created_at, expires_at
@@ -325,7 +341,14 @@ async fn resend_invitation(
     Path((tenant_id, invitation_id)): Path<(String, String)>,
 ) -> Result<(HeaderMap, Json<InvitationResent>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let token = generate_handle(&mut |buf| state.fill_random(buf), "inv")?;
     let verifier = invitation_verifier(&state, &token)?;
@@ -376,7 +399,14 @@ async fn revoke_invitation(
     Path((tenant_id, invitation_id)): Path<(String, String)>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let revoked = sqlx::query(
         "UPDATE tenant_invitations

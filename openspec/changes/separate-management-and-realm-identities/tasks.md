@@ -289,7 +289,25 @@ tables stay authoritative until the gate advances at 12.1.
       operator has to review. A role that is still mapped cannot be deleted; another Tenant's
       custom role is invisible and therefore unmappable. Revocation retains the row for audit.
       Six tests. The full "cannot grant authority the acting User does not hold" check is 6.10.
-- [ ] 6.9 Resolve management permissions as the union of direct and active Group-derived mappings with transaction-time revision rechecks.
+- [x] 6.9 Resolve management permissions as the union of direct and active Group-derived mappings with transaction-time revision rechecks.
+      `management_authorization.rs` provides `require_permission(executor, context, tenant,
+      permission, target)` and `effective_permissions`. All 31 authority call sites across the six
+      Tenant modules now use it; the coarse `require_tenant_owner` placeholder is deleted.
+      Authority is the union of direct `user_role_mappings` and `group_role_mappings` reached
+      through active Group membership. Neither source subtracts from the other: a test proves the
+      union exceeds either alone, and that leaving a Group withdraws exactly what the Group
+      conferred while direct authority is untouched.
+      Every check resolves inside the caller's transaction against current rows, never from
+      anything cached at request start. The session's authorization revision is evidence for the
+      audit record, not the decision — a test revokes a mapping and the very next request is
+      refused, and an expired mapping goes inert with nothing having swept it.
+      Targeting is checked in the same statement as the permission through one shared
+      `COVERS_TARGET` fragment, so `realm:manage` over "Staging only" is not authority over
+      Production — proven by a test where the other Realm returns not-found. Failure is always
+      not-found, never forbidden, so a caller cannot map what exists by probing.
+      Platform-scoped mappings are checked first and separately, since deployment-wide authority
+      is not Tenant-scoped. Disabled Groups confer nothing.
+      Five tests here plus the 37 existing Tenant tests, which now exercise real resolution.
 - [ ] 6.10 Reject role, mapping, and resource-set mutations that grant authority the acting User does not hold.
 - [ ] 6.11 Add SQLx and API tests for multi-Tenant Users, revocation, Group authority, stale revisions, escalation, foreign resources, and onboarding non-enumeration.
 

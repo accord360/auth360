@@ -26,13 +26,15 @@ use axum::{
     routing::get,
 };
 
+use shared::ConsolePermission;
+
 use crate::{
     AppState,
     context::ManagementRequestContext,
     domain::{new_id, validate_name},
     error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
-    tenant_directory::require_tenant_owner,
 };
 
 const MAX_RESOURCE_SETS: i64 = 200;
@@ -180,7 +182,14 @@ async fn create_resource_set(
     }
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let resource_set_id = new_id("rst");
     sqlx::query(
@@ -298,7 +307,14 @@ async fn list_resource_sets(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<ResourceSetSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let sets: Vec<ResourceSetRow> = sqlx::query_as(
         "SELECT id, name, description, built_in, revision FROM resource_sets
@@ -335,7 +351,14 @@ async fn read_resource_set(
     Path((tenant_id, resource_set_id)): Path<(String, String)>,
 ) -> Result<(HeaderMap, Json<ResourceSetSummary>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let set: Option<ResourceSetRow> = sqlx::query_as(
         "SELECT id, name, description, built_in, revision FROM resource_sets
@@ -395,7 +418,14 @@ async fn update_resource_set(
     }
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let current: Option<ResourceSetRow> = sqlx::query_as(
         "SELECT id, name, description, built_in, revision FROM resource_sets
@@ -479,7 +509,14 @@ async fn delete_resource_set(
     Path((tenant_id, resource_set_id)): Path<(String, String)>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let built_in: Option<bool> =
         sqlx::query_scalar("SELECT built_in FROM resource_sets WHERE tenant_id=$1 AND id=$2")
@@ -557,7 +594,14 @@ async fn resolution(
     Path((tenant_id, resource_set_id)): Path<(String, String)>,
 ) -> Result<(HeaderMap, Json<ResolvedResourceSet>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
     let resolved = resolve(&mut connection, &tenant_id, &resource_set_id).await?;
     Ok((no_store_headers(), Json(resolved)))
 }

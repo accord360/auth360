@@ -1,0 +1,847 @@
+//! Effective management authority: what a management User may actually do in one Tenant.
+//!
+//! Authority is the **union** of two independent sources:
+//!
+//!   * direct `user_role_mappings` held by the User, and
+//!   * `group_role_mappings` held by any active Group the User is a member of.
+//!
+//! Neither is authoritative alone, and neither subtracts from the other. Removing someone from a
+//! Group withdraws exactly the authority that Group conferred and nothing else, which is the point
+//! of Group-derived authority.
+//!
+//! Every check resolves **inside the caller's mutation transaction**, never from anything cached
+//! at request start. A session carries an authorization revision, but it is evidence for the audit
+//! record, not the decision: a mapping revoked a moment ago must fail the very next request, and
+//! that can only be true if the check reads current rows under the transaction that is about to
+//! write.
+//!
+//! A role applies over the resources its resource set resolves to (6.7), so holding
+//! `realm:manage` over "Production only" is not authority over another Realm. Targeting is checked
+//! in the same statement as the permission, so the two cannot drift apart.
+//!
+//! This module is not yet routed: `unified_identity` remains authoritative until the cutover at
+//! section 12.2.
+#![allow(dead_code)]
+
+use std::collections::BTreeSet;
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::HeaderMap,
+    routing::get,
+};
+use shared::ConsolePermission;
+
+use crate::{
+    AppState, context::ManagementRequestContext, error::KernelError,
+    management_identity::no_store_headers,
+};
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new().route("/tenants/{tenant_id}/permissions", get(list_permissions))
+}
+
+/// What a permission is being exercised over.
+///
+/// `Tenant` means the Tenant itself — creating a Realm, inviting a User — and is satisfied by any
+/// resource set covering the Tenant or the relevant kind. The others name one resource, and are
+/// satisfied only by a set that resolves to it.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum AuthorityTarget<'a> {
+    Tenant,
+    Realm(&'a str),
+    Client {
+        realm_id: &'a str,
+        client_id: &'a str,
+    },
+    Group(&'a str),
+}
+
+impl<'a> AuthorityTarget<'a> {
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Tenant => "tenant",
+            Self::Realm(_) => "realm",
+            Self::Client { .. } => "client",
+            Self::Group(_) => "group",
+        }
+    }
+
+    fn realm_id(self) -> Option<&'a str> {
+        match self {
+            Self::Realm(realm_id) | Self::Client { realm_id, .. } => Some(realm_id),
+            Self::Tenant | Self::Group(_) => None,
+        }
+    }
+
+    fn client_id(self) -> Option<&'a str> {
+        match self {
+            Self::Client { client_id, .. } => Some(client_id),
+            _ => None,
+        }
+    }
+
+    fn group_id(self) -> Option<&'a str> {
+        match self {
+            Self::Group(group_id) => Some(group_id),
+            _ => None,
+        }
+    }
+}
+
+/// Selects the resource-set membership rows that cover a target.
+///
+/// Kept as one SQL fragment shared by every query below, so the permission check and the console's
+/// resolution preview cannot disagree about what a set covers.
+const COVERS_TARGET: &str = "
+    (
+        (m.selector='all_of_kind' AND m.resource_kind IN ('tenant', $4))
+        OR (m.selector='exact' AND m.resource_kind='tenant')
+        OR ($4='realm' AND m.selector='exact' AND m.resource_kind='realm' AND m.realm_id=$5)
+        OR ($4='client' AND m.selector='exact' AND m.resource_kind='realm' AND m.realm_id=$5)
+        OR ($4='client' AND m.selector='exact' AND m.resource_kind='client' AND m.client_id=$6)
+        OR ($4='group' AND m.selector='exact' AND m.resource_kind='group' AND m.group_id=$7)
+    )";
+
+/// Requires the acting User to hold `permission` in `tenant_id` over `target`.
+///
+/// Returns the Tenant mapping's current authorization revision, which the caller records on the
+/// audit event so a later dispute can tell whether authority had already changed.
+///
+/// Failure is always not-found, never forbidden: a User with no authority over a Tenant must not
+/// learn that the Tenant, Realm, Client, or Group exists.
+pub(crate) async fn require_permission(
+    executor: &mut sqlx::PgConnection,
+    context: &ManagementRequestContext,
+    tenant_id: &str,
+    permission: ConsolePermission,
+    target: AuthorityTarget<'_>,
+) -> Result<i64, KernelError> {
+    // Platform authority is deployment-wide and not Tenant-scoped, so it is checked first and
+    // separately. It comes only from a bootstrap-granted platform mapping (9.4).
+    if platform_authority(&mut *executor, &context.user_id, permission).await? {
+        return Ok(0);
+    }
+
+    let revision: Option<i64> = sqlx::query_scalar(
+        "SELECT authorization_revision FROM tenant_user_mappings
+         WHERE tenant_id=$1 AND user_id=$2 AND status='active'",
+    )
+    .bind(tenant_id)
+    .bind(&context.user_id)
+    .fetch_optional(&mut *executor)
+    .await?;
+    let revision = revision.ok_or_else(|| KernelError::not_found("tenant"))?;
+
+    let query = format!(
+        "SELECT EXISTS(
+            SELECT 1
+            FROM user_role_mappings urm
+            JOIN role_permission_mappings rpm ON rpm.role_id = urm.role_id
+            JOIN resource_set_resource_mappings m
+              ON m.resource_set_id = urm.resource_set_id AND m.tenant_id = urm.tenant_id
+            WHERE urm.tenant_id=$1 AND urm.user_id=$2 AND urm.revoked_at IS NULL
+              AND (urm.expires_at IS NULL OR urm.expires_at > NOW())
+              AND rpm.permission_code=$3
+              AND {COVERS_TARGET}
+            UNION ALL
+            SELECT 1
+            FROM group_role_mappings grm
+            JOIN group_user_mappings gum
+              ON gum.group_id = grm.group_id AND gum.tenant_id = grm.tenant_id
+            JOIN groups g ON g.id = grm.group_id AND g.status='active'
+            JOIN role_permission_mappings rpm ON rpm.role_id = grm.role_id
+            JOIN resource_set_resource_mappings m
+              ON m.resource_set_id = grm.resource_set_id AND m.tenant_id = grm.tenant_id
+            WHERE grm.tenant_id=$1 AND gum.user_id=$2 AND grm.revoked_at IS NULL
+              AND rpm.permission_code=$3
+              AND {COVERS_TARGET}
+         )"
+    );
+
+    let held: bool = sqlx::query_scalar(&query)
+        .bind(tenant_id)
+        .bind(&context.user_id)
+        .bind(permission.canonical_code())
+        .bind(target.kind())
+        .bind(target.realm_id())
+        .bind(target.client_id())
+        .bind(target.group_id())
+        .fetch_one(&mut *executor)
+        .await?;
+
+    if held {
+        Ok(revision)
+    } else {
+        Err(KernelError::not_found("tenant"))
+    }
+}
+
+/// Whether the User holds `permission` through a deployment-wide platform mapping.
+async fn platform_authority(
+    executor: &mut sqlx::PgConnection,
+    user_id: &str,
+    permission: ConsolePermission,
+) -> Result<bool, KernelError> {
+    let held: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM user_role_mappings urm
+            JOIN role_permission_mappings rpm ON rpm.role_id = urm.role_id
+            WHERE urm.user_id=$1 AND urm.platform_scoped AND urm.revoked_at IS NULL
+              AND (urm.expires_at IS NULL OR urm.expires_at > NOW())
+              AND rpm.permission_code=$2
+         )",
+    )
+    .bind(user_id)
+    .bind(permission.canonical_code())
+    .fetch_one(&mut *executor)
+    .await?;
+    Ok(held)
+}
+
+/// The union of every permission the User holds anywhere in this Tenant.
+///
+/// Used to drive console navigation. It deliberately says nothing about *which* resources each
+/// permission covers: a menu entry is not an authorization decision, and every mutation re-checks
+/// its own target.
+pub(crate) async fn effective_permissions(
+    executor: &mut sqlx::PgConnection,
+    tenant_id: &str,
+    user_id: &str,
+) -> Result<BTreeSet<String>, KernelError> {
+    let codes: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT rpm.permission_code
+         FROM user_role_mappings urm
+         JOIN role_permission_mappings rpm ON rpm.role_id = urm.role_id
+         WHERE urm.user_id=$2 AND urm.revoked_at IS NULL
+           AND (urm.expires_at IS NULL OR urm.expires_at > NOW())
+           AND (urm.tenant_id=$1 OR urm.platform_scoped)
+         UNION
+         SELECT DISTINCT rpm.permission_code
+         FROM group_role_mappings grm
+         JOIN group_user_mappings gum
+           ON gum.group_id = grm.group_id AND gum.tenant_id = grm.tenant_id
+         JOIN groups g ON g.id = grm.group_id AND g.status='active'
+         JOIN role_permission_mappings rpm ON rpm.role_id = grm.role_id
+         WHERE grm.tenant_id=$1 AND gum.user_id=$2 AND grm.revoked_at IS NULL",
+    )
+    .bind(tenant_id)
+    .bind(user_id)
+    .fetch_all(&mut *executor)
+    .await?;
+    Ok(codes.into_iter().collect())
+}
+
+#[derive(Debug, serde::Serialize)]
+struct EffectiveAuthority {
+    tenant_id: String,
+    authorization_revision: i64,
+    permissions: Vec<String>,
+}
+
+/// The caller's own effective permissions in one Tenant.
+///
+/// Requires only an active mapping, not a permission: a User is always allowed to know what they
+/// themselves may do.
+async fn list_permissions(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<EffectiveAuthority>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+
+    let revision: Option<i64> = sqlx::query_scalar(
+        "SELECT authorization_revision FROM tenant_user_mappings
+         WHERE tenant_id=$1 AND user_id=$2 AND status='active'",
+    )
+    .bind(&tenant_id)
+    .bind(&context.user_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let authorization_revision = revision.ok_or_else(|| KernelError::not_found("tenant"))?;
+
+    let permissions = effective_permissions(&mut connection, &tenant_id, &context.user_id).await?;
+
+    Ok((
+        no_store_headers(),
+        Json(EffectiveAuthority {
+            tenant_id,
+            authorization_revision,
+            permissions: permissions.into_iter().collect(),
+        }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        Router,
+        body::Body,
+        http::{Method, Request, Response, StatusCode},
+        middleware::from_fn_with_state,
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+
+    use super::router;
+    use crate::{
+        AppState,
+        communication::TestCommunication,
+        config::SecurityConfig,
+        management_identity::{
+            public_router, require_management,
+            tests::{decode, signup},
+        },
+    };
+
+    fn authorization_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let state = AppState::from_config(pool, SecurityConfig::for_tests("test"))
+            .with_communication(communication);
+        public_router()
+            .merge(
+                router()
+                    .merge(crate::tenant_onboarding::router())
+                    .merge(crate::tenant_groups::router())
+                    .merge(crate::tenant_realms::router())
+                    .merge(crate::tenant_resource_sets::router())
+                    .merge(crate::tenant_roles::router())
+                    .layer(from_fn_with_state(state.clone(), require_management)),
+            )
+            .with_state(state)
+    }
+
+    async fn send(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        session: &str,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("cookie", format!("auth360_management_session={session}"));
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&body).unwrap())
+            }
+            None => Body::empty(),
+        };
+        app.clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn owner(
+        app: &Router,
+        communication: &TestCommunication,
+        email: &str,
+    ) -> (String, String) {
+        let verified = signup(app, communication, email).await;
+        (
+            verified["session_handle"].as_str().unwrap().to_owned(),
+            verified["tenant_id"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    async fn user_id(pool: &PgPool, email: &str) -> String {
+        sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value=$1")
+            .bind(email)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn built_in_set(pool: &PgPool, tenant: &str) -> String {
+        sqlx::query_scalar("SELECT id FROM resource_sets WHERE tenant_id=$1 AND built_in")
+            .bind(tenant)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    /// Signs `email` up, joins them to `tenant` as a member, and returns their session.
+    async fn member(
+        app: &Router,
+        communication: &TestCommunication,
+        owner_session: &str,
+        tenant: &str,
+        email: &str,
+    ) -> String {
+        let (session, _) = owner(app, communication, email).await;
+        let joined = send(
+            app,
+            Method::POST,
+            &format!("/tenants/{tenant}/invitations"),
+            owner_session,
+            Some(json!({ "email": email, "membership_role": "member" })),
+        )
+        .await;
+        assert_eq!(joined.status(), StatusCode::CREATED);
+        session
+    }
+
+    async fn permissions(app: &Router, session: &str, tenant: &str) -> Value {
+        decode(
+            send(
+                app,
+                Method::GET,
+                &format!("/tenants/{tenant}/permissions"),
+                session,
+                None,
+            )
+            .await,
+        )
+        .await
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_member_with_no_role_holds_nothing_and_an_owner_holds_the_tenant_vocabulary(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = authorization_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let member_session = member(
+            &app,
+            &communication,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+        )
+        .await;
+
+        let held = permissions(&app, &owner_session, &tenant).await;
+        assert_eq!(
+            held["permissions"].as_array().unwrap().len(),
+            41,
+            "a Tenant owner holds everything except platform authority"
+        );
+        assert!(
+            !held["permissions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("platform:write"))
+        );
+
+        // Membership alone confers no authority. The mapping exists, so the Tenant is visible,
+        // but nothing may be done in it.
+        let held = permissions(&app, &member_session, &tenant).await;
+        assert_eq!(held["permissions"], json!([]));
+        let refused = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn authority_is_the_union_of_direct_and_group_derived_mappings(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = authorization_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let member_session = member(
+            &app,
+            &communication,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+        )
+        .await;
+        let member_id = user_id(&pool, "member@example.test").await;
+        let set = built_in_set(&pool, &tenant).await;
+
+        // Direct: an auditor role, which reads but does not write.
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/users"),
+            &owner_session,
+            Some(json!({
+                "user_id": member_id,
+                "role_id": "rol_builtin_auditor",
+                "resource_set_id": set,
+                "expected_resource_set_revision": 1
+            })),
+        )
+        .await;
+
+        let direct = permissions(&app, &member_session, &tenant).await;
+        let direct_count = direct["permissions"].as_array().unwrap().len();
+        assert!(direct_count > 0);
+        let group_listing = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(
+            group_listing.status(),
+            StatusCode::OK,
+            "the auditor role reads groups"
+        );
+        let create_group = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            Some(json!({ "name": "Theirs", "slug": "theirs" })),
+        )
+        .await;
+        assert_eq!(create_group.status(), StatusCode::NOT_FOUND);
+
+        // Group-derived: a Group carrying the developer role, which the member joins.
+        let group: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/groups"),
+                &owner_session,
+                Some(json!({ "name": "Engineering", "slug": "engineering" })),
+            )
+            .await,
+        )
+        .await;
+        let group_id = group["id"].as_str().unwrap();
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/groups"),
+            &owner_session,
+            Some(json!({
+                "group_id": group_id,
+                "role_id": "rol_builtin_developer",
+                "resource_set_id": set,
+                "expected_resource_set_revision": 1
+            })),
+        )
+        .await;
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/groups/{group_id}/users"),
+            &owner_session,
+            Some(json!({ "user_id": member_id })),
+        )
+        .await;
+
+        // The union is strictly larger than either source alone.
+        let union = permissions(&app, &member_session, &tenant).await;
+        assert!(
+            union["permissions"].as_array().unwrap().len() > direct_count,
+            "Group-derived authority must add to direct authority, not replace it"
+        );
+
+        // Leaving the Group withdraws exactly what the Group conferred.
+        let removed = send(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/groups/{group_id}/users/{member_id}"),
+            &owner_session,
+            None,
+        )
+        .await;
+        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+        let after = permissions(&app, &member_session, &tenant).await;
+        assert_eq!(
+            after["permissions"].as_array().unwrap().len(),
+            direct_count,
+            "removing a member from a Group must not touch their direct authority"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_role_applies_only_over_the_resources_its_set_resolves_to(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = authorization_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let member_session = member(
+            &app,
+            &communication,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+        )
+        .await;
+        let member_id = user_id(&pool, "member@example.test").await;
+
+        let production: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms"),
+                &owner_session,
+                Some(json!({
+                    "slug": "production",
+                    "name": "Production",
+                    "issuer": "https://production.example.test"
+                })),
+            )
+            .await,
+        )
+        .await;
+        let staging: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms"),
+                &owner_session,
+                Some(json!({
+                    "slug": "staging",
+                    "name": "Staging",
+                    "issuer": "https://staging.example.test"
+                })),
+            )
+            .await,
+        )
+        .await;
+
+        // A set naming one Realm, and a role over exactly that set.
+        let set: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/resource-sets"),
+                &owner_session,
+                Some(json!({
+                    "name": "Staging only",
+                    "resources": [{
+                        "kind": "realm", "selector": "exact", "realm_id": staging["id"]
+                    }]
+                })),
+            )
+            .await,
+        )
+        .await;
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/users"),
+            &owner_session,
+            Some(json!({
+                "user_id": member_id,
+                "role_id": "rol_builtin_realm_administrator",
+                "resource_set_id": set["id"],
+                "expected_resource_set_revision": 1
+            })),
+        )
+        .await;
+
+        // Reading the Realm inside the set works; the other Realm is not disclosed at all.
+        let permitted = send(
+            &app,
+            Method::GET,
+            &format!(
+                "/tenants/{tenant}/realms/{}",
+                staging["id"].as_str().unwrap()
+            ),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(permitted.status(), StatusCode::OK);
+
+        let refused = send(
+            &app,
+            Method::GET,
+            &format!(
+                "/tenants/{tenant}/realms/{}",
+                production["id"].as_str().unwrap()
+            ),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(
+            refused.status(),
+            StatusCode::NOT_FOUND,
+            "a role over one Realm is not authority over another"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn revoked_and_expired_authority_stops_applying_immediately(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = authorization_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let member_session = member(
+            &app,
+            &communication,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+        )
+        .await;
+        let member_id = user_id(&pool, "member@example.test").await;
+        let set = built_in_set(&pool, &tenant).await;
+
+        let mapping: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/role-mappings/users"),
+                &owner_session,
+                Some(json!({
+                    "user_id": member_id,
+                    "role_id": "rol_builtin_auditor",
+                    "resource_set_id": set,
+                    "expected_resource_set_revision": 1
+                })),
+            )
+            .await,
+        )
+        .await;
+        let mapping_id = mapping["mapping_id"].as_str().unwrap();
+
+        let allowed = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(allowed.status(), StatusCode::OK);
+
+        // Revoked on one request, refused on the very next: the decision is made inside the
+        // transaction that serves it, not from anything the session cached at login.
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/users/{mapping_id}/revoke"),
+            &owner_session,
+            None,
+        )
+        .await;
+        let refused = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+
+        // An expired mapping is inert for the same reason, without anything having swept it.
+        // Backdated so the row can later be expired without tripping the
+        // `expires_at > created_at` CHECK, which is what stops an expiry being set before the
+        // grant existed.
+        sqlx::query(
+            "INSERT INTO user_role_mappings(
+                id, user_id, role_id, tenant_id, resource_set_id, created_at, expires_at
+             ) VALUES('urm_expired', $1, 'rol_builtin_auditor', $2, $3,
+                      NOW()-INTERVAL '2 hours', NOW()+INTERVAL '1 hour')",
+        )
+        .bind(&member_id)
+        .bind(&tenant)
+        .bind(&set)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let allowed = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(allowed.status(), StatusCode::OK);
+
+        sqlx::query(
+            "UPDATE user_role_mappings SET expires_at=NOW()-INTERVAL '1 hour'
+             WHERE id='urm_expired'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let refused = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_disabled_group_confers_nothing(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = authorization_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let member_session = member(
+            &app,
+            &communication,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+        )
+        .await;
+        let member_id = user_id(&pool, "member@example.test").await;
+        let set = built_in_set(&pool, &tenant).await;
+
+        let group: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/groups"),
+                &owner_session,
+                Some(json!({ "name": "Engineering", "slug": "engineering" })),
+            )
+            .await,
+        )
+        .await;
+        let group_id = group["id"].as_str().unwrap();
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/groups"),
+            &owner_session,
+            Some(json!({
+                "group_id": group_id,
+                "role_id": "rol_builtin_auditor",
+                "resource_set_id": set,
+                "expected_resource_set_revision": 1
+            })),
+        )
+        .await;
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/groups/{group_id}/users"),
+            &owner_session,
+            Some(json!({ "user_id": member_id })),
+        )
+        .await;
+
+        let held = permissions(&app, &member_session, &tenant).await;
+        assert!(!held["permissions"].as_array().unwrap().is_empty());
+
+        // Disabling the Group withdraws the authority it conferred without touching membership.
+        send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/groups/{group_id}"),
+            &owner_session,
+            Some(json!({ "expected_revision": 1, "status": "disabled" })),
+        )
+        .await;
+        let held = permissions(&app, &member_session, &tenant).await;
+        assert_eq!(held["permissions"], json!([]));
+    }
+}

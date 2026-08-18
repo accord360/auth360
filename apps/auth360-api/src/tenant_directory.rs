@@ -19,8 +19,14 @@ use axum::{
     routing::{get, post},
 };
 
+use shared::ConsolePermission;
+
 use crate::{
-    AppState, context::ManagementRequestContext, domain::new_id, error::KernelError,
+    AppState,
+    context::ManagementRequestContext,
+    domain::new_id,
+    error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
 };
 
@@ -41,32 +47,6 @@ pub(crate) fn router() -> Router<AppState> {
             "/tenants/{tenant_id}/users/{user_id}/revoke",
             post(revoke_tenant_user),
         )
-}
-
-/// Requires the acting User to own the named Tenant.
-///
-/// Ownership is the coarse check available today. Permission-resolved authority — the union of
-/// direct and Group-derived mappings with a transaction-time revision recheck — is 6.9, and the
-/// call sites of this function are where it lands.
-pub(crate) async fn require_tenant_owner(
-    executor: &mut sqlx::PgConnection,
-    context: &ManagementRequestContext,
-    tenant_id: &str,
-) -> Result<(), KernelError> {
-    let owner: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM tenant_user_mappings
-         WHERE tenant_id=$1 AND user_id=$2 AND status='active' AND membership_role='owner'",
-    )
-    .bind(tenant_id)
-    .bind(&context.user_id)
-    .fetch_optional(&mut *executor)
-    .await?;
-
-    // Not-found rather than forbidden: a User with no authority over a Tenant must not learn that
-    // the Tenant exists.
-    owner
-        .map(|_| ())
-        .ok_or_else(|| KernelError::not_found("tenant"))
 }
 
 /// Requires the acting User to have any active mapping to the named Tenant.
@@ -309,7 +289,14 @@ async fn revoke_tenant_user(
     Path((tenant_id, user_id)): Path<(String, String)>,
 ) -> Result<(HeaderMap, Json<MappingRevoked>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     // Taken before the count below so two concurrent revocations of the last two owners cannot
     // both observe a survivor.

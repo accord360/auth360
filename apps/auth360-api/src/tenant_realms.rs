@@ -19,15 +19,15 @@ use axum::{
     routing::get,
 };
 use chrono::{DateTime, Utc};
-use shared::RealmSecurityConfig;
+use shared::{ConsolePermission, RealmSecurityConfig};
 
 use crate::{
     AppState,
     context::ManagementRequestContext,
     domain::{new_id, validate_issuer, validate_name, validate_security_config, validate_slug},
     error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
-    tenant_directory::require_tenant_owner,
 };
 
 /// Bounds the Realm listing. A Tenant with more Realms than this pages through them.
@@ -89,7 +89,14 @@ async fn create_realm(
     validate_security_config(&input.security)?;
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RealmManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let realm_id = new_id("rlm");
     // `realms.workspace_id` is deliberately not written. It is a compatibility column from the
@@ -155,7 +162,14 @@ async fn list_realms(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<TenantRealm>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::RealmRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let rows: Vec<RealmRow> = sqlx::query_as(
         "SELECT r.id, trm.id AS mapping_id, r.slug, r.name, r.issuer, r.status,
@@ -187,7 +201,14 @@ async fn read_realm(
     Path((tenant_id, realm_id)): Path<(String, String)>,
 ) -> Result<(HeaderMap, Json<TenantRealm>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::RealmRead,
+        AuthorityTarget::Realm(&realm_id),
+    )
+    .await?;
 
     // The mapping is part of the lookup, so addressing another Tenant's Realm is answered exactly
     // as a nonexistent one: the Realm is not found *for this Tenant*, and nothing distinguishes

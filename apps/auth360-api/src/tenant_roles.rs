@@ -31,8 +31,8 @@ use crate::{
     context::ManagementRequestContext,
     domain::{new_id, validate_name},
     error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
-    tenant_directory::require_tenant_owner,
 };
 
 /// A Tenant may define this many custom roles. The bound exists because roles are an
@@ -128,7 +128,14 @@ async fn list_roles(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<RoleSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let rows: Vec<RoleRow> = sqlx::query_as(
         "SELECT id, code, name, version, built_in, permits_platform_scope FROM roles
@@ -197,7 +204,14 @@ async fn create_role(
     }
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let defined: i64 = sqlx::query_scalar("SELECT count(*) FROM roles WHERE tenant_id=$1")
         .bind(&tenant_id)
@@ -273,7 +287,14 @@ async fn delete_role(
     Path((tenant_id, role_id)): Path<(String, String)>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     // Scoped to the Tenant's own roles, so a built-in role is not merely refused — it is not
     // addressable through a Tenant at all.
@@ -421,7 +442,14 @@ async fn create_user_role_mapping(
     Json(input): Json<CreateUserRoleMappingRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RoleMappingCreated>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let revision = bind_role_and_set(
         &mut transaction,
@@ -490,7 +518,14 @@ async fn create_group_role_mapping(
     Json(input): Json<CreateGroupRoleMappingRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RoleMappingCreated>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let revision = bind_role_and_set(
         &mut transaction,
@@ -555,7 +590,14 @@ async fn list_user_role_mappings(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<UserRoleMappingSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let rows: Vec<(String, String, String, String, String, i64)> = sqlx::query_as(
         "SELECT urm.id, urm.user_id, urm.role_id, r.code, urm.resource_set_id, urm.revision
@@ -597,7 +639,14 @@ async fn list_group_role_mappings(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<GroupRoleMappingSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let rows: Vec<(String, String, String, String, String, i64)> = sqlx::query_as(
         "SELECT grm.id, grm.group_id, grm.role_id, r.code, grm.resource_set_id, grm.revision
@@ -683,7 +732,14 @@ async fn revoke(
     target_kind: &'static str,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let revoked = sqlx::query(query)
         .bind(&mapping_id)

@@ -10,6 +10,7 @@ mod domain;
 mod error;
 mod groups;
 mod management;
+mod management_authorization;
 mod management_identity;
 mod password;
 mod resource_sets;

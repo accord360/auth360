@@ -14,13 +14,15 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use shared::ConsolePermission;
+
 use crate::{
     AppState,
     context::ManagementRequestContext,
     domain::{new_id, validate_name, validate_slug},
     error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
-    tenant_directory::require_tenant_owner,
 };
 use axum::{
     Extension, Json, Router,
@@ -106,7 +108,14 @@ async fn create_group(
     }
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let group_id = new_id("grp");
     sqlx::query(
@@ -155,7 +164,14 @@ async fn list_groups(
     Path(tenant_id): Path<String>,
 ) -> Result<(HeaderMap, Json<Vec<GroupSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
 
     let rows: Vec<GroupRow> = sqlx::query_as(
         "SELECT g.id, g.name, g.slug, g.description, g.status, g.revision,
@@ -229,7 +245,14 @@ async fn read_group(
     Path((tenant_id, group_id)): Path<(String, String)>,
 ) -> Result<(HeaderMap, Json<GroupDetail>), KernelError> {
     let mut connection = state.db().acquire().await?;
-    require_tenant_owner(&mut connection, &context, &tenant_id).await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupRead,
+        AuthorityTarget::Group(&group_id),
+    )
+    .await?;
 
     let group: Option<GroupRow> = sqlx::query_as(
         "SELECT g.id, g.name, g.slug, g.description, g.status, g.revision,
@@ -303,7 +326,14 @@ async fn update_group(
     }
 
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupManage,
+        AuthorityTarget::Group(&group_id),
+    )
+    .await?;
 
     let current: Option<(i64, String, String, Option<String>, String)> = sqlx::query_as(
         "SELECT revision, name, slug, description, status FROM groups
@@ -398,7 +428,14 @@ async fn add_member(
     Json(input): Json<AddMemberRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<MemberAdded>), KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupManage,
+        AuthorityTarget::Group(&group_id),
+    )
+    .await?;
 
     let group_exists: Option<String> =
         sqlx::query_scalar("SELECT id FROM groups WHERE tenant_id=$1 AND id=$2")
@@ -486,7 +523,14 @@ async fn remove_member(
     Path((tenant_id, group_id, user_id)): Path<(String, String, String)>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
-    require_tenant_owner(&mut transaction, &context, &tenant_id).await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupManage,
+        AuthorityTarget::Group(&group_id),
+    )
+    .await?;
 
     // Deleted rather than marked, because Group membership carries no lifecycle of its own: the
     // authority it conferred is gone the moment the row is, which is the point of Group-derived
