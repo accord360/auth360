@@ -387,7 +387,10 @@ CREATE TABLE roles (
     -- Tenant-owned "built-in" role would let a customer define a role nothing may edit.
     CHECK (built_in = (tenant_id IS NULL)),
     CHECK (NOT permits_platform_scope OR built_in),
-    UNIQUE (tenant_id, id)
+    UNIQUE (tenant_id, id),
+    -- Target for the composite key on `user_role_mappings`, so that only a role which actually
+    -- permits platform scope can carry a platform-scoped mapping.
+    UNIQUE (id, permits_platform_scope)
 );
 
 CREATE UNIQUE INDEX roles_built_in_code_key ON roles(code) WHERE built_in;
@@ -405,36 +408,59 @@ CREATE TABLE role_permission_mappings (
 
 -- A management role held by a management User over a set of resources.
 --
--- Two shapes, mutually exclusive by CHECK:
+-- Three shapes, mutually exclusive by CHECK:
 --
---   * managed — a Tenant-scoped mapping over a resource set;
+--   * tenant — a Tenant-scoped mapping over a resource set. The ordinary case.
 --   * standalone — a direct mapping over the one configured Realm, with no Tenant and no
 --     resource set, which is what the standalone bootstrap administrator receives.
+--   * platform — deployment-wide authority with no Tenant and no Realm, which is what a managed
+--     bootstrap User receives. Bootstrap must not create a customer Tenant, so this authority
+--     cannot be expressed as a Tenant-scoped mapping.
 --
--- Keeping both in one table means effective-permission resolution has one place to look for a
--- User's direct roles rather than two that could drift.
+-- Keeping all three in one table means effective-permission resolution has one place to look for
+-- a User's direct roles rather than three that could drift.
+--
+-- `platform_scoped` is a stored column rather than something derived from the role, because a
+-- CHECK cannot read another table. The composite foreign key to `roles(id,
+-- permits_platform_scope)` is what makes it truthful: a role that does not permit platform scope
+-- cannot carry a platform-scoped mapping, so the flag cannot be set to escalate.
 CREATE TABLE user_role_mappings (
     id TEXT PRIMARY KEY CHECK (id LIKE 'urm\_%' ESCAPE '\'),
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
     role_id TEXT NOT NULL REFERENCES roles(id) ON DELETE RESTRICT,
+    platform_scoped BOOLEAN NOT NULL DEFAULT FALSE,
     tenant_id TEXT NULL,
     resource_set_id TEXT NULL,
     realm_id TEXT NULL REFERENCES realms(id) ON DELETE RESTRICT,
     revision BIGINT NOT NULL DEFAULT 1 CHECK (revision > 0),
     created_by_user_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Optional expiry for time-bounded authority migrated from legacy grants. A NULL value
+    -- means the mapping never expires; resolution must check `expires_at > NOW()` when present.
+    expires_at TIMESTAMPTZ NULL,
     revoked_at TIMESTAMPTZ NULL,
+    CHECK (expires_at IS NULL OR expires_at > created_at),
     CHECK (
-        (tenant_id IS NOT NULL AND resource_set_id IS NOT NULL AND realm_id IS NULL)
-        OR (tenant_id IS NULL AND resource_set_id IS NULL AND realm_id IS NOT NULL)
+        (NOT platform_scoped
+            AND tenant_id IS NOT NULL AND resource_set_id IS NOT NULL AND realm_id IS NULL)
+        OR (NOT platform_scoped
+            AND tenant_id IS NULL AND resource_set_id IS NULL AND realm_id IS NOT NULL)
+        OR (platform_scoped
+            AND tenant_id IS NULL AND resource_set_id IS NULL AND realm_id IS NULL)
     ),
-    -- A managed mapping requires an active mapping to the Tenant, and a resource set owned by
+    -- A tenant mapping requires an active mapping to the Tenant, and a resource set owned by
     -- that same Tenant. Both are composite, so neither can name another Tenant's rows.
     FOREIGN KEY (tenant_id, user_id)
         REFERENCES tenant_user_mappings(tenant_id, user_id) ON DELETE CASCADE,
     FOREIGN KEY (tenant_id, resource_set_id)
-        REFERENCES resource_sets(tenant_id, id) ON DELETE RESTRICT
+        REFERENCES resource_sets(tenant_id, id) ON DELETE RESTRICT,
+    FOREIGN KEY (role_id, platform_scoped)
+        REFERENCES roles(id, permits_platform_scope) ON DELETE RESTRICT
 );
+
+CREATE UNIQUE INDEX user_role_mappings_platform_key
+    ON user_role_mappings(user_id, role_id)
+    WHERE revoked_at IS NULL AND platform_scoped;
 
 CREATE UNIQUE INDEX user_role_mappings_managed_key
     ON user_role_mappings(tenant_id, user_id, role_id, resource_set_id)

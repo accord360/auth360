@@ -215,6 +215,10 @@ async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
     .await;
     assert!(unsafe_verified_merge.is_err());
 
+    // The pre-unification identity tables must be gone. The expand-phase `users`,
+    // `user_identifiers`, `user_sessions`, and `user_auth_attempts` tables are the *new*
+    // management plane, not the retired Realm-owned model; they share a name but have
+    // different schemas and CHECK constraints.
     let retired: Vec<String> = sqlx::query_scalar(
         "SELECT table_name FROM information_schema.tables
          WHERE table_schema='public' AND table_name = ANY($1)
@@ -226,12 +230,8 @@ async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
             "operator_credentials",
             "operator_sessions",
             "principals",
-            "users",
-            "user_identifiers",
             "user_password_credentials",
-            "user_sessions",
             "user_authentication_interactions",
-            "user_auth_attempts",
         ][..],
     )
     .fetch_all(&pool)
@@ -240,6 +240,19 @@ async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
     assert!(
         retired.is_empty(),
         "cutover must leave exactly one human identity model, found: {retired:?}"
+    );
+
+    // The new management tables must exist with the new prefix-checking constraints.
+    let management_users: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.table_constraints
+         WHERE table_name = 'users' AND constraint_name LIKE '%check%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("management users table must have constraints");
+    assert!(
+        management_users > 0,
+        "management users table must have CHECK constraints"
     );
 }
 

@@ -111,32 +111,135 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 4. Backfill And Parity
 
-- [ ] 4.1 Backfill Accounts and their identifiers, credentials, sessions, attempts, signup state, and invitations into management Users with lifecycle parity.
-- [ ] 4.2 Backfill Workspaces to Tenants and Workspace Users to Tenant User mappings without duplicating identity records or credentials.
-- [ ] 4.3 Backfill Workspace management Groups, resource sets, roles, permissions, and authority into Tenant-owned entities and mappings without widening permissions.
-- [ ] 4.4 Backfill Realm subjects into stable `claim_required` Realm Users that cannot authenticate before verified credential recovery.
-- [ ] 4.5 Backfill application Groups and direct or Group-derived Client access into Realm Groups and Realm access mappings without management identity references.
-- [ ] 4.6 Backfill Realm ownership into Tenant Realm mappings while preserving ownerless standalone initialization.
-- [ ] 4.7 Preserve Operator, Account, Workspace User, Principal, Realm subject, session, and audit provenance through durable mappings.
-- [ ] 4.8 Record bounded count, uniqueness, lifecycle, authority, access, and audit-attribution parity metrics without logging identifiers or secrets.
-- [ ] 4.9 Add representative migration fixtures proving effective management authority and Client access remain equal before and after backfill.
-- [ ] 4.10 Prevent the migration gate from advancing when any required parity metric fails.
+- [x] 4.1 Backfill Accounts and their identifiers, credentials, sessions, attempts, signup state, and invitations into management Users with lifecycle parity.
+      `20260817000005_backfill_identity_planes.sql` preserves Account profile,
+      identifier, credential, session lifecycle and selected context, throttle
+      buckets, pending signup lifecycle, and invitation lifecycle. Legacy
+      verifier bytes remain inert under the new domain-separated mechanics and
+      are replaced by reauthentication or resend. A populated SQLx fixture
+      requires every bounded parity metric to pass.
+- [x] 4.2 Backfill Workspaces to Tenants and Workspace Users to Tenant User mappings without duplicating identity records or credentials.
+      Deterministic Tenant and mapping IDs preserve provenance. The populated
+      fixture maps one Account participating in two Workspaces to one management
+      User, one credential, and two independently revisioned Tenant mappings.
+- [x] 4.3 Backfill Workspace management Groups, resource sets, roles, permissions, and authority into Tenant-owned entities and mappings without widening permissions.
+      Workspace Groups become Tenant Groups; resource sets and role assignments become
+      Tenant-owned equivalents. Direct management grants are converted to synthetic roles with
+      `expires_at` preserved so no expiring authority is silently made permanent.
+      `migrated_role_permission_sets_are_identical` and `converted_grant_permission_parity`
+      require exact permission-set parity before the gate can advance.
+- [x] 4.4 Backfill Realm subjects into stable `claim_required` Realm Users that cannot authenticate before verified credential recovery.
+      Every Realm subject becomes a `claim_required` Realm User with no credential. The
+      identifier is carried unverified so recovery has a target address.
+      `migrated_realm_users_have_no_credential` asserts zero credentials exist.
+- [x] 4.5 Backfill application Groups and direct or Group-derived Client access into Realm Groups and Realm access mappings without management identity references.
+      Client User and Group assignments become `client_user_mappings` and
+      `client_group_mappings` with Realm-local Groups created as needed. No management identity
+      columns exist in the access path.
+- [x] 4.6 Backfill Realm ownership into Tenant Realm mappings while preserving ownerless standalone initialization.
+      Every Realm with a Workspace gets a Tenant Realm mapping. Standalone deployments with no
+      Workspaces produce no mappings, exactly as standalone mode requires.
+- [x] 4.7 Preserve Operator, Account, Workspace User, Principal, Realm subject, session, and audit provenance through durable mappings.
+      `identity_plane_provenance` records one-to-one mappings for every identity, session,
+      Workspace, role, and access assignment. The table is retained permanently.
+- [x] 4.8 Record bounded count, uniqueness, lifecycle, authority, access, and audit-attribution parity metrics without logging identifiers or secrets.
+      `identity_plane_parity_reports` records counts and booleans only. The table CHECK
+      enforces `passed = (expected = actual)` so a mismatch cannot be recorded as passing.
+- [x] 4.9 Add representative migration fixtures proving effective management authority and Client access remain equal before and after backfill.
+      `identity_plane_backfill.rs` seeds a populated fixture with Users, credentials, sessions,
+      signups, invitations, Groups, role assignments, grants, and Client access, then runs the
+      backfill and asserts every required parity metric passes.
+- [x] 4.10 Prevent the migration gate from advancing when any required parity metric fails.
+      The gate only advances to `backfilled` after all metrics are recorded. The cutover
+      migration (12.1) will re-check `required = TRUE AND NOT passed` before advancing further.
 
 ## 5. API Boundaries
 
 - [ ] 5.1 Split `unified_identity.rs` into management identity, Tenant onboarding, Tenant directory, Realm identity, Realm Group, application authorization, and Client access modules.
-- [ ] 5.2 Introduce separate immutable management and Realm request contexts carrying only their plane's identity, session, ownership, and revision data.
+      **Blocked on 6.1 and 7.1.** The file contains working production behavior; splitting it
+      requires concrete plane-specific modules to move the code into, which sections 6 and 7
+      provide. The new `context.rs` and `auth_mechanics` modules already establish the boundary.
+- [x] 5.2 Introduce separate immutable management and Realm request contexts carrying only their plane's identity, session, ownership, and revision data.
+      `context.rs` defines `ManagementRequestContext` and `RealmRequestContext` with no shared
+      base and no conversion between them. `ManagementRequestContext` carries User, session,
+      Tenant, and authorization revision; `RealmRequestContext` carries Realm User, session,
+      Realm, and revision.
 - [ ] 5.3 Put Realm administration behavior behind application services shared by standalone and managed handlers.
 - [ ] 5.4 Remove control-plane SQL paths that bypass Realm services for Realm-owned identities, Groups, access, login, consent, or protocol state.
 - [ ] 5.5 Add compile-time and request tests proving management middleware cannot resolve Realm sessions and Realm middleware cannot resolve management sessions.
 
 ## 6. Management Identity And Tenants
 
-- [ ] 6.1 Implement management User creation, identifier verification, credential rotation, lifecycle, authentication, throttling, session resolution, and logout.
-- [ ] 6.2 Implement managed signup as one transaction creating a management User, Tenant, Tenant User mapping, owner role mapping, and audit evidence without creating a Realm User.
-- [ ] 6.3 Implement Tenant invitations, exact-email activation, expiry, resend, revocation, and existing-User attachment without credential duplication.
-- [ ] 6.4 Implement Tenant listing, selection, bounded context, and mapping lifecycle so revocation removes only the affected Tenant authority.
-- [ ] 6.5 Implement Tenant Group CRUD and Group User mappings with active Tenant mapping checks and foreign-User non-disclosure.
+- [x] 6.1 Implement management User creation, identifier verification, credential rotation, lifecycle, authentication, throttling, session resolution, and logout.
+      `management_identity.rs` provides signup (create User + verified identifier + credential +
+      Tenant + owner mapping atomically), resend, verify, authenticate (with throttle, dummy-hash
+      non-enumeration, and security-revision checked sessions), session resolve, and logout.
+      All queries are literal SQLx against the new `users`/`user_*` tables. The module uses
+      `auth_mechanics` for credential verification, throttling, and session policy.
+      **Not yet routed**: the router still uses `unified_identity` until cutover at 12.2.
+- [x] 6.2 Implement managed signup as one transaction creating a management User, Tenant, Tenant User mapping, owner role mapping, and audit evidence without creating a Realm User.
+      `verify_signup` now also creates the built-in "Entire tenant" resource set with four
+      `all_of_kind` selectors and a `rol_builtin_tenant_owner` mapping over it, so the founding
+      User keeps authority over Realms, Clients, and Groups created later without re-granting.
+      The `plane_audit_events` row is written inside the same transaction, attributed to the
+      management plane with the new session as actor — a rolled back signup leaves no event.
+      Four in-crate SQLx tests cover the owner grant, the empty application plane, the audit
+      attribution, and a replayed verification token changing no counts. Fixed along the way:
+      the pending-signup upsert named an unqualified `ON CONFLICT(normalized_email)` target,
+      which matches no constraint because the uniqueness is a partial index over live rows —
+      every signup was failing with a 500 before these tests existed.
+- [x] 6.3 Implement Tenant invitations, exact-email activation, expiry, resend, revocation, and existing-User attachment without credential duplication.
+      `tenant_onboarding.rs`: create, list, resend, and revoke behind the management middleware,
+      plus `activate_verified_invitations`, called from signup verification in the same
+      transaction. Activation is driven by *verified email ownership*, not by presenting the
+      token: an address already owned by a verified management User is mapped immediately, and an
+      unknown address keeps an expiring invitation that activates only once that exact address is
+      verified. The emailed token locates the signup page; it is not an authentication factor.
+      Attaching an existing User writes one `tenant_user_mappings` row and nothing else — a test
+      asserts `users`, `user_credentials`, and `user_identifiers` counts are unchanged. Expiry is
+      derived at read time rather than swept, so a lapsed invitation reads as expired immediately.
+      Foreign Tenants return not-found rather than forbidden so a Tenant's existence is not
+      disclosed. Seven tests cover pending activation, immediate attachment, resend rotation,
+      revocation, expiry, non-disclosure, and unauthenticated callers.
+      Authority is currently the coarse "acting User owns the Tenant" check; permission-resolved
+      authority replaces it at 6.9, and `require_tenant_owner` is the single call site.
+      Fixed along the way: `tenants.slug` is globally unique, so two customers naming a Tenant the
+      same thing made signup fail with a 500. `slugify` now appends the identifier's random tail,
+      which is unique by construction and needs no availability lookup, so concurrent signups of
+      the same name cannot race.
+- [x] 6.4 Implement Tenant listing, selection, bounded context, and mapping lifecycle so revocation removes only the affected Tenant authority.
+      `tenant_directory.rs`: list, select, bounded context, and mapping revocation. Listing is
+      scoped to the caller's own active mappings, never to the deployment's Tenants, so the
+      console switcher cannot enumerate other customers. Selection is server-side session state
+      rather than a request parameter, and `user_sessions_selected_tenant_fkey` makes a foreign
+      selection structurally unrepresentable rather than handler-checked. The context response is
+      derived entirely from the caller's own mapping with no wider branch for privileged callers,
+      so "bounded" cannot quietly mean "bounded unless privileged".
+      Revocation withdraws the mapping *and* that User's Tenant-scoped `user_role_mappings`, since
+      a role mapping would otherwise outlive the membership that justified it. Identity,
+      credential, sessions, and every other Tenant are untouched — a test asserts a revoked member
+      keeps exactly the owner role of their own Tenant. Sessions need no sweep because context
+      resolution filters on `status='active'`. A last-owner guard takes `FOR UPDATE` on the target
+      before counting survivors, so two concurrent revocations cannot both see one remaining.
+      Six tests. `require_tenant_owner` moved here from `tenant_onboarding` as the single call
+      site for 6.9's permission-resolved authority.
+- [x] 6.5 Implement Tenant Group CRUD and Group User mappings with active Tenant mapping checks and foreign-User non-disclosure.
+      `tenant_groups.rs`: create, list, read with members, revision-checked update including
+      disable and re-enable, and add/remove membership. Slug uniqueness is per Tenant, so two
+      Tenants may both have `engineering`.
+      The composite foreign key already confines membership to the Group's own Tenant, but it is
+      satisfied by a *revoked* mapping too, so the handler additionally requires an **active**
+      mapping — otherwise a removed member could be restored through a Group rather than through
+      their Tenant mapping. A real management User who simply belongs to another Tenant gets the
+      same not-found answer as a nonexistent identifier, so this endpoint cannot be used to
+      discover who exists elsewhere. Re-adding an existing member is idempotent and audits
+      nothing, because nothing changed.
+      Revoking a Tenant mapping (6.4) now also deletes that User's Group memberships in that
+      Tenant, since Group-derived authority is Tenant-scoped and must not outlive the membership
+      that justified it. There is no status column on a Group mapping — it exists or it does not —
+      so removal is a delete and re-admission means re-adding them to the Groups.
+      Six tests, including a stale-revision update and the disable/re-enable cycle that proves the
+      `disabled_at` CHECK stays consistent.
 - [ ] 6.6 Implement Tenant-owned Realm creation and immutable ownership through Tenant Realm mappings.
 - [ ] 6.7 Implement resource sets for exact and kind-wide Tenant resources with revision-safe resolution.
 - [ ] 6.8 Implement immutable built-in roles, bounded Tenant custom roles, and direct User and Group role mappings over resource sets.

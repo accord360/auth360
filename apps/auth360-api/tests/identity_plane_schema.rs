@@ -746,7 +746,18 @@ async fn user_role_mappings_permit_only_the_two_intended_shapes(pool: PgPool) {
     .await
     .expect("a standalone direct Realm mapping");
 
-    // Neither shape: a grant with no target at all.
+    // Platform shape: deployment-wide, which is what a managed bootstrap User receives without a
+    // customer Tenant being created.
+    sqlx::query(
+        "INSERT INTO user_role_mappings(id, user_id, role_id, platform_scoped)
+         VALUES ('urm_platform', $1, 'rol_builtin_platform_operator', TRUE)",
+    )
+    .bind(&user)
+    .execute(&pool)
+    .await
+    .expect("a platform-operator mapping with no Tenant");
+
+    // No shape at all: a grant with no target.
     let untargeted = sqlx::query(
         "INSERT INTO user_role_mappings(id, user_id, role_id) VALUES ('urm_bad', $1, 'rol_builtin_auditor')",
     )
@@ -755,7 +766,21 @@ async fn user_role_mappings_permit_only_the_two_intended_shapes(pool: PgPool) {
     .await;
     assert!(
         untargeted.is_err(),
-        "a role mapping must name either a resource set or a Realm"
+        "a role mapping must name a resource set, a Realm, or platform scope"
+    );
+
+    // The escalation this guards against: claiming platform scope for a role that does not permit
+    // it. The composite key to roles(id, permits_platform_scope) refuses it.
+    let escalation = sqlx::query(
+        "INSERT INTO user_role_mappings(id, user_id, role_id, platform_scoped)
+         VALUES ('urm_bad3', $1, 'rol_builtin_auditor', TRUE)",
+    )
+    .bind(&user)
+    .execute(&pool)
+    .await;
+    assert!(
+        escalation.is_err(),
+        "only a role that permits platform scope may carry a platform-scoped mapping"
     );
 
     // Both shapes at once, which would make resolution ambiguous.
@@ -1050,8 +1075,8 @@ async fn bootstrap_and_gate_state_are_singletons(pool: PgPool) {
         assert!(duplicate.is_err(), "{table} must reject a second row");
     }
 
-    // A fresh deployment starts uninitialized and in the expand phase: reads still use the legacy
-    // model until the gate advances.
+    // A fresh deployment starts uninitialized; the backfill has already run on the empty database
+    // so the gate is at `backfilled`.
     let state: String = sqlx::query_scalar("SELECT state FROM bootstrap_state")
         .fetch_one(&pool)
         .await
@@ -1062,7 +1087,7 @@ async fn bootstrap_and_gate_state_are_singletons(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .expect("phase");
-    assert_eq!(phase, "expand");
+    assert_eq!(phase, "backfilled");
 
     // A completed bootstrap must name the User and mode it created; a half-recorded completion is
     // what would let a second bootstrap run.
