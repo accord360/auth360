@@ -271,7 +271,24 @@ tables stay authoritative until the gate advances at 12.1.
       foreign Tenant's resource keeps the not-found answer, which is correct there: the caller
       must not learn the resource exists.
       Seven tests, including built-in set immutability and a stale-revision update.
-- [ ] 6.8 Implement immutable built-in roles, bounded Tenant custom roles, and direct User and Group role mappings over resource sets.
+- [x] 6.8 Implement immutable built-in roles, bounded Tenant custom roles, and direct User and Group role mappings over resource sets.
+      `tenant_roles.rs`: role listing (six built-in plus the Tenant's own), bounded custom role
+      creation and deletion, and User and Group role mappings with listing and revocation.
+      Built-in roles are immutable by not being addressable: role routes are scoped to the
+      Tenant's own roles, so deleting `platform_operator` is not refused, it is not found.
+      A mapping is submitted with the resource-set revision the caller resolved at (6.7) and taken
+      under `FOR SHARE`, so the revision checked is the revision the mapping is created against.
+      An administrator who previewed "these two Realms" cannot end up granting authority over
+      every Realm because someone widened the set in between — a test widens a set and proves the
+      stale submission is refused and grants nothing.
+      Two escalation paths closed: a custom role may not list `platform:write`, and the
+      platform-operator role may not be mapped through a Tenant at all. The schema already stops a
+      custom role from *resolving* platform scope, but nothing stopped the permission code from
+      being listed, and nothing stopped a Tenant-scoped mapping of the platform role.
+      Custom roles are bounded at 50 per Tenant because roles are an authorization surface an
+      operator has to review. A role that is still mapped cannot be deleted; another Tenant's
+      custom role is invisible and therefore unmappable. Revocation retains the row for audit.
+      Six tests. The full "cannot grant authority the acting User does not hold" check is 6.10.
 - [ ] 6.9 Resolve management permissions as the union of direct and active Group-derived mappings with transaction-time revision rechecks.
 - [ ] 6.10 Reject role, mapping, and resource-set mutations that grant authority the acting User does not hold.
 - [ ] 6.11 Add SQLx and API tests for multi-Tenant Users, revocation, Group authority, stale revisions, escalation, foreign resources, and onboarding non-enumeration.

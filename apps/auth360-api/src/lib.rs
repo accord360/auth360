@@ -19,6 +19,7 @@ mod tenant_groups;
 mod tenant_onboarding;
 mod tenant_realms;
 mod tenant_resource_sets;
+mod tenant_roles;
 mod unified_identity;
 
 use std::{iter, sync::Arc};
