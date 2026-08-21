@@ -329,7 +329,22 @@ tables stay authoritative until the gate advances at 12.1.
       it over Staging, and refused when composing a role from a permission they lack; and a
       widening edit refused with the set left at revision 1, proving the refusal rolled back
       rather than half-applying.
-- [ ] 6.11 Add SQLx and API tests for multi-Tenant Users, revocation, Group authority, stale revisions, escalation, foreign resources, and onboarding non-enumeration.
+- [x] 6.11 Add SQLx and API tests for multi-Tenant Users, revocation, Group authority, stale revisions, escalation, foreign resources, and onboarding non-enumeration.
+      Revocation, Group authority, stale revisions, escalation, and foreign resources are covered
+      by the per-module tests written with 6.2-6.10 (43 tests across seven modules).
+      `management_plane_tests.rs` adds the three cases that only appear once the modules are
+      combined:
+      *Multi-Tenant independence* - one User is auditor in one Tenant and developer in another,
+      holding two disjoint permission sets through one identity and one credential. Revoking one
+      Tenant removes it from their switcher and leaves the other, their own Tenant, and their
+      session intact: losing a Tenant is not losing an account.
+      *Onboarding non-enumeration* - signup, resend, and authentication responses are compared
+      **byte for byte** between a registered and an unknown address, so a divergence in wording
+      or shape fails rather than being argued about. Wrong-password and unknown-address logins
+      are the same rejection. The only difference is what is mailed, asserted separately.
+      *Contested address* - two pending signups for one address; verifying the second kills the
+      first link, and the abandoned signup creates no User or Tenant.
+      Section 6 complete: 122 lib tests pass.
 
 ## 7. Realm Identity And Application Authorization
 

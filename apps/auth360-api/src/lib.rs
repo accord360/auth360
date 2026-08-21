@@ -12,6 +12,8 @@ mod groups;
 mod management;
 mod management_authorization;
 mod management_identity;
+#[cfg(test)]
+mod management_plane_tests;
 mod password;
 mod resource_sets;
 mod signing;
