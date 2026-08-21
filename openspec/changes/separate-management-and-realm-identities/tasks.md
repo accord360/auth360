@@ -369,7 +369,29 @@ tables stay authoritative until the gate advances at 12.1.
       had no keys of its own. A test proves the same password stored in both planes produces
       different hashes, so one plane's credential cannot be replayed into the other.
       Six tests.
-- [ ] 7.2 Implement Realm authentication attempts, password verification, sessions, revocation, and non-enumerating failures.
+- [x] 7.2 Implement Realm authentication attempts, password verification, sessions, revocation, and non-enumerating failures.
+      `realm_authentication.rs` is the second real caller of `auth_mechanics`: it shares the
+      throttle policy, the single-Argon2-verification rule, `BoundedLookup`, and `SessionState`
+      with management authentication, and shares none of the values - different pepper, session
+      key, cookie, and attempts table.
+      Five rejections are proven byte-identical: wrong password, unknown address, a
+      `claim_required` User who has never set a credential, an unknown Realm, and the management
+      owner's own credential presented to the Realm. Sessions are per Realm and per plane: a Realm
+      handle resolves no management session and a management handle resolves no Realm session,
+      because the digest is domain-separated by plane.
+      Throttling is bucketed per Realm, so flooding one Realm's login leaves the same address
+      usable in another Realm and in the management console - both asserted. A successful login
+      clears the bucket.
+      Sessions fail closed through the shared `SessionState`: revocation, expiry, a
+      security-revision change, and a lifecycle change all end them. Logout is idempotent and
+      says nothing about whether a handle existed.
+      Fixed a real enumeration defect the tests surfaced: `realm_user_auth_attempts` references
+      `realms`, so an attempt against a nonexistent Realm failed the foreign key and returned 500
+      - distinguishing a fake Realm from a real one by status code. The Realm is now resolved
+      first and folded into the bounded lookup, and the Argon2 verification is paid either way.
+      Added `realm_dummy_password_hash` to `AppState`, precomputed under the Realm pepper: a hash
+      made under the management pepper would never verify, so the miss path needed its own.
+      Five tests.
 - [ ] 7.3 Enforce `claim_required` recovery and revoke or reject sessions when Realm User, credential, session, or Realm lifecycle becomes invalid.
 - [ ] 7.4 Implement Realm Group CRUD and Realm Group User mappings with active-User and same-Realm checks.
 - [ ] 7.5 Implement direct Realm User and Realm Group Client access mappings with revisions and audit evidence.

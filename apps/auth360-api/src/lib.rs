@@ -15,6 +15,7 @@ mod management_identity;
 #[cfg(test)]
 mod management_plane_tests;
 mod password;
+mod realm_authentication;
 mod realm_identity;
 mod resource_sets;
 mod signing;
@@ -56,6 +57,10 @@ pub struct AppState {
     communication: Arc<dyn communication::CommunicationPort>,
     user_auth_argon2: Arc<tokio::sync::Semaphore>,
     account_dummy_password_hash: Option<Arc<str>>,
+    /// The Realm plane's dummy hash, precomputed under the Realm pepper. Separate from the
+    /// management one for the same reason the peppers are: verifying a miss must cost the same as
+    /// a hit *in that plane*, and a hash made under the other pepper would never verify.
+    realm_dummy_password_hash: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -77,6 +82,11 @@ impl AppState {
             .as_ref()
             .and_then(|pepper| password::dummy_hash(pepper).ok())
             .map(Arc::from);
+        let realm_dummy_password_hash = security
+            .realm_credential_pepper
+            .as_ref()
+            .and_then(|pepper| password::dummy_hash(pepper).ok())
+            .map(Arc::from);
         Self {
             db,
             security: Arc::new(security),
@@ -86,6 +96,7 @@ impl AppState {
             communication,
             user_auth_argon2,
             account_dummy_password_hash,
+            realm_dummy_password_hash,
         }
     }
 
@@ -119,6 +130,10 @@ impl AppState {
 
     pub(crate) fn account_dummy_password_hash(&self) -> Option<&str> {
         self.account_dummy_password_hash.as_deref()
+    }
+
+    pub(crate) fn realm_dummy_password_hash(&self) -> Option<&str> {
+        self.realm_dummy_password_hash.as_deref()
     }
 
     #[cfg(test)]
