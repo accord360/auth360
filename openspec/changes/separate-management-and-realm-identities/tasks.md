@@ -421,8 +421,27 @@ tables stay authoritative until the gate advances at 12.1.
       for a Realm Group fails, so a Realm Group can never hold management authority, and creating
       one creates no management Group.
       Four tests.
-- [ ] 7.5 Implement direct Realm User and Realm Group Client access mappings with revisions and audit evidence.
-- [ ] 7.6 Resolve direct and Group-derived Client access separately without creating synthetic or management identities.
+- [x] 7.5 Implement direct Realm User and Realm Group Client access mappings with revisions and audit evidence.
+      `client_access.rs`: grant and revoke both mapping families, and list them. Grants are
+      idempotent and audit nothing when nothing changed; revocation is a status change that keeps
+      the row and bumps its revision, so the history survives. Every mutation writes a
+      `plane_audit_events` row naming the Realm and the Client as targets in the same transaction.
+      Access is granted only to an **active** Realm User or Group: granting a `claim_required`
+      account access would record authority nobody can exercise and nobody will revisit.
+      A test asserts `client_user_mappings` has no `workspace_id`, `workspace_user_id`, or
+      `realm_subject_id` column - the three the retired `client_user_assignments` carried - and
+      that the only management reference is the administrator who created the row.
+- [x] 7.6 Resolve direct and Group-derived Client access separately without creating synthetic or management identities.
+      `resolve` reports `direct`, `via_groups`, and `has_access` rather than one boolean. The
+      Groups are named individually so the console can route a removal to the mapping that
+      actually grants access. Collapsing the two is how "I revoked their access and they still
+      have it" happens - a test grants both, revokes the direct row, and requires `has_access` to
+      stay true with `direct` false.
+      Resolution follows lifecycle without any sweep: leaving a Group, disabling the Group, and
+      disabling the Realm User each end access while the mappings sit untouched.
+      No synthetic Realm User is created anywhere, and no management identity is consulted: a
+      Group confers access to the Users already mapped to it and to nobody else.
+      Three tests cover 7.5 and 7.6 together.
 - [ ] 7.7 Implement Realm application roles, permissions, User mappings, Group mappings, and unioned effective application authority.
 - [ ] 7.8 Ensure Realm roles reject management permissions and management roles produce no application role or permission claim.
 - [ ] 7.9 Add SQLx and API tests for Realm-local uniqueness, foreign credentials, cross-Realm references, Group access, roles, recovery, revocation, and plane separation.

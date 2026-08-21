@@ -1,5 +1,6 @@
 mod audit;
 mod auth_mechanics;
+mod client_access;
 mod collections;
 mod communication;
 pub mod config;
