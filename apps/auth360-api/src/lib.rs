@@ -19,6 +19,7 @@ mod password;
 mod realm_authentication;
 mod realm_groups;
 mod realm_identity;
+mod realm_roles;
 mod resource_sets;
 mod signing;
 mod tenant_directory;

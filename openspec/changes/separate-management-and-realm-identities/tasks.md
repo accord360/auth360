@@ -442,8 +442,30 @@ tables stay authoritative until the gate advances at 12.1.
       No synthetic Realm User is created anywhere, and no management identity is consulted: a
       Group confers access to the Users already mapped to it and to nobody else.
       Three tests cover 7.5 and 7.6 together.
-- [ ] 7.7 Implement Realm application roles, permissions, User mappings, Group mappings, and unioned effective application authority.
-- [ ] 7.8 Ensure Realm roles reject management permissions and management roles produce no application role or permission claim.
+- [x] 7.7 Implement Realm application roles, permissions, User mappings, Group mappings, and unioned effective application authority.
+      `realm_roles.rs`: define and list Realm permissions, create/list/delete roles composed from
+      them, grant and revoke roles to Realm Users and Realm Groups, and resolve effective
+      authority. `resolve` is `pub(crate)` and shared with token issuance (8.7), so a claim and a
+      console preview cannot disagree.
+      Authority is the union of direct and Group-derived roles, reported separately for the same
+      reason Client access reports them separately. Leaving a Group withdraws only what the Group
+      conferred; a disabled Realm User holds nothing at all.
+      Permissions and roles are Realm-local: the same code in two Realms is two independent
+      permissions, and a role naming a permission its Realm has not defined is refused by the
+      composite key rather than resolving to nothing later.
+- [x] 7.8 Ensure Realm roles reject management permissions and management roles produce no application role or permission claim.
+      Enforced three independent ways, and all three are tested: `RealmPermissionCode` refuses the
+      management vocabulary at the wire boundary in both canonical and legacy spellings; the
+      `realm_permissions` CHECK refuses it at the database, proven by forcing an insert with
+      direct SQL; and the composite key confines a role to its own Realm's permissions.
+      A test iterates **every** `ConsolePermission` and requires each to be rejected as an
+      application permission, so a permission added to the management vocabulary later cannot
+      quietly become definable in a Realm.
+      The reverse direction holds structurally: forcing a management role into
+      `realm_user_role_mappings` fails, because the tables do not reference each other. An owner
+      holding the entire management vocabulary contributes nothing to any Realm User's
+      application authority.
+      Five tests cover 7.7 and 7.8 together.
 - [ ] 7.9 Add SQLx and API tests for Realm-local uniqueness, foreign credentials, cross-Realm references, Group access, roles, recovery, revocation, and plane separation.
 
 ## 8. OAuth, Hosted Login, And Consent
