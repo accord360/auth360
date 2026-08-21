@@ -69,6 +69,11 @@ pub struct SecurityConfig {
     pub unified_identity_enabled: bool,
     pub account_credential_pepper: Option<SecretKey>,
     pub account_session_key: Option<SecretKey>,
+    /// Realm-plane keys. Separate values, not derived from the management ones: an identical
+    /// password must not produce a verifiable hash across planes, and an identical session handle
+    /// must not digest to the same verifier.
+    pub realm_credential_pepper: Option<SecretKey>,
+    pub realm_session_key: Option<SecretKey>,
     pub account_session_ttl_seconds: u32,
     pub account_auth_attempts_per_minute: u32,
 }
@@ -89,6 +94,8 @@ impl SecurityConfig {
             unified_identity_enabled: false,
             account_credential_pepper: None,
             account_session_key: None,
+            realm_credential_pepper: None,
+            realm_session_key: None,
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
         }
@@ -164,6 +171,12 @@ impl SecurityConfig {
         let account_credential_pepper = optional_secret("AUTH360_ACCOUNT_CREDENTIAL_PEPPER")?
             .map(|value| SecretKey::decode("AUTH360_ACCOUNT_CREDENTIAL_PEPPER", &value))
             .transpose()?;
+        let realm_credential_pepper = optional_secret("AUTH360_REALM_CREDENTIAL_PEPPER")?
+            .map(|value| SecretKey::decode("AUTH360_REALM_CREDENTIAL_PEPPER", &value))
+            .transpose()?;
+        let realm_session_key = optional_secret("AUTH360_REALM_SESSION_KEY")?
+            .map(|value| SecretKey::decode("AUTH360_REALM_SESSION_KEY", &value))
+            .transpose()?;
         let account_session_key = optional_secret("AUTH360_ACCOUNT_SESSION_KEY")?
             .map(|value| SecretKey::decode("AUTH360_ACCOUNT_SESSION_KEY", &value))
             .transpose()?;
@@ -186,6 +199,8 @@ impl SecurityConfig {
             unified_identity_enabled,
             account_credential_pepper,
             account_session_key,
+            realm_credential_pepper,
+            realm_session_key,
             account_session_ttl_seconds,
             account_auth_attempts_per_minute,
         };
@@ -260,6 +275,8 @@ impl SecurityConfig {
             unified_identity_enabled: true,
             account_credential_pepper: Some(SecretKey::for_tests(29)),
             account_session_key: Some(SecretKey::for_tests(31)),
+            realm_credential_pepper: Some(SecretKey::for_tests(37)),
+            realm_session_key: Some(SecretKey::for_tests(41)),
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
         }

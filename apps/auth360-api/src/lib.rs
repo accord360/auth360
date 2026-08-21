@@ -15,6 +15,7 @@ mod management_identity;
 #[cfg(test)]
 mod management_plane_tests;
 mod password;
+mod realm_identity;
 mod resource_sets;
 mod signing;
 mod tenant_directory;

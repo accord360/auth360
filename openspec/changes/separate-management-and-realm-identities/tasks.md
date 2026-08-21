@@ -348,7 +348,27 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 7. Realm Identity And Application Authorization
 
-- [ ] 7.1 Implement Realm User directory operations, Realm-local identifiers, credential recovery, lifecycle, and bounded responses.
+- [x] 7.1 Implement Realm User directory operations, Realm-local identifiers, credential recovery, lifecycle, and bounded responses.
+      `realm_identity.rs`: create, list, read, revision-checked update, add identifier, start
+      recovery, and the public completion of a recovery. Listings are bounded at 100 Users and 20
+      identifiers, so no response enumerates a Realm's user base in one request.
+      Identifier uniqueness is per Realm: the same address in two Realms is two unrelated Users,
+      proven by test, while a duplicate inside one Realm conflicts.
+      An administrator creates a User but never chooses their password. A new User is
+      `claim_required` with no credential, cannot be flipped to active administratively, and
+      becomes usable only through a recovery the User completes. The token is mailed to the Realm
+      User's own address and never appears in the administrator's response - an administrator may
+      start a recovery and must not be able to complete one. Completing it verifies the address,
+      bumps `security_revision`, and revokes every existing session; a disabled User cannot
+      recover their way back in; a resend rotates the secret so the previous link dies.
+      Service functions take a Realm and know nothing about Tenants, so 9.8's standalone handlers
+      call the same code with the one configured Realm. The managed handlers additionally require
+      the Realm to be owned by the addressed Tenant, since a Tenant-wide grant must not reach a
+      Realm somebody else owns.
+      Added `realm_credential_pepper` and `realm_session_key` to `SecurityConfig`: the Realm plane
+      had no keys of its own. A test proves the same password stored in both planes produces
+      different hashes, so one plane's credential cannot be replayed into the other.
+      Six tests.
 - [ ] 7.2 Implement Realm authentication attempts, password verification, sessions, revocation, and non-enumerating failures.
 - [ ] 7.3 Enforce `claim_required` recovery and revoke or reject sessions when Realm User, credential, session, or Realm lifecycle becomes invalid.
 - [ ] 7.4 Implement Realm Group CRUD and Realm Group User mappings with active-User and same-Realm checks.
