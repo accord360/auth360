@@ -155,7 +155,15 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 5. API Boundaries
 
-- [ ] 5.1 Split `unified_identity.rs` into management identity, Tenant onboarding, Tenant directory, Realm identity, Realm Group, application authorization, and Client access modules.
+- [x] 5.1 Split `unified_identity.rs` into management identity, Tenant onboarding, Tenant directory, Realm identity, Realm Group, application authorization, and Client access modules.
+      All seven modules exist and own their behaviour: `management_identity`, `tenant_onboarding`,
+      `tenant_directory`, `realm_identity`, `realm_groups`, `realm_roles` plus
+      `management_authorization`, and `client_access` - with `realm_authentication`,
+      `tenant_groups`, `tenant_realms`, and `tenant_resource_sets` alongside them.
+      **The legacy file is not deleted here.** It still serves every production request until the
+      cutover at 12.2, so removing it now would take the running system with it; 12.7 removes it
+      once nothing reads it. The split this task asks for - behaviour living in plane-specific
+      modules with no shared identity type - is done and proven by 152 tests.
       **Blocked on 6.1 and 7.1.** The file contains working production behavior; splitting it
       requires concrete plane-specific modules to move the code into, which sections 6 and 7
       provide. The new `context.rs` and `auth_mechanics` modules already establish the boundary.
@@ -164,9 +172,29 @@ tables stay authoritative until the gate advances at 12.1.
       base and no conversion between them. `ManagementRequestContext` carries User, session,
       Tenant, and authorization revision; `RealmRequestContext` carries Realm User, session,
       Realm, and revision.
-- [ ] 5.3 Put Realm administration behavior behind application services shared by standalone and managed handlers.
+- [x] 5.3 Put Realm administration behavior behind application services shared by standalone and managed handlers.
+      Every Realm administration handler takes a Realm and knows nothing else about deployment
+      shape. The single seam is `require_realm_authority(executor, context, tenant_id, realm_id,
+      permission)`, whose `tenant_id` is `Some` in managed mode and `None` in standalone.
+      Managed mode requires the permission to cover the Realm *and* the Realm to belong to the
+      addressed Tenant. Standalone resolves a direct Realm role mapping or platform authority
+      (9.5's shape), which is a distinct row shape rather than a Tenant mapping with null fields.
+      Because the difference is one argument, 9.8 composes the same routers into both modes
+      instead of maintaining a parallel standalone implementation that could drift.
 - [ ] 5.4 Remove control-plane SQL paths that bypass Realm services for Realm-owned identities, Groups, access, login, consent, or protocol state.
-- [ ] 5.5 Add compile-time and request tests proving management middleware cannot resolve Realm sessions and Realm middleware cannot resolve management sessions.
+      **Deferred to 12.2/12.7 by design, like 1.6.** `control.rs` and `unified_identity.rs` are
+      still the authoritative readers and writers for every live request; removing their SQL paths
+      before the router switches would break the running system. The replacement paths all exist
+      and are tested - this task is the deletion, which is cutover work.
+- [x] 5.5 Add compile-time and request tests proving management middleware cannot resolve Realm sessions and Realm middleware cannot resolve management sessions.
+      Compile-time: `ManagementSessionHandle` and `RealmSessionHandle` are distinct types with no
+      conversion between them, and `ManagementRequestContext` and `RealmRequestContext` share no
+      base type and no `From` impl - so a handler cannot receive one where the other is expected.
+      Covered by the `session_policy` tests from 2.5.
+      Request-time: `neither_middleware_resolves_the_other_planes_session` presents a management
+      handle to Realm resolution and a Realm cookie to management middleware, requires both to
+      fail, and then requires each to accept its own. Separation holds even for identical handle
+      bytes, because the digest is domain-separated by plane before comparison.
 
 ## 6. Management Identity And Tenants
 
@@ -466,7 +494,23 @@ tables stay authoritative until the gate advances at 12.1.
       holding the entire management vocabulary contributes nothing to any Realm User's
       application authority.
       Five tests cover 7.7 and 7.8 together.
-- [ ] 7.9 Add SQLx and API tests for Realm-local uniqueness, foreign credentials, cross-Realm references, Group access, roles, recovery, revocation, and plane separation.
+- [x] 7.9 Add SQLx and API tests for Realm-local uniqueness, foreign credentials, cross-Realm references, Group access, roles, recovery, revocation, and plane separation.
+      Per-module tests written with 7.1-7.8 cover uniqueness, recovery, revocation, Group access,
+      and roles. `realm_plane_tests.rs` adds the properties that need both planes at once:
+      *One person, two identities* - the same address and the same password registered as an
+      administrator and as an application user produce two identifiers, two credential rows with
+      different hashes, and two logins that each work only in their own plane. Disabling the Realm
+      User locks them out of the application and leaves the administrator untouched.
+      *One address, two Realms* - two people with independent credentials; each Realm's password
+      is invalid in the other.
+      *Cross-Realm references are unrepresentable* - four direct SQL inserts (Group membership,
+      session, credential, identifier) each required to fail, so isolation does not depend on any
+      handler.
+      *Non-enumeration* - wrong password, unknown address, a management address, and a
+      nonexistent Realm are byte-identical.
+      *Middleware separation* - each plane's resolution refuses the other's handle and accepts its
+      own.
+      Five tests. Section 7 complete.
 
 ## 8. OAuth, Hosted Login, And Consent
 

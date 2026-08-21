@@ -19,6 +19,8 @@ mod password;
 mod realm_authentication;
 mod realm_groups;
 mod realm_identity;
+#[cfg(test)]
+mod realm_plane_tests;
 mod realm_roles;
 mod resource_sets;
 mod signing;

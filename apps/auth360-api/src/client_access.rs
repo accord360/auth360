@@ -113,7 +113,7 @@ async fn grant_user_access(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -202,7 +202,7 @@ async fn grant_group_access(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -287,7 +287,7 @@ async fn revoke_user_access(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -330,7 +330,7 @@ async fn revoke_group_access(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -400,7 +400,7 @@ async fn list_access(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::ClientRead,
     )
@@ -494,7 +494,7 @@ async fn resolve_access(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::ClientRead,
     )

@@ -462,17 +462,30 @@ pub(crate) async fn set_realm_user_lifecycle(
 // Managed handlers
 // ---------------------------------------------------------------------------
 
-/// Resolves management authority over one Realm owned by one Tenant.
+/// Resolves management authority over one Realm, in either deployment mode.
 ///
-/// Both halves matter: the permission must cover this Realm, and the Realm must belong to this
-/// Tenant. Checking only the first would let a Tenant-wide grant reach a Realm somebody else owns.
+/// `tenant_id` is `Some` in managed mode and `None` in standalone. That is the **only** difference
+/// between the two, and it lives here rather than in every handler: Realm administration behaviour
+/// is identical in both modes, so both compose the same routers over this one seam (9.8).
+///
+/// Managed mode checks two things, and both matter: the permission must cover this Realm, and the
+/// Realm must belong to this Tenant. Checking only the first would let a Tenant-wide grant reach a
+/// Realm somebody else owns.
+///
+/// Standalone mode has no Tenant and no resource set. Its administrator holds a direct Realm
+/// mapping over the one configured Realm (9.5), which is a distinct shape in `user_role_mappings`
+/// rather than a Tenant mapping with the Tenant fields left null.
 pub(crate) async fn require_realm_authority(
     executor: &mut sqlx::PgConnection,
     context: &ManagementRequestContext,
-    tenant_id: &str,
+    tenant_id: Option<&str>,
     realm_id: &str,
     permission: ConsolePermission,
 ) -> Result<(), KernelError> {
+    let Some(tenant_id) = tenant_id else {
+        return require_standalone_realm_authority(executor, context, realm_id, permission).await;
+    };
+
     require_permission(
         &mut *executor,
         context,
@@ -492,6 +505,36 @@ pub(crate) async fn require_realm_authority(
     owned
         .map(|_| ())
         .ok_or_else(|| KernelError::not_found("realm"))
+}
+
+/// Standalone authority: a direct Realm role mapping, or deployment-wide platform authority.
+async fn require_standalone_realm_authority(
+    executor: &mut sqlx::PgConnection,
+    context: &ManagementRequestContext,
+    realm_id: &str,
+    permission: ConsolePermission,
+) -> Result<(), KernelError> {
+    let held: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM user_role_mappings urm
+            JOIN role_permission_mappings rpm ON rpm.role_id = urm.role_id
+            WHERE urm.user_id=$1 AND urm.revoked_at IS NULL
+              AND (urm.expires_at IS NULL OR urm.expires_at > NOW())
+              AND rpm.permission_code=$3
+              AND (urm.realm_id=$2 OR urm.platform_scoped)
+         )",
+    )
+    .bind(&context.user_id)
+    .bind(realm_id)
+    .bind(permission.canonical_code())
+    .fetch_one(&mut *executor)
+    .await?;
+
+    if held {
+        Ok(())
+    } else {
+        Err(KernelError::not_found("realm"))
+    }
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -514,7 +557,7 @@ async fn create_user(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::UserManage,
     )
@@ -546,7 +589,7 @@ async fn list_users(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::UserRead,
     )
@@ -581,7 +624,7 @@ async fn read_user(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::UserRead,
     )
@@ -622,7 +665,7 @@ async fn update_user(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::UserManage,
     )
@@ -716,7 +759,7 @@ async fn add_identifier(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::UserManage,
     )
@@ -770,7 +813,7 @@ async fn start_recovery(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::UserCredentialsManage,
     )

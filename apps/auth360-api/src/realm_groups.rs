@@ -115,7 +115,7 @@ async fn create_group(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -173,7 +173,7 @@ async fn list_groups(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::GroupRead,
     )
@@ -219,7 +219,7 @@ async fn read_group(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::GroupRead,
     )
@@ -295,7 +295,7 @@ async fn update_group(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -381,7 +381,7 @@ async fn add_member(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -473,7 +473,7 @@ async fn remove_member(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::GroupManage,
     )

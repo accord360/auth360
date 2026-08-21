@@ -108,7 +108,7 @@ async fn define_permission(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -153,7 +153,7 @@ async fn list_permissions(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleRead,
     )
@@ -238,7 +238,7 @@ async fn create_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -318,7 +318,7 @@ async fn list_roles(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleRead,
     )
@@ -374,7 +374,7 @@ async fn delete_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -448,7 +448,7 @@ async fn grant_user_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -506,7 +506,7 @@ async fn grant_group_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -563,7 +563,7 @@ async fn revoke_user_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -604,7 +604,7 @@ async fn revoke_group_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -668,7 +668,7 @@ async fn effective_authority(
     require_realm_authority(
         &mut connection,
         &context,
-        &tenant_id,
+        Some(&tenant_id),
         &realm_id,
         ConsolePermission::RoleRead,
     )
