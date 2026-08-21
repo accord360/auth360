@@ -1,0 +1,904 @@
+//! Realm Groups and their User mappings.
+//!
+//! A Realm Group is the application plane's grouping: it confers Client access and application
+//! roles, never management authority. It is the mirror of a management Group, and the two have no
+//! path between them — a management Group cannot grant Client access, and this cannot grant a
+//! console permission.
+//!
+//! Both sides of a membership carry the same `realm_id` through composite foreign keys, so a Realm
+//! User from another Realm cannot be added. That is structural rather than checked. The handler
+//! still verifies the User is active, which the keys cannot express.
+//!
+//! This module is not yet routed: `unified_identity` remains authoritative until the cutover at
+//! section 12.2.
+#![allow(dead_code)]
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, post},
+};
+use shared::ConsolePermission;
+
+use crate::{
+    AppState,
+    context::ManagementRequestContext,
+    domain::{new_id, validate_name, validate_slug},
+    error::KernelError,
+    management_identity::no_store_headers,
+    realm_identity::require_realm_authority,
+};
+
+const MAX_REALM_GROUPS: i64 = 200;
+const MAX_MEMBERS: i64 = 500;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/groups",
+            get(list_groups).post(create_group),
+        )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}",
+            get(read_group).patch(update_group),
+        )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users",
+            post(add_member),
+        )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users/{realm_user_id}",
+            axum::routing::delete(remove_member),
+        )
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateGroupRequest {
+    name: String,
+    slug: String,
+    description: Option<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct RealmGroupSummary {
+    id: String,
+    realm_id: String,
+    name: String,
+    slug: String,
+    description: Option<String>,
+    status: String,
+    revision: i64,
+    member_count: i64,
+}
+
+#[derive(sqlx::FromRow)]
+struct GroupRow {
+    id: String,
+    name: String,
+    slug: String,
+    description: Option<String>,
+    status: String,
+    revision: i64,
+    member_count: i64,
+}
+
+const GROUP_SELECT: &str = "SELECT g.id, g.name, g.slug, g.description, g.status, g.revision,
+                (SELECT count(*) FROM realm_group_user_mappings m
+                 WHERE m.realm_group_id = g.id) AS member_count
+         FROM realm_groups g";
+
+fn into_summary(row: GroupRow, realm_id: &str) -> RealmGroupSummary {
+    RealmGroupSummary {
+        id: row.id,
+        realm_id: realm_id.to_owned(),
+        name: row.name,
+        slug: row.slug,
+        description: row.description,
+        status: row.status,
+        revision: row.revision,
+        member_count: row.member_count,
+    }
+}
+
+async fn create_group(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Json(input): Json<CreateGroupRequest>,
+) -> Result<(StatusCode, HeaderMap, Json<RealmGroupSummary>), KernelError> {
+    let name = validate_name(&input.name)?;
+    validate_slug(&input.slug)?;
+
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        ConsolePermission::GroupManage,
+    )
+    .await?;
+
+    let group_id = new_id("rgrp");
+    sqlx::query(
+        "INSERT INTO realm_groups(
+            id, realm_id, name, slug, description, status, created_by_user_id
+         ) VALUES($1, $2, $3, $4, $5, 'active', $6)",
+    )
+    .bind(&group_id)
+    .bind(&realm_id)
+    .bind(&name)
+    .bind(&input.slug)
+    .bind(input.description.as_deref())
+    .bind(&context.user_id)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| KernelError::from_write(error, "a group with that slug already exists"))?;
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        "realm_group.created",
+        &group_id,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(RealmGroupSummary {
+            id: group_id,
+            realm_id,
+            name,
+            slug: input.slug,
+            description: input.description,
+            status: "active".to_owned(),
+            revision: 1,
+            member_count: 0,
+        }),
+    ))
+}
+
+async fn list_groups(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id)): Path<(String, String)>,
+) -> Result<(HeaderMap, Json<Vec<RealmGroupSummary>>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_realm_authority(
+        &mut connection,
+        &context,
+        &tenant_id,
+        &realm_id,
+        ConsolePermission::GroupRead,
+    )
+    .await?;
+
+    let query = format!("{GROUP_SELECT} WHERE g.realm_id=$1 ORDER BY g.name, g.id LIMIT $2");
+    let rows: Vec<GroupRow> = sqlx::query_as(&query)
+        .bind(&realm_id)
+        .bind(MAX_REALM_GROUPS)
+        .fetch_all(&mut *connection)
+        .await?;
+
+    Ok((
+        no_store_headers(),
+        Json(
+            rows.into_iter()
+                .map(|row| into_summary(row, &realm_id))
+                .collect(),
+        ),
+    ))
+}
+
+#[derive(Debug, serde::Serialize)]
+struct RealmGroupDetail {
+    group: RealmGroupSummary,
+    members: Vec<RealmGroupMember>,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct RealmGroupMember {
+    mapping_id: String,
+    realm_user_id: String,
+    display_name: String,
+    status: String,
+}
+
+async fn read_group(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id, group_id)): Path<(String, String, String)>,
+) -> Result<(HeaderMap, Json<RealmGroupDetail>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_realm_authority(
+        &mut connection,
+        &context,
+        &tenant_id,
+        &realm_id,
+        ConsolePermission::GroupRead,
+    )
+    .await?;
+
+    let query = format!("{GROUP_SELECT} WHERE g.realm_id=$1 AND g.id=$2");
+    let group: Option<GroupRow> = sqlx::query_as(&query)
+        .bind(&realm_id)
+        .bind(&group_id)
+        .fetch_optional(&mut *connection)
+        .await?;
+    let group = group.ok_or_else(|| KernelError::not_found("realm group"))?;
+
+    let members: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT m.id, m.realm_user_id, u.display_name, u.status
+         FROM realm_group_user_mappings m
+         JOIN realm_users u ON u.realm_id = m.realm_id AND u.id = m.realm_user_id
+         WHERE m.realm_id=$1 AND m.realm_group_id=$2
+         ORDER BY u.display_name, m.realm_user_id
+         LIMIT $3",
+    )
+    .bind(&realm_id)
+    .bind(&group_id)
+    .bind(MAX_MEMBERS)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    Ok((
+        no_store_headers(),
+        Json(RealmGroupDetail {
+            group: into_summary(group, &realm_id),
+            members: members
+                .into_iter()
+                .map(
+                    |(mapping_id, realm_user_id, display_name, status)| RealmGroupMember {
+                        mapping_id,
+                        realm_user_id,
+                        display_name,
+                        status,
+                    },
+                )
+                .collect(),
+        }),
+    ))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateGroupRequest {
+    expected_revision: i64,
+    name: Option<String>,
+    description: Option<String>,
+    status: Option<String>,
+}
+
+async fn update_group(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id, group_id)): Path<(String, String, String)>,
+    Json(input): Json<UpdateGroupRequest>,
+) -> Result<(HeaderMap, Json<RealmGroupSummary>), KernelError> {
+    let name = input.name.as_deref().map(validate_name).transpose()?;
+    if let Some(status) = &input.status
+        && !matches!(status.as_str(), "active" | "disabled")
+    {
+        return Err(KernelError::field_validation(
+            "status",
+            "status must be active or disabled",
+        ));
+    }
+
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        ConsolePermission::GroupManage,
+    )
+    .await?;
+
+    let current: Option<(i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT revision, name, description, status FROM realm_groups
+         WHERE realm_id=$1 AND id=$2
+         FOR UPDATE",
+    )
+    .bind(&realm_id)
+    .bind(&group_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let (revision, current_name, current_description, current_status) =
+        current.ok_or_else(|| KernelError::not_found("realm group"))?;
+    if revision != input.expected_revision {
+        return Err(KernelError::revision_conflict(
+            "the group changed since it was read",
+            revision,
+        ));
+    }
+
+    let name = name.unwrap_or(current_name);
+    let description = input.description.or(current_description);
+    let status = input.status.unwrap_or(current_status);
+
+    sqlx::query(
+        "UPDATE realm_groups
+         SET name=$3, description=$4, status=$5,
+             disabled_at=CASE WHEN $5='disabled' THEN COALESCE(disabled_at, NOW()) ELSE NULL END,
+             revision=revision+1, updated_at=NOW()
+         WHERE realm_id=$1 AND id=$2",
+    )
+    .bind(&realm_id)
+    .bind(&group_id)
+    .bind(&name)
+    .bind(description.as_deref())
+    .bind(&status)
+    .execute(&mut *transaction)
+    .await?;
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        "realm_group.updated",
+        &group_id,
+    )
+    .await?;
+
+    let query = format!("{GROUP_SELECT} WHERE g.realm_id=$1 AND g.id=$2");
+    let row: GroupRow = sqlx::query_as(&query)
+        .bind(&realm_id)
+        .bind(&group_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+
+    Ok((no_store_headers(), Json(into_summary(row, &realm_id))))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddMemberRequest {
+    realm_user_id: String,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct MemberAdded {
+    mapping_id: String,
+    realm_user_id: String,
+}
+
+async fn add_member(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id, group_id)): Path<(String, String, String)>,
+    Json(input): Json<AddMemberRequest>,
+) -> Result<(StatusCode, HeaderMap, Json<MemberAdded>), KernelError> {
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        ConsolePermission::GroupManage,
+    )
+    .await?;
+
+    let group: Option<String> =
+        sqlx::query_scalar("SELECT id FROM realm_groups WHERE realm_id=$1 AND id=$2")
+            .bind(&realm_id)
+            .bind(&group_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    group.ok_or_else(|| KernelError::not_found("realm group"))?;
+
+    // The composite keys already confine membership to this Realm, so a foreign User cannot be
+    // named. What they cannot express is lifecycle: a disabled or unclaimed User must not be
+    // added, because Group membership confers Client access and application roles.
+    let member: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM realm_users WHERE realm_id=$1 AND id=$2 AND status='active'",
+    )
+    .bind(&realm_id)
+    .bind(&input.realm_user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let realm_user_id = member.ok_or_else(|| KernelError::not_found("realm user"))?;
+
+    let mapping_id = new_id("rgum");
+    let inserted = sqlx::query(
+        "INSERT INTO realm_group_user_mappings(
+            id, realm_id, realm_group_id, realm_user_id, created_by_user_id
+         ) VALUES($1, $2, $3, $4, $5)
+         ON CONFLICT(realm_group_id, realm_user_id) DO NOTHING",
+    )
+    .bind(&mapping_id)
+    .bind(&realm_id)
+    .bind(&group_id)
+    .bind(&realm_user_id)
+    .bind(&context.user_id)
+    .execute(&mut *transaction)
+    .await?;
+
+    if inserted.rows_affected() == 0 {
+        // Already a member: idempotent, and nothing is audited because nothing changed.
+        let existing: String = sqlx::query_scalar(
+            "SELECT id FROM realm_group_user_mappings
+             WHERE realm_group_id=$1 AND realm_user_id=$2",
+        )
+        .bind(&group_id)
+        .bind(&realm_user_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        transaction.commit().await?;
+        return Ok((
+            StatusCode::OK,
+            no_store_headers(),
+            Json(MemberAdded {
+                mapping_id: existing,
+                realm_user_id,
+            }),
+        ));
+    }
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        "realm_group_user_mapping.created",
+        &mapping_id,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(MemberAdded {
+            mapping_id,
+            realm_user_id,
+        }),
+    ))
+}
+
+async fn remove_member(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id, group_id, realm_user_id)): Path<(String, String, String, String)>,
+) -> Result<StatusCode, KernelError> {
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        ConsolePermission::GroupManage,
+    )
+    .await?;
+
+    // Deleted rather than marked: membership carries no lifecycle of its own, and the access it
+    // conferred is gone the moment the row is.
+    let removed: Option<String> = sqlx::query_scalar(
+        "DELETE FROM realm_group_user_mappings
+         WHERE realm_id=$1 AND realm_group_id=$2 AND realm_user_id=$3
+         RETURNING id",
+    )
+    .bind(&realm_id)
+    .bind(&group_id)
+    .bind(&realm_user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let mapping_id = removed.ok_or_else(|| KernelError::not_found("realm group member"))?;
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        "realm_group_user_mapping.removed",
+        &mapping_id,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn audit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context: &ManagementRequestContext,
+    tenant_id: &str,
+    realm_id: &str,
+    event_type: &str,
+    target_id: &str,
+) -> Result<(), KernelError> {
+    sqlx::query(
+        "INSERT INTO plane_audit_events(
+            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
+            target_kind, target_id, target_realm_id, authorization_revision
+         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5, 'realm_group', $6, $7, $8)",
+    )
+    .bind(new_id("pae"))
+    .bind(event_type)
+    .bind(&context.user_id)
+    .bind(&context.session_id)
+    .bind(tenant_id)
+    .bind(target_id)
+    .bind(realm_id)
+    .bind(context.authorization_revision)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        Router,
+        body::Body,
+        http::{Method, Request, Response, StatusCode},
+        middleware::from_fn_with_state,
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+
+    use super::router;
+    use crate::{
+        AppState,
+        communication::TestCommunication,
+        config::SecurityConfig,
+        management_identity::{
+            public_router, require_management,
+            tests::{decode, signup},
+        },
+    };
+
+    fn groups_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let state = AppState::from_config(pool, SecurityConfig::for_tests("test"))
+            .with_communication(communication);
+        public_router()
+            .merge(
+                router()
+                    .merge(crate::tenant_realms::router())
+                    .merge(crate::realm_identity::router())
+                    .layer(from_fn_with_state(state.clone(), require_management)),
+            )
+            .with_state(state)
+    }
+
+    async fn send(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        session: &str,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("cookie", format!("auth360_management_session={session}"));
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&body).unwrap())
+            }
+            None => Body::empty(),
+        };
+        app.clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    /// An owner with a Realm, returning (session, tenant, realm).
+    async fn realm(
+        app: &Router,
+        communication: &TestCommunication,
+        email: &str,
+        slug: &str,
+    ) -> (String, String, String) {
+        let verified = signup(app, communication, email).await;
+        let session = verified["session_handle"].as_str().unwrap().to_owned();
+        let tenant = verified["tenant_id"].as_str().unwrap().to_owned();
+        let created: Value = decode(
+            send(
+                app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms"),
+                &session,
+                Some(json!({
+                    "slug": slug,
+                    "name": slug,
+                    "issuer": format!("https://{slug}.example.test")
+                })),
+            )
+            .await,
+        )
+        .await;
+        (session, tenant, created["id"].as_str().unwrap().to_owned())
+    }
+
+    async fn realm_user(
+        app: &Router,
+        session: &str,
+        tenant: &str,
+        realm_id: &str,
+        email: &str,
+    ) -> String {
+        let created: Value = decode(
+            send(
+                app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/users"),
+                session,
+                Some(json!({ "display_name": "Ada", "email": email })),
+            )
+            .await,
+        )
+        .await;
+        created["id"].as_str().unwrap().to_owned()
+    }
+
+    async fn create_group(
+        app: &Router,
+        session: &str,
+        tenant: &str,
+        realm_id: &str,
+        slug: &str,
+    ) -> Value {
+        let response = send(
+            app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups"),
+            session,
+            Some(json!({ "name": slug, "slug": slug })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        decode(response).await
+    }
+
+    /// Activates a Realm User by claiming the account, so they can hold membership.
+    async fn claim(pool: &PgPool, realm_id: &str, realm_user_id: &str) {
+        sqlx::query("UPDATE realm_users SET status='active' WHERE realm_id=$1 AND id=$2")
+            .bind(realm_id)
+            .bind(realm_user_id)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn groups_are_realm_local_and_the_same_slug_lives_in_two_realms(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (first_session, first_tenant, first_realm) =
+            realm(&app, &communication, "first@example.test", "first").await;
+        let (second_session, second_tenant, second_realm) =
+            realm(&app, &communication, "second@example.test", "second").await;
+
+        create_group(&app, &first_session, &first_tenant, &first_realm, "staff").await;
+        create_group(
+            &app,
+            &second_session,
+            &second_tenant,
+            &second_realm,
+            "staff",
+        )
+        .await;
+
+        // A duplicate slug inside one Realm conflicts; the same slug in another Realm does not.
+        let duplicate = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{first_tenant}/realms/{first_realm}/groups"),
+            &first_session,
+            Some(json!({ "name": "Staff", "slug": "staff" })),
+        )
+        .await;
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        let listed: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{first_tenant}/realms/{first_realm}/groups"),
+                &first_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(listed.as_array().unwrap().len(), 1);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn membership_requires_an_active_user_of_the_same_realm(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) =
+            realm(&app, &communication, "owner@example.test", "production").await;
+        let (other_session, other_tenant, other_realm) =
+            realm(&app, &communication, "other@example.test", "other").await;
+
+        let group = create_group(&app, &session, &tenant, &realm_id, "staff").await;
+        let group_id = group["id"].as_str().unwrap();
+
+        let unclaimed = realm_user(&app, &session, &tenant, &realm_id, "ada@example.com").await;
+        let foreign = realm_user(
+            &app,
+            &other_session,
+            &other_tenant,
+            &other_realm,
+            "grace@example.com",
+        )
+        .await;
+
+        // A `claim_required` User cannot be added: membership confers Client access, and this
+        // account is not usable yet.
+        let refused = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}/users"),
+            &session,
+            Some(json!({ "realm_user_id": unclaimed })),
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+
+        // A User of another Realm is answered identically, and the composite keys would refuse it
+        // even if the check were removed.
+        let foreign_attempt = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}/users"),
+            &session,
+            Some(json!({ "realm_user_id": foreign })),
+        )
+        .await;
+        assert_eq!(foreign_attempt.status(), StatusCode::NOT_FOUND);
+        let direct = sqlx::query(
+            "INSERT INTO realm_group_user_mappings(
+                id, realm_id, realm_group_id, realm_user_id, created_by_user_id
+             ) SELECT 'rgum_forced', $1, $2, $3, u.id FROM users u LIMIT 1",
+        )
+        .bind(&realm_id)
+        .bind(group_id)
+        .bind(&foreign)
+        .execute(&pool)
+        .await;
+        assert!(
+            direct.is_err(),
+            "the composite keys must refuse a cross-Realm membership"
+        );
+
+        // Once claimed, the same User joins.
+        claim(&pool, &realm_id, &unclaimed).await;
+        let added = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}/users"),
+            &session,
+            Some(json!({ "realm_user_id": unclaimed })),
+        )
+        .await;
+        assert_eq!(added.status(), StatusCode::CREATED);
+
+        // Re-adding is idempotent rather than a conflict.
+        let again = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}/users"),
+            &session,
+            Some(json!({ "realm_user_id": unclaimed })),
+        )
+        .await;
+        assert_eq!(again.status(), StatusCode::OK);
+
+        let detail: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail["group"]["member_count"], 1);
+        assert_eq!(detail["members"][0]["realm_user_id"], unclaimed);
+
+        // Removal takes the membership away entirely.
+        let removed = send(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}/users/{unclaimed}"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(removed.status(), StatusCode::NO_CONTENT);
+        let remaining: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM realm_group_user_mappings WHERE realm_id=$1")
+                .bind(&realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(remaining, 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_realm_group_is_not_a_management_group(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) =
+            realm(&app, &communication, "owner@example.test", "production").await;
+        let group = create_group(&app, &session, &tenant, &realm_id, "staff").await;
+
+        // The two Group families live in different tables and cannot reference each other. A
+        // Realm Group holding a management role mapping is unrepresentable.
+        let forced = sqlx::query(
+            "INSERT INTO group_role_mappings(
+                id, tenant_id, group_id, role_id, resource_set_id
+             ) VALUES('grm_forced', $1, $2, 'rol_builtin_auditor',
+                      (SELECT id FROM resource_sets WHERE tenant_id=$1 AND built_in))",
+        )
+        .bind(&tenant)
+        .bind(group["id"].as_str().unwrap())
+        .execute(&pool)
+        .await;
+        assert!(
+            forced.is_err(),
+            "a Realm Group must not be able to hold management authority"
+        );
+
+        let management_groups: i64 = sqlx::query_scalar("SELECT count(*) FROM groups")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            management_groups, 0,
+            "creating a Realm Group creates no management Group"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_stale_revision_cannot_update_a_group(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) =
+            realm(&app, &communication, "owner@example.test", "production").await;
+        let group = create_group(&app, &session, &tenant, &realm_id, "staff").await;
+        let group_id = group["id"].as_str().unwrap();
+
+        let updated: Value = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}"),
+                &session,
+                Some(json!({ "expected_revision": 1, "status": "disabled" })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(updated["status"], "disabled");
+        assert_eq!(updated["revision"], 2);
+
+        let stale = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}"),
+            &session,
+            Some(json!({ "expected_revision": 1, "name": "Renamed" })),
+        )
+        .await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+    }
+}

@@ -16,6 +16,7 @@ mod management_identity;
 mod management_plane_tests;
 mod password;
 mod realm_authentication;
+mod realm_groups;
 mod realm_identity;
 mod resource_sets;
 mod signing;

@@ -409,7 +409,18 @@ tables stay authoritative until the gate advances at 12.1.
       Each is exercised on its own, because in production the four change through different code
       paths at different times.
       Two tests.
-- [ ] 7.4 Implement Realm Group CRUD and Realm Group User mappings with active-User and same-Realm checks.
+- [x] 7.4 Implement Realm Group CRUD and Realm Group User mappings with active-User and same-Realm checks.
+      `realm_groups.rs`: create, list, read with members, revision-checked update, and add/remove
+      membership. Slugs are unique per Realm, so `staff` exists independently in every Realm.
+      Same-Realm membership is structural - both sides carry the same `realm_id` through composite
+      keys - and a test forces a cross-Realm insert with direct SQL to prove the database refuses
+      it rather than trusting the handler. The handler adds what the keys cannot express: the User
+      must be **active**, so a `claim_required` account cannot be admitted, since membership
+      confers Client access and application roles.
+      A test also proves the two Group families cannot meet: forcing a `group_role_mappings` row
+      for a Realm Group fails, so a Realm Group can never hold management authority, and creating
+      one creates no management Group.
+      Four tests.
 - [ ] 7.5 Implement direct Realm User and Realm Group Client access mappings with revisions and audit evidence.
 - [ ] 7.6 Resolve direct and Group-derived Client access separately without creating synthetic or management identities.
 - [ ] 7.7 Implement Realm application roles, permissions, User mappings, Group mappings, and unioned effective application authority.

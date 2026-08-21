@@ -466,7 +466,7 @@ pub(crate) async fn set_realm_user_lifecycle(
 ///
 /// Both halves matter: the permission must cover this Realm, and the Realm must belong to this
 /// Tenant. Checking only the first would let a Tenant-wide grant reach a Realm somebody else owns.
-async fn require_realm_authority(
+pub(crate) async fn require_realm_authority(
     executor: &mut sqlx::PgConnection,
     context: &ManagementRequestContext,
     tenant_id: &str,
