@@ -39,7 +39,10 @@ pub(crate) fn router() -> Router<AppState> {
             "/tenants/{tenant_id}/realms",
             get(list_realms).post(create_realm),
         )
-        .route("/tenants/{tenant_id}/realms/{realm_id}", get(read_realm))
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}",
+            get(read_realm).patch(update_realm),
+        )
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -132,7 +135,14 @@ async fn create_realm(
     .await
     .map_err(|error| KernelError::from_write(error, "realm is already owned by a tenant"))?;
 
-    audit(&mut transaction, &context, &tenant_id, &realm_id).await?;
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        "tenant_realm.created",
+    )
+    .await?;
     transaction.commit().await?;
 
     Ok((
@@ -229,6 +239,117 @@ async fn read_realm(
     Ok((no_store_headers(), Json(into_model(row, &tenant_id))))
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateTenantRealmRequest {
+    expected_config_revision: i64,
+    name: Option<String>,
+    status: Option<String>,
+}
+
+/// Renames a Realm or changes its lifecycle.
+///
+/// Disabling a Realm revokes every session inside it in the same transaction. Session resolution
+/// also refuses a disabled Realm independently, so the sweep is an optimisation of a rule that
+/// holds either way rather than the only thing enforcing it.
+async fn update_realm(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Json(input): Json<UpdateTenantRealmRequest>,
+) -> Result<(HeaderMap, Json<TenantRealm>), KernelError> {
+    let name = input.name.as_deref().map(validate_name).transpose()?;
+    if let Some(status) = &input.status
+        && !matches!(status.as_str(), "active" | "disabled")
+    {
+        return Err(KernelError::field_validation(
+            "status",
+            "status must be active or disabled",
+        ));
+    }
+
+    let mut transaction = state.db().begin().await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RealmManage,
+        AuthorityTarget::Realm(&realm_id),
+    )
+    .await?;
+
+    // Ownership is part of the lookup, so a Realm this Tenant does not own is not found rather
+    // than refused.
+    let current: Option<(String, String, i64)> = sqlx::query_as(
+        "SELECT r.name, r.status, r.config_revision
+         FROM tenant_realm_mappings trm
+         JOIN realms r ON r.id = trm.realm_id
+         WHERE trm.tenant_id=$1 AND trm.realm_id=$2
+         FOR UPDATE OF r",
+    )
+    .bind(&tenant_id)
+    .bind(&realm_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let (current_name, current_status, config_revision) =
+        current.ok_or_else(|| KernelError::not_found("realm"))?;
+
+    if config_revision != input.expected_config_revision {
+        return Err(KernelError::revision_conflict(
+            "the realm changed since it was read",
+            config_revision,
+        ));
+    }
+
+    let name = name.unwrap_or(current_name);
+    let status = input.status.unwrap_or(current_status);
+
+    sqlx::query(
+        "UPDATE realms SET name=$2, status=$3, config_revision=config_revision+1, updated_at=NOW()
+         WHERE id=$1",
+    )
+    .bind(&realm_id)
+    .bind(&name)
+    .bind(&status)
+    .execute(&mut *transaction)
+    .await?;
+
+    if status == "disabled" {
+        sqlx::query(
+            "UPDATE realm_user_sessions
+             SET revoked_at=NOW(), revocation_reason='lifecycle_change'
+             WHERE realm_id=$1 AND revoked_at IS NULL",
+        )
+        .bind(&realm_id)
+        .execute(&mut *transaction)
+        .await?;
+    }
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &realm_id,
+        "tenant_realm.updated",
+    )
+    .await?;
+
+    let row: RealmRow = sqlx::query_as(
+        "SELECT r.id, trm.id AS mapping_id, r.slug, r.name, r.issuer, r.status,
+                r.config_revision, r.created_at
+         FROM tenant_realm_mappings trm
+         JOIN realms r ON r.id = trm.realm_id
+         WHERE trm.tenant_id=$1 AND trm.realm_id=$2",
+    )
+    .bind(&tenant_id)
+    .bind(&realm_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    Ok((no_store_headers(), Json(into_model(row, &tenant_id))))
+}
+
 fn into_model(row: RealmRow, tenant_id: &str) -> TenantRealm {
     TenantRealm {
         id: row.id,
@@ -248,6 +369,7 @@ async fn audit(
     context: &ManagementRequestContext,
     tenant_id: &str,
     realm_id: &str,
+    event_type: &str,
 ) -> Result<(), KernelError> {
     // A management actor acting on a Realm: the Realm is the *target*, never the actor. The
     // CHECK on `plane_audit_events` makes the hybrid shape unrecordable.
@@ -255,10 +377,11 @@ async fn audit(
         "INSERT INTO plane_audit_events(
             id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
             target_kind, target_id, target_realm_id, authorization_revision
-         ) VALUES($1, 'management', 'tenant_realm.created', 'succeeded', $2, $3, $4,
-                  'realm', $5, $5, $6)",
+         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5,
+                  'realm', $6, $6, $7)",
     )
     .bind(new_id("pae"))
+    .bind(event_type)
     .bind(&context.user_id)
     .bind(&context.session_id)
     .bind(tenant_id)

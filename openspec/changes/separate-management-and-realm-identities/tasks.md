@@ -392,7 +392,23 @@ tables stay authoritative until the gate advances at 12.1.
       Added `realm_dummy_password_hash` to `AppState`, precomputed under the Realm pepper: a hash
       made under the management pepper would never verify, so the miss path needed its own.
       Five tests.
-- [ ] 7.3 Enforce `claim_required` recovery and revoke or reject sessions when Realm User, credential, session, or Realm lifecycle becomes invalid.
+- [x] 7.3 Enforce `claim_required` recovery and revoke or reject sessions when Realm User, credential, session, or Realm lifecycle becomes invalid.
+      `claim_required` enforcement landed with 7.1 (no credential, not administratively
+      activatable) and 7.2 (refused at login, indistinguishable from an unknown address).
+      This task closed the fourth lifecycle: **the Realm's own**. `resolve_session` now joins
+      `realms` and refuses a session in a disabled Realm, and `tenant_realms` gained a
+      revision-checked update that disables a Realm and revokes its sessions in the same
+      transaction.
+      The sweep and the check are deliberately both present: a test disables a Realm with direct
+      SQL, leaves every session row live and unrevoked, and requires resolution to refuse anyway.
+      A Realm can be disabled by a path that does not know to sweep - a migration, an operator, a
+      future handler - so the rule cannot depend on the sweep having run.
+      One test walks the whole matrix in sequence: logout ends a session; completing a recovery
+      ends the sessions the old credential authorised and stops the old password working;
+      disabling the User ends sessions and logins; disabling the Realm ends everything inside it.
+      Each is exercised on its own, because in production the four change through different code
+      paths at different times.
+      Two tests.
 - [ ] 7.4 Implement Realm Group CRUD and Realm Group User mappings with active-User and same-Realm checks.
 - [ ] 7.5 Implement direct Realm User and Realm Group Client access mappings with revisions and audit evidence.
 - [ ] 7.6 Resolve direct and Group-derived Client access separately without creating synthetic or management identities.

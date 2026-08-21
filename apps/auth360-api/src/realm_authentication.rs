@@ -294,6 +294,7 @@ struct SessionRow {
     revoked_at: Option<DateTime<Utc>>,
     user_security_revision: i64,
     user_status: String,
+    realm_status: String,
 }
 
 /// Middleware that resolves a Realm session cookie into a `RealmRequestContext`.
@@ -333,9 +334,11 @@ pub(crate) async fn resolve_session(
     let session: Option<SessionRow> = sqlx::query_as(
         "SELECT s.id, s.realm_id, s.realm_user_id, s.revision, s.security_revision,
                 s.expires_at, s.revoked_at,
-                u.security_revision AS user_security_revision, u.status AS user_status
+                u.security_revision AS user_security_revision, u.status AS user_status,
+                r.status AS realm_status
          FROM realm_user_sessions s
          JOIN realm_users u ON u.realm_id = s.realm_id AND u.id = s.realm_user_id
+         JOIN realms r ON r.id = s.realm_id
          WHERE s.handle_verifier=$1",
     )
     .bind(verifier)
@@ -354,8 +357,13 @@ pub(crate) async fn resolve_session(
         return Err(KernelError::unauthorized());
     }
     // A disabled User's sessions are revoked when they are disabled, but a session must not
-    // outlive a lifecycle change that some other path made.
+    // outlive a lifecycle change that some other path made — a migration, an operator's SQL, or a
+    // future code path that forgets to sweep. Checked rather than assumed.
     if session.user_status != "active" {
+        return Err(KernelError::unauthorized());
+    }
+    // Disabling a Realm ends every session inside it, including ones created before the change.
+    if session.realm_status != "active" {
         return Err(KernelError::unauthorized());
     }
 
@@ -907,5 +915,229 @@ mod tests {
         )
         .await;
         assert_eq!(unknown.status(), StatusCode::NO_CONTENT);
+    }
+
+    /// Every way a session can stop being valid, and every way a sign-in can stop being possible.
+    ///
+    /// The four lifecycles are independent — Realm User, credential, session, Realm — and each has
+    /// to fail closed on its own, because in production they change through different code paths
+    /// at different times.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn each_lifecycle_invalidates_sessions_and_logins_on_its_own(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realm_app(pool.clone(), communication.clone());
+        let (owner_session, realm_id, user_id) = realm_with_user(
+            &app,
+            &communication,
+            "owner@example.test",
+            "production",
+            "ada@example.com",
+        )
+        .await;
+        let tenant: String =
+            sqlx::query_scalar("SELECT tenant_id FROM tenant_realm_mappings WHERE realm_id=$1")
+                .bind(&realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let state = AppState::from_config(pool.clone(), SecurityConfig::for_tests("test"));
+
+        let live = |handle: String| {
+            let state = state.clone();
+            async move {
+                crate::realm_authentication::resolve_session(&state, &handle)
+                    .await
+                    .is_ok()
+            }
+        };
+
+        // 1. Session lifecycle: an explicit logout.
+        let first: Value = decode(login(&app, &realm_id, "ada@example.com", PASSWORD).await).await;
+        let handle = first["session_handle"].as_str().unwrap().to_owned();
+        assert!(live(handle.clone()).await);
+        send(
+            &app,
+            Method::POST,
+            "/realm/session/logout",
+            None,
+            Some(json!({ "session_handle": handle })),
+        )
+        .await;
+        assert!(!live(handle).await, "a logged-out session must not resolve");
+
+        // 2. Credential lifecycle: recovering the account ends every session it had.
+        let second: Value = decode(login(&app, &realm_id, "ada@example.com", PASSWORD).await).await;
+        let handle = second["session_handle"].as_str().unwrap().to_owned();
+        send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users/{user_id}/recovery"),
+            Some(&owner_session),
+            None,
+        )
+        .await;
+        let action_url = communication
+            .messages()
+            .into_iter()
+            .rev()
+            .find(|message| message.2.contains("/recover"))
+            .unwrap()
+            .2;
+        let token = Url::parse(&action_url)
+            .unwrap()
+            .query_pairs()
+            .find_map(|(name, value)| (name == "token").then(|| value.into_owned()))
+            .unwrap();
+        send(
+            &app,
+            Method::POST,
+            "/realm/recovery/complete",
+            None,
+            Some(json!({ "token": token, "password": "a different password entirely" })),
+        )
+        .await;
+        assert!(
+            !live(handle).await,
+            "changing the credential must end the sessions it authorised"
+        );
+        // The old password stops working with it.
+        let stale = login(&app, &realm_id, "ada@example.com", PASSWORD).await;
+        assert_eq!(stale.status(), StatusCode::UNAUTHORIZED);
+
+        // 3. Realm User lifecycle: disabling the User.
+        let third: Value = decode(
+            login(
+                &app,
+                &realm_id,
+                "ada@example.com",
+                "a different password entirely",
+            )
+            .await,
+        )
+        .await;
+        let handle = third["session_handle"].as_str().unwrap().to_owned();
+        let revision: i64 = sqlx::query_scalar("SELECT revision FROM realm_users WHERE id=$1")
+            .bind(&user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users/{user_id}"),
+            Some(&owner_session),
+            Some(json!({ "expected_revision": revision, "status": "disabled" })),
+        )
+        .await;
+        assert!(!live(handle).await);
+        let refused = login(
+            &app,
+            &realm_id,
+            "ada@example.com",
+            "a different password entirely",
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+
+        // Re-enable and sign in again, so the next step starts from a live session.
+        let revision: i64 = sqlx::query_scalar("SELECT revision FROM realm_users WHERE id=$1")
+            .bind(&user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users/{user_id}"),
+            Some(&owner_session),
+            Some(json!({ "expected_revision": revision, "status": "active" })),
+        )
+        .await;
+        let fourth: Value = decode(
+            login(
+                &app,
+                &realm_id,
+                "ada@example.com",
+                "a different password entirely",
+            )
+            .await,
+        )
+        .await;
+        let handle = fourth["session_handle"].as_str().unwrap().to_owned();
+        assert!(live(handle.clone()).await);
+
+        // 4. Realm lifecycle: disabling the Realm ends everything inside it.
+        let config_revision: i64 =
+            sqlx::query_scalar("SELECT config_revision FROM realms WHERE id=$1")
+                .bind(&realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let disabled = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}"),
+            Some(&owner_session),
+            Some(json!({
+                "expected_config_revision": config_revision,
+                "status": "disabled"
+            })),
+        )
+        .await;
+        assert_eq!(disabled.status(), StatusCode::OK);
+        assert!(
+            !live(handle).await,
+            "disabling a Realm must end the sessions inside it"
+        );
+        let refused = login(
+            &app,
+            &realm_id,
+            "ada@example.com",
+            "a different password entirely",
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    /// A session inside a disabled Realm must not resolve even if nothing swept it, because a
+    /// Realm can be disabled by a path that does not know to revoke sessions.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_session_in_a_disabled_realm_fails_closed_without_a_sweep(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realm_app(pool.clone(), communication.clone());
+        let (_, realm_id, _) = realm_with_user(
+            &app,
+            &communication,
+            "owner@example.test",
+            "production",
+            "ada@example.com",
+        )
+        .await;
+        let state = AppState::from_config(pool.clone(), SecurityConfig::for_tests("test"));
+
+        let result: Value = decode(login(&app, &realm_id, "ada@example.com", PASSWORD).await).await;
+        let handle = result["session_handle"].as_str().unwrap().to_owned();
+
+        // Disabled directly, leaving every session row untouched and unrevoked.
+        sqlx::query("UPDATE realms SET status='disabled' WHERE id=$1")
+            .bind(&realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let unswept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM realm_user_sessions WHERE realm_id=$1 AND revoked_at IS NULL",
+        )
+        .bind(&realm_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(unswept, 1, "the session row is deliberately left live");
+
+        assert!(
+            crate::realm_authentication::resolve_session(&state, &handle)
+                .await
+                .is_err(),
+            "resolution must refuse a disabled Realm on its own"
+        );
     }
 }
