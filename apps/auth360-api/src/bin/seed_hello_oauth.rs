@@ -73,8 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
-        "INSERT INTO realms(id,slug,name,issuer,status,security_config,workspace_id)
-         VALUES($1,$2,'Hello E2E Realm',$3,'active','{}'::jsonb,'wsp_legacy_platform')",
+        "INSERT INTO realms(id,slug,name,issuer,status,security_config)
+         VALUES($1,$2,'Hello E2E Realm',$3,'active','{}'::jsonb)",
     )
     .bind(REALM_ID)
     .bind(REALM_SLUG)
@@ -212,7 +212,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "INSERT INTO authorization_codes(
             id,realm_id,client_id,realm_user_id,realm_user_session_id,code_verifier_digest,
             redirect_uri,code_challenge,code_challenge_method,scopes,expires_at
-         ) VALUES('azc_hello_e2e',$1,$2,$3,$4,$5,$6,$7,'S256',ARRAY['hello:read'],
+         ) VALUES('azc_hello_e2e',$1,$2,$3,$4,$5,$6,$7,'S256',ARRAY['hello:read','openid'],
                   NOW()+INTERVAL '10 minutes')",
     )
     .bind(REALM_ID)

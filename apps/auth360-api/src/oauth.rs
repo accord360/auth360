@@ -35,7 +35,7 @@ use base64::{
 };
 use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
-use ring::digest;
+use ring::{digest, signature::ECDSA_P256_SHA256_FIXED};
 use sha2::Sha256;
 use shared::SecretInput;
 
@@ -57,10 +57,23 @@ const DEFAULT_CODE_TTL_SECONDS: i32 = 60;
 const DEFAULT_ACCESS_TTL_SECONDS: i64 = 900;
 const DEFAULT_REFRESH_TTL_SECONDS: i32 = 1_209_600;
 
+/// Standard OIDC scopes intrinsic to the authorization server itself rather than to any
+/// particular resource server, so they never need a `client_scope_mappings` row: every OIDC
+/// provider treats `openid`/`profile`/`email` this way, unlike an API-specific scope such as
+/// `api:read`, which does need one.
+const INTRINSIC_OIDC_SCOPES: &[&str] = &["openid", "profile", "email"];
+
 pub(crate) fn public_router() -> Router<AppState> {
     Router::new()
         .route("/realms/{realm_slug}/oauth/authorize", get(authorize))
         .route("/realms/{realm_slug}/oauth/token", post(token))
+        .route("/realms/{realm_slug}/oauth/revoke", post(revoke))
+        .route("/realms/{realm_slug}/oauth/introspect", post(introspect))
+        .route("/realms/{realm_slug}/oidc/userinfo", get(userinfo))
+        .route(
+            "/realms/{realm_slug}/oidc/logout",
+            get(end_session_get).post(end_session_post),
+        )
         .route("/oauth/interaction/{handle}", get(interaction_view))
         .route("/oauth/interaction/{handle}/login", post(interaction_login))
         .route(
@@ -371,7 +384,9 @@ async fn authorize(
         return Err(redirect("invalid_scope"));
     }
     if !requested.is_empty() {
-        let allowed: Vec<String> = sqlx::query_scalar(
+        // `INTRINSIC_OIDC_SCOPES` are always allowed rather than requiring a `client_scope_mappings`
+        // row - no API's audience owns them.
+        let mut allowed: Vec<String> = sqlx::query_scalar(
             "SELECT s.name FROM client_scope_mappings m
              JOIN scopes s ON s.realm_id = m.realm_id AND s.id = m.scope_id
              JOIN resource_servers r
@@ -383,6 +398,11 @@ async fn authorize(
         .fetch_all(state.db())
         .await
         .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+        allowed.extend(
+            INTRINSIC_OIDC_SCOPES
+                .iter()
+                .map(|scope| (*scope).to_owned()),
+        );
         if !requested.iter().all(|scope| allowed.contains(scope)) {
             return Err(redirect("invalid_scope"));
         }
@@ -532,23 +552,35 @@ async fn require_interaction_eligibility(
         .split_whitespace()
         .map(str::to_owned)
         .collect();
+    // Mirrors `authorize`'s own scope check, including the same `INTRINSIC_OIDC_SCOPES` exception:
+    // those scopes must not need a `client_scope_mappings` row here either, or a Client requesting
+    // one would pass `authorize` only to fail this re-check at login.
     let scopes_still_allowed = if requested.is_empty() {
         true
     } else {
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(DISTINCT s.name)
-             FROM client_scope_mappings m
-             JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
-             JOIN resource_servers r
-               ON r.realm_id=s.realm_id AND r.id=s.resource_server_id AND r.status='active'
-             WHERE m.realm_id=$1 AND m.client_id=$2 AND s.name=ANY($3)",
-        )
-        .bind(&interaction.realm_id)
-        .bind(&interaction.client_id)
-        .bind(&requested)
-        .fetch_one(&mut *executor)
-        .await?;
-        count == requested.len() as i64
+        let resource_server_scopes: Vec<String> = requested
+            .iter()
+            .filter(|scope| !INTRINSIC_OIDC_SCOPES.contains(&scope.as_str()))
+            .cloned()
+            .collect();
+        if resource_server_scopes.is_empty() {
+            true
+        } else {
+            let count: i64 = sqlx::query_scalar(
+                "SELECT count(DISTINCT s.name)
+                 FROM client_scope_mappings m
+                 JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
+                 JOIN resource_servers r
+                   ON r.realm_id=s.realm_id AND r.id=s.resource_server_id AND r.status='active'
+                 WHERE m.realm_id=$1 AND m.client_id=$2 AND s.name=ANY($3)",
+            )
+            .bind(&interaction.realm_id)
+            .bind(&interaction.client_id)
+            .bind(&resource_server_scopes)
+            .fetch_one(&mut *executor)
+            .await?;
+            count == resource_server_scopes.len() as i64
+        }
     };
 
     let access = crate::client_access::resolve(
@@ -890,6 +922,8 @@ struct TokenResponse {
     expires_in: i64,
     refresh_token: String,
     scope: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    id_token: Option<String>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -912,6 +946,7 @@ struct RefreshTokenRow {
     family_id: String,
     generation: i32,
     consumed_at: Option<DateTime<Utc>>,
+    revoked_at: Option<DateTime<Utc>>,
     expires_at: DateTime<Utc>,
     realm_id: String,
     client_id: String,
@@ -952,6 +987,433 @@ async fn token(
     Ok((StatusCode::OK, headers, Json(issued)).into_response())
 }
 
+/// RFC 7009 token revocation. Revokes the presented refresh token's entire rotation family - every
+/// generation, not just the one presented - since a leaked or no-longer-needed grant should not
+/// remain redeemable through an earlier or later generation either.
+///
+/// Per RFC 7009 §2.2, the response never signals whether the token was valid, already revoked,
+/// expired, owned by a different Client, or unrecognized: every one of those cases returns the
+/// same success response, so the endpoint cannot be used to probe token validity or ownership.
+async fn revoke(
+    State(state): State<AppState>,
+    Path(realm_slug): Path<String>,
+    headers: HeaderMap,
+    form: Result<Form<shared::TokenRevocationRequest>, FormRejection>,
+) -> Result<Response, OAuthError> {
+    let server_error = || OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR);
+    let Form(request) =
+        form.map_err(|_| OAuthError::direct("invalid_request", StatusCode::BAD_REQUEST))?;
+    let realm_id = active_realm_id(state.db(), &realm_slug)
+        .await
+        .map_err(|_| server_error())?
+        .ok_or_else(|| OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED))?;
+    require_protocol_issuance_ready(&state, &realm_id).await?;
+    let (authenticated_client_id, _client) =
+        authenticate_realm_client(&state, &realm_id, &headers, request.client_id.as_deref())
+            .await?;
+
+    let verifier = refresh_verifier(&state, &request.token.0).map_err(|_| server_error())?;
+    let mut transaction = state.db().begin().await.map_err(|_| server_error())?;
+
+    let owner: Option<(String, String)> = sqlx::query_as(
+        "SELECT t.family_id, f.client_id
+         FROM refresh_tokens t
+         JOIN refresh_families f ON f.id = t.family_id
+         WHERE t.token_verifier=$1 AND f.realm_id=$2
+         FOR UPDATE OF t, f",
+    )
+    .bind(&verifier)
+    .bind(&realm_id)
+    .fetch_optional(&mut *transaction)
+    .await
+    .map_err(|_| server_error())?;
+
+    // An unrecognized token or one owned by a different Client both fall through here without
+    // revoking anything - the uniform response above is what keeps that invisible to the caller.
+    if let Some((family_id, owning_client_id)) = owner
+        && owning_client_id == authenticated_client_id
+    {
+        sqlx::query(
+            "UPDATE refresh_tokens
+             SET revoked_at=NOW(), revocation_reason='client_requested'
+             WHERE family_id=$1 AND revoked_at IS NULL",
+        )
+        .bind(&family_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| server_error())?;
+    }
+
+    transaction.commit().await.map_err(|_| server_error())?;
+
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok((StatusCode::OK, headers).into_response())
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct IntrospectRequest {
+    token: String,
+    #[serde(default)]
+    client_id: Option<String>,
+}
+
+/// RFC 7662 introspection. Authenticates the caller first (4.3), then verifies the presented
+/// access token locally rather than trusting its own claims: a token that fails verification,
+/// has expired, or belongs to a refresh-token family that was revoked is `active: false` even
+/// though the JWT's own `exp` has not passed - this is what gives a resource server real-time
+/// revocation visibility beyond trusting the token's stated expiry (design.md's risk mitigation
+/// for family-scoped revocation).
+async fn introspect(
+    State(state): State<AppState>,
+    Path(realm_slug): Path<String>,
+    headers: HeaderMap,
+    form: Result<Form<IntrospectRequest>, FormRejection>,
+) -> Result<Response, OAuthError> {
+    let server_error = || OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR);
+    let Form(request) =
+        form.map_err(|_| OAuthError::direct("invalid_request", StatusCode::BAD_REQUEST))?;
+    let realm_id = active_realm_id(state.db(), &realm_slug)
+        .await
+        .map_err(|_| server_error())?
+        .ok_or_else(|| OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED))?;
+    require_protocol_issuance_ready(&state, &realm_id).await?;
+    // Authentication happens before the token is evaluated at all (4.3): an unauthenticated
+    // caller never reaches the verification below.
+    authenticate_realm_client(&state, &realm_id, &headers, request.client_id.as_deref()).await?;
+
+    let mut response_headers = HeaderMap::new();
+    response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+
+    let inactive = shared::TokenIntrospectionResponse {
+        active: false,
+        scope: None,
+        client_id: None,
+        sub: None,
+        exp: None,
+        iat: None,
+        aud: None,
+    };
+
+    // Scoping key lookup to the caller's own realm is what makes a token issued by a different
+    // realm fail verification here rather than needing an explicit cross-realm check (4.2): a
+    // signature made under another realm's key never verifies against this realm's keys.
+    let Some(claims) = verify_realm_jwt(&state, &realm_id, &request.token)
+        .await
+        .map_err(|_| server_error())?
+    else {
+        return Ok((response_headers, Json(inactive)).into_response());
+    };
+
+    // A family can be invalidated two ways: `refresh_families.status` (replay detection revokes
+    // the whole family at once) or `refresh_tokens.revoked_at` (client-initiated revocation stamps
+    // every generation individually). Either one must be enough to close introspection.
+    if let Some(family_id) = claims.get("family_id").and_then(serde_json::Value::as_str) {
+        let family_revoked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM refresh_families f
+                JOIN refresh_tokens t ON t.family_id = f.id
+                WHERE f.id=$1 AND (f.status <> 'active' OR t.revoked_at IS NOT NULL)
+             )",
+        )
+        .bind(family_id)
+        .fetch_one(state.db())
+        .await
+        .map_err(|_| server_error())?;
+        if family_revoked {
+            return Ok((response_headers, Json(inactive)).into_response());
+        }
+    }
+
+    let audience = claims.get("aud").and_then(|value| {
+        value
+            .as_array()
+            .and_then(|values| values.first())
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| value.as_str())
+            .map(str::to_owned)
+    });
+    let active = shared::TokenIntrospectionResponse {
+        active: true,
+        scope: claims
+            .get("scope")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        client_id: claims
+            .get("client_id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        sub: claims
+            .get("sub")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        exp: claims.get("exp").and_then(serde_json::Value::as_i64),
+        iat: claims.get("iat").and_then(serde_json::Value::as_i64),
+        aud: audience,
+    };
+    Ok((response_headers, Json(active)).into_response())
+}
+
+/// Verifies a compact ES256 JWT against one of the realm's active or retiring verification keys —
+/// the same key-selection query `jwks()` publishes from — and returns its decoded claims if the
+/// signature verifies and `exp` has not passed. Used by both introspection and UserInfo so neither
+/// has to call out to its own discovery/JWKS endpoint to verify a token it was itself involved in
+/// issuing.
+async fn verify_realm_jwt(
+    state: &AppState,
+    realm_id: &str,
+    token: &str,
+) -> Result<Option<serde_json::Value>, KernelError> {
+    let Some((signing_input, signature)) = token.rsplit_once('.') else {
+        return Ok(None);
+    };
+    let Some((_, payload)) = signing_input.split_once('.') else {
+        return Ok(None);
+    };
+    let (Ok(signature_bytes), Ok(claims_bytes)) = (
+        URL_SAFE_NO_PAD.decode(signature),
+        URL_SAFE_NO_PAD.decode(payload),
+    ) else {
+        return Ok(None);
+    };
+    let Ok(claims) = serde_json::from_slice::<serde_json::Value>(&claims_bytes) else {
+        return Ok(None);
+    };
+
+    let keys: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT public_jwk FROM signing_keys
+         WHERE realm_id = $1
+           AND (status = 'active'
+             OR (status = 'retiring' AND verify_until IS NOT NULL AND verify_until > NOW()))
+         ORDER BY created_at, id",
+    )
+    .bind(realm_id)
+    .fetch_all(state.db())
+    .await?;
+
+    let verified = keys.iter().any(|jwk| {
+        let Some(x) = jwk.get("x").and_then(serde_json::Value::as_str) else {
+            return false;
+        };
+        let Some(y) = jwk.get("y").and_then(serde_json::Value::as_str) else {
+            return false;
+        };
+        let (Ok(x), Ok(y)) = (URL_SAFE_NO_PAD.decode(x), URL_SAFE_NO_PAD.decode(y)) else {
+            return false;
+        };
+        if x.len() != 32 || y.len() != 32 {
+            return false;
+        }
+        let mut point = Vec::with_capacity(65);
+        point.push(4u8);
+        point.extend_from_slice(&x);
+        point.extend_from_slice(&y);
+        ring::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, point)
+            .verify(signing_input.as_bytes(), &signature_bytes)
+            .is_ok()
+    });
+    if !verified {
+        return Ok(None);
+    }
+
+    let expires_at = claims.get("exp").and_then(serde_json::Value::as_i64);
+    if expires_at.is_none_or(|exp| exp <= state.now().timestamp()) {
+        return Ok(None);
+    }
+    Ok(Some(claims))
+}
+
+/// A `WWW-Authenticate` challenge for a missing, expired, or invalid bearer token — RFC 6750's
+/// answer to "no claims, and say why" without leaking which of those three it was.
+fn bearer_challenge_response(error: &'static str) -> Response {
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::WWW_AUTHENTICATE,
+        HeaderValue::from_str(&format!("Bearer error=\"{error}\"")).unwrap(),
+    );
+    (StatusCode::UNAUTHORIZED, headers).into_response()
+}
+
+/// UserInfo (`GET /realms/{slug}/oidc/userinfo`): returns claims for the bearer token's subject,
+/// filtered to what its granted scopes permit. Verifies the token the same way introspection
+/// does — locally, against the realm's own signing keys — rather than trusting its claims or
+/// calling out to this realm's own discovery endpoint.
+async fn userinfo(
+    State(state): State<AppState>,
+    Path(realm_slug): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, KernelError> {
+    let Some(realm_id) = active_realm_id(state.db(), &realm_slug).await? else {
+        return Ok(bearer_challenge_response("invalid_token"));
+    };
+    let Some(token) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+    else {
+        return Ok(bearer_challenge_response("invalid_token"));
+    };
+    let Some(claims) = verify_realm_jwt(&state, &realm_id, token).await? else {
+        return Ok(bearer_challenge_response("invalid_token"));
+    };
+
+    let granted: std::collections::BTreeSet<&str> = claims
+        .get("scope")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect();
+    if !granted.contains("openid") {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::WWW_AUTHENTICATE,
+            HeaderValue::from_static("Bearer error=\"insufficient_scope\", scope=\"openid\""),
+        );
+        return Ok((StatusCode::FORBIDDEN, headers).into_response());
+    }
+    let Some(sub) = claims.get("sub").and_then(serde_json::Value::as_str) else {
+        return Ok(bearer_challenge_response("invalid_token"));
+    };
+
+    let mut response = shared::UserInfoResponse {
+        sub: sub.to_owned(),
+        ..Default::default()
+    };
+    if granted.contains("profile") {
+        response.name = sqlx::query_scalar("SELECT display_name FROM realm_users WHERE id=$1")
+            .bind(sub)
+            .fetch_optional(state.db())
+            .await?;
+    }
+    if granted.contains("email") {
+        let identifier: Option<(String, bool)> = sqlx::query_as(
+            "SELECT value, verified_at IS NOT NULL
+             FROM realm_user_identifiers
+             WHERE realm_user_id=$1 AND kind='email' AND is_primary AND disabled_at IS NULL",
+        )
+        .bind(sub)
+        .fetch_optional(state.db())
+        .await?;
+        if let Some((email, verified)) = identifier {
+            response.email = Some(email);
+            response.email_verified = Some(verified);
+        }
+    }
+
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok((headers, Json(response)).into_response())
+}
+
+#[derive(Debug, serde::Deserialize)]
+struct LogoutRequest {
+    #[serde(default)]
+    id_token_hint: Option<String>,
+    #[serde(default)]
+    post_logout_redirect_uri: Option<String>,
+    #[serde(default)]
+    state: Option<String>,
+}
+
+async fn end_session_get(
+    State(state): State<AppState>,
+    Path(realm_slug): Path<String>,
+    Query(query): Query<LogoutRequest>,
+) -> Result<Response, KernelError> {
+    end_session(&state, &realm_slug, &query).await
+}
+
+async fn end_session_post(
+    State(state): State<AppState>,
+    Path(realm_slug): Path<String>,
+    Form(query): Form<LogoutRequest>,
+) -> Result<Response, KernelError> {
+    end_session(&state, &realm_slug, &query).await
+}
+
+/// RP-Initiated Logout (`GET`/`POST /realms/{slug}/oidc/logout`). Never reveals whether the
+/// presented `id_token_hint` named an active session, a session that had already ended, or no
+/// Realm User at all - every one of those completes the same way, and only a successfully
+/// identified Client with a matching registered `post_logout_redirect_uri` gets a redirect back.
+async fn end_session(
+    state: &AppState,
+    realm_slug: &str,
+    query: &LogoutRequest,
+) -> Result<Response, KernelError> {
+    let realm_id = active_realm_id(state.db(), realm_slug).await?;
+    let claims = match (&realm_id, query.id_token_hint.as_deref()) {
+        (Some(realm_id), Some(hint)) => verify_realm_jwt(state, realm_id, hint).await?,
+        _ => None,
+    };
+
+    if let (Some(realm_id), Some(claims)) = (&realm_id, &claims)
+        && let Some(sub) = claims.get("sub").and_then(serde_json::Value::as_str)
+    {
+        let mut transaction = state.db().begin().await?;
+        let session_ids: Vec<String> = sqlx::query_scalar(
+            "UPDATE realm_user_sessions
+             SET revoked_at=NOW(), revocation_reason='logout'
+             WHERE realm_id=$1 AND realm_user_id=$2 AND revoked_at IS NULL
+             RETURNING id",
+        )
+        .bind(realm_id)
+        .bind(sub)
+        .fetch_all(&mut *transaction)
+        .await?;
+        if !session_ids.is_empty() {
+            sqlx::query(
+                "UPDATE refresh_families
+                 SET status='revoked', revoked_at=NOW(), revocation_reason='logout'
+                 WHERE realm_user_session_id=ANY($1) AND status='active'",
+            )
+            .bind(&session_ids)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        transaction.commit().await?;
+    }
+
+    // A redirect requires a Client the hint actually identified (its `aud`) and an exact match
+    // against that Client's own registered URIs - the same non-open-redirect rule `authorize`
+    // enforces. A hint that failed to verify identifies no Client, so it never redirects.
+    if let (Some(realm_id), Some(claims), Some(redirect_uri)) = (
+        &realm_id,
+        &claims,
+        query.post_logout_redirect_uri.as_deref(),
+    ) && let Some(client_id) = claims.get("aud").and_then(serde_json::Value::as_str)
+    {
+        let registered: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                SELECT 1 FROM client_redirect_uris
+                WHERE realm_id=$1 AND client_id=$2 AND redirect_uri=$3
+             )",
+        )
+        .bind(realm_id)
+        .bind(client_id)
+        .bind(redirect_uri)
+        .fetch_one(state.db())
+        .await?;
+        if registered {
+            let mut location = redirect_uri.to_owned();
+            if let Some(state_param) = &query.state {
+                let separator = if location.contains('?') { '&' } else { '?' };
+                location = format!(
+                    "{location}{separator}state={}",
+                    urlencoding_encode(state_param)
+                );
+            }
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                header::LOCATION,
+                HeaderValue::from_str(&location).map_err(|_| KernelError::Internal)?,
+            );
+            return Ok((StatusCode::FOUND, headers).into_response());
+        }
+    }
+
+    Ok((StatusCode::OK, "logged out").into_response())
+}
+
 async fn require_protocol_issuance_ready(
     state: &AppState,
     realm_id: &str,
@@ -975,6 +1437,35 @@ async fn authenticate_client(
     headers: &HeaderMap,
     request: &TokenRequest,
 ) -> Result<String, OAuthError> {
+    let (client_id, client) =
+        authenticate_realm_client(state, realm_id, headers, request.client_id.as_deref()).await?;
+    if !client.require_pkce
+        || !client
+            .grant_types
+            .iter()
+            .any(|grant| grant == &request.grant_type)
+    {
+        return Err(OAuthError::direct(
+            "invalid_client",
+            StatusCode::UNAUTHORIZED,
+        ));
+    }
+    Ok(client_id)
+}
+
+/// Resolves and authenticates the Client making the request, via HTTP Basic (confidential Clients)
+/// or a body-supplied `client_id` (public Clients using the `none` auth method) — the two
+/// client-authentication shapes a realm's Clients can register.
+///
+/// Shared by every endpoint that authenticates as a realm Client: the token endpoint
+/// ([`authenticate_client`]) layers its own grant-type/PKCE check on top; revocation and
+/// introspection, which have no grant type, use this directly.
+async fn authenticate_realm_client(
+    state: &AppState,
+    realm_id: &str,
+    headers: &HeaderMap,
+    body_client_id: Option<&str>,
+) -> Result<(String, EligibleClient), OAuthError> {
     let invalid = || OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED);
 
     let basic = headers
@@ -988,7 +1479,7 @@ async fn authenticate_client(
             Some((client_id.to_owned(), secret.to_owned()))
         });
 
-    let client_id = match (&basic, request.client_id.as_deref()) {
+    let client_id = match (&basic, body_client_id) {
         (Some((basic_id, _)), Some(body_id)) if basic_id != body_id => return Err(invalid()),
         (Some((basic_id, _)), _) => basic_id.clone(),
         (None, Some(body_id)) => body_id.to_owned(),
@@ -1005,28 +1496,24 @@ async fn authenticate_client(
     .await
     .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     let client = client.ok_or_else(invalid)?;
-    if !client.require_pkce
-        || !client
-            .grant_types
-            .iter()
-            .any(|grant| grant == &request.grant_type)
-    {
-        return Err(invalid());
-    }
 
     match (
         client.client_type.as_str(),
         client.token_endpoint_auth_method.as_str(),
         basic,
     ) {
-        ("public", "none", None) => Ok(client_id),
+        ("public", "none", None) => Ok((client_id, client)),
         ("confidential", "client_secret_basic", Some((basic_id, secret))) => {
             let valid = verify_client_secret_for_client(state, realm_id, Some(&basic_id), &secret)
                 .await
                 .map_err(|_| {
                     OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR)
                 })?;
-            if valid { Ok(client_id) } else { Err(invalid()) }
+            if valid {
+                Ok((client_id, client))
+            } else {
+                Err(invalid())
+            }
         }
         _ => Err(invalid()),
     }
@@ -1224,9 +1711,9 @@ async fn rotate_refresh(
     let mut transaction = state.db().begin().await.map_err(|_| server_error())?;
 
     let row: Option<RefreshTokenRow> = sqlx::query_as(
-        "SELECT t.id AS token_id, t.family_id, t.generation, t.consumed_at, t.expires_at,
-                f.realm_id, f.client_id, f.realm_user_id, f.realm_user_session_id, f.scopes,
-                f.status AS family_status
+        "SELECT t.id AS token_id, t.family_id, t.generation, t.consumed_at, t.revoked_at,
+                t.expires_at, f.realm_id, f.client_id, f.realm_user_id, f.realm_user_session_id,
+                f.scopes, f.status AS family_status
          FROM refresh_tokens t
          JOIN refresh_families f ON f.id = t.family_id
          WHERE t.token_verifier=$1
@@ -1273,6 +1760,7 @@ async fn rotate_refresh(
     }
 
     if row.family_status != "active"
+        || row.revoked_at.is_some()
         || row.expires_at <= state.now()
         || row.realm_id != realm_id
         || row.client_id != authenticated_client_id
@@ -1480,6 +1968,10 @@ async fn issue(
         "scope": scopes.join(" "),
         "roles": roles,
         "permissions": permissions,
+        // Carried so introspection can give real-time revocation visibility: the family this
+        // token's refresh lineage belongs to, checked against `refresh_families.status` rather
+        // than trusted from the token's own (otherwise self-contained) claims.
+        "family_id": family_id,
     });
 
     let signing_input = format!(
@@ -1489,6 +1981,41 @@ async fn issue(
     );
     let signature = backend.sign_es256(&encrypted, &nonce, signing_input.as_bytes())?;
     let access_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature));
+
+    // ID token construction sits next to the access-token claims block and reuses the same fetched
+    // signing key (design.md decision 1), gated on the `openid` scope. `auth_time` comes from the
+    // session's own `authenticated_at` - the moment the subject originally authenticated - which
+    // stays fixed for the family's whole lifetime, so a refresh renews the ID token without moving
+    // `auth_time` to the refresh time.
+    let id_token = if scopes.iter().any(|scope| scope == "openid") {
+        let auth_time: DateTime<Utc> =
+            sqlx::query_scalar("SELECT authenticated_at FROM realm_user_sessions WHERE id=$1")
+                .bind(session_id)
+                .fetch_one(&mut **transaction)
+                .await?;
+        let id_claims = serde_json::to_value(shared::IdTokenClaims {
+            iss: issuer.clone(),
+            sub: realm_user_id.to_owned(),
+            aud: client_id.to_owned(),
+            exp: expires_at.timestamp(),
+            iat: now.timestamp(),
+            auth_time: auth_time.timestamp(),
+        })
+        .map_err(|_| KernelError::Internal)?;
+        let id_signing_input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).map_err(|_| KernelError::Internal)?),
+            URL_SAFE_NO_PAD
+                .encode(serde_json::to_vec(&id_claims).map_err(|_| KernelError::Internal)?)
+        );
+        let id_signature = backend.sign_es256(&encrypted, &nonce, id_signing_input.as_bytes())?;
+        Some(format!(
+            "{id_signing_input}.{}",
+            URL_SAFE_NO_PAD.encode(id_signature)
+        ))
+    } else {
+        None
+    };
 
     let refresh = generate_handle(&mut |buf| state.fill_random(buf), "rtk")?;
     let refresh_digest = refresh_verifier(state, &refresh)?;
@@ -1543,6 +2070,7 @@ async fn issue(
         expires_in: ttl,
         refresh_token: refresh,
         scope: scopes.join(" "),
+        id_token,
     })
 }
 
@@ -1747,6 +2275,122 @@ mod tests {
             .query_pairs()
             .find_map(|(name, value)| (name == "code").then(|| value.into_owned()))
             .expect("authorization code")
+    }
+
+    /// Runs the full authorization-code flow to a token response, returning the issued refresh
+    /// token. Every revocation/introspection test needs one of these to act on.
+    async fn acquire_refresh_token(fixture: &Fixture) -> String {
+        acquire_tokens(fixture).await.1
+    }
+
+    /// Runs the full authorization-code flow to a token response, returning `(access_token,
+    /// refresh_token)`. Introspection tests need the access token; revocation tests need the
+    /// refresh token; most need only one or the other, hence the thin `acquire_refresh_token`
+    /// wrapper above.
+    async fn acquire_tokens(fixture: &Fixture) -> (String, String) {
+        let (_, handle) = start_authorization(fixture).await;
+        assert_eq!(
+            login_interaction(fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let code = approve(fixture, &handle).await;
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: Value = decode(response).await;
+        (
+            response["access_token"].as_str().unwrap().to_owned(),
+            response["refresh_token"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    /// Runs the full authorization-code flow with an explicit scope string, returning the decoded
+    /// token response. `openid`-scope tests need to request it explicitly; every other test uses
+    /// [`acquire_tokens`]'s fixed `api:read`.
+    async fn acquire_token_response_with_scope(fixture: &Fixture, scope: &str) -> Value {
+        let response = send_json(
+            &fixture.app,
+            Method::GET,
+            &authorization_uri(fixture, &fixture.redirect_uri, scope, "S256"),
+            None,
+            None,
+        )
+        .await;
+
+        let handle = Url::parse(
+            response
+                .headers()
+                .get(header::LOCATION)
+                .expect("hosted login redirect")
+                .to_str()
+                .unwrap(),
+        )
+        .unwrap()
+        .query_pairs()
+        .find_map(|(name, value)| (name == "interaction").then(|| value.into_owned()))
+        .expect("opaque interaction handle");
+        assert_eq!(
+            login_interaction(fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let code = approve(fixture, &handle).await;
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        decode(response).await
+    }
+
+    /// Signs an arbitrary claims object as a compact ES256 JWT under the realm's actual active
+    /// signing key, so introspection tests can construct a token with a claim (an expired `exp`)
+    /// that the real issuance path would never produce, while still being genuinely verifiable.
+    async fn sign_test_token(fixture: &Fixture, claims: Value) -> String {
+        let (kid, encrypted, nonce): (String, Vec<u8>, Vec<u8>) = sqlx::query_as(
+            "SELECT kid, encrypted_private_key, encryption_nonce
+             FROM signing_keys WHERE realm_id=$1 AND status='active'",
+        )
+        .bind(&fixture.realm_id)
+        .fetch_one(fixture.state.db())
+        .await
+        .unwrap();
+        let header = serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": kid });
+        let signing_input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap())
+        );
+        let signature = fixture
+            .state
+            .key_backend()
+            .unwrap()
+            .sign_es256(&encrypted, &nonce, signing_input.as_bytes())
+            .unwrap();
+        format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
     }
 
     async fn create_fixture(pool: PgPool, with_signing_key: bool) -> Fixture {
@@ -2463,6 +3107,8 @@ mod tests {
         assert!(before["authorization_endpoint"].is_null());
         assert!(before["token_endpoint"].is_null());
         assert!(before["grant_types_supported"].is_null());
+        assert!(before["revocation_endpoint"].is_null());
+        assert!(before["introspection_endpoint"].is_null());
 
         let unavailable = send_json(
             &fixture.app,
@@ -2503,6 +3149,20 @@ mod tests {
             ready["token_endpoint_auth_methods_supported"],
             json!(["none"])
         );
+        assert_eq!(ready["response_modes_supported"], json!(["query"]));
+        assert_eq!(
+            ready["scopes_supported"],
+            json!(["api:read", "api:write"]),
+            "scopes_supported lists every scope defined by an active resource server"
+        );
+        assert_eq!(
+            ready["revocation_endpoint"],
+            "https://oauth.example.test/oauth/revoke"
+        );
+        assert_eq!(
+            ready["introspection_endpoint"],
+            "https://oauth.example.test/oauth/introspect"
+        );
 
         sqlx::query(
             "UPDATE oauth_clients SET client_type='confidential',
@@ -2540,6 +3200,780 @@ mod tests {
         )
         .await;
         assert_eq!(oidc.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// An OIDC-ready realm publishes a real discovery document
+    /// (`openid-connect-discovery`: "Discover an OIDC-ready realm").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn openid_configuration_is_served_once_the_realm_is_oidc_ready(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let response = send_json(
+            &fixture.app,
+            Method::GET,
+            &format!(
+                "/realms/{}/.well-known/openid-configuration",
+                fixture.realm_slug
+            ),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let document: Value = decode(response).await;
+        assert_eq!(document["issuer"], "https://oauth.example.test");
+        assert_eq!(document["jwks_uri"], "https://oauth.example.test/jwks.json");
+        assert_eq!(
+            document["authorization_endpoint"],
+            "https://oauth.example.test/oauth/authorize"
+        );
+        assert_eq!(
+            document["token_endpoint"],
+            "https://oauth.example.test/oauth/token"
+        );
+        assert_eq!(
+            document["userinfo_endpoint"],
+            "https://oauth.example.test/oidc/userinfo"
+        );
+        assert_eq!(
+            document["scopes_supported"],
+            json!(["api:read", "api:write", "openid"])
+        );
+        assert_eq!(document["subject_types_supported"], json!(["public"]));
+        assert_eq!(
+            document["id_token_signing_alg_values_supported"],
+            json!(["ES256"])
+        );
+        assert_eq!(
+            document["end_session_endpoint"],
+            "https://oauth.example.test/oidc/logout"
+        );
+    }
+
+    /// A realm's scope catalog changing must be visible in the next metadata request: both the
+    /// advertised list and its cache validator, so a client caching by etag does not miss the
+    /// change (`authorization-server-discovery`: "A realm's scope catalog changes").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_realms_scope_catalog_change_updates_scopes_supported_and_the_etag(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let uri = format!(
+            "/.well-known/oauth-authorization-server/realms/{}",
+            fixture.realm_slug
+        );
+
+        let before = send_json(&fixture.app, Method::GET, &uri, None, None).await;
+        let before_etag = before
+            .headers()
+            .get(header::ETAG)
+            .expect("etag")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let before: Value = decode(before).await;
+        assert_eq!(before["scopes_supported"], json!(["api:read", "api:write"]));
+
+        sqlx::query(
+            "INSERT INTO scopes(id,realm_id,resource_server_id,name,description)
+             VALUES('scp_oauth_delete',$1,'res_oauth_api','api:delete','api:delete')",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let after = send_json(&fixture.app, Method::GET, &uri, None, None).await;
+        let after_etag = after
+            .headers()
+            .get(header::ETAG)
+            .expect("etag")
+            .to_str()
+            .unwrap()
+            .to_owned();
+        let after: Value = decode(after).await;
+        assert_eq!(
+            after["scopes_supported"],
+            json!(["api:delete", "api:read", "api:write"])
+        );
+        assert_ne!(
+            before_etag, after_etag,
+            "a changed scope catalog must invalidate any cached metadata"
+        );
+    }
+
+    /// Revoking a refresh token kills its whole rotation family, not just the presented
+    /// generation - a rotated-away ancestor and a freshly rotated descendant are equally dead
+    /// (`oauth-token-revocation`: "Client revokes its own refresh token").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn revoking_a_refresh_token_invalidates_its_entire_rotation_family(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let first = acquire_refresh_token(&fixture).await;
+
+        let rotated = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &first),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(rotated.status(), StatusCode::OK);
+        let rotated: Value = decode(rotated).await;
+        let second = rotated["refresh_token"].as_str().unwrap().to_owned();
+
+        let revoked = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[("token", &second), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(revoked.status(), StatusCode::OK);
+
+        let descendant_use = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &second),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(
+            descendant_use.status(),
+            StatusCode::BAD_REQUEST,
+            "the presented generation must reject use after revocation"
+        );
+
+        let revoked_count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM refresh_tokens WHERE revoked_at IS NOT NULL")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            revoked_count, 2,
+            "revocation must reach every generation in the family, not only the presented one"
+        );
+    }
+
+    /// RFC 7009 §2.2: revocation must not signal token validity. An unknown token, an
+    /// already-revoked token, and a token owned by a different Client all return the identical
+    /// success response, and only the last of these must leave the victim's token untouched.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn revocation_never_signals_token_validity_or_ownership(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+
+        let unknown = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[
+                ("token", "rtk_unknown.garbage"),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(unknown.status(), StatusCode::OK);
+
+        let token = acquire_refresh_token(&fixture).await;
+        let first_revoke = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[("token", &token), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(first_revoke.status(), StatusCode::OK);
+        let second_revoke = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[("token", &token), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(
+            second_revoke.status(),
+            unknown.status(),
+            "revoking an already-revoked token must look identical to revoking an unknown one"
+        );
+
+        // A different, authenticated Client submitting someone else's token must not revoke it.
+        sqlx::query(
+            "INSERT INTO oauth_clients(
+                id, realm_id, name, client_type, token_endpoint_auth_method,
+                grant_types, require_pkce
+             ) VALUES('cli_oauth_other',$1,'Other client','public','none',
+                      ARRAY['authorization_code','refresh_token'],TRUE)",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let victim_token = acquire_refresh_token(&fixture).await;
+        let cross_client_revoke = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[("token", &victim_token), ("client_id", "cli_oauth_other")],
+            None,
+        )
+        .await;
+        assert_eq!(
+            cross_client_revoke.status(),
+            StatusCode::OK,
+            "the response must not reveal that the token belongs to someone else"
+        );
+
+        let still_usable = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &victim_token),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(
+            still_usable.status(),
+            StatusCode::OK,
+            "a Client cannot revoke a token it does not own"
+        );
+    }
+
+    fn decode_jwt_claims(token: &str) -> Value {
+        let payload = token.split('.').nth(1).unwrap();
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap()
+    }
+
+    /// An authorization-code grant that requests `openid` gets an ID token identifying the Realm
+    /// User, the Client as audience, and the authentication time
+    /// (`openid-connect-discovery`: "Authorization-code grant requests the openid scope").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn authorization_code_grant_requesting_openid_includes_an_id_token(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let response = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let id_token = response["id_token"].as_str().expect("id_token present");
+        let claims = decode_jwt_claims(id_token);
+
+        assert_eq!(claims["iss"], "https://oauth.example.test");
+        assert_eq!(claims["sub"], fixture.realm_user_id);
+        assert_eq!(claims["aud"], fixture.client_id);
+        assert!(claims["exp"].as_i64().unwrap() > claims["iat"].as_i64().unwrap());
+        assert!(claims["auth_time"].as_i64().unwrap() <= claims["iat"].as_i64().unwrap());
+    }
+
+    /// A grant that never requested `openid` gets no ID token at all
+    /// (`openid-connect-discovery`: "Grant does not request the openid scope").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_grant_without_the_openid_scope_has_no_id_token(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let response = acquire_token_response_with_scope(&fixture, "api:read").await;
+        assert!(
+            response.get("id_token").is_none(),
+            "id_token must be entirely absent, not merely null, when openid was not requested"
+        );
+    }
+
+    /// A refresh grant renewing an `openid` session reissues a fresh ID token whose `auth_time`
+    /// still reflects the *original* authentication, not the refresh
+    /// (`openid-connect-discovery`: "Refresh grant renews an OIDC session").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_refresh_grant_renews_the_id_token_but_keeps_the_original_auth_time(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let first = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let first_id_claims = decode_jwt_claims(first["id_token"].as_str().unwrap());
+        let first_refresh = first["refresh_token"].as_str().unwrap();
+
+        // A session's `authenticated_at` only has second precision, so a refresh issued in the
+        // same instant as login would trivially match even if auth_time were wrongly re-derived
+        // from "now". Back-dating the session proves the ID token actually carries the original
+        // moment forward rather than recomputing it at refresh time.
+        sqlx::query(
+            "UPDATE realm_user_sessions SET authenticated_at = authenticated_at - INTERVAL '1 hour'
+             WHERE realm_id=$1",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let rotated = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", first_refresh),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(rotated.status(), StatusCode::OK);
+        let rotated: Value = decode(rotated).await;
+        let second_id_claims = decode_jwt_claims(rotated["id_token"].as_str().expect("id_token"));
+
+        assert_ne!(
+            first["id_token"].as_str().unwrap(),
+            rotated["id_token"].as_str().unwrap(),
+            "the refreshed ID token must be freshly issued, not the original token replayed"
+        );
+        assert_eq!(
+            second_id_claims["auth_time"],
+            first_id_claims["auth_time"].as_i64().unwrap() - 3600,
+            "auth_time must track the original authentication moment, not the refresh"
+        );
+    }
+
+    async fn get_bearer(fixture: &Fixture, realm_slug: &str, token: &str) -> Response<Body> {
+        fixture
+            .app
+            .clone()
+            .oneshot(
+                Request::get(format!("/realms/{realm_slug}/oidc/userinfo"))
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    /// A valid bearer token carrying `openid` gets `sub` plus whatever its other granted scopes
+    /// permit (`openid-connect-discovery`: "Valid bearer token requests claims").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn userinfo_returns_claims_permitted_by_the_tokens_granted_scopes(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let response =
+            acquire_token_response_with_scope(&fixture, "openid profile email api:read").await;
+        let access_token = response["access_token"].as_str().unwrap();
+
+        let userinfo = get_bearer(&fixture, &fixture.realm_slug, access_token).await;
+        assert_eq!(userinfo.status(), StatusCode::OK);
+        let userinfo: Value = decode(userinfo).await;
+        assert_eq!(userinfo["sub"], fixture.realm_user_id);
+        assert_eq!(userinfo["name"], "Ada");
+        assert_eq!(userinfo["email"], "ada@example.test");
+        assert_eq!(userinfo["email_verified"], true);
+    }
+
+    /// A token without `openid` — even one with other granted scopes — must not return claims
+    /// (`openid-connect-discovery`: "Token lacks the openid scope").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn userinfo_rejects_a_token_without_the_openid_scope(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (access_token, _refresh_token) = acquire_tokens(&fixture).await;
+
+        let response = get_bearer(&fixture, &fixture.realm_slug, &access_token).await;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(
+            body.is_empty(),
+            "a scope-insufficient response must carry no claims"
+        );
+    }
+
+    /// A missing, expired, or malformed bearer token gets an unauthorized response with a
+    /// `WWW-Authenticate` challenge and no claims
+    /// (`openid-connect-discovery`: "Token is missing, expired, or invalid").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn userinfo_rejects_missing_expired_and_invalid_tokens(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+
+        let no_header = fixture
+            .app
+            .clone()
+            .oneshot(
+                Request::get(format!("/realms/{}/oidc/userinfo", fixture.realm_slug))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(no_header.status(), StatusCode::UNAUTHORIZED);
+        assert!(no_header.headers().get(header::WWW_AUTHENTICATE).is_some());
+
+        let garbage = get_bearer(&fixture, &fixture.realm_slug, "not-a-real-token").await;
+        assert_eq!(garbage.status(), StatusCode::UNAUTHORIZED);
+        assert!(garbage.headers().get(header::WWW_AUTHENTICATE).is_some());
+
+        let now = fixture.state.now().timestamp();
+        let expired = sign_test_token(
+            &fixture,
+            json!({
+                "iss": "https://oauth.example.test",
+                "sub": fixture.realm_user_id,
+                "realm_id": fixture.realm_id,
+                "aud": [fixture.client_id.clone()],
+                "client_id": fixture.client_id,
+                "exp": now - 1,
+                "iat": now - 3_600,
+                "jti": "jti_userinfo_expired_test",
+                "scope": "openid api:read",
+                "roles": Vec::<String>::new(),
+                "permissions": Vec::<String>::new(),
+                "family_id": "rtf_userinfo_expired_test",
+            }),
+        )
+        .await;
+        let expired_response = get_bearer(&fixture, &fixture.realm_slug, &expired).await;
+        assert_eq!(expired_response.status(), StatusCode::UNAUTHORIZED);
+        assert!(
+            expired_response
+                .headers()
+                .get(header::WWW_AUTHENTICATE)
+                .is_some()
+        );
+    }
+
+    /// A valid `id_token_hint` terminates the session and its refresh-token family
+    /// (`oidc-session-management`: "Logout with a valid id_token_hint").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn logout_with_a_valid_id_token_hint_terminates_the_session_and_its_family(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let response = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let id_token = response["id_token"].as_str().unwrap();
+        let refresh_token = response["refresh_token"].as_str().unwrap().to_owned();
+
+        let logout = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oidc/logout", fixture.realm_slug),
+            &[("id_token_hint", id_token)],
+            None,
+        )
+        .await;
+        assert_eq!(logout.status(), StatusCode::OK);
+
+        let live_sessions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM realm_user_sessions
+             WHERE realm_id=$1 AND realm_user_id=$2 AND revoked_at IS NULL",
+        )
+        .bind(&fixture.realm_id)
+        .bind(&fixture.realm_user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(live_sessions, 0, "logout must terminate the session");
+
+        let refresh_attempt = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &refresh_token),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(
+            refresh_attempt.status(),
+            StatusCode::BAD_REQUEST,
+            "logout must revoke the refresh-token family too"
+        );
+    }
+
+    /// A logout request whose `id_token_hint` matches no active session completes exactly like a
+    /// successful one - no error, no indication whether a session existed
+    /// (`oidc-session-management`: "Logout without a matching session").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn logout_without_a_matching_session_completes_without_error(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let now = fixture.state.now().timestamp();
+        let hint_for_nobody = sign_test_token(
+            &fixture,
+            json!({
+                "iss": "https://oauth.example.test",
+                "sub": "rusr_nonexistent",
+                "aud": fixture.client_id,
+                "exp": now + 3_600,
+                "iat": now,
+                "auth_time": now,
+            }),
+        )
+        .await;
+
+        let logout = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oidc/logout", fixture.realm_slug),
+            &[("id_token_hint", hint_for_nobody.as_str())],
+            None,
+        )
+        .await;
+        assert_eq!(logout.status(), StatusCode::OK);
+
+        // A missing hint entirely, and a garbage one, must complete exactly the same way.
+        let no_hint = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oidc/logout", fixture.realm_slug),
+            &[],
+            None,
+        )
+        .await;
+        assert_eq!(no_hint.status(), logout.status());
+
+        let garbage_hint = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oidc/logout", fixture.realm_slug),
+            &[("id_token_hint", "not-a-real-token")],
+            None,
+        )
+        .await;
+        assert_eq!(garbage_hint.status(), logout.status());
+    }
+
+    /// A logout naming a registered `post_logout_redirect_uri` redirects there; one naming an
+    /// unregistered URI still terminates the session but does not redirect to it
+    /// (`oidc-session-management`: "Registered post-logout redirect", "Unregistered post-logout
+    /// redirect").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn logout_redirects_only_to_a_registered_post_logout_uri(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let response = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let id_token = response["id_token"].as_str().unwrap();
+
+        let unregistered = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oidc/logout", fixture.realm_slug),
+            &[
+                ("id_token_hint", id_token),
+                (
+                    "post_logout_redirect_uri",
+                    "https://evil.example/after-logout",
+                ),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(
+            unregistered.status(),
+            StatusCode::OK,
+            "an unregistered redirect URI must not be followed"
+        );
+        let live_sessions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM realm_user_sessions
+             WHERE realm_id=$1 AND realm_user_id=$2 AND revoked_at IS NULL",
+        )
+        .bind(&fixture.realm_id)
+        .bind(&fixture.realm_user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            live_sessions, 0,
+            "the session is still terminated even without a redirect"
+        );
+
+        let second = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let second_id_token = second["id_token"].as_str().unwrap();
+        let registered = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oidc/logout", fixture.realm_slug),
+            &[
+                ("id_token_hint", second_id_token),
+                ("post_logout_redirect_uri", fixture.redirect_uri.as_str()),
+                ("state", "post-logout-state"),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(registered.status(), StatusCode::FOUND);
+        let location = registered
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(location.starts_with(&fixture.redirect_uri));
+        assert!(location.contains("state=post-logout-state"));
+    }
+
+    /// A live access token introspects as active with its real claims
+    /// (`oauth-token-introspection`: "Introspect a live access token").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn introspecting_a_live_access_token_returns_its_claims(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (access_token, _refresh_token) = acquire_tokens(&fixture).await;
+
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[
+                ("token", access_token.as_str()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: Value = decode(response).await;
+        assert_eq!(response["active"], true);
+        assert_eq!(response["client_id"], fixture.client_id);
+        assert_eq!(response["sub"], fixture.realm_user_id);
+        assert_eq!(response["scope"], "api:read");
+        assert!(response["exp"].as_i64().is_some());
+        assert!(response["iat"].as_i64().is_some());
+    }
+
+    /// An expired token introspects as inactive with no other claims present
+    /// (`oauth-token-introspection`: "Introspect an expired or revoked token").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn introspecting_an_expired_token_returns_inactive(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let now = fixture.state.now().timestamp();
+        let expired = sign_test_token(
+            &fixture,
+            json!({
+                "iss": "https://oauth.example.test",
+                "sub": fixture.realm_user_id,
+                "realm_id": fixture.realm_id,
+                "aud": [fixture.client_id.clone()],
+                "client_id": fixture.client_id,
+                "exp": now - 1,
+                "iat": now - 3_600,
+                "jti": "jti_expired_test",
+                "scope": "api:read",
+                "roles": Vec::<String>::new(),
+                "permissions": Vec::<String>::new(),
+                "family_id": "rtf_expired_test",
+            }),
+        )
+        .await;
+
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[
+                ("token", expired.as_str()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: Value = decode(response).await;
+        assert_eq!(response["active"], false);
+        assert_eq!(
+            response.as_object().unwrap().len(),
+            1,
+            "an inactive token must reveal nothing beyond active:false"
+        );
+    }
+
+    /// A token whose refresh-token family was revoked introspects as inactive even though its own
+    /// `exp` has not passed — the real-time revocation visibility design.md calls out as the
+    /// reason introspection exists at all.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn introspecting_a_token_whose_family_was_revoked_returns_inactive(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (access_token, refresh_token) = acquire_tokens(&fixture).await;
+
+        let revoked = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[
+                ("token", refresh_token.as_str()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(revoked.status(), StatusCode::OK);
+
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[
+                ("token", access_token.as_str()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        let response: Value = decode(response).await;
+        assert_eq!(
+            response["active"], false,
+            "the access token must reflect its family's revocation, not just the JWT's own exp"
+        );
+    }
+
+    /// A token that verifies against no key this realm recognizes — the same situation as a token
+    /// issued by a different realm, which signs under a key this realm's lookup never returns —
+    /// introspects as inactive rather than revealing any detail (`oauth-token-introspection`:
+    /// "Caller from a different realm").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn introspecting_a_token_from_an_unrecognized_key_returns_inactive(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let now = fixture.state.now().timestamp();
+        use crate::signing::KeyBackend;
+        let foreign_backend = crate::signing::LocalDevelopmentKeyBackend::new(
+            crate::config::SecretKey::for_tests(77),
+        );
+        let foreign_key = foreign_backend.generate_es256("foreign-kid").unwrap();
+        let header = serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": "foreign-kid" });
+        let claims = json!({
+            "iss": "https://other-realm.example.test",
+            "sub": fixture.realm_user_id,
+            "realm_id": "rlm_other",
+            "aud": [fixture.client_id.clone()],
+            "client_id": fixture.client_id,
+            "exp": now + 3_600,
+            "iat": now,
+            "jti": "jti_foreign_test",
+            "scope": "api:read",
+            "roles": Vec::<String>::new(),
+            "permissions": Vec::<String>::new(),
+        });
+        let signing_input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).unwrap())
+        );
+        let signature = foreign_backend
+            .sign_es256(
+                &foreign_key.encrypted_private_key,
+                &foreign_key.encryption_nonce,
+                signing_input.as_bytes(),
+            )
+            .unwrap();
+        let foreign_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature));
+
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[
+                ("token", foreign_token.as_str()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let response: Value = decode(response).await;
+        assert_eq!(response["active"], false);
+    }
+
+    /// Authentication happens before the token is evaluated at all: an unauthenticated caller is
+    /// rejected outright, not answered with `active: false`
+    /// (`oauth-token-introspection`: "Unauthenticated introspection request").
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_unauthenticated_introspection_request_is_rejected(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (access_token, _refresh_token) = acquire_tokens(&fixture).await;
+
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", access_token.as_str())],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
     /// The spec's own scenario for the application plane: a Realm User approving consent must

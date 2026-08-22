@@ -50,6 +50,21 @@ The example fetches JWKS on each request to keep the code transparent. Productio
 resource servers should cache by key-set revision and use HTTPS for both issuer
 and JWKS URLs.
 
+### Requesting the `openid` scope and calling UserInfo
+
+`openid` needs no separate Client registration — every Client may request it. Add
+it alongside `hello:read` in the authorization request's `scope` parameter to get
+an `id_token` back from the token endpoint too, then call this Realm's UserInfo
+endpoint with the same access token to fetch the authenticated subject's claims:
+
+```sh
+curl -i "$AUTH360_ISSUER/oidc/userinfo" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+UserInfo returns `sub` unconditionally, and `name`/`email`/`email_verified` only
+when the corresponding `profile`/`email` scope was also requested and granted.
+
 ## Local Auth360 integration
 
 The API mounts OAuth after the identity-plane cutover migration records passing
@@ -67,3 +82,7 @@ API, then exchange the printed code at
 `http://localhost:3001/realms/hello-e2e/oauth/token`. Configure this server
 with `AUTH360_ISSUER=http://localhost:3001/realms/hello-e2e`,
 `AUTH360_AUDIENCE=hello-api`, and `AUTH360_REQUIRED_SCOPE=hello:read`.
+
+The seeded code's approved scopes are `hello:read openid`, so the token response
+also includes an `id_token`, and the same access token works against
+`http://localhost:3001/realms/hello-e2e/oidc/userinfo`.
