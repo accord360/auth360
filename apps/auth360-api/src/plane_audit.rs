@@ -807,14 +807,10 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        sqlx::query(
-            "INSERT INTO accounts(id, display_name, status) VALUES('acc_legacy', 'Legacy', 'active')",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        // Simulates what the backfill migration actually produces: a replacement management User
-        // recorded against the legacy Account it came from.
+        // Simulates what the backfill migration actually produced before cleanup dropped
+        // `accounts`: a replacement management User recorded against the legacy Account it came
+        // from. `audit_events.actor_account_id` carries no foreign key after cleanup, so the
+        // legacy id below is now an opaque historical value rather than a live reference.
         sqlx::query(
             "INSERT INTO identity_plane_provenance(legacy_kind, legacy_id, new_plane, new_kind, new_id)
              VALUES('account', 'acc_legacy', 'management', 'user', 'usr_legacy')",

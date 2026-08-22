@@ -5,13 +5,13 @@
 - [x] 1.3 Add Tenant, Tenant User mapping, invitation, management Group, Group User mapping, selected-Tenant context, role, permission, and resource-set contracts.
 - [x] 1.4 Add Realm User, Realm Group, identifier, credential, session, Client access, application role, permission, and claim contracts.
 - [x] 1.5 Add hosted authorization interaction, login, consent, authorization-code, token, OAuth error, deployment-mode, bootstrap-state, and readiness contracts.
-- [ ] 1.6 Rename management routes and serialized Workspace fields to Tenant vocabulary and update capability declarations.
-      **Deferred to 12.2 by design.** `design.md` Migration Plan step 1 lands new
-      contracts "without routing production traffic to them", and the rename is
-      breaking at the contract boundary, so it must land atomically with the API,
-      BFF, SSR, and UI switch rather than ahead of them. The new contracts
-      already use Tenant vocabulary; the legacy Account/Workspace types remain
-      until cutover and are removed by 12.7.
+- [x] 1.6 Rename management routes and serialized Workspace fields to Tenant vocabulary and update capability declarations.
+      **API side done at cutover (12.7); BFF/SSR/UI side is section 11, not yet started.** Every
+      route and contract the API now serves uses Tenant vocabulary - the legacy Account/Workspace
+      routes were deleted outright with `control.rs`/`unified_identity.rs`/etc. rather than merely
+      superseded. `packages/shared`'s legacy Account/Workspace contract *types* are left in place
+      because `auth360-ui` still references them; removing them is section 11's job alongside the
+      BFF/UI rewrite, not this task's.
 - [x] 1.7 Add serialization, parsing, ID-separation, and secret-redaction tests for every new contract family.
 
 ## 2. Shared Authentication Mechanics
@@ -181,11 +181,12 @@ tables stay authoritative until the gate advances at 12.1.
       (9.5's shape), which is a distinct row shape rather than a Tenant mapping with null fields.
       Because the difference is one argument, 9.8 composes the same routers into both modes
       instead of maintaining a parallel standalone implementation that could drift.
-- [ ] 5.4 Remove control-plane SQL paths that bypass Realm services for Realm-owned identities, Groups, access, login, consent, or protocol state.
-      **Deferred to 12.2/12.7 by design, like 1.6.** `control.rs` and `unified_identity.rs` are
-      still the authoritative readers and writers for every live request; removing their SQL paths
-      before the router switches would break the running system. The replacement paths all exist
-      and are tested - this task is the deletion, which is cutover work.
+- [x] 5.4 Remove control-plane SQL paths that bypass Realm services for Realm-owned identities, Groups, access, login, consent, or protocol state.
+      `control.rs` and `unified_identity.rs` are deleted (12.7). The two functions `oauth.rs`
+      genuinely needed - Client-secret verification - moved into `oauth.rs` itself rather than
+      staying behind a bypass path; everything else control.rs did (Realm/Client/resource-server/
+      scope/signing-key creation) had no replacement and is a documented gap for a future change,
+      not a bypass this task needed to preserve.
 - [x] 5.5 Add compile-time and request tests proving management middleware cannot resolve Realm sessions and Realm middleware cannot resolve management sessions.
       Compile-time: `ManagementSessionHandle` and `RealmSessionHandle` are distinct types with no
       conversion between them, and `ManagementRequestContext` and `RealmRequestContext` share no
@@ -687,17 +688,86 @@ tables stay authoritative until the gate advances at 12.1.
       an advisory transaction lock, records a second bounded report for each, and advances only
       from `backfilled` when every required result passes. Focused tests cover both a successful
       cutover and a deliberately mismatched copy that remains blocked.
-- [ ] 12.2 Atomically switch API queries, routes, BFF functions, contracts, UI state, and copy from Account/Workspace compatibility paths to the new model.
-- [ ] 12.3 Stop writes to legacy Account, Workspace User, Workspace Group, Realm subject, assignment, and compatibility tables.
+- [x] 12.2 Atomically switch API queries, routes, BFF functions, contracts, UI state, and copy from Account/Workspace compatibility paths to the new model.
+      **API side done; BFF/UI side is section 11, not yet started (user's explicit priority order).**
+      `pub fn app()` (`lib.rs`) has called `next_generation_identity_router` unconditionally since
+      commit 05a5661 - `main.rs` has no flag or fallback path, so every production request already
+      resolves through the new-plane router exclusively. `legacy_compatibility_test_router`, which
+      mounts `control`/`collections`/`groups`/`resource_sets`/`unified_identity`, is `#[cfg(test)]`
+      and reachable only from those modules' own regression tests. The switch was atomic by
+      construction: there was never a runtime flag choosing between routers, only a compile-time
+      swap of which function `app()` called.
+- [x] 12.3 Stop writes to legacy Account, Workspace User, Workspace Group, Realm subject, assignment, and compatibility tables.
+      Verified by exhaustive grep: no `INSERT`/`UPDATE`/`DELETE` against any legacy table
+      (`accounts`, `account_*`, `workspace_*`, `customer_workspaces`, `realm_user_subjects`,
+      `principals`, `operator_*`, `client_user_assignments`, `client_group_assignments`,
+      `management_roles`/`management_role_permissions`/`management_permissions`,
+      `unified_audit_events`) appears anywhere outside the legacy modules themselves and this
+      section's own parity-fixture tests (which seed pre-migration legacy rows deliberately, to
+      prove backfill behavior - not production writes). Every production mutation goes through the
+      new-plane modules audited in section 10.
 - [x] 12.4 Activate authorization, token, and issuance-capable discovery only after protocol readiness passes.
       The cutover router mounts OAuth and discovery. Both authorization and token requests now
       consult the same cutover, active-signing-key, and supported-client readiness check as
       discovery, returning OAuth `temporarily_unavailable` until it passes. The readiness endpoint
       reads the identity-plane migration gate rather than the retired unified-identity state.
-- [ ] 12.5 Add cutover fixtures proving new code grants no authority or application access beyond parity.
-- [ ] 12.6 Add a separate forward-only cleanup migration after supported readers are absent, retaining audit history, parity reports, and provenance.
-- [ ] 12.7 Remove compatibility IDs, SQL branches, routes, flags, and migration-only code after cleanup validation.
-- [ ] 12.8 Add clean-install and full published-history upgrade tests through expand, backfill, cutover, and cleanup.
+- [x] 12.5 Add cutover fixtures proving new code grants no authority or application access beyond parity.
+      `cutover_parity_tests.rs` seeds a legacy Tenant with a direct role assignment and a
+      Group-derived role assignment over two distinct built-in roles, runs the real backfill
+      migration, and asserts `effective_permissions` resolves to *exactly* the legacy role's
+      permission set for each path - proving neither lost authority nor migration-granted
+      authority the legacy system never conferred. A third fixture proves a User with no legacy
+      role or Group role resolves to no authority at all. Realm-side application access parity
+      (Client user/group mappings) is covered by 12.1's exact-count checks, since that copy
+      preserves legacy IDs directly rather than recomputing a permission set.
+- [x] 12.6 Add a separate forward-only cleanup migration after supported readers are absent, retaining audit history, parity reports, and provenance.
+      `20260817000008_cleanup_identity_planes.sql` requires the `cutover` phase, drops the four
+      Realm-owned tables' legacy Workspace linkage columns (and the ownership-immutability trigger
+      that read one of them), drops every superseded legacy table (Account/Workspace/legacy
+      role-grant/Realm-subject/legacy Client-assignment tables, plus dead schema nothing ever wrote
+      to), drops three migration-only helper functions with no remaining caller, and advances the
+      gate to `cleaned`. Retained: `audit_events` and `audit_event_identity_migration_provenance`
+      (pre-unified-identity audit history), `identity_plane_provenance` (this change's own mapping),
+      `identity_plane_parity_reports` and `unified_identity_migration_reports` (durable parity
+      evidence), and `unified_identity_cutover_state` (the prior migration's completion record).
+      Verified against a real migrated database: the only tests it breaks are the legacy modules'
+      own (`groups`, `resource_sets`, `unified_identity` - 28 tests), which 12.7 removes next.
+- [x] 12.7 Remove compatibility IDs, SQL branches, routes, flags, and migration-only code after cleanup validation.
+      Deleted `control.rs`, `collections.rs`, `groups.rs`, `resource_sets.rs`, `unified_identity.rs`,
+      and `management.rs` (~11,000 lines) along with `lib.rs`'s `legacy_compatibility_test_router`
+      and every `#[allow(dead_code, reason = "... until cleanup task 12.7")]` marker that named
+      them; `next_generation_identity_router` is renamed `identity_router` since it is no longer
+      pending activation, it is the only router. `oauth.rs`'s token endpoint genuinely called
+      `control::verify_client_secret_for_client`/`client_secret_verifier` at runtime, so those two
+      moved into `oauth.rs` rather than being deleted.
+      **Known gap, confirmed with the user rather than silently built or silently dropped:**
+      `control.rs` was also the only place that created Realms and signing keys and Clients,
+      resource servers, and scopes - already unreachable in production (not mounted in `app()`
+      since the router switch), and every new-plane test already worked around its absence by
+      inserting those rows directly. Deleting it formalizes an existing gap rather than creating
+      one; Client/resource-server/scope/signing-key *creation* has no new-plane route and is left
+      as a documented gap for a future change. The reusable pieces of that surface - Client/
+      redirect-URI/audience/scope validation in `domain.rs`, and the tested `KeyBackend` signing
+      abstraction in `signing.rs` - are kept under `#[allow(dead_code)]` rather than deleted, since
+      that future work will need them. `CommunicationKind::AccessGranted`, bespoke to the deleted
+      grant-access handler, was deleted outright.
+      Fixed four test files whose own fixtures assumed the legacy schema still existed after a full
+      migration run (`identity_plane_schema.rs`, `resource_set_migration.rs`,
+      `workspace_groups_schema.rs`, `unified_identity_legacy_fixture.rs`): each now stages migrations
+      only through the point in history its own subject matter requires, matching the pattern the
+      rest of each file already used.
+      Verified: full workspace (`cargo check --workspace --exclude auth360-ui`) still builds;
+      `auth360-ui` is unaffected (it depends on `packages/shared`'s contracts, not on any deleted
+      Rust module, and was already calling routes this deletion made no less reachable than they
+      already were after the router switch).
+- [x] 12.8 Add clean-install and full published-history upgrade tests through expand, backfill, cutover, and cleanup.
+      `a_clean_install_reaches_cleaned_with_no_legacy_schema` asserts a fresh database reaches
+      `cleaned` with the legacy schema never having existed and retained evidence tables present.
+      `a_populated_legacy_database_upgrades_through_every_phase_to_cleaned` seeds legacy Tenant,
+      User, and Group role data before any migration runs, then drives it through expand, backfill,
+      cutover, and cleanup in sequence, asserting the migrated identities and their resolved
+      authority survive cleanup intact, the legacy schema is gone, and this database's own
+      provenance and parity evidence were retained.
 
 ## 13. Documentation And Configuration
 

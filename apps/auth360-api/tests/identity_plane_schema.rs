@@ -15,34 +15,23 @@ use sqlx::{PgPool, Row};
 // Fixtures
 // ---------------------------------------------------------------------------
 
-/// Seeds a legacy Workspace and a Realm.
+/// Seeds a Realm. The anchor for every application-plane row, so almost every test needs one.
 ///
-/// A Realm still carries `workspace_id` during the expand phase; the column is retired at cleanup.
-/// Realms are the anchor for every application-plane row, so almost every test needs one.
+/// Legacy Workspace ownership (`customer_workspaces`, `realms.workspace_id`) was retired at
+/// cleanup; a Realm's Tenant ownership now lives entirely in `tenant_realm_mappings`, which none
+/// of these schema-constraint tests need.
 async fn realm(pool: &PgPool, suffix: &str) -> String {
-    let workspace_id = format!("wsp_{suffix}");
     let realm_id = format!("rlm_{suffix}");
-    sqlx::query(
-        "INSERT INTO customer_workspaces(id, name, status, created_at, updated_at)
-         VALUES ($1, $2, 'active', NOW(), NOW())",
-    )
-    .bind(&workspace_id)
-    .bind(format!("Workspace {suffix}"))
-    .execute(pool)
-    .await
-    .expect("workspace");
-
     sqlx::query(
         "INSERT INTO realms(
             id, slug, name, issuer, status, security_config,
-            config_revision, key_set_revision, created_at, updated_at, workspace_id
-         ) VALUES ($1, $2, $3, $4, 'active', '{}'::JSONB, 1, 1, NOW(), NOW(), $5)",
+            config_revision, key_set_revision, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, 'active', '{}'::JSONB, 1, 1, NOW(), NOW())",
     )
     .bind(&realm_id)
     .bind(suffix)
     .bind(format!("Realm {suffix}"))
     .bind(format!("https://{suffix}.example.test"))
-    .bind(&workspace_id)
     .execute(pool)
     .await
     .expect("realm");
@@ -559,9 +548,9 @@ async fn realm_membership_and_client_access_cannot_cross_realms(pool: PgPool) {
     sqlx::query(
         "INSERT INTO oauth_clients(
             id, realm_id, name, client_type, status, token_endpoint_auth_method,
-            grant_types, require_pkce, require_dpop, created_at, updated_at, workspace_id
+            grant_types, require_pkce, require_dpop, created_at, updated_at
          ) VALUES ('cli_alpha', $1, 'Alpha App', 'public', 'active', 'none',
-                   ARRAY['authorization_code'], TRUE, FALSE, NOW(), NOW(), 'wsp_alpha')",
+                   ARRAY['authorization_code'], TRUE, FALSE, NOW(), NOW())",
     )
     .bind(&realm_a)
     .execute(&pool)
@@ -897,9 +886,9 @@ async fn a_refresh_family_permits_one_live_token(pool: PgPool) {
     sqlx::query(
         "INSERT INTO oauth_clients(
             id, realm_id, name, client_type, status, token_endpoint_auth_method,
-            grant_types, require_pkce, require_dpop, created_at, updated_at, workspace_id
+            grant_types, require_pkce, require_dpop, created_at, updated_at
          ) VALUES ('cli_alpha', $1, 'App', 'public', 'active', 'none',
-                   ARRAY['authorization_code'], TRUE, FALSE, NOW(), NOW(), 'wsp_alpha')",
+                   ARRAY['authorization_code'], TRUE, FALSE, NOW(), NOW())",
     )
     .bind(&realm_id)
     .execute(&pool)
@@ -1075,8 +1064,8 @@ async fn bootstrap_and_gate_state_are_singletons(pool: PgPool) {
         assert!(duplicate.is_err(), "{table} must reject a second row");
     }
 
-    // A fresh deployment starts uninitialized; the backfill and cutover migrations have already
-    // run on the empty database, so the gate is at `cutover`.
+    // A fresh deployment starts uninitialized; the backfill, cutover, and cleanup migrations have
+    // already run on the empty database, so the gate is at `cleaned`.
     let state: String = sqlx::query_scalar("SELECT state FROM bootstrap_state")
         .fetch_one(&pool)
         .await
@@ -1087,7 +1076,7 @@ async fn bootstrap_and_gate_state_are_singletons(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .expect("phase");
-    assert_eq!(phase, "cutover");
+    assert_eq!(phase, "cleaned");
 
     // A completed bootstrap must name the User and mode it created; a half-recorded completion is
     // what would let a second bootstrap run.

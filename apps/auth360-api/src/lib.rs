@@ -1,37 +1,14 @@
-#[allow(
-    dead_code,
-    reason = "retired compatibility writer kept until cleanup task 12.7"
-)]
-mod audit;
 mod auth_mechanics;
 mod bootstrap;
 mod client_access;
-#[allow(
-    dead_code,
-    reason = "retired compatibility reader kept until cleanup task 12.7"
-)]
-mod collections;
 mod communication;
 pub mod config;
 mod context;
-#[allow(
-    dead_code,
-    reason = "retired compatibility protocol administration kept until cleanup task 12.7"
-)]
-mod control;
+#[cfg(test)]
+mod cutover_parity_tests;
 mod discovery;
 mod domain;
 mod error;
-#[allow(
-    dead_code,
-    reason = "retired compatibility group API kept until cleanup task 12.7"
-)]
-mod groups;
-#[allow(
-    dead_code,
-    reason = "retired compatibility authorization kept until cleanup task 12.7"
-)]
-mod management;
 mod management_authorization;
 mod management_identity;
 #[cfg(test)]
@@ -45,11 +22,6 @@ mod realm_identity;
 #[cfg(test)]
 mod realm_plane_tests;
 mod realm_roles;
-#[allow(
-    dead_code,
-    reason = "retired compatibility resource-set API kept until cleanup task 12.7"
-)]
-mod resource_sets;
 mod signing;
 mod tenant_directory;
 mod tenant_groups;
@@ -57,11 +29,6 @@ mod tenant_onboarding;
 mod tenant_realms;
 mod tenant_resource_sets;
 mod tenant_roles;
-#[allow(
-    dead_code,
-    reason = "retired compatibility identity API kept until cleanup task 12.7"
-)]
-mod unified_identity;
 
 use std::{iter, sync::Arc};
 
@@ -80,8 +47,6 @@ use shared::ApiError;
 use signing::{KeyBackend, LocalDevelopmentKeyBackend};
 use sqlx::PgPool;
 use tower_http::{sensitive_headers::SetSensitiveRequestHeadersLayer, trace::TraceLayer};
-
-pub use control::verify_client_secret;
 
 /// Runs one-time administrator provisioning after migrations complete and before the API listens.
 pub async fn initialize_bootstrap(
@@ -204,38 +169,13 @@ impl AppState {
 }
 
 pub fn app(state: AppState) -> Router {
-    next_generation_identity_router(state)
+    identity_router(state)
 }
 
-/// The retired router remains available only to its own focused regression tests. Production uses
-/// [`app`], which deliberately exposes no compatibility routes after the cutover.
-#[cfg(test)]
-pub(crate) fn legacy_compatibility_test_router(state: AppState) -> Router {
-    let compatibility =
-        control::router()
-            .merge(collections::router())
-            .route_layer(middleware::from_fn_with_state(
-                state.clone(),
-                management::require_management,
-            ));
-    let legacy_identity = unified_identity::management_router()
-        .merge(groups::router())
-        .merge(resource_sets::router())
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            unified_identity::require_account_management,
-        ));
-
-    unified_identity::public_router()
-        .nest("/v1", compatibility.merge(legacy_identity))
-        .with_state(state)
-}
-
-/// The post-cutover identity router.  It is composed here before activation so managed and
-/// standalone route surfaces are reviewable and testable without exposing a mixed identity plane.
-/// Task 12.2 selects this router atomically after the migration gate has advanced.
-#[allow(dead_code)]
-fn next_generation_identity_router(state: AppState) -> Router {
+/// Composes the managed or standalone route surface for the caller's deployment mode. The
+/// Account/Workspace compatibility plane this once ran alongside was removed at cutover (12.7):
+/// this is the only router, not a "next generation" one.
+fn identity_router(state: AppState) -> Router {
     let public = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
@@ -389,12 +329,12 @@ mod router_tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
-    use super::{AppState, next_generation_identity_router};
+    use super::{AppState, identity_router};
     use crate::config::{DeploymentMode, SecurityConfig};
 
     #[tokio::test]
     async fn next_generation_router_keeps_tenant_routes_out_of_standalone() {
-        let managed = next_generation_identity_router(AppState::test_without_database());
+        let managed = identity_router(AppState::test_without_database());
         let managed_response = managed
             .oneshot(
                 Request::post("/tenants/ten_example/realms/rlm_example/users")
@@ -409,8 +349,7 @@ mod router_tests {
         let mut security = SecurityConfig::for_tests("test");
         security.deployment_mode = DeploymentMode::Standalone;
         security.standalone_realm_slug = Some("example".into());
-        let standalone =
-            next_generation_identity_router(AppState::from_config(seed.db.clone(), security));
+        let standalone = identity_router(AppState::from_config(seed.db.clone(), security));
         let standalone_response = standalone
             .oneshot(
                 Request::post("/tenants/ten_example/realms/rlm_example/users")
@@ -437,11 +376,10 @@ mod router_tests {
         let mut config = SecurityConfig::for_tests("test");
         config.deployment_mode = DeploymentMode::Standalone;
         config.standalone_realm_slug = Some("ready".into());
-        let unavailable =
-            next_generation_identity_router(AppState::from_config(pool.clone(), config.clone()))
-                .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
-                .await
-                .unwrap();
+        let unavailable = identity_router(AppState::from_config(pool.clone(), config.clone()))
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
 
         sqlx::query(
@@ -473,11 +411,10 @@ mod router_tests {
         .await
         .unwrap();
 
-        let ready =
-            next_generation_identity_router(AppState::from_config(pool.clone(), config.clone()))
-                .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
-                .await
-                .unwrap();
+        let ready = identity_router(AppState::from_config(pool.clone(), config.clone()))
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(ready.status(), StatusCode::OK);
 
         sqlx::query(
@@ -489,7 +426,7 @@ mod router_tests {
         .await
         .unwrap();
 
-        let multiple_realms = next_generation_identity_router(AppState::from_config(pool, config))
+        let multiple_realms = identity_router(AppState::from_config(pool, config))
             .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
             .await
             .unwrap();
@@ -505,8 +442,7 @@ mod router_tests {
         let mut security = SecurityConfig::for_tests("test");
         security.deployment_mode = DeploymentMode::Standalone;
         security.standalone_realm_slug = Some("example".into());
-        let standalone =
-            next_generation_identity_router(AppState::from_config(seed.db.clone(), security));
+        let standalone = identity_router(AppState::from_config(seed.db.clone(), security));
         let standalone_response = standalone
             .oneshot(
                 Request::post("/realm/rlm_example/users")
@@ -517,7 +453,7 @@ mod router_tests {
             .unwrap();
         assert_eq!(standalone_response.status(), StatusCode::UNAUTHORIZED);
 
-        let managed = next_generation_identity_router(AppState::test_without_database());
+        let managed = identity_router(AppState::test_without_database());
         let managed_response = managed
             .oneshot(
                 Request::post("/realm/rlm_example/users")
@@ -538,7 +474,7 @@ mod router_tests {
     async fn managed_readiness_requires_the_gate_and_a_mode_matching_bootstrap(pool: PgPool) {
         let config = SecurityConfig::for_tests("test");
         let ready = |pool: PgPool| async {
-            next_generation_identity_router(AppState::from_config(
+            identity_router(AppState::from_config(
                 pool,
                 SecurityConfig::for_tests("test"),
             ))
@@ -591,7 +527,7 @@ mod router_tests {
             StatusCode::SERVICE_UNAVAILABLE,
             "a restart in the other mode must not inherit the recorded bootstrap"
         );
-        let liveness = next_generation_identity_router(AppState::from_config(
+        let liveness = identity_router(AppState::from_config(
             pool.clone(),
             SecurityConfig::for_tests("test"),
         ))

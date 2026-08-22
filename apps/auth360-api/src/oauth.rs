@@ -34,7 +34,9 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use chrono::{DateTime, Utc};
+use hmac::{Hmac, Mac};
 use ring::digest;
+use sha2::Sha256;
 use shared::SecretInput;
 
 use crate::{
@@ -1019,18 +1021,61 @@ async fn authenticate_client(
     ) {
         ("public", "none", None) => Ok(client_id),
         ("confidential", "client_secret_basic", Some((basic_id, secret))) => {
-            let valid = crate::control::verify_client_secret_for_client(
-                state,
-                realm_id,
-                Some(&basic_id),
-                &secret,
-            )
-            .await
-            .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+            let valid = verify_client_secret_for_client(state, realm_id, Some(&basic_id), &secret)
+                .await
+                .map_err(|_| {
+                    OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR)
+                })?;
             if valid { Ok(client_id) } else { Err(invalid()) }
         }
         _ => Err(invalid()),
     }
+}
+
+/// Verifies a presented Client secret against its stored keyed-HMAC verifier.
+///
+/// `expected_client_id` binds the credential to the Client the request claims to be: a valid
+/// secret whose credential row belongs to a different Client must not authenticate as this one.
+async fn verify_client_secret_for_client(
+    state: &AppState,
+    realm_id: &str,
+    expected_client_id: Option<&str>,
+    presented: &str,
+) -> Result<bool, KernelError> {
+    let Some((credential_id, _)) = presented.split_once('.') else {
+        return Ok(false);
+    };
+    let credential: Option<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT client_id, secret_verifier FROM client_credentials
+         WHERE realm_id = $1 AND id = $2 AND status = 'active' AND revoked_at IS NULL
+           AND (expires_at IS NULL OR expires_at > NOW())",
+    )
+    .bind(realm_id)
+    .bind(credential_id)
+    .fetch_optional(state.db())
+    .await?;
+    let Some((client_id, verifier)) = credential else {
+        return Ok(false);
+    };
+    if expected_client_id.is_some_and(|expected| expected != client_id) {
+        return Ok(false);
+    }
+    let expected = client_secret_verifier(state, presented.as_bytes())?;
+    Ok(subtle::ConstantTimeEq::ct_eq(expected.as_slice(), verifier.as_slice()).into())
+}
+
+/// Keyed-HMAC verifier for a Client secret. Never stores or logs the secret itself, only this
+/// digest, so a database read cannot recover a usable credential.
+fn client_secret_verifier(state: &AppState, secret: &[u8]) -> Result<Vec<u8>, KernelError> {
+    let key = state
+        .security()
+        .client_secret_key
+        .as_ref()
+        .ok_or_else(|| KernelError::configuration("client-secret verifier is unavailable"))?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.expose_to_crypto())
+        .map_err(|_| KernelError::Internal)?;
+    mac.update(secret);
+    Ok(mac.finalize().into_bytes().to_vec())
 }
 
 /// Exchanges a single-use authorization code.
@@ -1517,7 +1562,7 @@ mod tests {
     use tower::ServiceExt;
     use url::Url;
 
-    use super::public_router;
+    use super::{client_secret_verifier, public_router};
     use crate::{
         AppState,
         communication::TestCommunication,
@@ -2332,8 +2377,7 @@ mod tests {
         .await
         .unwrap();
         let secret = "crd_oauth_secret.this-is-the-secret";
-        let verifier =
-            crate::control::client_secret_verifier(&fixture.state, secret.as_bytes()).unwrap();
+        let verifier = client_secret_verifier(&fixture.state, secret.as_bytes()).unwrap();
         sqlx::query(
             "INSERT INTO client_credentials(
                 id,realm_id,client_id,secret_verifier,status

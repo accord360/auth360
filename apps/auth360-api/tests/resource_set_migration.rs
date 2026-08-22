@@ -174,8 +174,12 @@ async fn the_backfill_is_safe_to_apply_twice(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test(migrations = false)]
 async fn binding_selectors_reject_malformed_combinations(pool: PgPool) {
+    apply_pre_resource_set_migrations(&pool).await;
+    apply_resource_set_migrations(&pool)
+        .await
+        .expect("resource-set migrations");
     sqlx::raw_sql(
         "INSERT INTO customer_workspaces(id,name) VALUES ('wsp_b','B');
          INSERT INTO accounts(id,display_name,status) VALUES ('acc_b','B','active');
@@ -242,8 +246,12 @@ async fn binding_selectors_reject_malformed_combinations(pool: PgPool) {
     .expect_err("a binding must not name a Client that does not exist");
 }
 
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test(migrations = false)]
 async fn custom_roles_are_workspace_scoped_and_built_ins_are_not(pool: PgPool) {
+    apply_pre_resource_set_migrations(&pool).await;
+    apply_resource_set_migrations(&pool)
+        .await
+        .expect("resource-set migrations");
     sqlx::raw_sql(
         "INSERT INTO customer_workspaces(id,name) VALUES ('wsp_1','One'),('wsp_2','Two');",
     )

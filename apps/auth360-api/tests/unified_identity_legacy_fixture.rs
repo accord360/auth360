@@ -125,8 +125,38 @@ async fn unified_identity_legacy_fixture_loads(pool: PgPool) {
     assert_eq!(collision_groups, 1);
 }
 
-#[sqlx::test(migrations = "./migrations")]
+/// Everything through the point where the legacy Workspace-owned tables this test seeds still
+/// exist, plus this change's own expand migrations (so the new `users` table's constraints can be
+/// checked) - but stopping short of backfill/cutover/cleanup, which retire those legacy tables.
+async fn apply_through_expand(pool: &PgPool) {
+    apply_pre_unification_migrations(pool).await;
+    for (position, migration) in [
+        include_str!("../migrations/20260815000002_add_unified_workspace_identity.sql"),
+        include_str!("../migrations/20260815000003_finalize_unified_identity_cutover.sql"),
+        include_str!("../migrations/20260815000004_drop_realm_owned_human_identity.sql"),
+        include_str!("../migrations/20260816000001_add_workspace_groups.sql"),
+        include_str!("../migrations/20260816000002_drop_todo_scaffolding.sql"),
+        include_str!("../migrations/20260816000003_add_resource_sets.sql"),
+        include_str!("../migrations/20260816000004_backfill_resource_sets.sql"),
+        include_str!("../migrations/20260816000005_drop_single_target_columns.sql"),
+        include_str!("../migrations/20260817000001_expand_management_identity.sql"),
+        include_str!("../migrations/20260817000002_expand_realm_identity.sql"),
+        include_str!("../migrations/20260817000003_expand_oauth_protocol.sql"),
+        include_str!("../migrations/20260817000004_expand_migration_control.sql"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::raw_sql(migration)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("pre-backfill migration {position} failed: {error}"));
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
+    apply_through_expand(&pool).await;
     sqlx::raw_sql(
         r#"
         INSERT INTO customer_workspaces(id,name) VALUES
