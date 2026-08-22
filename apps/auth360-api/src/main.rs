@@ -21,6 +21,11 @@ async fn main() {
 
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
     let security = SecurityConfig::from_env().expect("invalid auth security configuration");
+    if security.environment.is_local() {
+        tracing::info!(
+            "local verification links will be printed to this console after a signup or resend request"
+        );
+    }
     let db = PgPoolOptions::new()
         .max_connections(10)
         .connect(&database_url)
