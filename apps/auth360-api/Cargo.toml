@@ -1,5 +1,6 @@
 [package]
 name = "auth360-api"
+default-run = "auth360-api"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
