@@ -1225,6 +1225,41 @@ mod tests {
         assert_eq!(response.status(), StatusCode::CREATED);
     }
 
+    /// The other half of the standalone seam. Tenant ownership is the managed shape of authority,
+    /// and it must not reach the standalone surface: a Tenant mapping carries no `realm_id` and is
+    /// not platform-scoped, so the only thing that opens `/realm/*` is the direct Realm mapping
+    /// standalone bootstrap writes (9.5). Answering not-found rather than forbidden also keeps the
+    /// standalone deployment from confirming that the Realm exists.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_tenant_mapping_does_not_grant_standalone_realm_authority(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let managed = realm_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) =
+            realm(&managed, &communication, "owner@example.test", "standalone").await;
+
+        // The same session administers the Realm through the managed, Tenant-scoped surface.
+        let through_tenant = send(
+            &managed,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users"),
+            Some(&session),
+            Some(json!({ "display_name": "Ada", "email": "ada@managed.test" })),
+        )
+        .await;
+        assert_eq!(through_tenant.status(), StatusCode::CREATED);
+
+        let standalone = standalone_app(pool, communication);
+        let through_standalone = send(
+            &standalone,
+            Method::POST,
+            &format!("/realm/{realm_id}/users"),
+            Some(&session),
+            Some(json!({ "display_name": "Grace", "email": "grace@standalone.test" })),
+        )
+        .await;
+        assert_eq!(through_standalone.status(), StatusCode::NOT_FOUND);
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn a_created_user_cannot_authenticate_until_they_claim_it(pool: PgPool) {
         let communication = Arc::new(TestCommunication::default());

@@ -607,9 +607,22 @@ tables stay authoritative until the gate advances at 12.1.
       The public router now selects the complete management or standalone Realm-administration
       surface by deployment mode. A router test proves managed Tenant paths are absent in
       standalone mode.
-- [ ] 9.9 Configure exactly one standalone Realm and hide Tenant, billing, Realm-list, and runtime provisioning operations.
-- [ ] 9.10 Make readiness depend on migrations, cutover gate, mode, bootstrap, Realm count, issuer, signing backend, and protocol dependencies while preserving liveness.
-- [ ] 9.11 Add configuration, bootstrap concurrency, authority, route-surface, isolation, restart, and readiness tests.
+- [x] 9.9 Configure exactly one standalone Realm and hide Tenant, billing, Realm-list, and runtime provisioning operations.
+      Standalone router composition already omits every Tenant and multi-Realm route; readiness now
+      accepts the configured slug only when it is the deployment's sole active Realm. The focused
+      router test proves that adding a second active Realm closes readiness.
+- [x] 9.10 Make readiness depend on migrations, cutover gate, mode, bootstrap, Realm count, issuer, signing backend, and protocol dependencies while preserving liveness.
+      `/health` remains a database liveness probe. `/ready` now requires the cutover gate,
+      mode-matching completed bootstrap, and (in standalone mode) the sole configured Realm plus
+      a signing backend and the same protocol-readiness predicate used by discovery and issuance.
+- [x] 9.11 Add configuration, bootstrap concurrency, authority, route-surface, isolation, restart, and readiness tests.
+      Configuration (6 tests), bootstrap concurrency and restart-without-credential-reset, and
+      managed/standalone bootstrap authority landed with 9.1-9.5; final-administrator authority
+      with 9.7. This task closes the remaining dimensions: the route surface is now proven in both
+      directions (Tenant routes absent from standalone, `/realm/*` absent from managed), readiness
+      is proven for managed mode as well as standalone, a restart under the other deployment mode
+      is proven not to inherit the recorded bootstrap while liveness stays available, and a Tenant
+      mapping is proven not to reach the standalone Realm surface.
 
 ## 10. Audit
 

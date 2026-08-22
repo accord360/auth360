@@ -1075,8 +1075,8 @@ async fn bootstrap_and_gate_state_are_singletons(pool: PgPool) {
         assert!(duplicate.is_err(), "{table} must reject a second row");
     }
 
-    // A fresh deployment starts uninitialized; the backfill has already run on the empty database
-    // so the gate is at `backfilled`.
+    // A fresh deployment starts uninitialized; the backfill and cutover migrations have already
+    // run on the empty database, so the gate is at `cutover`.
     let state: String = sqlx::query_scalar("SELECT state FROM bootstrap_state")
         .fetch_one(&pool)
         .await
@@ -1087,7 +1087,7 @@ async fn bootstrap_and_gate_state_are_singletons(pool: PgPool) {
         .fetch_one(&pool)
         .await
         .expect("phase");
-    assert_eq!(phase, "backfilled");
+    assert_eq!(phase, "cutover");
 
     // A completed bootstrap must name the User and mode it created; a half-recorded completion is
     // what would let a second bootstrap run.

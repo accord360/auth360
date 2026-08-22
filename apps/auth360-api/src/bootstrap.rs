@@ -26,8 +26,8 @@ pub(crate) enum BootstrapStatus {
 /// Consumes configured bootstrap credentials exactly once.
 ///
 /// A completed deployment returns without inspecting or changing the configured secret values.
-/// An uninitialized deployment without credentials stays pending; readiness closes that deployment
-/// in task 9.10 while retaining a safe way to provide secrets on a later restart.
+/// An uninitialized deployment without credentials stays pending; readiness keeps that deployment
+/// closed while retaining a safe way to provide secrets on a later restart.
 pub(crate) async fn ensure(
     pool: &PgPool,
     config: &SecurityConfig,
