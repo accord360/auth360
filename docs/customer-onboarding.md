@@ -35,7 +35,7 @@ AUTH360_INVITATION_TTL_SECONDS=604800
 AUTH360_SIGNUP_ATTEMPTS_PER_HOUR=10
 ```
 
-The selected deployment mode controls route composition. `AUTH360_ENV=local`
+The selected deployment mode controls route composition. `ENVIRONMENT=local`
 automatically writes verification and invitation links to the API console. The
 shared `dev`, `qa`, and `prod` environments refuse to start until a non-local
 delivery adapter is configured, so they cannot accidentally expose one-time

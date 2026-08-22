@@ -170,8 +170,7 @@ impl SecurityConfig {
     }
 
     pub fn from_env() -> Result<Self, KernelError> {
-        let environment =
-            parse_runtime_environment(&env::var("AUTH360_ENV").unwrap_or_else(|_| "local".into()))?;
+        let environment = runtime_environment_from_env()?;
         reject_legacy_mode_flag("AUTH360_CONTROL_ENABLED")?;
         reject_legacy_mode_flag("AUTH360_UNIFIED_IDENTITY_ENABLED")?;
         let deployment_mode = parse_deployment_mode(&required_secret("AUTH360_DEPLOYMENT_MODE")?)?;
@@ -377,6 +376,24 @@ fn parse_runtime_environment(value: &str) -> Result<RuntimeEnvironment, KernelEr
         _ => Err(KernelError::configuration(
             "AUTH360_ENV must be local, dev, qa, or prod",
         )),
+    }
+}
+
+/// `ENVIRONMENT` is the canonical deployment-stage selector. Keep the former
+/// `AUTH360_ENV` spelling as a transition fallback so a local checkout does
+/// not silently change posture during the configuration migration. Supplying
+/// both with different values is rejected rather than guessing which security
+/// posture an operator intended.
+fn runtime_environment_from_env() -> Result<RuntimeEnvironment, KernelError> {
+    let environment = env::var("ENVIRONMENT").ok();
+    let legacy_environment = env::var("AUTH360_ENV").ok();
+    match (environment, legacy_environment) {
+        (Some(environment), Some(legacy)) if environment != legacy => Err(
+            KernelError::configuration("ENVIRONMENT and AUTH360_ENV must agree when both are set"),
+        ),
+        (Some(environment), _) => parse_runtime_environment(&environment),
+        (None, Some(legacy)) => parse_runtime_environment(&legacy),
+        (None, None) => parse_runtime_environment("local"),
     }
 }
 

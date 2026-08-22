@@ -24,7 +24,7 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360
       RUST_LOG: auth360_api=info,tower_http=info
-      AUTH360_ENV: local
+      ENVIRONMENT: local
       AUTH360_DEPLOYMENT_MODE: managed
       AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AUTH360_SIGNING_BACKEND: local_dev

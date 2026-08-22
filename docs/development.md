@@ -24,7 +24,7 @@ to install the SQLx CLI for normal development.
 Select the managed product mode to exercise the control plane:
 
 ```sh
-AUTH360_ENV=local
+ENVIRONMENT=local
 AUTH360_DEPLOYMENT_MODE=managed
 AUTH360_CLIENT_SECRET_KEY=<unpadded-base64url-encoded-32-byte-key>
 AUTH360_SIGNING_BACKEND=local_dev
