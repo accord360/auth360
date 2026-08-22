@@ -91,12 +91,12 @@ mutation.
 UI configuration is:
 
 ```text
-AUTH360_UI_ACCESS_MODE=account
+AUTH360_UI_ACCESS_MODE=management
 API_URL=https://auth360-api.internal
 AUTH360_UI_SECURE_COOKIES=true
 ```
 
-`AUTH360_UI_ACCESS_MODE` accepts only `account`; any other value fails closed.
+`AUTH360_UI_ACCESS_MODE` accepts only `management`; any other value fails closed.
 Because session state is in shared PostgreSQL, UI and API replicas can restart
 or load-balance without sticky sessions or UI-process token memory. API replicas
 must share `AUTH360_ACCOUNT_SESSION_KEY`.
@@ -173,7 +173,7 @@ explicit discard confirmation before the switch proceeds.
 ## Server configuration
 
 ```text
-AUTH360_UI_ACCESS_MODE=account
+AUTH360_UI_ACCESS_MODE=management
 API_URL=http://localhost:3001
 ```
 

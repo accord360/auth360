@@ -70,7 +70,7 @@ services:
       AUTH360_PUBLIC_API_URL: http://localhost:3001
       IP: 0.0.0.0
       PORT: 3000
-      AUTH360_UI_ACCESS_MODE: account
+      AUTH360_UI_ACCESS_MODE: management
       AUTH360_UI_SECURE_COOKIES: "false"
     ports:
       - "3000:3000"

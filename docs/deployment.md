@@ -44,7 +44,7 @@ Web browsers call same-origin Dioxus server functions. Those functions forward
 domain operations to `API_URL`, so the API service is not responsible for SSR,
 frontend assets, or hydration.
 
-Production UI instances also require `AUTH360_UI_ACCESS_MODE=account` and
+Production UI instances also require `AUTH360_UI_ACCESS_MODE=management` and
 `AUTH360_UI_SECURE_COOKIES=true`. All API replicas must share the same
 `AUTH360_ACCOUNT_SESSION_KEY` and `AUTH360_CLIENT_SECRET_KEY`, or a session
 handle issued by one replica will not resolve on another. Complete redacted

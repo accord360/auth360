@@ -93,7 +93,7 @@ In debug builds the UI server loads `apps/auth360-ui/.env` using its manifest
 path, so the same file works whether `dx serve` starts in the UI directory or
 at the workspace root.
 
-The UI server requires `AUTH360_UI_ACCESS_MODE=account` — the only accepted
+The UI server requires `AUTH360_UI_ACCESS_MODE=management` — the only accepted
 value — and an absolute HTTP(S) `API_URL`. Set `AUTH360_UI_SECURE_COOKIES=true`
 when serving over HTTPS. Any other access mode, or an unparseable `API_URL`,
 fails closed. See [`management-authorization.md`](management-authorization.md)
