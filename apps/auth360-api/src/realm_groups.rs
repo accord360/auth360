@@ -27,6 +27,7 @@ use crate::{
     domain::{new_id, validate_name, validate_slug},
     error::KernelError,
     management_identity::no_store_headers,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
     realm_identity::require_realm_authority,
 };
 
@@ -578,23 +579,15 @@ async fn audit(
     event_type: &str,
     target_id: &str,
 ) -> Result<(), KernelError> {
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id, target_realm_id, authorization_revision
-         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5, 'realm_group', $6, $7, $8)",
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, tenant_id),
+        AuditEvent::new(
+            event_type,
+            AuditTarget::new("realm_group", target_id).in_realm(realm_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(event_type)
-    .bind(&context.user_id)
-    .bind(&context.session_id)
-    .bind(tenant_id)
-    .bind(target_id)
-    .bind(realm_id)
-    .bind(context.authorization_revision)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]

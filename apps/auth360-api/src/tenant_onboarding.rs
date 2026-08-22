@@ -37,6 +37,7 @@ use crate::{
     error::KernelError,
     management_authorization::{AuthorityTarget, require_permission},
     management_identity::{no_store_headers, session_key},
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
 };
 
 /// A Tenant directory response never returns more than this many invitations. The console pages
@@ -494,19 +495,16 @@ pub(crate) async fn activate_verified_invitations(
         .await?;
 
         // Attributed to the User who accepted, in the Tenant they joined. The inviter is already
-        // recorded on the invitation row.
-        sqlx::query(
-            "INSERT INTO plane_audit_events(
-                id, plane, event_type, outcome, actor_user_id, actor_tenant_id,
-                target_kind, target_id
-             ) VALUES($1, 'management', 'tenant_invitation.activated', 'succeeded', $2, $3,
-                      'tenant_invitation', $4)",
+        // recorded on the invitation row. Called before a session exists (signup creates one
+        // afterward), so there is none to attribute here.
+        plane_audit::append(
+            transaction,
+            AuditActor::management_session(user_id, None, Some(&tenant_id)),
+            AuditEvent::new(
+                "tenant_invitation.activated",
+                AuditTarget::new("tenant_invitation", &invitation_id),
+            ),
         )
-        .bind(new_id("pae"))
-        .bind(user_id)
-        .bind(&tenant_id)
-        .bind(&invitation_id)
-        .execute(&mut **transaction)
         .await?;
 
         activated += 1;
@@ -522,23 +520,15 @@ async fn audit(
     event_type: &str,
     invitation_id: &str,
 ) -> Result<(), KernelError> {
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id, authorization_revision
-         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5,
-                  'tenant_invitation', $6, $7)",
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, Some(tenant_id)),
+        AuditEvent::new(
+            event_type,
+            AuditTarget::new("tenant_invitation", invitation_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(event_type)
-    .bind(&context.user_id)
-    .bind(&context.session_id)
-    .bind(tenant_id)
-    .bind(invitation_id)
-    .bind(context.authorization_revision)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]

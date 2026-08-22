@@ -35,6 +35,7 @@ use crate::{
     error::KernelError,
     management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
 };
 
 const MAX_RESOURCE_SETS: i64 = 200;
@@ -735,22 +736,15 @@ async fn audit(
     event_type: &str,
     resource_set_id: &str,
 ) -> Result<(), KernelError> {
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id, authorization_revision
-         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5, 'resource_set', $6, $7)",
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, Some(tenant_id)),
+        AuditEvent::new(
+            event_type,
+            AuditTarget::new("resource_set", resource_set_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(event_type)
-    .bind(&context.user_id)
-    .bind(&context.session_id)
-    .bind(tenant_id)
-    .bind(resource_set_id)
-    .bind(context.authorization_revision)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]

@@ -46,6 +46,7 @@ use crate::{
     discovery::protocol_issuance_ready,
     domain::new_id,
     error::KernelError,
+    plane_audit::{self, AuditActor, AuditEvent, AuditOutcome, AuditPlane, AuditTarget},
     realm_authentication::{create_verified_session, session_cookie, verify_password},
 };
 
@@ -417,18 +418,16 @@ async fn authorize(
     .await
     .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
 
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, target_kind, target_id,
-            target_realm_id, target_client_id
-         ) VALUES($1, 'application', 'authorization.started', 'succeeded',
-                  'authorization_interaction', $2, $3, $4)",
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::Anonymous(AuditPlane::Application),
+        AuditEvent::new(
+            "authorization.started",
+            AuditTarget::new("authorization_interaction", &interaction_id)
+                .in_realm(&realm_id)
+                .for_client(&client_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(&interaction_id)
-    .bind(&realm_id)
-    .bind(&client_id)
-    .execute(&mut *transaction)
     .await
     .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     transaction
@@ -678,20 +677,20 @@ async fn interaction_login(
     .execute(&mut *transaction)
     .await?;
 
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_realm_user_id, actor_realm_user_session_id,
-            target_kind, target_id, target_realm_id, target_client_id
-         ) VALUES($1, 'application', 'hosted_login.succeeded', 'succeeded', $2, $3,
-                  'authorization_interaction', $4, $5, $6)",
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::realm_session(
+            &admitted.realm_user_id,
+            Some(&session_id),
+            &interaction.realm_id,
+        ),
+        AuditEvent::new(
+            "hosted_login.succeeded",
+            AuditTarget::new("authorization_interaction", &interaction.id)
+                .in_realm(&interaction.realm_id)
+                .for_client(&interaction.client_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(&admitted.realm_user_id)
-    .bind(&session_id)
-    .bind(&interaction.id)
-    .bind(&interaction.realm_id)
-    .bind(&interaction.client_id)
-    .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
 
@@ -840,21 +839,21 @@ async fn interaction_consent(
         )
     };
 
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_realm_user_id, actor_realm_user_session_id,
-            target_kind, target_id, target_realm_id, target_client_id
-         ) VALUES($1, 'application', 'consent.recorded', $2, $3, $4,
-                  'authorization_interaction', $5, $6, $7)",
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::realm_session(&realm_user_id, Some(&session_id), &interaction.realm_id),
+        AuditEvent::new(
+            "consent.recorded",
+            AuditTarget::new("authorization_interaction", &interaction.id)
+                .in_realm(&interaction.realm_id)
+                .for_client(&interaction.client_id),
+        )
+        .with_outcome(if input.approve {
+            AuditOutcome::Succeeded
+        } else {
+            AuditOutcome::Denied
+        }),
     )
-    .bind(new_id("pae"))
-    .bind(if input.approve { "succeeded" } else { "denied" })
-    .bind(&realm_user_id)
-    .bind(&session_id)
-    .bind(&interaction.id)
-    .bind(&interaction.realm_id)
-    .bind(&interaction.client_id)
-    .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
 
@@ -1207,21 +1206,21 @@ async fn rotate_refresh(
         .execute(&mut *transaction)
         .await
         .map_err(|_| server_error())?;
-        sqlx::query(
-            "INSERT INTO plane_audit_events(
-                id, plane, event_type, outcome, actor_realm_user_id,
-                actor_realm_user_session_id, target_kind, target_id,
-                target_realm_id, target_client_id
-             ) VALUES($1, 'application', 'refresh.replay_detected', 'denied', $2, $3,
-                      'refresh_family', $4, $5, $6)",
+        plane_audit::append(
+            &mut transaction,
+            AuditActor::realm_session(
+                &row.realm_user_id,
+                Some(&row.realm_user_session_id),
+                &row.realm_id,
+            ),
+            AuditEvent::new(
+                "refresh.replay_detected",
+                AuditTarget::new("refresh_family", &row.family_id)
+                    .in_realm(&row.realm_id)
+                    .for_client(&row.client_id),
+            )
+            .with_outcome(AuditOutcome::Denied),
         )
-        .bind(new_id("pae"))
-        .bind(&row.realm_user_id)
-        .bind(&row.realm_user_session_id)
-        .bind(&row.family_id)
-        .bind(&row.realm_id)
-        .bind(&row.client_id)
-        .execute(&mut *transaction)
         .await
         .map_err(|_| server_error())?;
         transaction.commit().await.map_err(|_| server_error())?;
@@ -1481,19 +1480,16 @@ async fn issue(
     .execute(&mut **transaction)
     .await?;
 
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_realm_user_id, actor_realm_user_session_id,
-            target_kind, target_id, target_realm_id, target_client_id
-         ) VALUES($1, 'application', 'token.issued', 'succeeded', $2, $3,
-                  'realm_user', $2, $4, $5)",
+    plane_audit::append(
+        transaction,
+        AuditActor::realm_session(realm_user_id, Some(session_id), realm_id),
+        AuditEvent::new(
+            "token.issued",
+            AuditTarget::new("realm_user", realm_user_id)
+                .in_realm(realm_id)
+                .for_client(client_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(realm_user_id)
-    .bind(session_id)
-    .bind(realm_id)
-    .bind(client_id)
-    .execute(&mut **transaction)
     .await?;
 
     Ok(TokenResponse {
@@ -2500,5 +2496,65 @@ mod tests {
         )
         .await;
         assert_eq!(oidc.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// The spec's own scenario for the application plane: a Realm User approving consent must
+    /// attribute only that Realm User and Realm. No management User, session, or Tenant appears,
+    /// even though a management User owns the Realm the Client lives in (10.4).
+    #[sqlx::test(migrations = "./migrations")]
+    async fn consent_approval_attributes_only_the_realm_user_and_realm(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (_, handle) = start_authorization(&fixture).await;
+        assert_eq!(
+            login_interaction(&fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        approve(&fixture, &handle).await;
+
+        #[allow(clippy::type_complexity)]
+        let (
+            plane,
+            actor_realm_user,
+            actor_realm_session,
+            actor_user,
+            actor_tenant,
+            target_realm,
+            target_client,
+        ): (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT plane, actor_realm_user_id, actor_realm_user_session_id,
+                    actor_user_id, actor_tenant_id, target_realm_id, target_client_id
+             FROM plane_audit_events
+             WHERE event_type='consent.recorded'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(plane, "application");
+        assert_eq!(
+            actor_realm_user.as_deref(),
+            Some(fixture.realm_user_id.as_str())
+        );
+        assert!(actor_realm_session.is_some());
+        assert_eq!(
+            actor_user, None,
+            "no management User must appear as the actor of a consent decision"
+        );
+        assert_eq!(
+            actor_tenant, None,
+            "the Tenant owning the Realm is not a party to the Realm User's own action"
+        );
+        assert_eq!(target_realm.as_deref(), Some(fixture.realm_id.as_str()));
+        assert_eq!(target_client.as_deref(), Some(fixture.client_id.as_str()));
     }
 }

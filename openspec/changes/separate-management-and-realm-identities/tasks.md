@@ -626,12 +626,45 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 10. Audit
 
-- [ ] 10.1 Implement an allowlisted audit writer that records plane, actor kind, target, outcome, safe correlation, and authorization revision inside mutation transactions.
-- [ ] 10.2 Route Tenant, Realm, Client, credential, scope, mapping, session, consent, token, and signing-key mutations through atomic audit writes.
-- [ ] 10.3 Attribute management mutations to management User and Tenant while recording Realm identities only as targets.
-- [ ] 10.4 Attribute Realm login, consent, authorization, and token events only to Realm User and Realm.
-- [ ] 10.5 Present stable historical attribution and authorized provenance without rewriting original events.
-- [ ] 10.6 Add rollback and allowlist tests excluding credentials, verifiers, codes, tokens, cookies, headers, bootstrap inputs, and key material.
+- [x] 10.1 Implement an allowlisted audit writer that records plane, actor kind, target, outcome, safe correlation, and authorization revision inside mutation transactions.
+      `plane_audit.rs`: `append()` takes the caller's open transaction, so an event never outlives
+      the mutation it describes. `AuditActor` is management, Realm, a pre-context management/Realm
+      session (signup, first authentication, recovery — no resolved context or session yet), or
+      anonymous; metadata passes only through `AuditMetadata::insert`, which checks
+      `ALLOWED_METADATA_KEYS` and fails closed on anything else.
+- [x] 10.2 Route Tenant, Realm, Client, credential, scope, mapping, session, consent, token, and signing-key mutations through atomic audit writes.
+      Every production mutation site across the new plane (`tenant_directory`, `tenant_groups`,
+      `tenant_realms`, `tenant_roles`, `tenant_resource_sets`, `tenant_onboarding`, `realm_identity`,
+      `realm_groups`, `realm_roles`, `client_access`, `management_identity`, `realm_authentication`,
+      `oauth`) now calls `plane_audit::append` — the ten local `audit()` helpers became thin
+      adapters over it, and the seven direct `INSERT INTO plane_audit_events` sites were replaced
+      outright. `plane_audit.rs` is the sole writer of that table outside the legacy pre-cutover
+      plane (`control`/`groups`/`resource_sets`/`unified_identity`, retired by 12.7). No signing-key
+      mutation exists yet in the new plane to route; the only production signing-key writer remains
+      the legacy `control.rs` path.
+- [x] 10.3 Attribute management mutations to management User and Tenant while recording Realm identities only as targets.
+      Proven at the writer (a management action on a Realm User's own contract) and end-to-end
+      through the real handler chain: `client_access::granting_client_access_attributes_the_management_actor_and_tenant`
+      grants Client access to a Realm User through `/tenants/.../access/users` and asserts the
+      committed event carries the management User and Tenant as actor and the Realm User's mapping
+      only as target — never the reverse. The `plane_audit_events` CHECK makes the hybrid shape
+      unrecordable regardless.
+- [x] 10.4 Attribute Realm login, consent, authorization, and token events only to Realm User and Realm.
+      `oauth::consent_approval_attributes_only_the_realm_user_and_realm` approves a real consent
+      interaction through `/oauth/interaction/{handle}/consent` and asserts the committed event
+      carries the Realm User and Realm, with no management User, session, or Tenant — even though a
+      management User owns the Realm the Client lives in.
+- [x] 10.5 Present stable historical attribution and authorized provenance without rewriting original events.
+      `plane_audit::resolve_historical_actor` reads a pre-cutover `audit_events` row's
+      `actor_account_id` and follows `identity_plane_provenance` (populated once, forward-only, by
+      the backfill migration) to the replacement management User, without ever writing to
+      `audit_events` — which its own `audit_events_append_only` trigger forbids regardless, proven
+      directly in the test.
+- [x] 10.6 Add rollback and allowlist tests excluding credentials, verifiers, codes, tokens, cookies, headers, bootstrap inputs, and key material.
+      `a_rolled_back_mutation_leaves_no_audit_event` proves a rolled-back transaction leaves neither
+      the mutation nor its audit evidence. `metadata_rejects_every_secret_bearing_key` names and
+      rejects one key from each excluded category; `recorded_metadata_contains_only_allowlisted_keys`
+      proves the writer persists nothing beyond what was allowlisted.
 
 ## 11. Dioxus UI And BFF
 

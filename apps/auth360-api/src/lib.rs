@@ -38,6 +38,7 @@ mod management_identity;
 mod management_plane_tests;
 mod oauth;
 mod password;
+mod plane_audit;
 mod realm_authentication;
 mod realm_groups;
 mod realm_identity;

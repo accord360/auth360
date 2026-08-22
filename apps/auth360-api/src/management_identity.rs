@@ -36,6 +36,7 @@ use crate::{
     domain::{new_id, validate_name},
     error::KernelError,
     password,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
 };
 
 const NO_STORE: &str = "no-store";
@@ -471,19 +472,14 @@ async fn verify_signup(
     // Audit evidence, written in the same transaction as the mutation it records, so a rolled
     // back signup leaves no event behind. Attributed to the management plane only: signup creates
     // no Realm identity, so there is nothing in the application plane to attribute.
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome,
-            actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id
-         ) VALUES($1, 'management', 'tenant.signup_completed', 'succeeded', $2, $3, $4,
-                  'tenant', $4)",
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::management_session(&user_id, Some(&session_id), Some(&tenant_id)),
+        AuditEvent::new(
+            "tenant.signup_completed",
+            AuditTarget::new("tenant", &tenant_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(&user_id)
-    .bind(&session_id)
-    .bind(&tenant_id)
-    .execute(&mut *transaction)
     .await?;
 
     transaction.commit().await?;

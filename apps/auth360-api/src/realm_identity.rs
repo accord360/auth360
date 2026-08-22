@@ -39,6 +39,7 @@ use crate::{
     management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
     password,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
 };
 
 /// Realm directories are paged. The bound is what stops one response from enumerating a whole
@@ -946,17 +947,15 @@ async fn complete_recovery(
             .await?;
 
     // An application-plane event: the Realm User acted, and no management identity is involved.
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_realm_user_id, target_kind, target_id,
-            target_realm_id
-         ) VALUES($1, 'application', 'realm_user_recovery.completed', 'succeeded', $2,
-                  'realm_user', $2, $3)",
+    // Recovery establishes a credential, not a session, so there is no session to attribute.
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::realm_session(&realm_user_id, None, &realm_id),
+        AuditEvent::new(
+            "realm_user_recovery.completed",
+            AuditTarget::new("realm_user", &realm_user_id).in_realm(&realm_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(&realm_user_id)
-    .bind(&realm_id)
-    .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
 
@@ -979,23 +978,15 @@ async fn audit(
     event_type: &str,
     realm_user_id: &str,
 ) -> Result<(), KernelError> {
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id, target_realm_id, authorization_revision
-         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5, 'realm_user', $6, $7, $8)",
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, tenant_id),
+        AuditEvent::new(
+            event_type,
+            AuditTarget::new("realm_user", realm_user_id).in_realm(realm_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(event_type)
-    .bind(&context.user_id)
-    .bind(&context.session_id)
-    .bind(tenant_id)
-    .bind(realm_user_id)
-    .bind(realm_id)
-    .bind(context.authorization_revision)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]

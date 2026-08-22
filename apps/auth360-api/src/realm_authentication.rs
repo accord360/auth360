@@ -39,6 +39,7 @@ use crate::{
     context::RealmRequestContext,
     domain::new_id,
     error::KernelError,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
 };
 
 /// Realm sessions are shorter-lived than management ones: an application session is exercised by
@@ -148,18 +149,14 @@ async fn authenticate(
 
     // Attributed to the Realm User in the application plane. No management identity appears, and
     // the CHECK on `plane_audit_events` would refuse it if one did.
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_realm_user_id, actor_realm_user_session_id,
-            target_kind, target_id, target_realm_id
-         ) VALUES($1, 'application', 'realm_user.authenticated', 'succeeded', $2, $3,
-                  'realm_user', $2, $4)",
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::realm_session(&admitted.realm_user_id, Some(&session_id), &realm_id),
+        AuditEvent::new(
+            "realm_user.authenticated",
+            AuditTarget::new("realm_user", &admitted.realm_user_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(&admitted.realm_user_id)
-    .bind(&session_id)
-    .bind(&realm_id)
-    .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
 

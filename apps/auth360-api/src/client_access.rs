@@ -27,8 +27,13 @@ use axum::{
 use shared::ConsolePermission;
 
 use crate::{
-    AppState, context::ManagementRequestContext, domain::new_id, error::KernelError,
-    management_identity::no_store_headers, realm_identity::require_realm_authority,
+    AppState,
+    context::ManagementRequestContext,
+    domain::new_id,
+    error::KernelError,
+    management_identity::no_store_headers,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
+    realm_identity::require_realm_authority,
 };
 
 const MAX_ACCESS_ROWS: i64 = 500;
@@ -647,25 +652,17 @@ async fn audit(
     target_kind: &str,
     target_id: &str,
 ) -> Result<(), KernelError> {
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id, target_realm_id, target_client_id, authorization_revision
-         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5, $6, $7, $8, $9, $10)",
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, tenant_id),
+        AuditEvent::new(
+            event_type,
+            AuditTarget::new(target_kind, target_id)
+                .in_realm(realm_id)
+                .for_client(client_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(event_type)
-    .bind(&context.user_id)
-    .bind(&context.session_id)
-    .bind(tenant_id)
-    .bind(target_kind)
-    .bind(target_id)
-    .bind(realm_id)
-    .bind(client_id)
-    .bind(context.authorization_revision)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]
@@ -1097,5 +1094,86 @@ mod tests {
         assert!(!columns.contains(&"workspace_user_id".to_owned()));
         assert!(!columns.contains(&"realm_subject_id".to_owned()));
         assert!(columns.contains(&"created_by_user_id".to_owned()));
+    }
+
+    /// The spec's own scenario: a management User changes a Realm User's Client access mapping.
+    /// The audit event must attribute the management User and Tenant as actor context and record
+    /// the Realm User only as the target — never the reverse (10.3).
+    #[sqlx::test(migrations = "./migrations")]
+    async fn granting_client_access_attributes_the_management_actor_and_tenant(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = access_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id, client_id, realm_user_id) = fixture(
+            &app,
+            &pool,
+            &communication,
+            "owner@example.test",
+            "production",
+        )
+        .await;
+
+        let granted = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/clients/{client_id}/access/users"),
+            &session,
+            Some(json!({ "realm_user_id": realm_user_id })),
+        )
+        .await;
+        assert_eq!(granted.status(), StatusCode::CREATED);
+
+        let actor_user_id: String =
+            sqlx::query_scalar("SELECT user_id FROM tenant_user_mappings WHERE tenant_id=$1")
+                .bind(&tenant)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+
+        #[allow(clippy::type_complexity)]
+        let (
+            plane,
+            event_actor_user,
+            event_actor_tenant,
+            event_actor_realm_user,
+            target_kind,
+            target_id,
+            target_realm,
+        ): (
+            String,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            String,
+            String,
+            Option<String>,
+        ) = sqlx::query_as(
+            "SELECT plane, actor_user_id, actor_tenant_id, actor_realm_user_id,
+                    target_kind, target_id, target_realm_id
+             FROM plane_audit_events
+             WHERE event_type='client_user_mapping.granted'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(plane, "management");
+        assert_eq!(event_actor_user.as_deref(), Some(actor_user_id.as_str()));
+        assert_eq!(event_actor_tenant.as_deref(), Some(tenant.as_str()));
+        assert_eq!(
+            event_actor_realm_user, None,
+            "the Realm User receiving access must never be recorded as the actor"
+        );
+        assert_eq!(target_kind, "client_user_mapping");
+        let mapping_id: String = sqlx::query_scalar(
+            "SELECT id FROM client_user_mappings WHERE realm_id=$1 AND client_id=$2 AND realm_user_id=$3",
+        )
+        .bind(&realm_id)
+        .bind(&client_id)
+        .bind(&realm_user_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(target_id, mapping_id);
+        assert_eq!(target_realm.as_deref(), Some(realm_id.as_str()));
     }
 }

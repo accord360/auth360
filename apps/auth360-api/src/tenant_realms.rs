@@ -28,6 +28,7 @@ use crate::{
     error::KernelError,
     management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
 };
 
 /// Bounds the Realm listing. A Tenant with more Realms than this pages through them.
@@ -373,23 +374,15 @@ async fn audit(
 ) -> Result<(), KernelError> {
     // A management actor acting on a Realm: the Realm is the *target*, never the actor. The
     // CHECK on `plane_audit_events` makes the hybrid shape unrecordable.
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_user_id, actor_user_session_id, actor_tenant_id,
-            target_kind, target_id, target_realm_id, authorization_revision
-         ) VALUES($1, 'management', $2, 'succeeded', $3, $4, $5,
-                  'realm', $6, $6, $7)",
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, Some(tenant_id)),
+        AuditEvent::new(
+            event_type,
+            AuditTarget::new("realm", realm_id).in_realm(realm_id),
+        ),
     )
-    .bind(new_id("pae"))
-    .bind(event_type)
-    .bind(&context.user_id)
-    .bind(&context.session_id)
-    .bind(tenant_id)
-    .bind(realm_id)
-    .bind(context.authorization_revision)
-    .execute(&mut **transaction)
-    .await?;
-    Ok(())
+    .await
 }
 
 #[cfg(test)]
