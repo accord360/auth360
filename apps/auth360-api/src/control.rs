@@ -691,11 +691,20 @@ pub async fn verify_client_secret(
     realm_id: &str,
     presented: &str,
 ) -> Result<bool, KernelError> {
+    verify_client_secret_for_client(state, realm_id, None, presented).await
+}
+
+pub(crate) async fn verify_client_secret_for_client(
+    state: &AppState,
+    realm_id: &str,
+    expected_client_id: Option<&str>,
+    presented: &str,
+) -> Result<bool, KernelError> {
     let Some((credential_id, _)) = presented.split_once('.') else {
         return Ok(false);
     };
-    let verifier: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT secret_verifier FROM client_credentials
+    let credential: Option<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT client_id, secret_verifier FROM client_credentials
          WHERE realm_id = $1 AND id = $2 AND status = 'active' AND revoked_at IS NULL
            AND (expires_at IS NULL OR expires_at > NOW())",
     )
@@ -703,14 +712,20 @@ pub async fn verify_client_secret(
     .bind(credential_id)
     .fetch_optional(state.db())
     .await?;
-    let Some(verifier) = verifier else {
+    let Some((client_id, verifier)) = credential else {
         return Ok(false);
     };
+    if expected_client_id.is_some_and(|expected| expected != client_id) {
+        return Ok(false);
+    }
     let expected = client_secret_verifier(state, presented.as_bytes())?;
     Ok(subtle::ConstantTimeEq::ct_eq(expected.as_slice(), verifier.as_slice()).into())
 }
 
-fn client_secret_verifier(state: &AppState, secret: &[u8]) -> Result<Vec<u8>, KernelError> {
+pub(crate) fn client_secret_verifier(
+    state: &AppState,
+    secret: &[u8],
+) -> Result<Vec<u8>, KernelError> {
     let key = state
         .security()
         .client_secret_key

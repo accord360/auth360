@@ -1,20 +1,42 @@
+#[allow(
+    dead_code,
+    reason = "retired compatibility writer kept until cleanup task 12.7"
+)]
 mod audit;
 mod auth_mechanics;
+mod bootstrap;
 mod client_access;
+#[allow(
+    dead_code,
+    reason = "retired compatibility reader kept until cleanup task 12.7"
+)]
 mod collections;
 mod communication;
 pub mod config;
 mod context;
+#[allow(
+    dead_code,
+    reason = "retired compatibility protocol administration kept until cleanup task 12.7"
+)]
 mod control;
 mod discovery;
 mod domain;
 mod error;
+#[allow(
+    dead_code,
+    reason = "retired compatibility group API kept until cleanup task 12.7"
+)]
 mod groups;
+#[allow(
+    dead_code,
+    reason = "retired compatibility authorization kept until cleanup task 12.7"
+)]
 mod management;
 mod management_authorization;
 mod management_identity;
 #[cfg(test)]
 mod management_plane_tests;
+mod oauth;
 mod password;
 mod realm_authentication;
 mod realm_groups;
@@ -22,6 +44,10 @@ mod realm_identity;
 #[cfg(test)]
 mod realm_plane_tests;
 mod realm_roles;
+#[allow(
+    dead_code,
+    reason = "retired compatibility resource-set API kept until cleanup task 12.7"
+)]
 mod resource_sets;
 mod signing;
 mod tenant_directory;
@@ -30,6 +56,10 @@ mod tenant_onboarding;
 mod tenant_realms;
 mod tenant_resource_sets;
 mod tenant_roles;
+#[allow(
+    dead_code,
+    reason = "retired compatibility identity API kept until cleanup task 12.7"
+)]
 mod unified_identity;
 
 use std::{iter, sync::Arc};
@@ -42,7 +72,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use config::SecurityConfig;
+use config::{DeploymentMode, SecurityConfig};
 use domain::{Clock, RandomSource, RingRandomSource, SystemClock};
 use error::KernelError;
 use shared::ApiError;
@@ -51,6 +81,14 @@ use sqlx::PgPool;
 use tower_http::{sensitive_headers::SetSensitiveRequestHeadersLayer, trace::TraceLayer};
 
 pub use control::verify_client_secret;
+
+/// Runs one-time administrator provisioning after migrations complete and before the API listens.
+pub async fn initialize_bootstrap(
+    db: &PgPool,
+    security: &SecurityConfig,
+) -> Result<(), KernelError> {
+    bootstrap::ensure(db, security).await.map(|_| ())
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -165,34 +203,73 @@ impl AppState {
 }
 
 pub fn app(state: AppState) -> Router {
-    let mut router = Router::new()
+    next_generation_identity_router(state)
+}
+
+/// The retired router remains available only to its own focused regression tests. Production uses
+/// [`app`], which deliberately exposes no compatibility routes after the cutover.
+#[cfg(test)]
+pub(crate) fn legacy_compatibility_test_router(state: AppState) -> Router {
+    let compatibility =
+        control::router()
+            .merge(collections::router())
+            .route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                management::require_management,
+            ));
+    let legacy_identity = unified_identity::management_router()
+        .merge(groups::router())
+        .merge(resource_sets::router())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            unified_identity::require_account_management,
+        ));
+
+    unified_identity::public_router()
+        .nest("/v1", compatibility.merge(legacy_identity))
+        .with_state(state)
+}
+
+/// The post-cutover identity router.  It is composed here before activation so managed and
+/// standalone route surfaces are reviewable and testable without exposing a mixed identity plane.
+/// Task 12.2 selects this router atomically after the migration gate has advanced.
+#[allow(dead_code)]
+fn next_generation_identity_router(state: AppState) -> Router {
+    let public = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .merge(management_identity::public_router())
+        .merge(realm_identity::public_router())
+        .merge(oauth::public_router())
         .merge(discovery::router());
-
-    if state.security.unified_identity_enabled {
-        router = router.merge(unified_identity::public_router());
+    let self_service = management_identity::self_service_router().route_layer(
+        middleware::from_fn_with_state(state.clone(), management_identity::require_management),
+    );
+    let realm_core = match state.security.deployment_mode {
+        DeploymentMode::Managed => realm_identity::router()
+            .merge(realm_groups::router())
+            .merge(realm_roles::router())
+            .merge(client_access::router())
+            .merge(tenant_onboarding::router())
+            .merge(tenant_directory::router())
+            .merge(tenant_groups::router())
+            .merge(tenant_realms::router())
+            .merge(tenant_resource_sets::router())
+            .merge(tenant_roles::router())
+            .merge(management_authorization::router()),
+        DeploymentMode::Standalone => realm_identity::standalone_router()
+            .merge(realm_groups::standalone_router())
+            .merge(realm_roles::standalone_router())
+            .merge(client_access::standalone_router()),
     }
+    .route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        management_identity::require_management,
+    ));
 
-    if state.security.control_enabled && state.security.unified_identity_enabled {
-        let management = control::router().merge(collections::router());
-        let protected = management.route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            management::require_management,
-        ));
-        let protected = protected.merge(
-            unified_identity::management_router()
-                .merge(groups::router())
-                .merge(resource_sets::router())
-                .route_layer(middleware::from_fn_with_state(
-                    state.clone(),
-                    unified_identity::require_account_management,
-                )),
-        );
-        router = router.nest("/v1", protected);
-    }
-
-    router
+    public
+        .merge(self_service)
+        .merge(realm_core)
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(SetSensitiveRequestHeadersLayer::new(iter::once(
@@ -209,20 +286,18 @@ async fn ready(State(state): State<AppState>) -> Response {
     if sqlx::query("SELECT 1").execute(&state.db).await.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    if state.security.unified_identity_enabled {
-        let cutover_complete = sqlx::query_scalar::<_, bool>(
-            "SELECT cleanup_completed AND phase='complete'
-             FROM unified_identity_cutover_state WHERE singleton=TRUE",
+    let cutover_complete = sqlx::query_scalar::<_, bool>(
+        "SELECT phase IN ('cutover', 'cleaned')
+         FROM identity_plane_migration_gate WHERE singleton=TRUE",
+    )
+    .fetch_optional(&state.db)
+    .await;
+    if !matches!(cutover_complete, Ok(Some(true))) {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "identity-plane cutover is not ready",
         )
-        .fetch_optional(&state.db)
-        .await;
-        if !matches!(cutover_complete, Ok(Some(true))) {
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "unified identity cutover is not ready",
-            )
-                .into_response();
-        }
+            .into_response();
     }
     (StatusCode::OK, "ready").into_response()
 }
@@ -251,5 +326,47 @@ impl IntoResponse for LegacyError {
             }),
         )
             .into_response()
+    }
+}
+
+#[cfg(test)]
+mod router_tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt;
+
+    use super::{AppState, next_generation_identity_router};
+    use crate::config::{DeploymentMode, SecurityConfig};
+
+    #[tokio::test]
+    async fn next_generation_router_keeps_tenant_routes_out_of_standalone() {
+        let managed = next_generation_identity_router(AppState::test_without_database());
+        let managed_response = managed
+            .oneshot(
+                Request::post("/tenants/ten_example/realms/rlm_example/users")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(managed_response.status(), StatusCode::UNAUTHORIZED);
+
+        let seed = AppState::test_without_database();
+        let mut security = SecurityConfig::for_tests("test");
+        security.deployment_mode = DeploymentMode::Standalone;
+        security.standalone_realm_slug = Some("example".into());
+        let standalone =
+            next_generation_identity_router(AppState::from_config(seed.db.clone(), security));
+        let standalone_response = standalone
+            .oneshot(
+                Request::post("/tenants/ten_example/realms/rlm_example/users")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(standalone_response.status(), StatusCode::NOT_FOUND);
     }
 }

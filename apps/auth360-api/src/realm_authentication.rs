@@ -87,6 +87,16 @@ fn no_store_headers() -> HeaderMap {
     headers
 }
 
+pub(crate) fn session_cookie(state: &AppState, handle: &str) -> Result<HeaderValue, KernelError> {
+    let cookie = format!(
+        "{}={}; {}",
+        session_policy().cookie_name,
+        handle,
+        session_policy().cookie_attributes(!state.security().environment.is_local())
+    );
+    HeaderValue::from_str(&cookie).map_err(|_| KernelError::Internal)
+}
+
 // ---------------------------------------------------------------------------
 // Authentication
 // ---------------------------------------------------------------------------
@@ -114,20 +124,76 @@ struct CandidateRow {
     password_hash: Option<String>,
 }
 
+/// A Realm User whose password has been verified through the shared bounded authentication path.
+///
+/// The attempt bucket is retained so the caller can clear it only in the transaction that creates
+/// the authenticated session. Hosted OAuth login uses the same value rather than maintaining a
+/// second password/throttle implementation.
+pub(crate) struct VerifiedRealmUser {
+    pub(crate) realm_user_id: String,
+    pub(crate) security_revision: i64,
+    attempt_bucket: AttemptBucket,
+}
+
 async fn authenticate(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
     Json(input): Json<AuthenticateRequest>,
 ) -> Result<(HeaderMap, Json<AuthenticationResult>), KernelError> {
-    let normalized = NormalizedIdentifier::parse_email(&input.email)?;
+    let admitted = verify_password(&state, &realm_id, &input.email, &input.password.0).await?;
+
+    let mut transaction = state.db().begin().await?;
+    let (handle, session_id, expires_at) =
+        create_verified_session(&state, &mut transaction, &realm_id, &admitted).await?;
+
+    // Attributed to the Realm User in the application plane. No management identity appears, and
+    // the CHECK on `plane_audit_events` would refuse it if one did.
+    sqlx::query(
+        "INSERT INTO plane_audit_events(
+            id, plane, event_type, outcome, actor_realm_user_id, actor_realm_user_session_id,
+            target_kind, target_id, target_realm_id
+         ) VALUES($1, 'application', 'realm_user.authenticated', 'succeeded', $2, $3,
+                  'realm_user', $2, $4)",
+    )
+    .bind(new_id("pae"))
+    .bind(&admitted.realm_user_id)
+    .bind(&session_id)
+    .bind(&realm_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+
+    let mut headers = no_store_headers();
+    headers.insert(header::SET_COOKIE, session_cookie(&state, &handle)?);
+
+    Ok((
+        headers,
+        Json(AuthenticationResult {
+            realm_id,
+            realm_user_id: admitted.realm_user_id,
+            session_handle: handle,
+            session_expires_at: expires_at.to_rfc3339(),
+        }),
+    ))
+}
+
+/// Verifies a Realm-local password with the same throttling and non-enumeration behavior used by
+/// both ordinary Realm login and hosted OAuth login.
+pub(crate) async fn verify_password(
+    state: &AppState,
+    realm_id: &str,
+    email: &str,
+    password: &str,
+) -> Result<VerifiedRealmUser, KernelError> {
+    let normalized = NormalizedIdentifier::parse_email(email)?;
 
     // Bucketed per Realm as well as per address, so flooding one Realm's login does not lock the
     // same person out of another Realm — or out of the management console.
     let bucket = AttemptBucket::derive(
-        realm_key(&state)?,
+        realm_key(state)?,
         AuthPlane::Application,
         normalized.normalized(),
-        &realm_id,
+        realm_id,
     )?;
     // The attempts table references `realms`, so an attempt row cannot be written for a Realm
     // that does not exist. Resolving first keeps that from surfacing as a foreign-key error, which
@@ -135,13 +201,13 @@ async fn authenticate(
     // dominant cost of the request — one Argon2 verification — is paid either way below.
     let realm_exists: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realms WHERE id=$1 AND status='active')")
-            .bind(&realm_id)
+            .bind(realm_id)
             .fetch_one(state.db())
             .await?;
 
     let policy = ThrottlePolicy::new(state.security().account_auth_attempts_per_minute, 60)?;
     let within_limit = if realm_exists {
-        throttle(state.db(), &realm_id, &bucket, policy).await?
+        throttle(state.db(), realm_id, &bucket, policy).await?
     } else {
         true
     };
@@ -158,7 +224,7 @@ async fn authenticate(
          WHERE i.realm_id=$1 AND i.kind='email' AND i.normalized_value=$2
            AND i.disabled_at IS NULL",
     )
-    .bind(&realm_id)
+    .bind(realm_id)
     .bind(normalized.normalized())
     .fetch_optional(state.db())
     .await?;
@@ -166,7 +232,7 @@ async fn authenticate(
     // Exactly one Argon2 verification happens regardless of what was found, including for a
     // `claim_required` User whose `password_hash` is NULL.
     let mechanics = PasswordMechanics::new(
-        realm_pepper(&state)?,
+        realm_pepper(state)?,
         state
             .realm_dummy_password_hash()
             .ok_or_else(|| KernelError::configuration("Realm credential pepper is unavailable"))?,
@@ -175,9 +241,7 @@ async fn authenticate(
     let stored = candidate
         .as_ref()
         .and_then(|row| row.password_hash.as_deref());
-    let verified = mechanics
-        .verify_candidate(&input.password.0, stored)
-        .await?;
+    let verified = mechanics.verify_candidate(password, stored).await?;
 
     let admitted = BoundedLookup::found(candidate)
         .require(realm_exists)
@@ -188,12 +252,27 @@ async fn authenticate(
         .require_of(|row: &CandidateRow| row.status == "active")
         .into_result()?;
 
-    let mut transaction = state.db().begin().await?;
-    clear_throttle(&mut transaction, &realm_id, &bucket).await?;
-    let (handle, _session_id, expires_at) = create_session(
-        &state,
-        &mut transaction,
-        &realm_id,
+    Ok(VerifiedRealmUser {
+        realm_user_id: admitted.realm_user_id,
+        security_revision: admitted.security_revision,
+        attempt_bucket: bucket,
+    })
+}
+
+/// Clears the successful attempt bucket and creates a password-authenticated Realm session in the
+/// caller's transaction. Keeping those writes together prevents a successful credential check
+/// from clearing throttling if the surrounding authorization interaction rolls back.
+pub(crate) async fn create_verified_session(
+    state: &AppState,
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    realm_id: &str,
+    admitted: &VerifiedRealmUser,
+) -> Result<(String, String, DateTime<Utc>), KernelError> {
+    clear_throttle(transaction, realm_id, &admitted.attempt_bucket).await?;
+    let session = create_session(
+        state,
+        transaction,
+        realm_id,
         &admitted.realm_user_id,
         admitted.security_revision,
     )
@@ -203,49 +282,11 @@ async fn authenticate(
         "UPDATE realm_user_credentials SET last_used_at=NOW()
          WHERE realm_id=$1 AND realm_user_id=$2 AND status='active'",
     )
-    .bind(&realm_id)
+    .bind(realm_id)
     .bind(&admitted.realm_user_id)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await?;
-
-    // Attributed to the Realm User in the application plane. No management identity appears, and
-    // the CHECK on `plane_audit_events` would refuse it if one did.
-    sqlx::query(
-        "INSERT INTO plane_audit_events(
-            id, plane, event_type, outcome, actor_realm_user_id, actor_realm_user_session_id,
-            target_kind, target_id, target_realm_id
-         ) VALUES($1, 'application', 'realm_user.authenticated', 'succeeded', $2, $3,
-                  'realm_user', $2, $4)",
-    )
-    .bind(new_id("pae"))
-    .bind(&admitted.realm_user_id)
-    .bind(&_session_id)
-    .bind(&realm_id)
-    .execute(&mut *transaction)
-    .await?;
-    transaction.commit().await?;
-
-    let mut headers = no_store_headers();
-    let cookie = format!(
-        "{}={}; {}",
-        session_policy().cookie_name,
-        handle,
-        session_policy().cookie_attributes(!state.security().environment.is_local())
-    );
-    headers.insert(
-        header::SET_COOKIE,
-        HeaderValue::from_str(&cookie).map_err(|_| KernelError::Internal)?,
-    );
-
-    Ok((
-        headers,
-        Json(AuthenticationResult {
-            realm_id,
-            realm_user_id: admitted.realm_user_id,
-            session_handle: handle,
-            session_expires_at: expires_at.to_rfc3339(),
-        }),
-    ))
+    Ok(session)
 }
 
 // ---------------------------------------------------------------------------

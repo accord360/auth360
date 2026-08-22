@@ -3835,7 +3835,10 @@ mod tests {
     use tower::ServiceExt;
     use url::Url;
 
-    use crate::{AppState, app, communication::TestCommunication, config::SecurityConfig};
+    use crate::{
+        AppState, communication::TestCommunication, config::SecurityConfig,
+        legacy_compatibility_test_router,
+    };
 
     const TOKEN: &str = "01234567890123456789012345678901";
     const PASSWORD: &str = "correct horse battery";
@@ -3850,13 +3853,12 @@ mod tests {
             .with_max_level(tracing::Level::ERROR)
             .try_init();
         let mut config = SecurityConfig::for_tests(TOKEN);
-        config.unified_identity_enabled = true;
         config.account_auth_attempts_per_minute = account_auth_attempts_per_minute;
         AppState::from_config(pool, config).with_communication(communication)
     }
 
     fn test_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
-        app(test_state(pool, communication, 20))
+        legacy_compatibility_test_router(test_state(pool, communication, 20))
     }
 
     async fn send(
@@ -4712,7 +4714,7 @@ mod tests {
     async fn account_authentication_is_rate_limited_and_logout_is_idempotent(pool: PgPool) {
         let communication = Arc::new(TestCommunication::default());
         let state = test_state(pool.clone(), communication.clone(), 2);
-        let app = app(state);
+        let app = legacy_compatibility_test_router(state);
         signup(&app, &communication, "rate@example.test", "Rate Space").await;
 
         for _ in 0..2 {

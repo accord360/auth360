@@ -252,3 +252,69 @@ async fn management_identity_state_is_preserved_by_backfill(pool: PgPool) {
     .expect("required parity metrics");
     assert_eq!(failed_required_metrics, 0);
 }
+
+#[sqlx::test(migrations = false)]
+async fn cutover_rechecks_parity_before_advancing_the_gate(pool: PgPool) {
+    apply_through_expand(&pool).await;
+    seed_management_identity(&pool).await;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260817000005_backfill_identity_planes.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("identity-plane backfill");
+
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260817000006_cutover_identity_planes.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("identity-plane cutover");
+
+    let phase: String =
+        sqlx::query_scalar("SELECT phase FROM identity_plane_migration_gate WHERE singleton=TRUE")
+            .fetch_one(&pool)
+            .await
+            .expect("cutover gate");
+    assert_eq!(phase, "cutover");
+
+    let failed_required_metrics: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM identity_plane_parity_reports
+         WHERE phase='cutover' AND required AND NOT passed",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("cutover parity reports");
+    assert_eq!(failed_required_metrics, 0);
+}
+
+#[sqlx::test(migrations = false)]
+async fn cutover_refuses_a_backfill_that_no_longer_has_parity(pool: PgPool) {
+    apply_through_expand(&pool).await;
+    seed_management_identity(&pool).await;
+    sqlx::raw_sql(include_str!(
+        "../migrations/20260817000005_backfill_identity_planes.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect("identity-plane backfill");
+
+    sqlx::query("DELETE FROM user_identifiers WHERE id='uid_backfill'")
+        .execute(&pool)
+        .await
+        .expect("introduce parity mismatch");
+    let error = sqlx::raw_sql(include_str!(
+        "../migrations/20260817000006_cutover_identity_planes.sql"
+    ))
+    .execute(&pool)
+    .await
+    .expect_err("cutover must refuse a mismatch");
+    assert!(error.to_string().contains("parity check failed"));
+
+    let phase: String =
+        sqlx::query_scalar("SELECT phase FROM identity_plane_migration_gate WHERE singleton=TRUE")
+            .fetch_one(&pool)
+            .await
+            .expect("backfilled gate");
+    assert_eq!(phase, "backfilled");
+}

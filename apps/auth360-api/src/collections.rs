@@ -14,7 +14,7 @@ use shared::{
 };
 use sqlx::FromRow;
 
-use crate::{AppState, error::KernelError, management::ManagementContext};
+use crate::{AppState, config::DeploymentMode, error::KernelError, management::ManagementContext};
 
 const DEFAULT_LIMIT: i64 = 25;
 const MAX_LIMIT: i64 = 100;
@@ -51,7 +51,7 @@ async fn capabilities(State(state): State<AppState>) -> Json<CapabilityManifest>
         ConsoleCapability::Jwks,
         ConsoleCapability::SecurityAuditQuery,
     ];
-    if state.security().unified_identity_enabled {
+    if state.security().deployment_mode == DeploymentMode::Managed {
         capabilities.extend([
             ConsoleCapability::AccountAuthentication,
             ConsoleCapability::WorkspaceUserManagement,

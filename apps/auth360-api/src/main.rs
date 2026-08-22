@@ -30,6 +30,9 @@ async fn main() {
         .run(&db)
         .await
         .expect("failed to run database migrations");
+    auth360_api::initialize_bootstrap(&db, &security)
+        .await
+        .expect("failed to initialize bootstrap administrator");
 
     let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
     let port = std::env::var("PORT")

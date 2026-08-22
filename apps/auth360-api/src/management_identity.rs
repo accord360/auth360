@@ -11,7 +11,7 @@
 #![allow(dead_code)]
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     extract::State,
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::Next,
@@ -98,6 +98,14 @@ pub(crate) fn public_router() -> Router<AppState> {
         .route("/authenticate", post(authenticate))
         .route("/session/resolve", post(resolve_session))
         .route("/session/logout", post(logout))
+}
+
+/// Routes available only to an authenticated management User.
+///
+/// Kept separate from the public login router so the cutover router can put the same live session
+/// middleware in front of every state-changing self-service action.
+pub(crate) fn self_service_router() -> Router<AppState> {
+    Router::new().route("/credentials/rotate", post(rotate_credential))
 }
 
 // ---------------------------------------------------------------------------
@@ -565,8 +573,8 @@ async fn authenticate(
     };
 
     // Get credential
-    let credential: Option<(String,)> = sqlx::query_as(
-        "SELECT password_hash FROM user_credentials
+    let credential: Option<(String, bool)> = sqlx::query_as(
+        "SELECT password_hash, rotation_required FROM user_credentials
          WHERE user_id=$1 AND status='active' AND revoked_at IS NULL",
     )
     .bind(&user.id)
@@ -576,7 +584,7 @@ async fn authenticate(
     let pepper = management_pepper(&state)?;
     let dummy = state.account_dummy_password_hash().unwrap_or("");
     let mechanics = PasswordMechanics::new(pepper, dummy, state.user_auth_argon2());
-    let stored_hash = credential.as_ref().map(|(h,)| h.as_str());
+    let stored_hash = credential.as_ref().map(|(hash, _)| hash.as_str());
     let verified = mechanics
         .verify_candidate(&input.password.0, stored_hash)
         .await?;
@@ -590,8 +598,22 @@ async fn authenticate(
 
     // Create session
     let mut transaction = state.db().begin().await?;
-    let (session_handle, _session_id, expires_at) =
-        create_session(&state, &mut transaction, &user.id, "password", None).await?;
+    let authentication_method = if credential
+        .as_ref()
+        .is_some_and(|(_, rotation_required)| *rotation_required)
+    {
+        "bootstrap"
+    } else {
+        "password"
+    };
+    let (session_handle, _session_id, expires_at) = create_session(
+        &state,
+        &mut transaction,
+        &user.id,
+        authentication_method,
+        None,
+    )
+    .await?;
     transaction.commit().await?;
 
     let mut headers = no_store_headers();
@@ -614,6 +636,68 @@ async fn authenticate(
             session_expires_at: expires_at.to_rfc3339(),
         }),
     ))
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RotateCredentialRequest {
+    password: SecretInput,
+}
+
+/// Replaces the active management credential and clears the bootstrap restriction.
+///
+/// The caller's own session is revoked as part of the same transaction, which prevents an old
+/// bootstrap cookie from becoming an unrestricted session after a password change. The caller
+/// signs in again with the new password to receive a fresh, ordinary session.
+async fn rotate_credential(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Json(input): Json<RotateCredentialRequest>,
+) -> Result<(StatusCode, HeaderMap), KernelError> {
+    let password_hash = password::hash(&state, &input.password.0, management_pepper(&state)?)?;
+    let mut transaction = state.db().begin().await?;
+    let active: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM user_credentials
+         WHERE user_id=$1 AND status='active' AND revoked_at IS NULL
+         FOR UPDATE",
+    )
+    .bind(&context.user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let active = active.ok_or_else(KernelError::unauthorized)?;
+    sqlx::query(
+        "UPDATE user_credentials
+         SET status='revoked', revoked_at=NOW(), updated_at=NOW()
+         WHERE id=$1",
+    )
+    .bind(active)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "INSERT INTO user_credentials(id, user_id, password_hash, status, rotation_required)
+         VALUES($1, $2, $3, 'active', FALSE)",
+    )
+    .bind(new_id("ucr"))
+    .bind(&context.user_id)
+    .bind(password_hash)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "UPDATE users SET security_revision=security_revision+1, updated_at=NOW() WHERE id=$1",
+    )
+    .bind(&context.user_id)
+    .execute(&mut *transaction)
+    .await?;
+    sqlx::query(
+        "UPDATE user_sessions
+         SET revoked_at=NOW(), revocation_reason='credential_change'
+         WHERE user_id=$1 AND revoked_at IS NULL",
+    )
+    .bind(&context.user_id)
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok((StatusCode::NO_CONTENT, no_store_headers()))
 }
 
 // ---------------------------------------------------------------------------
@@ -817,6 +901,22 @@ pub(crate) async fn require_management(
         return Err(KernelError::unauthorized());
     }
 
+    let rotation_required: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM user_credentials
+             WHERE user_id=$1 AND status='active' AND revoked_at IS NULL AND rotation_required
+         )",
+    )
+    .bind(&session.user_id)
+    .fetch_one(state.db())
+    .await?;
+    if rotation_required
+        && !(request.method() == axum::http::Method::POST
+            && request.uri().path().ends_with("/credentials/rotate"))
+    {
+        return Err(KernelError::forbidden());
+    }
+
     let context = ManagementRequestContext {
         user_id: session.user_id,
         session_id: session.id,
@@ -967,7 +1067,9 @@ pub(crate) mod tests {
     use axum::{
         Router,
         body::{Body, to_bytes},
-        http::{Method, Request, Response, StatusCode},
+        http::{Method, Request, Response, StatusCode, header},
+        middleware::from_fn_with_state,
+        routing::post,
     };
     use serde::de::DeserializeOwned;
     use serde_json::{Value, json};
@@ -975,8 +1077,8 @@ pub(crate) mod tests {
     use tower::ServiceExt;
     use url::Url;
 
-    use super::public_router;
-    use crate::{AppState, communication::TestCommunication, config::SecurityConfig};
+    use super::{public_router, require_management, self_service_router};
+    use crate::{AppState, communication::TestCommunication, config::SecurityConfig, password};
 
     const PASSWORD: &str = "correct horse battery";
 
@@ -1000,6 +1102,36 @@ pub(crate) mod tests {
             )
             .await
             .unwrap()
+    }
+
+    async fn send_with_cookie(
+        app: &Router,
+        uri: &str,
+        cookie: &str,
+        body: Value,
+    ) -> Response<Body> {
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .method(Method::POST)
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .header(header::COOKIE, cookie)
+                    .body(Body::from(serde_json::to_vec(&body).unwrap()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+
+    fn session_cookie(response: &Response<Body>) -> String {
+        response
+            .headers()
+            .get(header::SET_COOKIE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .expect("authentication response has a session cookie")
+            .to_owned()
     }
 
     pub(crate) async fn decode<T: DeserializeOwned>(response: Response<Body>) -> T {
@@ -1111,6 +1243,76 @@ pub(crate) mod tests {
                 "{table} must stay empty after a management signup"
             );
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn bootstrap_credential_can_only_rotate_until_reauthentication(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let config = SecurityConfig::for_tests("test");
+        let hash_state = AppState::test_without_database();
+        let password_hash = password::hash(
+            &hash_state,
+            PASSWORD,
+            config.account_credential_pepper.as_ref().unwrap(),
+        )
+        .unwrap();
+        sqlx::query("INSERT INTO users(id, display_name, status) VALUES('usr_bootstrap_test', 'Bootstrap', 'active')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO user_identifiers(id, user_id, kind, value, normalized_value, is_primary, verified_at)
+             VALUES('uid_bootstrap_test', 'usr_bootstrap_test', 'email', 'bootstrap@example.test', 'bootstrap@example.test', TRUE, NOW())",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_credentials(id, user_id, password_hash, status, rotation_required)
+             VALUES('ucr_bootstrap_test', 'usr_bootstrap_test', $1, 'active', TRUE)",
+        )
+        .bind(password_hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let state = AppState::from_config(pool.clone(), config).with_communication(communication);
+        let protected = self_service_router()
+            .route("/protected", post(|| async { StatusCode::NO_CONTENT }))
+            .layer(from_fn_with_state(state.clone(), require_management));
+        let app = public_router().merge(protected).with_state(state);
+        let authenticated = send(
+            &app,
+            "/authenticate",
+            json!({ "email": "bootstrap@example.test", "password": PASSWORD }),
+        )
+        .await;
+        assert_eq!(authenticated.status(), StatusCode::OK);
+        let bootstrap_cookie = session_cookie(&authenticated);
+
+        let blocked = send_with_cookie(&app, "/protected", &bootstrap_cookie, json!({})).await;
+        assert_eq!(blocked.status(), StatusCode::FORBIDDEN);
+        let rotated = send_with_cookie(
+            &app,
+            "/credentials/rotate",
+            &bootstrap_cookie,
+            json!({ "password": "new correct horse battery" }),
+        )
+        .await;
+        assert_eq!(rotated.status(), StatusCode::NO_CONTENT);
+        let stale = send_with_cookie(&app, "/protected", &bootstrap_cookie, json!({})).await;
+        assert_eq!(stale.status(), StatusCode::UNAUTHORIZED);
+
+        let reauthenticated = send(
+            &app,
+            "/authenticate",
+            json!({ "email": "bootstrap@example.test", "password": "new correct horse battery" }),
+        )
+        .await;
+        assert_eq!(reauthenticated.status(), StatusCode::OK);
+        let normal_cookie = session_cookie(&reauthenticated);
+        let allowed = send_with_cookie(&app, "/protected", &normal_cookie, json!({})).await;
+        assert_eq!(allowed.status(), StatusCode::NO_CONTENT);
     }
 
     #[sqlx::test(migrations = "./migrations")]

@@ -79,6 +79,65 @@ pub(crate) fn router() -> Router<AppState> {
         )
 }
 
+pub(crate) fn standalone_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/realm/{realm_id}/permissions",
+            get(list_permissions).post(define_permission),
+        )
+        .route("/realm/{realm_id}/roles", get(list_roles).post(create_role))
+        .route(
+            "/realm/{realm_id}/roles/{role_id}",
+            axum::routing::delete(delete_role),
+        )
+        .route(
+            "/realm/{realm_id}/roles/{role_id}/users",
+            post(grant_user_role),
+        )
+        .route(
+            "/realm/{realm_id}/roles/{role_id}/users/{realm_user_id}/revoke",
+            post(revoke_user_role),
+        )
+        .route(
+            "/realm/{realm_id}/roles/{role_id}/groups",
+            post(grant_group_role),
+        )
+        .route(
+            "/realm/{realm_id}/roles/{role_id}/groups/{realm_group_id}/revoke",
+            post(revoke_group_role),
+        )
+        .route(
+            "/realm/{realm_id}/effective-authority",
+            get(effective_authority),
+        )
+}
+
+#[derive(serde::Deserialize)]
+struct RealmPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+}
+#[derive(serde::Deserialize)]
+struct RealmRolePath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    role_id: String,
+}
+#[derive(serde::Deserialize)]
+struct RealmRoleUserPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    role_id: String,
+    realm_user_id: String,
+}
+#[derive(serde::Deserialize)]
+struct RealmRoleGroupPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    role_id: String,
+    realm_group_id: String,
+}
+
 // ---------------------------------------------------------------------------
 // Permissions
 // ---------------------------------------------------------------------------
@@ -101,14 +160,17 @@ struct RealmPermissionSummary {
 async fn define_permission(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
     Json(input): Json<DefinePermissionRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RealmPermissionSummary>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -125,7 +187,7 @@ async fn define_permission(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_permission.defined",
         "realm_permission",
@@ -147,13 +209,16 @@ async fn define_permission(
 async fn list_permissions(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
 ) -> Result<(HeaderMap, Json<Vec<RealmPermissionSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleRead,
     )
@@ -222,7 +287,10 @@ fn validate_role_code(value: &str) -> Result<String, KernelError> {
 async fn create_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
     Json(input): Json<CreateRoleRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RealmRoleSummary>), KernelError> {
     let code = validate_role_code(&input.code)?;
@@ -238,7 +306,7 @@ async fn create_role(
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -281,7 +349,7 @@ async fn create_role(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_role.created",
         "realm_role",
@@ -312,13 +380,16 @@ async fn create_role(
 async fn list_roles(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
 ) -> Result<(HeaderMap, Json<Vec<RealmRoleSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleRead,
     )
@@ -368,13 +439,17 @@ async fn list_roles(
 async fn delete_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, role_id)): Path<(String, String, String)>,
+    Path(RealmRolePath {
+        tenant_id,
+        realm_id,
+        role_id,
+    }): Path<RealmRolePath>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -406,7 +481,7 @@ async fn delete_role(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_role.deleted",
         "realm_role",
@@ -441,14 +516,18 @@ struct RoleMappingCreated {
 async fn grant_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, role_id)): Path<(String, String, String)>,
+    Path(RealmRolePath {
+        tenant_id,
+        realm_id,
+        role_id,
+    }): Path<RealmRolePath>,
     Json(input): Json<GrantUserRoleRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RoleMappingCreated>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -481,7 +560,7 @@ async fn grant_user_role(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_user_role_mapping.granted",
         "realm_user_role_mapping",
@@ -499,14 +578,18 @@ async fn grant_user_role(
 async fn grant_group_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, role_id)): Path<(String, String, String)>,
+    Path(RealmRolePath {
+        tenant_id,
+        realm_id,
+        role_id,
+    }): Path<RealmRolePath>,
     Json(input): Json<GrantGroupRoleRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RoleMappingCreated>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -539,7 +622,7 @@ async fn grant_group_role(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_group_role_mapping.granted",
         "realm_group_role_mapping",
@@ -557,13 +640,18 @@ async fn grant_group_role(
 async fn revoke_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, role_id, realm_user_id)): Path<(String, String, String, String)>,
+    Path(RealmRoleUserPath {
+        tenant_id,
+        realm_id,
+        role_id,
+        realm_user_id,
+    }): Path<RealmRoleUserPath>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -584,7 +672,7 @@ async fn revoke_user_role(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_user_role_mapping.revoked",
         "realm_user_role_mapping",
@@ -598,13 +686,18 @@ async fn revoke_user_role(
 async fn revoke_group_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, role_id, realm_group_id)): Path<(String, String, String, String)>,
+    Path(RealmRoleGroupPath {
+        tenant_id,
+        realm_id,
+        role_id,
+        realm_group_id,
+    }): Path<RealmRoleGroupPath>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleManage,
     )
@@ -625,7 +718,7 @@ async fn revoke_group_role(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_group_role_mapping.revoked",
         "realm_group_role_mapping",
@@ -661,14 +754,17 @@ pub(crate) struct EffectiveApplicationAuthority {
 async fn effective_authority(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
     Query(query): Query<AuthorityQuery>,
 ) -> Result<(HeaderMap, Json<EffectiveApplicationAuthority>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::RoleRead,
     )
@@ -770,7 +866,7 @@ pub(crate) async fn resolve(
 async fn audit(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     context: &ManagementRequestContext,
-    tenant_id: &str,
+    tenant_id: Option<&str>,
     realm_id: &str,
     event_type: &str,
     target_kind: &str,

@@ -25,8 +25,7 @@ services:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360
       RUST_LOG: auth360_api=info,tower_http=info
       AUTH360_ENV: development
-      AUTH360_CONTROL_ENABLED: "true"
-      AUTH360_BOOTSTRAP_ADMIN_TOKEN: development-only-bootstrap-token-change-me
+      AUTH360_DEPLOYMENT_MODE: managed
       AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AUTH360_SIGNING_BACKEND: local_dev
       AUTH360_DEV_KEY_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
@@ -34,8 +33,7 @@ services:
       # control Realm, console login URL, audience, and credential pepper.
       AUTH360_OPERATOR_ACCESS_ENABLED: "false"
       AUTH360_LEGACY_BOOTSTRAP_ENABLED: "false"
-      # Unified Account + Workspace User access is the default local console path.
-      AUTH360_UNIFIED_IDENTITY_ENABLED: "true"
+      # Managed mode exposes the local console path.
       AUTH360_ACCOUNT_CREDENTIAL_PEPPER: BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
       AUTH360_ACCOUNT_SESSION_KEY: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
       # Enable after registering the console Client and completing the

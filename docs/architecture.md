@@ -73,10 +73,10 @@ standards client ─────────────────────
 
 The public surface is `/account/*`: signup, verification, authentication,
 session resolve/logout, and application-access resolution. `/v1` is everything
-management. Both are gated by configuration —
-`AUTH360_UNIFIED_IDENTITY_ENABLED` for the public surface, and that plus
-`AUTH360_CONTROL_ENABLED` for `/v1` — so an unconfigured deployment serves only
-health and discovery.
+management. `AUTH360_DEPLOYMENT_MODE` makes the product boundary explicit:
+`managed` composes the control plane, while `standalone` is reserved for the
+single-Realm IdP surface. Missing, invalid, or legacy toggle configuration fails
+startup rather than exposing a partially enabled deployment.
 
 Feature modules in `auth360-api` own realm, OAuth client, resource/scope,
 signing-key, discovery, and audit behavior. Database rows, credential verifiers,

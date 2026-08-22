@@ -230,6 +230,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "auth360-hello-resource-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "base64",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "auth360-shared"
 version = "0.1.0"
 dependencies = [

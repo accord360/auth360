@@ -38,15 +38,45 @@ async fn authorization_server_metadata(
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
     let issuer = realm.issuer.trim_end_matches('/').to_owned();
+    let issuance_ready = protocol_issuance_ready(&state, &realm.id).await?;
+    let authentication_methods = if issuance_ready {
+        sqlx::query_scalar(
+            "SELECT DISTINCT token_endpoint_auth_method
+             FROM oauth_clients
+             WHERE realm_id=$1 AND status='active'
+               AND token_endpoint_auth_method IN ('none', 'client_secret_basic')
+             ORDER BY token_endpoint_auth_method",
+        )
+        .bind(&realm.id)
+        .fetch_all(state.db())
+        .await?
+    } else {
+        Vec::new()
+    };
+    let response_types = if issuance_ready {
+        vec!["code".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let grant_types = if issuance_ready {
+        vec!["authorization_code".to_owned(), "refresh_token".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let challenge_methods = if issuance_ready {
+        vec!["S256".to_owned()]
+    } else {
+        Vec::new()
+    };
     let metadata = AuthorizationServerMetadata {
         issuer: issuer.clone(),
         jwks_uri: format!("{issuer}/jwks.json"),
-        authorization_endpoint: None,
-        token_endpoint: None,
-        response_types_supported: Vec::new(),
-        grant_types_supported: Vec::new(),
-        code_challenge_methods_supported: Vec::new(),
-        token_endpoint_auth_methods_supported: Vec::new(),
+        authorization_endpoint: issuance_ready.then(|| format!("{issuer}/oauth/authorize")),
+        token_endpoint: issuance_ready.then(|| format!("{issuer}/oauth/token")),
+        response_types_supported: response_types,
+        grant_types_supported: grant_types,
+        code_challenge_methods_supported: challenge_methods,
+        token_endpoint_auth_methods_supported: authentication_methods,
     };
     Ok((
         cache_headers(format!(
@@ -55,6 +85,44 @@ async fn authorization_server_metadata(
         ))?,
         Json(metadata),
     ))
+}
+
+/// Discovery remains conservative until the forward-only identity cutover says the new protocol
+/// tables are authoritative. An active signing key is required, and every active Client must use
+/// a Client-authentication method and grant set the token endpoint actually implements.
+pub(crate) async fn protocol_issuance_ready(
+    state: &AppState,
+    realm_id: &str,
+) -> Result<bool, KernelError> {
+    sqlx::query_scalar(
+        "SELECT
+            EXISTS(
+                SELECT 1 FROM identity_plane_migration_gate
+                WHERE singleton=TRUE AND phase IN ('cutover', 'cleaned')
+            )
+            AND EXISTS(
+                SELECT 1 FROM signing_keys
+                WHERE realm_id=$1 AND status='active' AND not_before<=NOW()
+                  AND (sign_until IS NULL OR sign_until>NOW())
+            )
+            AND NOT EXISTS(
+                SELECT 1 FROM oauth_clients
+                WHERE realm_id=$1 AND status='active'
+                  AND (
+                    NOT require_pkce
+                    OR NOT (grant_types @> ARRAY['authorization_code','refresh_token']::TEXT[])
+                    OR NOT (
+                        (client_type='public' AND token_endpoint_auth_method='none')
+                        OR (client_type='confidential'
+                            AND token_endpoint_auth_method='client_secret_basic')
+                    )
+                  )
+            )",
+    )
+    .bind(realm_id)
+    .fetch_one(state.db())
+    .await
+    .map_err(Into::into)
 }
 
 async fn jwks(

@@ -28,7 +28,7 @@ Signup is fail-closed. There is no longer a dedicated enable flag: it becomes
 usable only when the public routes are mounted and a delivery path exists.
 
 ```text
-AUTH360_UNIFIED_IDENTITY_ENABLED=true
+AUTH360_DEPLOYMENT_MODE=managed
 AUTH360_PUBLIC_UI_ORIGIN=http://localhost:3000
 AUTH360_COMMUNICATION_MODE=development_log
 AUTH360_SIGNUP_VERIFICATION_TTL_SECONDS=1800
@@ -36,8 +36,7 @@ AUTH360_INVITATION_TTL_SECONDS=604800
 AUTH360_SIGNUP_ATTEMPTS_PER_HOUR=10
 ```
 
-Two independent conditions gate it. Without `AUTH360_UNIFIED_IDENTITY_ENABLED`
-the `/account/*` routes are not mounted at all. With
+The selected deployment mode controls the route composition. With
 `AUTH360_COMMUNICATION_MODE=disabled` — the default — the communication port
 returns a configuration error rather than delivering a link, and a missing
 `AUTH360_PUBLIC_UI_ORIGIN` fails the same way, so no verification link can be

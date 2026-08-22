@@ -990,14 +990,21 @@ pub(crate) mod tests {
     use tower::ServiceExt;
     use url::Url;
 
-    use crate::{AppState, app, communication::TestCommunication, config::SecurityConfig};
+    use crate::{
+        AppState, communication::TestCommunication, config::SecurityConfig,
+        legacy_compatibility_test_router,
+    };
 
     const PASSWORD: &str = "correct horse battery";
 
     pub(crate) fn test_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
-        let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
-        config.unified_identity_enabled = true;
-        app(AppState::from_config(pool, config).with_communication(communication))
+        legacy_compatibility_test_router(
+            AppState::from_config(
+                pool,
+                SecurityConfig::for_tests("01234567890123456789012345678901"),
+            )
+            .with_communication(communication),
+        )
     }
 
     pub(crate) async fn send(

@@ -514,29 +514,99 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 8. OAuth, Hosted Login, And Consent
 
-- [ ] 8.1 Resolve authorization requests from trusted issuer routing and bind one Realm, active Client, exact redirect URI, requested scopes, state, S256 challenge, and expiry.
-- [ ] 8.2 Validate Client eligibility, exact redirects, allowed scopes, Client access, and mandatory S256 PKCE before creating an interaction.
-- [ ] 8.3 Implement hosted Realm login using only the interaction handle and Realm credentials, with bounded failures for management and foreign-Realm credentials.
-- [ ] 8.4 Bind successful login and consent to server-controlled interaction state without trusting browser replacements.
-- [ ] 8.5 Implement display-safe consent views and single-use approval or denial for exactly the bound Client and scopes.
-- [ ] 8.6 Issue and consume single-use authorization codes with exact Client, redirect, S256 verifier, Realm, session, expiry, and replay validation.
-- [ ] 8.7 Issue short-lived Realm-signed JWT access tokens containing only approved Realm, subject, Client, audience, scope, application role, and permission claims.
-- [ ] 8.8 Implement opaque refresh-token rotation, replay-triggered family revocation, and Realm User, session, and lifecycle rechecks.
-- [ ] 8.9 Persist token evidence and audit events without storing plaintext codes, access tokens, or refresh tokens.
-- [ ] 8.10 Return bounded OAuth errors and exact-redirect denials without reflecting untrusted redirects or internal details.
-- [ ] 8.11 Advertise authorization, token, code, refresh, S256, and configured Client authentication methods only when issuance is ready; keep OIDC unavailable.
-- [ ] 8.12 Add protocol tests for malformed requests, redirect substitution, scope escalation, PKCE mismatch, replay, consent denial, revocation, foreign credentials, and unavailable signing.
+- [x] 8.1 Resolve authorization requests from trusted issuer routing and bind one Realm, active Client, exact redirect URI, requested scopes, state, S256 challenge, and expiry.
+      `oauth.rs` resolves the public route's Realm slug before any Client lookup and records an
+      opaque verifier-backed interaction containing the validated redirect URI, canonical scope
+      list, state, S256 challenge, and a bounded Realm-configured expiry.
+- [x] 8.2 Validate Client eligibility, exact redirects, allowed scopes, Client access, and mandatory S256 PKCE before creating an interaction.
+      Authorization permits only active Clients with the implemented grant/authentication shapes,
+      registered exact redirects, active allowed scopes, and a valid S256 challenge. Login and
+      consent recheck Client lifecycle, scopes, and direct or Group-derived Client access so a
+      revocation while the interaction is open takes effect immediately.
+- [x] 8.3 Implement hosted Realm login using only the interaction handle and Realm credentials, with bounded failures for management and foreign-Realm credentials.
+      Hosted login uses the interaction's stored Realm and the reusable bounded Realm-password
+      service, including its throttle bucket and Realm-specific dummy hash. It returns the same
+      failure for wrong, management, foreign, and unassigned credentials and writes only an
+      opaque HttpOnly Realm-session cookie.
+- [x] 8.4 Bind successful login and consent to server-controlled interaction state without trusting browser replacements.
+      The browser supplies an opaque interaction handle plus credentials or a boolean decision;
+      Realm, Client, redirect, scopes, PKCE, subject, session, and stage are always read from the
+      locked interaction row. Unknown JSON fields are rejected and cannot substitute state.
+- [x] 8.5 Implement display-safe consent views and single-use approval or denial for exactly the bound Client and scopes.
+      The interaction view exposes only Client name, stage, and requested scope names/descriptions.
+      Consent is a locked, one-use transition that records the bound scope set and redirects an
+      approval with a code or a denial with `access_denied` only to the validated URI.
+- [x] 8.6 Issue and consume single-use authorization codes with exact Client, redirect, S256 verifier, Realm, session, expiry, and replay validation.
+      Codes are verifier-backed, session-bound rows consumed under `FOR UPDATE`; exchange verifies
+      Realm, authenticated Client, exact redirect, bounded PKCE verifier, expiry, live session,
+      and current Client access. A replay revokes descendant refresh families and returns
+      `invalid_grant`.
+- [x] 8.7 Issue short-lived Realm-signed JWT access tokens containing only approved Realm, subject, Client, audience, scope, application role, and permission claims.
+      The active Realm ES256 key signs short-lived tokens. Claims contain Realm, subject, Client,
+      resource-server audiences, approved scopes, and application authority intersected with the
+      approved scope set; management/Tenant authority cannot reach a token.
+- [x] 8.8 Implement opaque refresh-token rotation, replay-triggered family revocation, and Realm User, session, and lifecycle rechecks.
+      Refresh handles are opaque keyed verifiers. Rotation consumes the current generation before
+      inserting its successor under the single-live-token constraint; replay revokes the family.
+      Every exchange rechecks the Realm, User, credential, session, Client, and Client access.
+- [x] 8.9 Persist token evidence and audit events without storing plaintext codes, access tokens, or refresh tokens.
+      Interactions, codes, and refresh tokens persist only 32-byte keyed verifiers. Issuance writes
+      evidence without token material, while authorization, hosted login, consent, issuance, and
+      replay write plane-separated application audit events inside their transactions.
+- [x] 8.10 Return bounded OAuth errors and exact-redirect denials without reflecting untrusted redirects or internal details.
+      Invalid unregistered redirects receive a direct bounded error; after exact registration,
+      OAuth denials redirect only to that stored URI with encoded state. Token failures use bounded
+      OAuth error codes and no-store headers.
+- [x] 8.11 Advertise authorization, token, code, refresh, S256, and configured Client authentication methods only when issuance is ready; keep OIDC unavailable.
+      Discovery advertises endpoints and supported grants only after cutover, an active signing key,
+      and only supported active-Client shapes are ready. It lists the configured `none` or
+      `client_secret_basic` methods and continues to return not-found for OIDC configuration.
+- [x] 8.12 Add protocol tests for malformed requests, redirect substitution, scope escalation, PKCE mismatch, replay, consent denial, revocation, foreign credentials, and unavailable signing.
+      Seven SQLx router tests cover the full code/refresh flow, replay revocation, redirect and
+      scope validation, bounded hosted-login failures, server-bound and one-use consent, exact code
+      bindings, signing rollback, public/confidential Client authentication, and readiness-gated
+      discovery.
 
 ## 9. Bootstrap, Modes, And Health
 
-- [ ] 9.1 Replace legacy enable flags with validated `standalone` and `managed` modes and reject missing or contradictory configuration.
-- [ ] 9.2 Parse bootstrap identifier and Argon2 verifier from direct or `_FILE` inputs, reject conflicts, and redact all configuration output.
-- [ ] 9.3 Bootstrap atomically under a singleton guard and make concurrent or repeated starts idempotent without credential reset.
-- [ ] 9.4 Give managed bootstrap Users built-in platform-operator authority without creating a customer Tenant.
-- [ ] 9.5 Give standalone bootstrap Users direct built-in Realm-administrator authority over the one Realm without a Tenant or resource set.
-- [ ] 9.6 Restrict bootstrap Users to credential rotation and bounded recovery until the initial credential is replaced.
-- [ ] 9.7 Reject mutations that would leave the deployment with no effective administrator.
-- [ ] 9.8 Compose the shared Realm administration and protocol router into both modes; add Tenant and multi-Realm routes only in managed mode.
+- [x] 9.1 Replace legacy enable flags with validated `standalone` and `managed` modes and reject missing or contradictory configuration.
+      `AUTH360_DEPLOYMENT_MODE` is now required and parsed into one `DeploymentMode` enum;
+      either retired enable flag fails startup, both modes require the shared management identity
+      prerequisites, and router/capability composition reads that enum rather than independent
+      booleans. Compose, examples, and operational documentation use the replacement setting.
+- [x] 9.2 Parse bootstrap identifier and Argon2 verifier from direct or `_FILE` inputs, reject conflicts, and redact all configuration output.
+      Bootstrap configuration now accepts only paired identifier and Argon2id verifier inputs via
+      direct variables or their mutually exclusive `_FILE` forms. It rejects unreadable/empty/
+      partial/conflicting inputs without echoing values or paths; the cloned configuration wrapper
+      redacts both inputs in `Debug`, and examples document mounted-secret usage.
+- [x] 9.3 Bootstrap atomically under a singleton guard and make concurrent or repeated starts idempotent without credential reset.
+      Startup runs after migrations and locks the durable singleton `bootstrap_state` row before
+      writing anything. Concurrent replicas serialize as Created/Completed, no-input fresh starts
+      remain pending, and restarts leave the original verifier intact; all User, identifier,
+      credential, authority, and completion writes share the one transaction.
+- [x] 9.4 Give managed bootstrap Users built-in platform-operator authority without creating a customer Tenant.
+      Managed bootstrap inserts the built-in platform-operator mapping in its deployment-wide
+      database shape (`platform_scoped=TRUE`) and the focused SQLx test proves the Tenant count
+      does not change.
+- [x] 9.5 Give standalone bootstrap Users direct built-in Realm-administrator authority over the one Realm without a Tenant or resource set.
+      Standalone mode requires the configured Realm slug, resolves its active Realm under the
+      bootstrap transaction, and inserts only the direct Realm-administrator mapping; the test
+      asserts all Tenant/resource-set/platform columns remain absent.
+- [x] 9.6 Restrict bootstrap Users to credential rotation and bounded recovery until the initial credential is replaced.
+      `management_identity.rs` now restricts bootstrap sessions at the live middleware boundary,
+      permits only credential rotation, revokes the old session during rotation, and tests that a
+      fresh ordinary session is required before protected operations become available.
+- [x] 9.7 Reject mutations that would leave the deployment with no effective administrator.
+      Tenant membership revocation already protects the final owner; `tenant_roles.rs` now also
+      locks both direct and Group-derived owner mappings and rejects revoking the final effective
+      Tenant-owner role. Focused SQLx router coverage proves the authority remains live.
+- [x] 9.8 Compose the shared Realm administration and protocol router into both modes; add Tenant and multi-Realm routes only in managed mode.
+      Standalone Realm administration uses `/realm/*`; managed Realm administration remains
+      `/tenants/{tenant_id}/realms/{realm_id}/*`, with both paths calling the shared Realm
+      services through mode-specific authority resolution.
+      The public router now selects the complete management or standalone Realm-administration
+      surface by deployment mode. A router test proves managed Tenant paths are absent in
+      standalone mode.
 - [ ] 9.9 Configure exactly one standalone Realm and hide Tenant, billing, Realm-list, and runtime provisioning operations.
 - [ ] 9.10 Make readiness depend on migrations, cutover gate, mode, bootstrap, Realm count, issuer, signing backend, and protocol dependencies while preserving liveness.
 - [ ] 9.11 Add configuration, bootstrap concurrency, authority, route-surface, isolation, restart, and readiness tests.
@@ -566,10 +636,18 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 12. Cutover And Cleanup
 
-- [ ] 12.1 Add a forward-only cutover migration that rechecks every parity metric before advancing the migration gate.
+- [x] 12.1 Add a forward-only cutover migration that rechecks every parity metric before advancing the migration gate.
+      `20260817000006_cutover_identity_planes.sql` recomputes the 28 aggregate invariants under
+      an advisory transaction lock, records a second bounded report for each, and advances only
+      from `backfilled` when every required result passes. Focused tests cover both a successful
+      cutover and a deliberately mismatched copy that remains blocked.
 - [ ] 12.2 Atomically switch API queries, routes, BFF functions, contracts, UI state, and copy from Account/Workspace compatibility paths to the new model.
 - [ ] 12.3 Stop writes to legacy Account, Workspace User, Workspace Group, Realm subject, assignment, and compatibility tables.
-- [ ] 12.4 Activate authorization, token, and issuance-capable discovery only after protocol readiness passes.
+- [x] 12.4 Activate authorization, token, and issuance-capable discovery only after protocol readiness passes.
+      The cutover router mounts OAuth and discovery. Both authorization and token requests now
+      consult the same cutover, active-signing-key, and supported-client readiness check as
+      discovery, returning OAuth `temporarily_unavailable` until it passes. The readiness endpoint
+      reads the identity-plane migration gate rather than the retired unified-identity state.
 - [ ] 12.5 Add cutover fixtures proving new code grants no authority or application access beyond parity.
 - [ ] 12.6 Add a separate forward-only cleanup migration after supported readers are absent, retaining audit history, parity reports, and provenance.
 - [ ] 12.7 Remove compatibility IDs, SQL branches, routes, flags, and migration-only code after cleanup validation.
@@ -587,11 +665,11 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 14. Validation
 
-- [ ] 14.1 Run `openspec validate separate-management-and-realm-identities --strict`.
+- [x] 14.1 Run `openspec validate separate-management-and-realm-identities --strict`.
 - [ ] 14.2 Run focused shared-contract, authentication, configuration, router, UI, migration, authorization, and OAuth tests for each slice.
 - [ ] 14.3 Run PostgreSQL migration-history, parity, constraint, bootstrap-concurrency, Realm identity, OAuth, and cleanup SQLx tests.
-- [ ] 14.4 Run `cargo fmt --all --check`.
-- [ ] 14.5 Run `cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings`.
+- [x] 14.4 Run `cargo fmt --all --check`.
+- [x] 14.5 Run `cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings`.
 - [ ] 14.6 Run `DATABASE_URL=postgres://postgres:postgres@localhost:5432/auth360 cargo test --locked --workspace --exclude auth360-ui`.
 - [ ] 14.7 Run Auth360 UI server tests and clippy with `--no-default-features --features server`.
 - [ ] 14.8 Run Auth360 UI WebAssembly clippy for `wasm32-unknown-unknown` with `--no-default-features --features web`.

@@ -21,11 +21,11 @@ to install the SQLx CLI for normal development.
 
 ### Local auth-kernel configuration
 
-Control-plane routes are disabled by default. To exercise them, configure:
+Select the managed product mode to exercise the control plane:
 
 ```sh
 AUTH360_ENV=development
-AUTH360_CONTROL_ENABLED=true
+AUTH360_DEPLOYMENT_MODE=managed
 AUTH360_CLIENT_SECRET_KEY=<unpadded-base64url-encoded-32-byte-key>
 AUTH360_SIGNING_BACKEND=local_dev
 AUTH360_DEV_KEY_ENCRYPTION_KEY=<different-unpadded-base64url-32-byte-key>
@@ -35,9 +35,10 @@ Use distinct random keys, not the `.env.example` placeholders. Unsafe or missing
 configuration fails closed, and the local signing backend is refused outside
 development/test.
 
-`AUTH360_CONTROL_ENABLED` alone is not enough: the `/v1` router is mounted only
-when `AUTH360_UNIFIED_IDENTITY_ENABLED` is also set, because management requests
-authenticate as an Account. Configure both, per the next section.
+`AUTH360_DEPLOYMENT_MODE` is required and accepts only `managed` or
+`standalone`. The legacy `AUTH360_CONTROL_ENABLED` and
+`AUTH360_UNIFIED_IDENTITY_ENABLED` flags are rejected, preventing a partially
+enabled deployment. Management requests authenticate as an Account.
 
 Management requests carry `Authorization: Bearer acs.<session handle>`, obtained
 from `POST /account/authenticate`. There is no bootstrap bearer; that mechanism
@@ -55,7 +56,6 @@ that person through a credential-free subject link. Enable it locally with
 distinct unpadded base64url 32-byte key material:
 
 ```sh
-AUTH360_UNIFIED_IDENTITY_ENABLED=true
 AUTH360_ACCOUNT_CREDENTIAL_PEPPER=<unpadded-base64url-32-byte-key>
 AUTH360_ACCOUNT_SESSION_KEY=<separate-unpadded-base64url-32-byte-key>
 ```

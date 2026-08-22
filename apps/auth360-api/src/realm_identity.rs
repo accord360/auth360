@@ -68,6 +68,25 @@ pub(crate) fn router() -> Router<AppState> {
         )
 }
 
+/// The standalone binding deliberately has no Tenant segment. The optional scope carried by the
+/// shared handlers selects the direct Realm-administrator authority path instead.
+pub(crate) fn standalone_router() -> Router<AppState> {
+    Router::new()
+        .route("/realm/{realm_id}/users", get(list_users).post(create_user))
+        .route(
+            "/realm/{realm_id}/users/{realm_user_id}",
+            get(read_user).patch(update_user),
+        )
+        .route(
+            "/realm/{realm_id}/users/{realm_user_id}/identifiers",
+            post(add_identifier),
+        )
+        .route(
+            "/realm/{realm_id}/users/{realm_user_id}/recovery",
+            post(start_recovery),
+        )
+}
+
 /// The public completion of a recovery, exercised by the Realm User rather than an administrator.
 pub(crate) fn public_router() -> Router<AppState> {
     Router::new().route("/realm/recovery/complete", post(complete_recovery))
@@ -544,10 +563,26 @@ struct CreateRealmUserRequest {
     email: String,
 }
 
+#[derive(serde::Deserialize)]
+struct RealmPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct RealmUserPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    realm_user_id: String,
+}
+
 async fn create_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
     Json(input): Json<CreateRealmUserRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RealmUserSummary>), KernelError> {
     let display_name = validate_name(&input.display_name)?;
@@ -557,7 +592,7 @@ async fn create_user(
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::UserManage,
     )
@@ -568,7 +603,7 @@ async fn create_user(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_user.created",
         &realm_user_id,
@@ -583,13 +618,16 @@ async fn create_user(
 async fn list_users(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
 ) -> Result<(HeaderMap, Json<Vec<RealmUserSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::UserRead,
     )
@@ -618,13 +656,17 @@ async fn list_users(
 async fn read_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, realm_user_id)): Path<(String, String, String)>,
+    Path(RealmUserPath {
+        tenant_id,
+        realm_id,
+        realm_user_id,
+    }): Path<RealmUserPath>,
 ) -> Result<(HeaderMap, Json<RealmUserSummary>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::UserRead,
     )
@@ -644,7 +686,11 @@ struct UpdateRealmUserRequest {
 async fn update_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, realm_user_id)): Path<(String, String, String)>,
+    Path(RealmUserPath {
+        tenant_id,
+        realm_id,
+        realm_user_id,
+    }): Path<RealmUserPath>,
     Json(input): Json<UpdateRealmUserRequest>,
 ) -> Result<(HeaderMap, Json<RealmUserSummary>), KernelError> {
     let display_name = input
@@ -665,7 +711,7 @@ async fn update_user(
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::UserManage,
     )
@@ -712,7 +758,7 @@ async fn update_user(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_user.updated",
         &realm_user_id,
@@ -733,7 +779,11 @@ struct AddIdentifierRequest {
 async fn add_identifier(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, realm_user_id)): Path<(String, String, String)>,
+    Path(RealmUserPath {
+        tenant_id,
+        realm_id,
+        realm_user_id,
+    }): Path<RealmUserPath>,
     Json(input): Json<AddIdentifierRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RealmUserSummary>), KernelError> {
     let normalized = match input.kind.as_str() {
@@ -759,7 +809,7 @@ async fn add_identifier(
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::UserManage,
     )
@@ -787,7 +837,7 @@ async fn add_identifier(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_user_identifier.added",
         &realm_user_id,
@@ -807,13 +857,17 @@ struct RecoveryStarted {
 async fn start_recovery(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, realm_user_id)): Path<(String, String, String)>,
+    Path(RealmUserPath {
+        tenant_id,
+        realm_id,
+        realm_user_id,
+    }): Path<RealmUserPath>,
 ) -> Result<(HeaderMap, Json<RecoveryStarted>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::UserCredentialsManage,
     )
@@ -849,7 +903,7 @@ async fn start_recovery(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_user_recovery.started",
         &realm_user_id,
@@ -920,7 +974,7 @@ async fn complete_recovery(
 async fn audit(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     context: &ManagementRequestContext,
-    tenant_id: &str,
+    tenant_id: Option<&str>,
     realm_id: &str,
     event_type: &str,
     realm_user_id: &str,
@@ -959,11 +1013,11 @@ mod tests {
     use tower::ServiceExt;
     use url::Url;
 
-    use super::{public_router, router};
+    use super::{public_router, router, standalone_router};
     use crate::{
         AppState,
         communication::TestCommunication,
-        config::SecurityConfig,
+        config::{DeploymentMode, SecurityConfig},
         management_identity::{
             require_management,
             tests::{decode, signup},
@@ -982,6 +1036,16 @@ mod tests {
                     .merge(crate::tenant_realms::router())
                     .layer(from_fn_with_state(state.clone(), require_management)),
             )
+            .with_state(state)
+    }
+
+    fn standalone_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let mut config = SecurityConfig::for_tests("test");
+        config.deployment_mode = DeploymentMode::Standalone;
+        config.standalone_realm_slug = Some("standalone".into());
+        let state = AppState::from_config(pool, config).with_communication(communication);
+        standalone_router()
+            .layer(from_fn_with_state(state.clone(), require_management))
             .with_state(state)
     }
 
@@ -1125,6 +1189,40 @@ mod tests {
         .await;
         assert_eq!(listed.as_array().unwrap().len(), 1);
         assert_eq!(listed[0]["id"], one["id"]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn standalone_realm_administrator_uses_the_shared_user_directory(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let managed = realm_app(pool.clone(), communication.clone());
+        let (session, _tenant, realm_id) =
+            realm(&managed, &communication, "admin@example.test", "standalone").await;
+        let user_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='admin@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_role_mappings(id, user_id, role_id, platform_scoped, realm_id)
+             VALUES('urm_standalone_test', $1, 'rol_builtin_realm_administrator', FALSE, $2)",
+        )
+        .bind(user_id)
+        .bind(&realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let standalone = standalone_app(pool, communication);
+        let response = send(
+            &standalone,
+            Method::POST,
+            &format!("/realm/{realm_id}/users"),
+            Some(&session),
+            Some(json!({ "display_name": "Ada", "email": "ada@standalone.test" })),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
     }
 
     #[sqlx::test(migrations = "./migrations")]

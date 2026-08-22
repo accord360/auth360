@@ -53,6 +53,47 @@ pub(crate) fn router() -> Router<AppState> {
         )
 }
 
+pub(crate) fn standalone_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/realm/{realm_id}/groups",
+            get(list_groups).post(create_group),
+        )
+        .route(
+            "/realm/{realm_id}/groups/{group_id}",
+            get(read_group).patch(update_group),
+        )
+        .route(
+            "/realm/{realm_id}/groups/{group_id}/users",
+            post(add_member),
+        )
+        .route(
+            "/realm/{realm_id}/groups/{group_id}/users/{realm_user_id}",
+            axum::routing::delete(remove_member),
+        )
+}
+
+#[derive(serde::Deserialize)]
+struct RealmPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct RealmGroupPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    group_id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct RealmGroupUserPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    group_id: String,
+    realm_user_id: String,
+}
+
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateGroupRequest {
@@ -105,7 +146,10 @@ fn into_summary(row: GroupRow, realm_id: &str) -> RealmGroupSummary {
 async fn create_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
     Json(input): Json<CreateGroupRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<RealmGroupSummary>), KernelError> {
     let name = validate_name(&input.name)?;
@@ -115,7 +159,7 @@ async fn create_group(
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -140,7 +184,7 @@ async fn create_group(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_group.created",
         &group_id,
@@ -167,13 +211,16 @@ async fn create_group(
 async fn list_groups(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id)): Path<(String, String)>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
 ) -> Result<(HeaderMap, Json<Vec<RealmGroupSummary>>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::GroupRead,
     )
@@ -213,13 +260,17 @@ struct RealmGroupMember {
 async fn read_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, group_id)): Path<(String, String, String)>,
+    Path(RealmGroupPath {
+        tenant_id,
+        realm_id,
+        group_id,
+    }): Path<RealmGroupPath>,
 ) -> Result<(HeaderMap, Json<RealmGroupDetail>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::GroupRead,
     )
@@ -278,7 +329,11 @@ struct UpdateGroupRequest {
 async fn update_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, group_id)): Path<(String, String, String)>,
+    Path(RealmGroupPath {
+        tenant_id,
+        realm_id,
+        group_id,
+    }): Path<RealmGroupPath>,
     Json(input): Json<UpdateGroupRequest>,
 ) -> Result<(HeaderMap, Json<RealmGroupSummary>), KernelError> {
     let name = input.name.as_deref().map(validate_name).transpose()?;
@@ -295,7 +350,7 @@ async fn update_group(
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -341,7 +396,7 @@ async fn update_group(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_group.updated",
         &group_id,
@@ -374,14 +429,18 @@ struct MemberAdded {
 async fn add_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, group_id)): Path<(String, String, String)>,
+    Path(RealmGroupPath {
+        tenant_id,
+        realm_id,
+        group_id,
+    }): Path<RealmGroupPath>,
     Json(input): Json<AddMemberRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<MemberAdded>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -446,7 +505,7 @@ async fn add_member(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_group_user_mapping.created",
         &mapping_id,
@@ -467,13 +526,18 @@ async fn add_member(
 async fn remove_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, group_id, realm_user_id)): Path<(String, String, String, String)>,
+    Path(RealmGroupUserPath {
+        tenant_id,
+        realm_id,
+        group_id,
+        realm_user_id,
+    }): Path<RealmGroupUserPath>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::GroupManage,
     )
@@ -496,7 +560,7 @@ async fn remove_member(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         "realm_group_user_mapping.removed",
         &mapping_id,
@@ -509,7 +573,7 @@ async fn remove_member(
 async fn audit(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     context: &ManagementRequestContext,
-    tenant_id: &str,
+    tenant_id: Option<&str>,
     realm_id: &str,
     event_type: &str,
     target_id: &str,

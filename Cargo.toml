@@ -1,5 +1,10 @@
 [workspace]
-members = ["apps/auth360-api", "apps/auth360-ui", "packages/shared"]
+members = [
+    "apps/auth360-api",
+    "apps/auth360-ui",
+    "apps/examples/basic-example",
+    "packages/shared",
+]
 resolver = "3"
 
 [workspace.package]
@@ -14,7 +19,7 @@ base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 dioxus = { version = "=0.7.9", features = ["fullstack", "router"] }
 hmac = "0.12"
-reqwest = { version = "0.12", default-features = false, features = ["json"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

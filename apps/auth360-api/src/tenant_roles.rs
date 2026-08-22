@@ -739,6 +739,7 @@ async fn revoke_user_role_mapping(
          WHERE id=$1 AND tenant_id=$2 AND revoked_at IS NULL",
         "tenant_user_role_mapping.revoked",
         "user_role_mapping",
+        false,
     )
     .await
 }
@@ -757,6 +758,7 @@ async fn revoke_group_role_mapping(
          WHERE id=$1 AND tenant_id=$2 AND revoked_at IS NULL",
         "tenant_group_role_mapping.revoked",
         "group_role_mapping",
+        true,
     )
     .await
 }
@@ -765,6 +767,10 @@ async fn revoke_group_role_mapping(
 ///
 /// The statement is a compile-time literal passed by the caller, never composed from anything a
 /// request supplied. Per design decision 4 no query takes a runtime table name.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the shared revoke path makes the direct/group mapping distinction explicit"
+)]
 async fn revoke(
     state: AppState,
     context: ManagementRequestContext,
@@ -773,6 +779,7 @@ async fn revoke(
     query: &'static str,
     event_type: &'static str,
     target_kind: &'static str,
+    group_mapping: bool,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_permission(
@@ -783,6 +790,9 @@ async fn revoke(
         AuthorityTarget::Tenant,
     )
     .await?;
+
+    require_surviving_tenant_owner(&mut transaction, &tenant_id, &mapping_id, group_mapping)
+        .await?;
 
     let revoked = sqlx::query(query)
         .bind(&mapping_id)
@@ -804,6 +814,85 @@ async fn revoke(
     .await?;
     transaction.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Refuses to revoke the final live Tenant-owner mapping.
+///
+/// Tenant membership alone is deliberately insufficient: an owner whose sole owner-role mapping
+/// is revoked can no longer administer the Tenant. Locking both mapping families makes two
+/// concurrent revocations serialize before either decides that another owner still exists.
+async fn require_surviving_tenant_owner(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant_id: &str,
+    mapping_id: &str,
+    group_mapping: bool,
+) -> Result<(), KernelError> {
+    let role_code: Option<String> = if group_mapping {
+        sqlx::query_scalar(
+            "SELECT r.code FROM group_role_mappings m JOIN roles r ON r.id=m.role_id
+             WHERE m.id=$1 AND m.tenant_id=$2 AND m.revoked_at IS NULL FOR UPDATE",
+        )
+        .bind(mapping_id)
+        .bind(tenant_id)
+        .fetch_optional(&mut **transaction)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT r.code FROM user_role_mappings m JOIN roles r ON r.id=m.role_id
+             WHERE m.id=$1 AND m.tenant_id=$2 AND m.revoked_at IS NULL FOR UPDATE",
+        )
+        .bind(mapping_id)
+        .bind(tenant_id)
+        .fetch_optional(&mut **transaction)
+        .await?
+    };
+    let Some(role_code) = role_code else {
+        return Ok(());
+    };
+    if role_code != "tenant_owner" {
+        return Ok(());
+    }
+
+    // Serialize every potential owner removal for this Tenant before checking the survivor set.
+    sqlx::query(
+        "SELECT id FROM user_role_mappings WHERE tenant_id=$1 AND revoked_at IS NULL FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "SELECT id FROM group_role_mappings WHERE tenant_id=$1 AND revoked_at IS NULL FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .execute(&mut **transaction)
+    .await?;
+
+    let has_survivor: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM user_role_mappings m JOIN roles r ON r.id=m.role_id
+             JOIN tenant_user_mappings tum ON tum.tenant_id=m.tenant_id AND tum.user_id=m.user_id
+             WHERE m.tenant_id=$1 AND m.revoked_at IS NULL AND r.code='tenant_owner'
+               AND tum.status='active' AND ($2 OR m.id<>$3)
+            UNION ALL
+            SELECT 1 FROM group_role_mappings m JOIN roles r ON r.id=m.role_id
+             JOIN group_user_mappings gum ON gum.tenant_id=m.tenant_id AND gum.group_id=m.group_id
+             JOIN tenant_user_mappings tum ON tum.tenant_id=gum.tenant_id AND tum.user_id=gum.user_id
+             WHERE m.tenant_id=$1 AND m.revoked_at IS NULL AND r.code='tenant_owner'
+               AND tum.status='active' AND (NOT $2 OR m.id<>$3)
+         )",
+    )
+    .bind(tenant_id)
+    .bind(group_mapping)
+    .bind(mapping_id)
+    .fetch_one(&mut **transaction)
+    .await?;
+    if has_survivor {
+        Ok(())
+    } else {
+        Err(KernelError::conflict(
+            "a tenant must keep at least one effective owner",
+        ))
+    }
 }
 
 async fn audit(
@@ -1361,5 +1450,38 @@ mod tests {
         )
         .await;
         assert_eq!(deleted.status(), StatusCode::CONFLICT);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_final_effective_tenant_owner_role_cannot_be_revoked(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = roles_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let mapping_id: String = sqlx::query_scalar(
+            "SELECT m.id FROM user_role_mappings m
+             JOIN roles r ON r.id=m.role_id
+             WHERE m.tenant_id=$1 AND r.code='tenant_owner' AND m.revoked_at IS NULL",
+        )
+        .bind(&tenant)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let response = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/users/{mapping_id}/revoke"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+        let still_live: bool =
+            sqlx::query_scalar("SELECT revoked_at IS NULL FROM user_role_mappings WHERE id=$1")
+                .bind(&mapping_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(still_live);
     }
 }

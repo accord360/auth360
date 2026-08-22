@@ -10,14 +10,26 @@ docker build -f apps/auth360-api/Dockerfile -t auth360-api .
 docker build -f apps/auth360-ui/Dockerfile -t auth360-ui .
 ```
 
-The API image expects `DATABASE_URL` at runtime. Optional settings are `HOST`,
-`PORT`, and `RUST_LOG`. Enabling the control plane requires both
-`AUTH360_CONTROL_ENABLED=true` and `AUTH360_UNIFIED_IDENTITY_ENABLED=true` with
-their fail-closed key material — `AUTH360_CLIENT_SECRET_KEY`,
+The API image expects `DATABASE_URL` and `AUTH360_DEPLOYMENT_MODE` at runtime.
+The mode is either `standalone` or `managed`; the retired
+`AUTH360_CONTROL_ENABLED` and `AUTH360_UNIFIED_IDENTITY_ENABLED` flags are
+rejected. Optional settings are `HOST`, `PORT`, and `RUST_LOG`. Both modes
+require their fail-closed key material — `AUTH360_CLIENT_SECRET_KEY`,
 `AUTH360_ACCOUNT_CREDENTIAL_PEPPER`, and `AUTH360_ACCOUNT_SESSION_KEY`, each a
 distinct unpadded base64url 32-byte value. Startup refuses a partial
 configuration. See
 [`management-authorization.md`](management-authorization.md).
+
+Standalone mode additionally requires `AUTH360_STANDALONE_REALM_SLUG`, which
+selects the active Realm that its administrator manages. Managed mode rejects
+that setting rather than silently treating it as a second configuration path.
+
+On a fresh database, provide both `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER` and
+`AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER`, or their respective mutually
+exclusive `_FILE` variants. The password input is an externally generated
+Argon2id verifier, not plaintext; mounted secret files are preferred. Auth360
+rejects partial inputs or direct-and-file conflicts, and redacts both values
+from configuration output.
 
 The UI image contains the Dioxus SSR server executable and its web assets.
 `API_URL` is runtime configuration for the UI server:
@@ -81,9 +93,9 @@ docker compose down --volumes
 - Run at least two API replicas only after migrations are safe to execute concurrently.
 - Deploy the digest-pinned images produced by the release workflow; see
   [`ci-cd.md`](ci-cd.md) for registry and GitOps configuration.
-- Human identity is unified behind `AUTH360_UNIFIED_IDENTITY_ENABLED`. The
-  control plane refuses to start without it, and `/ready` fails closed until the
-  cutover migrations report complete. Supply `AUTH360_ACCOUNT_CREDENTIAL_PEPPER`
+- Human identity is selected through `AUTH360_DEPLOYMENT_MODE`. `/ready` fails
+  closed until the cutover migrations report complete. Supply
+  `AUTH360_ACCOUNT_CREDENTIAL_PEPPER`
   and `AUTH360_ACCOUNT_SESSION_KEY` from secret storage as distinct 32-byte
   values, using one value for each across API replicas. See
   [`unified-identity-migration.md`](unified-identity-migration.md).

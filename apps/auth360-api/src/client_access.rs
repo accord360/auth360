@@ -61,6 +61,55 @@ pub(crate) fn router() -> Router<AppState> {
         )
 }
 
+pub(crate) fn standalone_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/realm/{realm_id}/clients/{client_id}/access",
+            get(list_access),
+        )
+        .route(
+            "/realm/{realm_id}/clients/{client_id}/access/users",
+            post(grant_user_access),
+        )
+        .route(
+            "/realm/{realm_id}/clients/{client_id}/access/users/{realm_user_id}/revoke",
+            post(revoke_user_access),
+        )
+        .route(
+            "/realm/{realm_id}/clients/{client_id}/access/groups",
+            post(grant_group_access),
+        )
+        .route(
+            "/realm/{realm_id}/clients/{client_id}/access/groups/{realm_group_id}/revoke",
+            post(revoke_group_access),
+        )
+        .route(
+            "/realm/{realm_id}/clients/{client_id}/access/resolution",
+            get(resolve_access),
+        )
+}
+
+#[derive(serde::Deserialize)]
+struct RealmClientPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+}
+#[derive(serde::Deserialize)]
+struct RealmClientUserPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+    realm_user_id: String,
+}
+#[derive(serde::Deserialize)]
+struct RealmClientGroupPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+    realm_group_id: String,
+}
+
 /// Confirms the Client belongs to the Realm being addressed.
 ///
 /// Without this a Client from another Realm could be named in a path whose Realm the caller does
@@ -106,14 +155,18 @@ struct AccessGranted {
 async fn grant_user_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, client_id)): Path<(String, String, String)>,
+    Path(RealmClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<RealmClientPath>,
     Json(input): Json<GrantUserAccessRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<AccessGranted>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -172,7 +225,7 @@ async fn grant_user_access(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         &client_id,
         "client_user_mapping.granted",
@@ -195,14 +248,18 @@ async fn grant_user_access(
 async fn grant_group_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, client_id)): Path<(String, String, String)>,
+    Path(RealmClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<RealmClientPath>,
     Json(input): Json<GrantGroupAccessRequest>,
 ) -> Result<(StatusCode, HeaderMap, Json<AccessGranted>), KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -258,7 +315,7 @@ async fn grant_group_access(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         &client_id,
         "client_group_mapping.granted",
@@ -281,13 +338,18 @@ async fn grant_group_access(
 async fn revoke_user_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, client_id, realm_user_id)): Path<(String, String, String, String)>,
+    Path(RealmClientUserPath {
+        tenant_id,
+        realm_id,
+        client_id,
+        realm_user_id,
+    }): Path<RealmClientUserPath>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -309,7 +371,7 @@ async fn revoke_user_access(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         &client_id,
         "client_user_mapping.revoked",
@@ -324,13 +386,18 @@ async fn revoke_user_access(
 async fn revoke_group_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, client_id, realm_group_id)): Path<(String, String, String, String)>,
+    Path(RealmClientGroupPath {
+        tenant_id,
+        realm_id,
+        client_id,
+        realm_group_id,
+    }): Path<RealmClientGroupPath>,
 ) -> Result<StatusCode, KernelError> {
     let mut transaction = state.db().begin().await?;
     require_realm_authority(
         &mut transaction,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::ClientManage,
     )
@@ -352,7 +419,7 @@ async fn revoke_group_access(
     audit(
         &mut transaction,
         &context,
-        &tenant_id,
+        tenant_id.as_deref(),
         &realm_id,
         &client_id,
         "client_group_mapping.revoked",
@@ -394,13 +461,17 @@ struct GroupAccess {
 async fn list_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, client_id)): Path<(String, String, String)>,
+    Path(RealmClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<RealmClientPath>,
 ) -> Result<(HeaderMap, Json<ClientAccessListing>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::ClientRead,
     )
@@ -487,14 +558,18 @@ pub(crate) struct ResolvedClientAccess {
 async fn resolve_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
-    Path((tenant_id, realm_id, client_id)): Path<(String, String, String)>,
+    Path(RealmClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<RealmClientPath>,
     Query(query): Query<ResolutionQuery>,
 ) -> Result<(HeaderMap, Json<ResolvedClientAccess>), KernelError> {
     let mut connection = state.db().acquire().await?;
     require_realm_authority(
         &mut connection,
         &context,
-        Some(&tenant_id),
+        tenant_id.as_deref(),
         &realm_id,
         ConsolePermission::ClientRead,
     )
@@ -565,7 +640,7 @@ pub(crate) async fn resolve(
 async fn audit(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     context: &ManagementRequestContext,
-    tenant_id: &str,
+    tenant_id: Option<&str>,
     realm_id: &str,
     client_id: &str,
     event_type: &str,

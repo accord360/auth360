@@ -36,8 +36,8 @@ enum values fail deserialization so version skew cannot silently broaden
 behavior. Capability presence describes backend readiness; it is not a
 permission.
 
-The manifest lists seven always-present capabilities plus eight more when
-`AUTH360_UNIFIED_IDENTITY_ENABLED` is set. Note that Workspace Groups and
+The manifest lists seven always-present capabilities plus eight more in
+`managed` deployment mode. Note that Workspace Groups and
 resource sets have console surfaces and routes but no capability enum entry, so
 the manifest currently understates what the API serves.
 

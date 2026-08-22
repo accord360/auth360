@@ -207,6 +207,13 @@ behavior.
 A service split now was rejected because it adds provisioning, credentials,
 retries, and distributed transactions before a concrete scaling need exists.
 
+Standalone Realm administration uses the unambiguous `/realm/*` API prefix.
+Managed Realm administration remains nested beneath
+`/tenants/{tenant_id}/realms/{realm_id}/*`. This prevents a standalone caller
+from supplying a Tenant identifier and makes Tenant-only operations absent from
+the standalone route surface, while both bindings invoke the same Realm services
+with mode-specific authority resolution.
+
 ### 7. Reuse Realm UI screens inside an optional managed shell
 
 Realm Users, Realm Groups, Clients, resource servers, scopes, keys, and Realm
