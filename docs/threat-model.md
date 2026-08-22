@@ -42,7 +42,7 @@
 | Redirect wildcard/normalization bypass | Exact values are stored; wildcards, fragments, userinfo, and unsupported schemes are rejected |
 | Client-secret database disclosure | Secrets are returned once; only versioned keyed-HMAC verification material is stored |
 | Private signing-key disclosure | APIs expose public JWK only; development keys are AES-256-GCM encrypted under separate configuration |
-| Insecure production fallback | Local signing is rejected outside development/test and missing custody fails closed |
+| Insecure production fallback | Local signing is rejected outside `local` and missing custody fails closed |
 | Key-rotation verification outage | Prior active keys remain retiring and published through their verification windows |
 | Audit omission or leakage | Mutation and allowlisted audit event share a transaction; rows are append-only and omit secret fields |
 | Session handle exposed to browser script | Only the server-feature BFF reads it, from an HttpOnly cookie; server-function arguments/results, SSR state, URLs, raw views, and browser storage exclude it |

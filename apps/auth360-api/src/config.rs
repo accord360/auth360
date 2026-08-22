@@ -8,9 +8,15 @@ use crate::{domain::validate_slug, error::KernelError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeEnvironment {
-    Development,
-    Test,
-    Production,
+    /// A developer workstation. One-time verification URLs are written only to
+    /// this process's console so local signup can be exercised without mail.
+    Local,
+    /// A shared development deployment.
+    Dev,
+    /// A pre-production quality-assurance deployment.
+    Qa,
+    /// The production deployment.
+    Prod,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,7 +85,7 @@ impl fmt::Debug for BootstrapCredentials {
 
 impl RuntimeEnvironment {
     pub fn is_local(self) -> bool {
-        matches!(self, Self::Development | Self::Test)
+        matches!(self, Self::Local)
     }
 }
 
@@ -142,7 +148,7 @@ pub struct SecurityConfig {
 impl SecurityConfig {
     pub fn disabled() -> Self {
         Self {
-            environment: RuntimeEnvironment::Development,
+            environment: RuntimeEnvironment::Local,
             deployment_mode: DeploymentMode::Managed,
             standalone_realm_slug: None,
             bootstrap_credentials: None,
@@ -164,19 +170,8 @@ impl SecurityConfig {
     }
 
     pub fn from_env() -> Result<Self, KernelError> {
-        let environment = match env::var("AUTH360_ENV")
-            .unwrap_or_else(|_| "development".into())
-            .as_str()
-        {
-            "development" => RuntimeEnvironment::Development,
-            "test" => RuntimeEnvironment::Test,
-            "production" => RuntimeEnvironment::Production,
-            _ => {
-                return Err(KernelError::configuration(
-                    "AUTH360_ENV must be development, test, or production",
-                ));
-            }
-        };
+        let environment =
+            parse_runtime_environment(&env::var("AUTH360_ENV").unwrap_or_else(|_| "local".into()))?;
         reject_legacy_mode_flag("AUTH360_CONTROL_ENABLED")?;
         reject_legacy_mode_flag("AUTH360_UNIFIED_IDENTITY_ENABLED")?;
         let deployment_mode = parse_deployment_mode(&required_secret("AUTH360_DEPLOYMENT_MODE")?)?;
@@ -194,7 +189,7 @@ impl SecurityConfig {
             }
             "local_dev" => {
                 return Err(KernelError::configuration(
-                    "local_dev signing backend is forbidden outside development/test",
+                    "local_dev signing backend is forbidden outside local",
                 ));
             }
             _ => {
@@ -221,18 +216,12 @@ impl SecurityConfig {
         let invitation_ttl_seconds =
             parse_u32("AUTH360_INVITATION_TTL_SECONDS", 604_800, 3_600, 2_592_000)?;
         let signup_attempts_per_hour = parse_u32("AUTH360_SIGNUP_ATTEMPTS_PER_HOUR", 10, 1, 100)?;
-        let communication_mode = match env::var("AUTH360_COMMUNICATION_MODE")
-            .unwrap_or_else(|_| "disabled".into())
-            .as_str()
-        {
-            "disabled" => CommunicationMode::Disabled,
-            "development_log" => CommunicationMode::DevelopmentLog,
-            _ => {
-                return Err(KernelError::configuration(
-                    "AUTH360_COMMUNICATION_MODE must be disabled or development_log",
-                ));
-            }
-        };
+        if env::var_os("AUTH360_COMMUNICATION_MODE").is_some() {
+            return Err(KernelError::configuration(
+                "AUTH360_COMMUNICATION_MODE has been replaced by environment-selected delivery",
+            ));
+        }
+        let communication_mode = communication_mode_for(environment);
         let account_credential_pepper = optional_secret("AUTH360_ACCOUNT_CREDENTIAL_PEPPER")?
             .map(|value| SecretKey::decode("AUTH360_ACCOUNT_CREDENTIAL_PEPPER", &value))
             .transpose()?;
@@ -299,11 +288,9 @@ impl SecurityConfig {
             }
             (DeploymentMode::Managed, None) => {}
         }
-        if self.environment == RuntimeEnvironment::Production
-            && self.communication_mode == CommunicationMode::DevelopmentLog
-        {
+        if !self.environment.is_local() && self.communication_mode == CommunicationMode::Disabled {
             return Err(KernelError::configuration(
-                "development communication logging is forbidden in production",
+                "dev, qa, and prod require a non-local communication delivery adapter",
             ));
         }
         let origin = self.public_ui_origin.as_ref().expect("checked above");
@@ -329,7 +316,7 @@ impl SecurityConfig {
     #[cfg(test)]
     pub fn for_tests(_token: &str) -> Self {
         Self {
-            environment: RuntimeEnvironment::Test,
+            environment: RuntimeEnvironment::Local,
             deployment_mode: DeploymentMode::Managed,
             standalone_realm_slug: None,
             bootstrap_credentials: None,
@@ -378,6 +365,26 @@ fn parse_deployment_mode(value: &str) -> Result<DeploymentMode, KernelError> {
         _ => Err(KernelError::configuration(
             "AUTH360_DEPLOYMENT_MODE must be standalone or managed",
         )),
+    }
+}
+
+fn parse_runtime_environment(value: &str) -> Result<RuntimeEnvironment, KernelError> {
+    match value {
+        "local" => Ok(RuntimeEnvironment::Local),
+        "dev" => Ok(RuntimeEnvironment::Dev),
+        "qa" => Ok(RuntimeEnvironment::Qa),
+        "prod" => Ok(RuntimeEnvironment::Prod),
+        _ => Err(KernelError::configuration(
+            "AUTH360_ENV must be local, dev, qa, or prod",
+        )),
+    }
+}
+
+fn communication_mode_for(environment: RuntimeEnvironment) -> CommunicationMode {
+    if environment.is_local() {
+        CommunicationMode::DevelopmentLog
+    } else {
+        CommunicationMode::Disabled
     }
 }
 
@@ -529,6 +536,26 @@ mod tests {
     }
 
     #[test]
+    fn local_environment_is_the_only_console_link_sink() {
+        assert_eq!(
+            super::parse_runtime_environment("local").unwrap(),
+            RuntimeEnvironment::Local
+        );
+        for environment in ["dev", "qa", "prod"] {
+            let environment = super::parse_runtime_environment(environment).unwrap();
+            assert_eq!(
+                super::communication_mode_for(environment),
+                CommunicationMode::Disabled
+            );
+        }
+        assert_eq!(
+            super::communication_mode_for(RuntimeEnvironment::Local),
+            CommunicationMode::DevelopmentLog
+        );
+        assert!(super::parse_runtime_environment("development").is_err());
+    }
+
+    #[test]
     fn bootstrap_inputs_are_paired_validated_and_redacted() {
         let verifier = "$argon2id$v=19$m=19456,t=2,p=1$c29tZS1zYWx0$MDEyMzQ1Njc4OWFiY2RlZg";
         let bootstrap =
@@ -584,7 +611,7 @@ mod tests {
         assert!(config.validate().is_err());
 
         config.public_ui_origin = Some(Url::parse("http://localhost:3000/").unwrap());
-        config.environment = RuntimeEnvironment::Production;
+        config.environment = RuntimeEnvironment::Prod;
         assert!(config.validate().is_err());
         config.communication_mode = CommunicationMode::Disabled;
         assert!(config.validate().is_err());

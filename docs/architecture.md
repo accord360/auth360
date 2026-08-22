@@ -93,7 +93,7 @@ permissions and repeat authorization inside mutation transactions. Public
 metadata derives from configured issuers, never request host headers, and
 advertises only implemented behavior. Management access uses opaque
 verifier-backed session handles, so it does not depend on the local ES256
-signing backend; that backend remains development/test-only. See
+signing backend; that backend remains `local`-only. See
 [`management-authorization.md`](management-authorization.md) for the permission,
 role, resource-set, and endpoint model.
 

@@ -24,7 +24,7 @@ to install the SQLx CLI for normal development.
 Select the managed product mode to exercise the control plane:
 
 ```sh
-AUTH360_ENV=development
+AUTH360_ENV=local
 AUTH360_DEPLOYMENT_MODE=managed
 AUTH360_CLIENT_SECRET_KEY=<unpadded-base64url-encoded-32-byte-key>
 AUTH360_SIGNING_BACKEND=local_dev
@@ -33,7 +33,7 @@ AUTH360_DEV_KEY_ENCRYPTION_KEY=<different-unpadded-base64url-32-byte-key>
 
 Use distinct random keys, not the `.env.example` placeholders. Unsafe or missing
 configuration fails closed, and the local signing backend is refused outside
-development/test.
+`local`.
 
 `AUTH360_DEPLOYMENT_MODE` is required and accepts only `managed` or
 `standalone`. The legacy `AUTH360_CONTROL_ENABLED` and
@@ -143,8 +143,7 @@ permission to create databases.
 
 Two scripts exercise a running stack rather than a test harness. Start the API
 on 3001 and the UI on 3000 first, and pass the path to the file capturing the
-API's stderr — both scripts read one-time verification links out of it, which
-requires `AUTH360_COMMUNICATION_MODE=development_log`.
+API's stderr — local mode writes one-time verification links there automatically.
 
 ```sh
 cargo run -p auth360-api > api.log 2>&1 &

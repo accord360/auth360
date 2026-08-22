@@ -297,26 +297,12 @@ mod tests {
 
     #[test]
     fn issuer_requires_https_except_for_local_loopback() {
+        assert!(validate_issuer("https://auth.example/realms/a", RuntimeEnvironment::Prod).is_ok());
         assert!(
-            validate_issuer(
-                "https://auth.example/realms/a",
-                RuntimeEnvironment::Production
-            )
-            .is_ok()
+            validate_issuer("http://localhost:3001/realms/a", RuntimeEnvironment::Local).is_ok()
         );
         assert!(
-            validate_issuer(
-                "http://localhost:3001/realms/a",
-                RuntimeEnvironment::Development
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_issuer(
-                "http://auth.example/realms/a",
-                RuntimeEnvironment::Development
-            )
-            .is_err()
+            validate_issuer("http://auth.example/realms/a", RuntimeEnvironment::Local).is_err()
         );
     }
 

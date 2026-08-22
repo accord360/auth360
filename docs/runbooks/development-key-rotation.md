@@ -1,13 +1,13 @@
 # Development key rotation runbook
 
-This runbook applies only to the local development/test signing backend.
+This runbook applies only to the local signing backend.
 
 Signing keys are administered but not yet used to issue tokens: there is no
 `/authorize` or `/token` endpoint. Rotation therefore affects what JWKS
 publishes, not any live signature verification.
 
 1. Configure distinct random client-secret and development-key encryption keys.
-2. Enable the control plane and `local_dev` signing only in development/test,
+2. Enable the control plane and `local_dev` signing only in `local`,
    and sign in as an Account holding `keys:rotate` over the target Realm.
 3. Create a staged ES256 key through the authenticated realm endpoint.
 4. Activate it. A prior active key becomes retiring atomically and remains in

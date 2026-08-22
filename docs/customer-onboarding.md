@@ -30,21 +30,19 @@ usable only when the public routes are mounted and a delivery path exists.
 ```text
 AUTH360_DEPLOYMENT_MODE=managed
 AUTH360_PUBLIC_UI_ORIGIN=http://localhost:3000
-AUTH360_COMMUNICATION_MODE=development_log
 AUTH360_SIGNUP_VERIFICATION_TTL_SECONDS=1800
 AUTH360_INVITATION_TTL_SECONDS=604800
 AUTH360_SIGNUP_ATTEMPTS_PER_HOUR=10
 ```
 
-The selected deployment mode controls the route composition. With
-`AUTH360_COMMUNICATION_MODE=disabled` — the default — the communication port
-returns a configuration error rather than delivering a link, and a missing
-`AUTH360_PUBLIC_UI_ORIGIN` fails the same way, so no verification link can be
-issued.
+The selected deployment mode controls route composition. `AUTH360_ENV=local`
+automatically writes verification and invitation links to the API console. The
+shared `dev`, `qa`, and `prod` environments refuse to start until a non-local
+delivery adapter is configured, so they cannot accidentally expose one-time
+links in logs.
 
-The development adapter is the temporary communication implementation. It writes
-complete verification or invitation links only to its explicit local stderr
-sink; ordinary request tracing never receives the action URL, and the
+The local adapter writes complete verification or invitation links only to the
+API stderr sink; ordinary request tracing never receives the action URL, and the
 `Communication` debug implementation redacts both recipient and URL. Before
 enabling signup in production, add a production communication adapter behind the
 API-private port and retain the same no-secret tracing contract.
@@ -71,7 +69,7 @@ composer cannot grant a permission it does not itself hold.
 ## Deployment and rollback
 
 Apply the forward migration before deploying API or UI code. Deploy the API with
-`AUTH360_COMMUNICATION_MODE=disabled`, deploy the UI, validate Account sign-in
+deploy the UI, validate Account sign-in
 and ownership-filtered reads, then select a communication adapter to open
 signup. Rollback is by returning the communication mode to `disabled` and
 reverting application binaries; keep the forward schema and stored

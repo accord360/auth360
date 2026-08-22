@@ -94,7 +94,7 @@ impl SessionPolicy {
     ///
     /// `HttpOnly` keeps the handle out of script, `SameSite=Lax` allows the
     /// top-level navigations both planes rely on while refusing cross-site form
-    /// posts, and `Secure` is set outside development so a handle is never sent
+    /// posts, and `Secure` is set outside local so a handle is never sent
     /// in the clear.
     pub(crate) fn cookie_attributes(self, secure: bool) -> String {
         let mut attributes = format!(
