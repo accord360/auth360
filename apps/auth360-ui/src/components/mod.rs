@@ -7,63 +7,18 @@ pub mod button;
 
 #[cfg(test)]
 mod tests {
-    use dioxus::prelude::*;
-    use shared::ConsoleCapability;
-
     use super::{
         button::Button,
         compositions::{CollectionPager, LoadingTable, StatusBadge, UnavailableState},
         input::PasswordInput,
         tabs::{TabContent, TabList, TabTrigger, Tabs},
     };
-    use crate::state::CapabilityContext;
+    use dioxus::prelude::*;
 
     fn render(app: fn() -> Element) -> String {
         let mut dom = VirtualDom::new(app);
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
-    }
-
-    #[test]
-    fn unavailable_capabilities_render_as_inert_navigation_not_actionable_controls() {
-        let html = render(|| {
-            rsx! {
-                crate::UnavailableNav { title: "Identities".to_string(), items: vec!["Users", "Agents"] }
-            }
-        });
-        assert!(html.contains("aria-disabled=\"true\""));
-        assert!(html.contains("Unavailable"));
-        // A missing backend capability must not be reachable by keyboard or pointer.
-        assert!(!html.contains("<a"));
-        assert!(!html.contains("<button"));
-    }
-
-    #[test]
-    fn capability_context_gates_domains_the_server_does_not_implement() {
-        #[component]
-        fn CapabilityGatedSection(capability: ConsoleCapability, name: String) -> Element {
-            let capabilities = use_context::<CapabilityContext>();
-            if capabilities.supports(capability) {
-                rsx! { Button { "Manage {name}" } }
-            } else {
-                rsx! { UnavailableState { capability: name } }
-            }
-        }
-
-        #[component]
-        fn Harness() -> Element {
-            let capabilities = use_signal(|| vec![ConsoleCapability::RealmManagement]);
-            use_context_provider(|| CapabilityContext(capabilities));
-            rsx! {
-                CapabilityGatedSection { capability: ConsoleCapability::RealmManagement, name: "Realms".to_string() }
-                CapabilityGatedSection { capability: ConsoleCapability::AgentRegistry, name: "Agents".to_string() }
-            }
-        }
-
-        let html = render(|| rsx! { Harness {} });
-        assert!(html.contains("Manage Realms"));
-        assert!(html.contains("Agents is not implemented by this Auth360 deployment."));
-        assert!(!html.contains("Manage Agents"));
     }
 
     #[test]

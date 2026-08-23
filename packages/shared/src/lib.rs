@@ -491,6 +491,8 @@ macro_rules! string_identifier {
     };
 }
 
+// Retained only while the remaining root legacy transport declarations below are being removed.
+// No active API or UI route uses these identifiers.
 string_identifier!(AccountId);
 string_identifier!(AccountIdentifierId);
 string_identifier!(AccountCredentialId);
@@ -979,53 +981,6 @@ pub struct AccountContext {
     pub selected_workspace: Option<SelectedWorkspaceContext>,
     pub capability_revision: i64,
     pub account_session_revision: i64,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StartAccountSignupRequest {
-    pub email: String,
-    pub display_name: String,
-    pub workspace_name: String,
-    pub password: SecretInput,
-}
-
-impl std::fmt::Debug for StartAccountSignupRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("StartAccountSignupRequest")
-            .field("email", &self.email)
-            .field("display_name", &self.display_name)
-            .field("workspace_name", &self.workspace_name)
-            .field("password", &"[REDACTED]")
-            .finish()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ResendAccountSignupRequest {
-    pub email: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerifyAccountSignupRequest {
-    pub token: SecretInput,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccountSignupSubmission {
-    pub accepted: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccountSignupVerification {
-    pub verified: bool,
-    pub account: Option<AccountSummary>,
-    pub workspace: Option<WorkspaceIdentitySummary>,
-    pub session_handle: Option<SecretInput>,
-    pub session_expires_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1776,8 +1731,7 @@ mod tests {
         ActivateWorkspaceInvitationRequest, AuthenticateAccountRequest, BuiltInManagementRole,
         CapabilityManifest, CompleteConsoleLoginRequest, ConsoleCapability, ConsolePermission,
         ControlErrorResponse, CreatedClientSecret, Page, PasswordCredentialStatus,
-        RealmSecurityConfig, SecretInput, SetAccountPasswordRequest, StartAccountSignupRequest,
-        VerifyAccountSignupRequest, WorkspaceId,
+        RealmSecurityConfig, SecretInput, SetAccountPasswordRequest, WorkspaceId,
     };
     use super::{
         AddWorkspaceGroupMemberRequest, ClientAccessEntry, ClientAccessPath,
@@ -2012,20 +1966,6 @@ mod tests {
 
     #[test]
     fn unified_account_contracts_redact_every_secret_and_reject_unknown_fields() {
-        let signup = StartAccountSignupRequest {
-            email: "ada@example.com".into(),
-            display_name: "Ada".into(),
-            workspace_name: "Analytical Engines".into(),
-            password: SecretInput("sentinel-signup-secret".into()),
-        };
-        assert!(!format!("{signup:?}").contains("sentinel-signup-secret"));
-        assert!(
-            serde_json::from_str::<StartAccountSignupRequest>(
-                r#"{"email":"ada@example.com","display_name":"Ada","workspace_name":"Analytical Engines","password":"safe-value","is_admin":true}"#,
-            )
-            .is_err()
-        );
-
         let login: AuthenticateAccountRequest = serde_json::from_str(
             r#"{"email":"ada@example.com","password":"sentinel-login-secret"}"#,
         )
@@ -2038,9 +1978,6 @@ mod tests {
             .is_err()
         );
 
-        let verify = VerifyAccountSignupRequest {
-            token: SecretInput("sentinel-verification-token".into()),
-        };
         let activate = ActivateWorkspaceInvitationRequest {
             token: SecretInput("sentinel-invitation-token".into()),
         };
@@ -2049,11 +1986,7 @@ mod tests {
             password: SecretInput("sentinel-password-replacement".into()),
         };
 
-        for debug in [
-            format!("{verify:?}"),
-            format!("{activate:?}"),
-            format!("{password:?}"),
-        ] {
+        for debug in [format!("{activate:?}"), format!("{password:?}")] {
             assert!(debug.contains("REDACTED"));
             assert!(!debug.contains("sentinel-"));
         }

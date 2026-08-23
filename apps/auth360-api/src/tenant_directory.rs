@@ -43,6 +43,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/tenants", get(list_tenants))
         .route("/tenants/{tenant_id}/select", post(select_tenant))
         .route("/tenants/{tenant_id}/context", get(tenant_context))
+        .route("/tenants/{tenant_id}/users", get(list_tenant_users))
         .route(
             "/tenants/{tenant_id}/users/{user_id}/revoke",
             post(revoke_tenant_user),
@@ -124,6 +125,83 @@ async fn list_tenants(
         .collect();
 
     Ok((no_store_headers(), Json(memberships)))
+}
+
+// ---------------------------------------------------------------------------
+// Members
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Serialize)]
+struct TenantUserSummary {
+    mapping_id: String,
+    user_id: String,
+    display_name: String,
+    email: Option<String>,
+    membership_role: String,
+    status: String,
+    joined_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct TenantUserRow {
+    mapping_id: String,
+    user_id: String,
+    display_name: String,
+    email: Option<String>,
+    membership_role: String,
+    status: String,
+    joined_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Lists the management Users mapped to one Tenant.
+///
+/// This is the console's directory of a Tenant's own members — distinct from `list_tenants`,
+/// which lists the *caller's* Tenants. `tenant_user_mappings.display_name` is denormalised at
+/// mapping time, so this never joins the global `users` table the caller may have no authority to
+/// read; the primary email comes from the same identifier row management authentication resolves.
+async fn list_tenant_users(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<Vec<TenantUserSummary>>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+
+    let rows: Vec<TenantUserRow> = sqlx::query_as(
+        "SELECT tum.id AS mapping_id, tum.user_id, tum.display_name,
+                ui.value AS email, tum.membership_role, tum.status, tum.created_at AS joined_at
+         FROM tenant_user_mappings tum
+         LEFT JOIN user_identifiers ui ON ui.user_id = tum.user_id AND ui.is_primary
+         WHERE tum.tenant_id=$1 AND tum.status='active'
+         ORDER BY tum.display_name, tum.id
+         LIMIT $2",
+    )
+    .bind(&tenant_id)
+    .bind(MAX_TENANTS)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    let members = rows
+        .into_iter()
+        .map(|row| TenantUserSummary {
+            mapping_id: row.mapping_id,
+            user_id: row.user_id,
+            display_name: row.display_name,
+            email: row.email,
+            membership_role: row.membership_role,
+            status: row.status,
+            joined_at: row.joined_at,
+        })
+        .collect();
+
+    Ok((no_store_headers(), Json(members)))
 }
 
 // ---------------------------------------------------------------------------
@@ -683,6 +761,82 @@ mod tests {
             live_roles, 1,
             "the member kept exactly the owner role of their own Tenant"
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_member_directory_excludes_foreign_and_revoked_users(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (_, foreign_tenant) = owner(&app, &communication, "foreign@example.test").await;
+        let (_, _member_own_tenant) = owner(&app, &communication, "member@example.test").await;
+        let (_, _revoked_own_tenant) = owner(&app, &communication, "revoked@example.test").await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+            "member",
+        )
+        .await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "revoked@example.test",
+            "member",
+        )
+        .await;
+        let revoked_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='revoked@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/users/{revoked_id}/revoke"),
+            &owner_session,
+            None,
+        )
+        .await;
+
+        let listed: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/users"),
+                &owner_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        let emails: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["email"].as_str().unwrap())
+            .collect();
+        assert!(emails.contains(&"owner@example.test"));
+        assert!(emails.contains(&"member@example.test"));
+        assert!(
+            !emails.contains(&"revoked@example.test"),
+            "a revoked membership must not appear in the active directory"
+        );
+        assert_eq!(emails.len(), 2);
+
+        // Not a member of the foreign Tenant at all: not found, not an empty/forbidden directory.
+        let foreign_response = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{foreign_tenant}/users"),
+            &owner_session,
+            None,
+        )
+        .await;
+        assert_eq!(foreign_response.status(), StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrations = "./migrations")]

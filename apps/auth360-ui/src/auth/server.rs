@@ -13,28 +13,54 @@ use dioxus::prelude::*;
 use dioxus_icons::lucide::{Eye, EyeOff};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use shared::{
-    AccountSessionEstablished, AccountSignupVerification, AuthenticateAccountRequest,
-    RevokeAccountSessionRequest, SecretInput, VerifyAccountSignupRequest,
-};
+use shared::SecretInput;
 
 use crate::components::compositions::ProductMark;
 
 const DEFAULT_API_URL: &str = "http://localhost:3001";
-const SESSION_COOKIE: &str = "auth360_session";
-const CSRF_COOKIE: &str = "auth360_csrf";
+pub(crate) const MANAGEMENT_SESSION_COOKIE: &str = "auth360_management_session";
+const CSRF_COOKIE: &str = "auth360_management_csrf";
 
 #[derive(Clone)]
-pub(crate) struct AccountConfig {
+pub(crate) struct ManagementConfig {
     pub base: String,
     pub secure_cookies: bool,
+    pub deployment_mode: String,
+    pub standalone_realm_id: Option<String>,
+    pub local_environment: bool,
 }
 
-pub(crate) fn access_config() -> ServerFnResult<AccountConfig> {
-    let mode = env::var("AUTH360_UI_ACCESS_MODE").unwrap_or_else(|_| "account".into());
-    if mode != "account" {
-        return Err(fail_closed("AUTH360_UI_ACCESS_MODE must be account"));
-    }
+pub(crate) fn access_config() -> ServerFnResult<ManagementConfig> {
+    let deployment_mode =
+        env::var("AUTH360_UI_ACCESS_MODE").unwrap_or_else(|_| "management".into());
+    let standalone_realm_id = match deployment_mode.as_str() {
+        "management" => None,
+        "standalone" => Some(
+            env::var("AUTH360_UI_STANDALONE_REALM_ID")
+                .ok()
+                .filter(|value| valid_realm_id(value))
+                .ok_or_else(|| {
+                    fail_closed(
+                        "standalone mode requires AUTH360_UI_STANDALONE_REALM_ID in rlm_* format",
+                    )
+                })?,
+        ),
+        _ => {
+            return Err(fail_closed(
+                "AUTH360_UI_ACCESS_MODE must be management or standalone",
+            ));
+        }
+    };
+    let local_environment = match env::var("ENVIRONMENT")
+        .unwrap_or_else(|_| "local".into())
+        .as_str()
+    {
+        "local" => true,
+        "dev" | "qa" | "prod" => false,
+        _ => {
+            return Err(fail_closed("ENVIRONMENT must be local, dev, qa, or prod"));
+        }
+    };
     let base = env::var("API_URL")
         .unwrap_or_else(|_| DEFAULT_API_URL.into())
         .trim_end_matches('/')
@@ -43,9 +69,12 @@ pub(crate) fn access_config() -> ServerFnResult<AccountConfig> {
     let secure_cookies = env::var("AUTH360_UI_SECURE_COOKIES")
         .map(|value| value == "true")
         .unwrap_or(false);
-    Ok(AccountConfig {
+    Ok(ManagementConfig {
         base,
         secure_cookies,
+        deployment_mode,
+        standalone_realm_id,
+        local_environment,
     })
 }
 
@@ -70,9 +99,9 @@ pub(crate) fn api_base() -> ServerFnResult<String> {
 pub(crate) async fn management_credential() -> ServerFnResult<(String, String)> {
     let config = access_config()?;
     let headers: HeaderMap = dioxus::fullstack::FullstackContext::extract().await?;
-    let handle = cookie(&headers, SESSION_COOKIE)
-        .filter(|value| valid_secret(value, "acs"))
-        .ok_or_else(|| unauthenticated("account session is required"))?;
+    let handle = cookie(&headers, MANAGEMENT_SESSION_COOKIE)
+        .filter(|value| valid_secret(value, "mss"))
+        .ok_or_else(|| unauthenticated("management session is required"))?;
     Ok((config.base, handle))
 }
 
@@ -80,7 +109,18 @@ pub(crate) fn router(router: Router) -> Router {
     router
         .route("/auth/start", get(start_login))
         .route("/login", get(login_page))
-        .route("/signup/verify", get(verify_signup_link))
+        .route("/auth/interaction/login", post(authenticate_interaction))
+        .route(
+            "/auth/interaction/consent",
+            post(decide_interaction_consent),
+        )
+        // The API's signed verification link is intentionally handled by the BFF before Dioxus
+        // can hydrate it. The one-time verifier never becomes browser application state.
+        .route("/signup", get(verify_signup_link))
+        // The emailed Realm-User credential-recovery link, handled the same way: a plain
+        // server-rendered form, never a hydrated one, so the recovery token and the chosen
+        // password never become browser application state.
+        .route("/recover", get(recovery_page).post(complete_recovery))
         .route("/auth/authenticate", post(authenticate))
         .route("/logout", get(logout_page))
         .route("/auth/logout", post(logout))
@@ -89,6 +129,34 @@ pub(crate) fn router(router: Router) -> Router {
 #[derive(Deserialize)]
 struct SignupVerificationQuery {
     token: Option<String>,
+}
+
+#[derive(Serialize)]
+struct ManagementVerificationRequest {
+    token: SecretInput,
+}
+
+#[derive(Deserialize)]
+struct ManagementSignupVerification {
+    session_handle: String,
+    session_expires_at: String,
+}
+
+#[derive(Serialize)]
+struct ManagementAuthenticateRequest {
+    email: String,
+    password: SecretInput,
+}
+
+#[derive(Deserialize)]
+struct ManagementSessionEstablished {
+    session_handle: String,
+    session_expires_at: String,
+}
+
+#[derive(Serialize)]
+struct ManagementLogoutRequest {
+    session_handle: SecretInput,
 }
 
 /// A verification link is opened by hand in a browser, so every failure has to arrive as a page a
@@ -102,12 +170,14 @@ async fn verify_signup_link(Query(query): Query<SignupVerificationQuery>) -> Res
         return verification_link_failure("unavailable");
     };
     let Some(token) = query.token.filter(|value| valid_secret(value, "vfy")) else {
-        return verification_link_failure("verification_link");
+        // `/register` is the normal public form; `/signup` is reserved for the emailed
+        // verification capability and must not render a hydrated form that can retain it.
+        return Redirect::to("/register").into_response();
     };
-    let verification: AccountSignupVerification = match account_api_json(
+    let verification: ManagementSignupVerification = match management_api_json(
         &config,
-        "/account/signup/verify",
-        &VerifyAccountSignupRequest {
+        "/signup/verify",
+        &ManagementVerificationRequest {
             token: SecretInput(token),
         },
     )
@@ -121,20 +191,15 @@ async fn verify_signup_link(Query(query): Query<SignupVerificationQuery>) -> Res
         }
         Err(_) => return verification_link_failure("unavailable"),
     };
-    if !verification.verified {
-        return verification_link_failure("verification_link");
-    }
-    let Some((handle, expires_at)) = verification
-        .session_handle
-        .zip(verification.session_expires_at)
-    else {
+    let Ok((session_cookie, csrf_cookie)) = management_session_cookie_values(
+        &verification.session_handle,
+        &verification.session_expires_at,
+    ) else {
         return verification_link_failure("unavailable");
     };
-    let Ok((session_cookie, csrf_cookie)) = account_session_cookie_values(&handle.0, &expires_at)
-    else {
-        return verification_link_failure("unavailable");
-    };
-    let mut response = Redirect::to("/onboarding").into_response();
+    // Signup creates a management User and its first Tenant, not a Realm. Enter the Tenant
+    // dashboard rather than the retired Realm-onboarding screen.
+    let mut response = Redirect::to("/tenants").into_response();
     response
         .headers_mut()
         .append(header::SET_COOKIE, session_cookie);
@@ -142,6 +207,128 @@ async fn verify_signup_link(Query(query): Query<SignupVerificationQuery>) -> Res
         .headers_mut()
         .append(header::SET_COOKIE, csrf_cookie);
     response
+}
+
+#[derive(Deserialize)]
+struct RecoveryQuery {
+    token: Option<String>,
+}
+
+#[derive(Serialize)]
+struct CompleteRecoveryRequest {
+    token: SecretInput,
+    password: SecretInput,
+}
+
+#[derive(Deserialize)]
+struct RecoveryCompleted {
+    #[allow(dead_code)]
+    realm_id: String,
+    #[allow(dead_code)]
+    realm_user_id: String,
+}
+
+/// A recovery link is opened by hand in a browser, exactly like a signup-verification link, so an
+/// unusable token has to render a page a person can act on rather than a bare transport status.
+fn recovery_link_failure() -> Response {
+    Html(auth_document(
+        "Recovery link unusable",
+        &dioxus::ssr::render_element(rsx! {
+            main { class: "management-login-shell",
+                section { class: "management-login-card",
+                    div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
+                    h1 { "This recovery link is no longer usable" }
+                    p { "It may have already been used, or it may have expired. Ask an administrator to start a new recovery." }
+                }
+            }
+        }),
+        "",
+    ))
+    .into_response()
+}
+
+async fn recovery_page(Query(query): Query<RecoveryQuery>) -> Response {
+    let Some(token) = query.token.filter(|value| valid_secret(value, "rcv")) else {
+        return recovery_link_failure();
+    };
+    Html(recovery_document(&token, None)).into_response()
+}
+
+fn recovery_document(token: &str, error: Option<&str>) -> String {
+    let body = dioxus::ssr::render_element(rsx! {
+        main { class: "management-login-shell",
+            section { class: "management-login-card",
+                div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
+                h1 { "Set a new password" }
+                p { "Choose a new password to finish recovering access to your account." }
+                if error == Some("invalid") {
+                    p { class: "login-error", role: "alert", "This recovery link is no longer usable." }
+                } else if error == Some("unavailable") {
+                    p { class: "login-error", role: "alert", "Recovery is temporarily unavailable. Please try again." }
+                }
+                form { method: "post", action: "/recover",
+                    input { r#type: "hidden", name: "token", value: "{token}" }
+                    label { "New password"
+                        div { class: "password-input-control",
+                            input { id: "recovery-password", r#type: "password", name: "password", autocomplete: "new-password", required: true, minlength: 12, maxlength: 1024 }
+                            button { id: "password-visibility-toggle", r#type: "button", aria_label: "Show password", aria_pressed: "false", title: "Show password",
+                                span { id: "password-show-icon", Eye { size: "18px", stroke: "currentColor" } }
+                                span { id: "password-hide-icon", hidden: true, EyeOff { size: "18px", stroke: "currentColor" } }
+                            }
+                        }
+                    }
+                    button { class: "management-login-submit", r#type: "submit", "Set password" }
+                }
+            }
+        }
+    });
+    let script = PASSWORD_TOGGLE_SCRIPT.replace("__PASSWORD_ID__", "recovery-password");
+    auth_document("Set a new password", &body, &script)
+}
+
+#[derive(Deserialize)]
+struct RecoveryForm {
+    token: String,
+    password: String,
+}
+
+async fn complete_recovery(Form(form): Form<RecoveryForm>) -> Response {
+    if !valid_secret(&form.token, "rcv") {
+        return recovery_link_failure();
+    }
+    if form.password.len() < 12 || form.password.len() > 1024 {
+        return Html(recovery_document(&form.token, Some("invalid"))).into_response();
+    }
+    let Ok(config) = access_config() else {
+        return Html(recovery_document(&form.token, Some("unavailable"))).into_response();
+    };
+    let result: Result<RecoveryCompleted, _> = public_api_json(
+        &config,
+        "/realm/recovery/complete",
+        &CompleteRecoveryRequest {
+            token: SecretInput(form.token.clone()),
+            password: SecretInput(form.password),
+        },
+    )
+    .await;
+    match result {
+        Ok(_) => Html(auth_document(
+            "Password set",
+            &dioxus::ssr::render_element(rsx! {
+                main { class: "management-login-shell",
+                    section { class: "management-login-card",
+                        div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
+                        h1 { "Your password has been set" }
+                        p { "You can now sign in to the application that sent you here using your new password." }
+                    }
+                }
+            }),
+            "",
+        ))
+        .into_response(),
+        Err(ServerFnError::ServerError { code: 401, .. }) => recovery_link_failure(),
+        Err(_) => Html(recovery_document(&form.token, Some("unavailable"))).into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -160,25 +347,165 @@ async fn start_login(Query(query): Query<StartQuery>) -> Result<Response, Status
 struct LoginQuery {
     return_to: Option<String>,
     error: Option<String>,
+    interaction: Option<String>,
 }
 
 async fn login_page(Query(query): Query<LoginQuery>) -> Result<Html<String>, StatusCode> {
-    access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let config = access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if let Some(handle) = query.interaction {
+        if !valid_secret(&handle, "aix") {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        return hosted_interaction_document(&config, &handle)
+            .await
+            .map(Html)
+            .map_err(|_| StatusCode::NOT_FOUND);
+    }
     let return_to = query.return_to.unwrap_or_else(|| "/console".into());
     validate_return_to(&return_to)?;
-    Ok(Html(account_login_document(
+    Ok(Html(management_login_document(
         &return_to,
         query.error.as_deref(),
     )))
 }
 
-fn account_login_document(return_to: &str, error: Option<&str>) -> String {
-    login_document("account-password", "Email", "email", return_to, error)
+fn management_login_document(return_to: &str, error: Option<&str>) -> String {
+    login_document("management-password", "Email", "email", return_to, error)
+}
+
+#[derive(Deserialize)]
+struct InteractionView {
+    stage: String,
+    client_name: String,
+    scopes: Vec<InteractionScope>,
+}
+
+#[derive(Deserialize)]
+struct InteractionScope {
+    name: String,
+    description: String,
+}
+
+#[derive(Serialize)]
+struct HostedLoginRequest {
+    email: String,
+    password: SecretInput,
+}
+
+#[derive(Serialize)]
+struct HostedConsentRequest {
+    approve: bool,
+}
+
+#[derive(Deserialize)]
+struct HostedConsentResult {
+    redirect_to: String,
+}
+
+#[derive(Deserialize)]
+struct HostedLoginForm {
+    interaction: String,
+    email: String,
+    password: String,
+}
+
+#[derive(Deserialize)]
+struct HostedConsentForm {
+    interaction: String,
+    approve: String,
+}
+
+async fn hosted_interaction_document(
+    config: &ManagementConfig,
+    handle: &str,
+) -> ServerFnResult<String> {
+    let interaction: InteractionView =
+        public_api_get(config, &format!("/oauth/interaction/{handle}")).await?;
+    let body = match interaction.stage.as_str() {
+        "awaiting_login" => dioxus::ssr::render_element(rsx! {
+            main { class: "management-login-shell",
+                section { class: "management-login-card",
+                    div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
+                    h1 { "Sign in to continue" }
+                    p { "{interaction.client_name} is requesting access to your Realm account." }
+                    form { method: "post", action: "/auth/interaction/login",
+                        input { r#type: "hidden", name: "interaction", value: "{handle}" }
+                        label { "Email" input { name: "email", r#type: "email", autocomplete: "username", required: true, maxlength: 320 } }
+                        label { "Password" input { r#type: "password", name: "password", autocomplete: "current-password", required: true, maxlength: 1024 } }
+                        button { class: "management-login-submit", r#type: "submit", "Continue" }
+                    }
+                }
+            }
+        }),
+        "awaiting_consent" => dioxus::ssr::render_element(rsx! {
+            main { class: "management-login-shell",
+                section { class: "management-login-card",
+                    div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
+                    h1 { "Review access" }
+                    p { "{interaction.client_name} is requesting:" }
+                    ul { for scope in interaction.scopes { li { strong { "{scope.name}" } " — {scope.description}" } } }
+                    form { method: "post", action: "/auth/interaction/consent",
+                        input { r#type: "hidden", name: "interaction", value: "{handle}" }
+                        button { class: "management-login-submit", name: "approve", value: "true", r#type: "submit", "Allow" }
+                        button { class: "management-login-submit", name: "approve", value: "false", r#type: "submit", "Deny" }
+                    }
+                }
+            }
+        }),
+        _ => return Err(unauthenticated("hosted interaction is unavailable")),
+    };
+    Ok(auth_document("Continue to application", &body, ""))
+}
+
+async fn authenticate_interaction(
+    Form(form): Form<HostedLoginForm>,
+) -> Result<Response, StatusCode> {
+    let config = access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !valid_secret(&form.interaction, "aix")
+        || !(3..=320).contains(&form.email.len())
+        || form.password.is_empty()
+        || form.password.len() > 1024
+    {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let _: serde_json::Value = public_api_json(
+        &config,
+        &format!("/oauth/interaction/{}/login", form.interaction),
+        &HostedLoginRequest {
+            email: form.email,
+            password: SecretInput(form.password),
+        },
+    )
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    Ok(Redirect::to(&format!("/login?interaction={}", form.interaction)).into_response())
+}
+
+async fn decide_interaction_consent(
+    Form(form): Form<HostedConsentForm>,
+) -> Result<Response, StatusCode> {
+    let config = access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !valid_secret(&form.interaction, "aix") {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let approve = match form.approve.as_str() {
+        "true" => true,
+        "false" => false,
+        _ => return Err(StatusCode::BAD_REQUEST),
+    };
+    let result: HostedConsentResult = public_api_json(
+        &config,
+        &format!("/oauth/interaction/{}/consent", form.interaction),
+        &HostedConsentRequest { approve },
+    )
+    .await
+    .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    Ok(Redirect::temporary(&result.redirect_to).into_response())
 }
 
 const PASSWORD_TOGGLE_SCRIPT: &str = r#"<script>(()=>{const input=document.getElementById('__PASSWORD_ID__');const button=document.getElementById('password-visibility-toggle');const show=document.getElementById('password-show-icon');const hide=document.getElementById('password-hide-icon');button.addEventListener('click',()=>{const reveal=input.type==='password';input.type=reveal?'text':'password';const label=reveal?'Hide password':'Show password';button.setAttribute('aria-label',label);button.setAttribute('aria-pressed',String(reveal));button.setAttribute('title',label);show.hidden=reveal;hide.hidden=!reveal;});})();</script>"#;
 
-const AUTH_PAGE_STYLE: &str = r#":root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}*{box-sizing:border-box}body{margin:0}.account-login-shell{min-height:100vh;display:grid;place-items:center;padding:1.5rem}.account-login-card{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}.account-login-brand{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}.account-login-mark{display:block;width:2rem;height:2rem;object-fit:contain}h1{margin:0 0 .5rem;font-size:1.75rem}p{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}.login-error{padding:.7rem;border:1px solid #8c3b42;border-radius:.5rem;color:#ffc2c7;background:#36171a}.signup-link{margin:1rem 0 0;text-align:center;font-size:.9rem}.signup-link a{color:#5ee0a1}form,label{display:grid;gap:.45rem}form{gap:1rem}label{font-size:.85rem;font-weight:650}input{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}input:focus{border-color:#39c783;outline:3px solid #39c7832b}.password-input-control{position:relative;display:flex;align-items:center}.password-input-control input{padding-right:3rem}#password-visibility-toggle{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}#password-visibility-toggle:hover{color:#fff;background:#1c2822}#password-visibility-toggle:focus-visible{outline:2px solid #39c783;outline-offset:1px}#password-visibility-toggle span{display:grid}#password-visibility-toggle span[hidden]{display:none}.account-login-submit{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}.account-login-submit:hover{background:#17a467}"#;
+const AUTH_PAGE_STYLE: &str = r#":root{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b100e;color:#f5f7f6}*{box-sizing:border-box}body{margin:0}.management-login-shell{min-height:100vh;display:grid;place-items:center;padding:1.5rem}.management-login-card{width:min(100%,26rem);padding:2rem;border:1px solid #29332e;border-radius:.85rem;background:#121915;box-shadow:0 1.5rem 4rem #0008}.management-login-brand{display:flex;align-items:center;gap:.65rem;margin-bottom:2rem}.management-login-mark{display:block;width:2rem;height:2rem;object-fit:contain}h1{margin:0 0 .5rem;font-size:1.75rem}p{margin:0 0 1.5rem;color:#aab6b0;line-height:1.5}.login-error{padding:.7rem;border:1px solid #8c3b42;border-radius:.5rem;color:#ffc2c7;background:#36171a}.signup-link{margin:1rem 0 0;text-align:center;font-size:.9rem}.signup-link a{color:#5ee0a1}form,label{display:grid;gap:.45rem}form{gap:1rem}label{font-size:.85rem;font-weight:650}input{width:100%;min-height:2.75rem;padding:.65rem .75rem;border:1px solid #36423c;border-radius:.55rem;color:#f5f7f6;background:#0d1310;font:inherit}input:focus{border-color:#39c783;outline:3px solid #39c7832b}.password-input-control{position:relative;display:flex;align-items:center}.password-input-control input{padding-right:3rem}#password-visibility-toggle{position:absolute;right:.4rem;display:grid;place-items:center;width:2rem;height:2rem;padding:0;border:0;border-radius:.4rem;color:#aab6b0;background:transparent;cursor:pointer}#password-visibility-toggle:hover{color:#fff;background:#1c2822}#password-visibility-toggle:focus-visible{outline:2px solid #39c783;outline-offset:1px}#password-visibility-toggle span{display:grid}#password-visibility-toggle span[hidden]{display:none}.management-login-submit{min-height:2.75rem;margin-top:.4rem;border:0;border-radius:.55rem;color:#fff;background:#138a57;font:inherit;font-weight:750;cursor:pointer}.management-login-submit:hover{background:#17a467}"#;
 
 /// Signed-out pages (sign in, sign out, unusable links) are plain server-rendered HTML with no
 /// hydration, so they carry their own styling. Sharing one shell keeps them from drifting into
@@ -200,11 +527,11 @@ fn login_document(
     error: Option<&str>,
 ) -> String {
     let body = dioxus::ssr::render_element(rsx! {
-        main { class: "account-login-shell",
-            section { class: "account-login-card",
-                div { class: "account-login-brand", ProductMark { class: "account-login-mark" } strong { "Auth360" } }
+        main { class: "management-login-shell",
+            section { class: "management-login-card",
+                div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
                 h1 { "Sign in to Auth360" }
-                p { "Use your verified account email to manage your workspaces." }
+                p { "Use your verified management email to manage your Tenants." }
                 if error == Some("invalid") {
                     p { class: "login-error", role: "alert", "Email or password is incorrect." }
                 } else if error == Some("unavailable") {
@@ -215,7 +542,7 @@ fn login_document(
                     // exactly what the API refuses to disclose in its response.
                     p { class: "login-error", role: "alert",
                         "This verification link is no longer usable. Sign in below, or "
-                        a { href: "/signup", "request a new link" }
+                        a { href: "/register", "request a new link" }
                         "."
                     }
                 }
@@ -233,9 +560,9 @@ fn login_document(
                             }
                         }
                     }
-                    button { class: "account-login-submit", r#type: "submit", "Sign in" }
+                    button { class: "management-login-submit", r#type: "submit", "Sign in" }
                 }
-                p { class: "signup-link", "New to Auth360? " a { href: "/signup", "Create an account" } }
+                p { class: "signup-link", "New to Auth360? " a { href: "/register", "Create a management User" } }
             }
         }
     });
@@ -259,9 +586,9 @@ async fn authenticate(Form(form): Form<LoginForm>) -> Result<Response, StatusCod
     if !(3..=320).contains(&email.len()) || form.password.is_empty() || form.password.len() > 1024 {
         return Ok(Redirect::to(&login_location(&return_to, Some("invalid"))).into_response());
     }
-    let established: AccountSessionEstablished = match authenticate_account(
+    let established: ManagementSessionEstablished = match authenticate_management_user(
         &config,
-        &AuthenticateAccountRequest {
+        &ManagementAuthenticateRequest {
             email,
             password: SecretInput(form.password),
         },
@@ -269,22 +596,22 @@ async fn authenticate(Form(form): Form<LoginForm>) -> Result<Response, StatusCod
     .await
     {
         Ok(value) => value,
-        Err(AccountAuthenticationFailure::Invalid) => {
+        Err(ManagementAuthenticationFailure::Invalid) => {
             return Ok(Redirect::to(&login_location(&return_to, Some("invalid"))).into_response());
         }
-        Err(AccountAuthenticationFailure::Unavailable) => {
+        Err(ManagementAuthenticationFailure::Unavailable) => {
             return Ok(
                 Redirect::to(&login_location(&return_to, Some("unavailable"))).into_response(),
             );
         }
     };
-    let max_age = session_cookie_max_age(&established.expires_at)?;
+    let max_age = session_cookie_max_age(&established.session_expires_at)?;
     let csrf = format!("csrf.{}", random_secret()?);
     let mut response = Redirect::to(&return_to).into_response();
     append_cookie(
         &mut response,
-        SESSION_COOKIE,
-        &established.session_handle.0,
+        MANAGEMENT_SESSION_COOKIE,
+        &established.session_handle,
         max_age,
         true,
         config.secure_cookies,
@@ -309,14 +636,14 @@ async fn logout_page(headers: HeaderMap) -> Result<Html<String>, StatusCode> {
         .filter(|value| valid_secret(value, "csrf"))
         .ok_or(StatusCode::UNAUTHORIZED)?;
     let body = dioxus::ssr::render_element(rsx! {
-        main { class: "account-login-shell",
-            section { class: "account-login-card",
-                div { class: "account-login-brand", ProductMark { class: "account-login-mark" } strong { "Auth360" } }
+        main { class: "management-login-shell",
+            section { class: "management-login-card",
+                div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
                 h1 { "Sign out of Auth360?" }
-                p { "This ends your session on this device. You will need to sign in again to reach your workspaces." }
+                p { "This ends your session on this device. You will need to sign in again to reach your Tenants." }
                 form { method: "post", action: "/auth/logout",
                     input { r#type: "hidden", name: "csrf_token", value: csrf }
-                    button { class: "account-login-submit", r#type: "submit", "Sign out" }
+                    button { class: "management-login-submit", r#type: "submit", "Sign out" }
                 }
                 p { class: "signup-link", a { href: "/console", "Stay signed in" } }
             }
@@ -331,23 +658,27 @@ struct LogoutForm {
 }
 
 async fn logout(headers: HeaderMap, Form(form): Form<LogoutForm>) -> Result<Response, StatusCode> {
-    let session = cookie(&headers, SESSION_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
+    let session = cookie(&headers, MANAGEMENT_SESSION_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
     let cookie_csrf = cookie(&headers, CSRF_COOKIE).ok_or(StatusCode::UNAUTHORIZED)?;
     if form.csrf_token != cookie_csrf || !valid_secret(&form.csrf_token, "csrf") {
         return Err(StatusCode::FORBIDDEN);
     }
     let config = access_config().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let _: shared::LogoutResult = account_api_json(
+    let _: serde_json::Value = management_api_json(
         &config,
-        "/account/session/logout",
-        &RevokeAccountSessionRequest {
+        "/session/logout",
+        &ManagementLogoutRequest {
             session_handle: SecretInput(session),
         },
     )
     .await
     .map_err(|_| StatusCode::UNAUTHORIZED)?;
     let mut response = Redirect::to("/").into_response();
-    clear_cookie(&mut response, SESSION_COOKIE, config.secure_cookies)?;
+    clear_cookie(
+        &mut response,
+        MANAGEMENT_SESSION_COOKIE,
+        config.secure_cookies,
+    )?;
     clear_cookie(&mut response, CSRF_COOKIE, config.secure_cookies)?;
     Ok(response)
 }
@@ -383,6 +714,14 @@ fn valid_secret_value(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
+fn valid_realm_id(value: &str) -> bool {
+    value.starts_with("rlm_")
+        && (5..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
 fn validate_return_to(value: &str) -> Result<(), StatusCode> {
     let path = value.split(['?', '#']).next().unwrap_or(value);
     if value.starts_with('/')
@@ -391,6 +730,9 @@ fn validate_return_to(value: &str) -> Result<(), StatusCode> {
         && (path == "/"
             || path == "/console"
             || path == "/onboarding"
+            || path == "/tenants"
+            || path.starts_with("/tenants/")
+            || path.starts_with("/realm/")
             || path == "/realms"
             || path.starts_with("/realms/"))
     {
@@ -412,24 +754,30 @@ fn session_cookie_max_age(expires_at: &str) -> Result<i64, StatusCode> {
     }
 }
 
-pub(crate) fn account_session_cookie_values(
+pub(crate) fn management_session_cookie_values(
     handle: &str,
     expires_at: &str,
 ) -> ServerFnResult<(HeaderValue, HeaderValue)> {
     let config = access_config()?;
-    if !valid_secret(handle, "acs") {
+    if !valid_secret(handle, "mss") {
         return Err(fail_closed(
-            "Auth360 returned an invalid Account Session handle",
+            "Auth360 returned an invalid management Session handle",
         ));
     }
     let max_age = session_cookie_max_age(expires_at)
-        .map_err(|_| fail_closed("Auth360 returned an invalid Account Session expiry"))?;
+        .map_err(|_| fail_closed("Auth360 returned an invalid management Session expiry"))?;
     let csrf = format!(
         "csrf.{}",
-        random_secret().map_err(|_| fail_closed("Account CSRF token generation failed"))?
+        random_secret().map_err(|_| fail_closed("management CSRF token generation failed"))?
     );
     Ok((
-        cookie_value(SESSION_COOKIE, handle, max_age, true, config.secure_cookies)?,
+        cookie_value(
+            MANAGEMENT_SESSION_COOKIE,
+            handle,
+            max_age,
+            true,
+            config.secure_cookies,
+        )?,
         cookie_value(CSRF_COOKIE, &csrf, max_age, false, config.secure_cookies)?,
     ))
 }
@@ -448,7 +796,8 @@ fn cookie_value(
     if secure {
         cookie.push_str("; Secure");
     }
-    HeaderValue::from_str(&cookie).map_err(|_| fail_closed("Unable to establish Account Session"))
+    HeaderValue::from_str(&cookie)
+        .map_err(|_| fail_closed("Unable to establish management Session"))
 }
 
 fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -470,7 +819,7 @@ fn append_cookie(
     secure: bool,
 ) -> Result<(), StatusCode> {
     if !valid_secret_value(value)
-        && !["acs", "csrf"]
+        && !["mss", "csrf"]
             .iter()
             .any(|prefix| valid_secret(value, prefix))
     {
@@ -505,8 +854,8 @@ fn expired_cookie_value(name: &str, secure: bool) -> HeaderValue {
     HeaderValue::from_str(&cookie).expect("fixed cookie name and attributes are valid")
 }
 
-async fn account_api_json<T: DeserializeOwned>(
-    config: &AccountConfig,
+async fn management_api_json<T: DeserializeOwned>(
+    config: &ManagementConfig,
     path: &str,
     body: &impl Serialize,
 ) -> ServerFnResult<T> {
@@ -519,46 +868,92 @@ async fn account_api_json<T: DeserializeOwned>(
         .json(body)
         .send()
         .await
-        .map_err(|_| fail_closed("Auth360 account API is unavailable"))?;
+        .map_err(|_| fail_closed("Auth360 management API is unavailable"))?;
     if !response.status().is_success() {
-        return Err(unauthenticated("account request was rejected"));
+        return Err(unauthenticated("management request was rejected"));
     }
     response
         .json()
         .await
-        .map_err(|_| fail_closed("Auth360 account API returned an invalid response"))
+        .map_err(|_| fail_closed("Auth360 management API returned an invalid response"))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum AccountAuthenticationFailure {
-    Invalid,
-    Unavailable,
-}
-
-async fn authenticate_account(
-    config: &AccountConfig,
-    body: &AuthenticateAccountRequest,
-) -> Result<AccountSessionEstablished, AccountAuthenticationFailure> {
+async fn public_api_get<T: DeserializeOwned>(
+    config: &ManagementConfig,
+    path: &str,
+) -> ServerFnResult<T> {
     let response = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .connect_timeout(Duration::from_secs(3))
         .build()
-        .map_err(|_| AccountAuthenticationFailure::Unavailable)?
-        .post(format!("{}/account/authenticate", config.base))
-        .json(body)
+        .map_err(ServerFnError::new)?
+        .get(format!("{}{path}", config.base))
         .send()
         .await
-        .map_err(|_| AccountAuthenticationFailure::Unavailable)?;
-    if response.status().is_client_error() {
-        return Err(AccountAuthenticationFailure::Invalid);
-    }
+        .map_err(|_| fail_closed("Auth360 hosted interaction is unavailable"))?;
     if !response.status().is_success() {
-        return Err(AccountAuthenticationFailure::Unavailable);
+        return Err(unauthenticated("hosted interaction was rejected"));
     }
     response
         .json()
         .await
-        .map_err(|_| AccountAuthenticationFailure::Unavailable)
+        .map_err(|_| fail_closed("Auth360 hosted interaction returned an invalid response"))
+}
+
+async fn public_api_json<T: DeserializeOwned>(
+    config: &ManagementConfig,
+    path: &str,
+    body: &impl Serialize,
+) -> ServerFnResult<T> {
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(ServerFnError::new)?
+        .post(format!("{}{path}", config.base))
+        .json(body)
+        .send()
+        .await
+        .map_err(|_| fail_closed("Auth360 hosted interaction is unavailable"))?;
+    if !response.status().is_success() {
+        return Err(unauthenticated("hosted interaction was rejected"));
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| fail_closed("Auth360 hosted interaction returned an invalid response"))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ManagementAuthenticationFailure {
+    Invalid,
+    Unavailable,
+}
+
+async fn authenticate_management_user(
+    config: &ManagementConfig,
+    body: &ManagementAuthenticateRequest,
+) -> Result<ManagementSessionEstablished, ManagementAuthenticationFailure> {
+    let response = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .connect_timeout(Duration::from_secs(3))
+        .build()
+        .map_err(|_| ManagementAuthenticationFailure::Unavailable)?
+        .post(format!("{}/authenticate", config.base))
+        .json(body)
+        .send()
+        .await
+        .map_err(|_| ManagementAuthenticationFailure::Unavailable)?;
+    if response.status().is_client_error() {
+        return Err(ManagementAuthenticationFailure::Invalid);
+    }
+    if !response.status().is_success() {
+        return Err(ManagementAuthenticationFailure::Unavailable);
+    }
+    response
+        .json()
+        .await
+        .map_err(|_| ManagementAuthenticationFailure::Unavailable)
 }
 
 fn fail_closed(message: &str) -> ServerFnError {
@@ -580,9 +975,9 @@ fn unauthenticated(message: &str) -> ServerFnError {
 #[cfg(test)]
 mod tests {
     use super::{
-        AUTH_PAGE_STYLE, SESSION_COOKIE, account_login_document, append_cookie, auth_document,
-        expired_cookie_value, login_location, session_cookie_max_age, valid_secret,
-        validate_return_to, verification_link_failure,
+        AUTH_PAGE_STYLE, MANAGEMENT_SESSION_COOKIE, append_cookie, auth_document,
+        expired_cookie_value, login_location, management_login_document, recovery_document,
+        session_cookie_max_age, valid_secret, validate_return_to, verification_link_failure,
     };
     use axum::{body::Body, http::header, response::Response};
     use chrono::{Duration, SecondsFormat, Utc};
@@ -598,8 +993,8 @@ mod tests {
     }
 
     #[test]
-    fn account_login_uses_dioxus_icons_without_persisting_passwords() {
-        let html = account_login_document("/console", None);
+    fn management_login_uses_dioxus_icons_without_persisting_passwords() {
+        let html = management_login_document("/console", None);
         assert!(html.contains("type=\"password\""));
         assert!(html.contains("aria-label=\"Show password\""));
         assert!(html.contains("aria-pressed=\"false\""));
@@ -614,12 +1009,12 @@ mod tests {
     }
 
     #[test]
-    fn account_login_distinguishes_denials_from_backend_outages() {
-        let invalid = account_login_document("/console", Some("invalid"));
+    fn management_login_distinguishes_denials_from_backend_outages() {
+        let invalid = management_login_document("/console", Some("invalid"));
         assert!(invalid.contains("Email or password is incorrect."));
         assert!(!invalid.contains("temporarily unavailable"));
 
-        let unavailable = account_login_document("/console", Some("unavailable"));
+        let unavailable = management_login_document("/console", Some("unavailable"));
         assert!(unavailable.contains("Sign-in is temporarily unavailable. Please try again."));
         assert!(!unavailable.contains("Email or password is incorrect."));
         assert!(!unavailable.contains("database"));
@@ -640,8 +1035,8 @@ mod tests {
         let mut response = Response::new(Body::empty());
         append_cookie(
             &mut response,
-            SESSION_COOKIE,
-            "acs.abcdefghijklmnopqrstuvwxyz0123456789",
+            MANAGEMENT_SESSION_COOKIE,
+            "mss.abcdefghijklmnopqrstuvwxyz0123456789",
             300,
             true,
             true,
@@ -658,7 +1053,7 @@ mod tests {
         assert!(cookie.contains("Secure"));
         assert!(cookie.contains("Max-Age=300"));
         assert!(
-            expired_cookie_value(SESSION_COOKIE, true)
+            expired_cookie_value(MANAGEMENT_SESSION_COOKIE, true)
                 .to_str()
                 .unwrap()
                 .contains("Max-Age=0; HttpOnly; Secure")
@@ -670,10 +1065,10 @@ mod tests {
     /// again, giving no sign the first click had done anything.
     #[test]
     fn signed_out_pages_share_one_styled_shell() {
-        let login = account_login_document("/console", None);
+        let login = management_login_document("/console", None);
         let logout = auth_document(
             "Sign out of Auth360",
-            "<main class=\"account-login-shell\"></main>",
+            "<main class=\"management-login-shell\"></main>",
             "",
         );
         for (name, document) in [("login", &login), ("logout", &logout)] {
@@ -682,7 +1077,7 @@ mod tests {
                 "{name} page ships without the shared stylesheet"
             );
             assert!(
-                document.contains("account-login-shell"),
+                document.contains("management-login-shell"),
                 "{name} page does not use the shared layout"
             );
             assert!(
@@ -694,11 +1089,11 @@ mod tests {
 
     #[test]
     fn unusable_verification_links_render_a_recoverable_page() {
-        let document = account_login_document("/console", Some("verification_link"));
+        let document = management_login_document("/console", Some("verification_link"));
         assert!(document.contains("This verification link is no longer usable."));
         // Sign-in and resend are both reachable from the page.
         assert!(document.contains(r#"action="/auth/authenticate""#));
-        assert!(document.contains(r#"href="/signup""#));
+        assert!(document.contains(r#"href="/register""#));
         // A rendered document, not a bare transport status.
         assert!(document.starts_with("<!doctype html>"));
     }
@@ -727,7 +1122,7 @@ mod tests {
 
     #[test]
     fn verification_failure_pages_disclose_no_token_or_secret() {
-        let document = account_login_document("/console", Some("verification_link"));
+        let document = management_login_document("/console", Some("verification_link"));
         assert!(!document.contains("vfy."));
         assert!(!document.contains("token"));
     }
@@ -735,16 +1130,61 @@ mod tests {
     #[test]
     fn api_opaque_secret_prefixes_use_the_protocol_dot_delimiter() {
         assert!(valid_secret(
-            "acs.abcdefghijklmnopqrstuvwxyz0123456789",
-            "acs"
+            "mss.abcdefghijklmnopqrstuvwxyz0123456789",
+            "mss"
         ));
         assert!(valid_secret(
             "csrf.abcdefghijklmnopqrstuvwxyz0123456789",
             "csrf"
         ));
         assert!(!valid_secret(
-            "acs_abcdefghijklmnopqrstuvwxyz0123456789",
-            "acs"
+            "mss_abcdefghijklmnopqrstuvwxyz0123456789",
+            "mss"
         ));
+        assert!(valid_secret(
+            "aix.abcdefghijklmnopqrstuvwxyz0123456789",
+            "aix"
+        ));
+    }
+
+    /// The recovery form is a plain server-rendered document, exactly like the login and
+    /// hosted-interaction forms — the token and the chosen password must never become browser
+    /// application state a script could read back out.
+    #[test]
+    fn recovery_form_is_server_rendered_without_hydration_or_persisted_secrets() {
+        let document = recovery_document("rcv.opaquehandle0123456789", None);
+        assert!(document.contains(AUTH_PAGE_STYLE));
+        assert!(document.contains("management-login-shell"));
+        assert!(document.contains(r#"action="/recover""#));
+        assert!(document.contains(r#"type="password""#));
+        assert!(document.contains(r#"value="rcv.opaquehandle0123456789""#));
+        assert!(!document.contains("initial_dioxus_hydration_data"));
+        assert!(!document.contains("localStorage"));
+        assert!(!document.contains("sessionStorage"));
+    }
+
+    #[test]
+    fn recovery_errors_are_bounded_and_never_echo_the_token() {
+        let invalid = recovery_document("rcv.opaquehandle0123456789", Some("invalid"));
+        assert!(invalid.contains("This recovery link is no longer usable."));
+        let unavailable = recovery_document("rcv.opaquehandle0123456789", Some("unavailable"));
+        assert!(unavailable.contains("Recovery is temporarily unavailable"));
+        assert!(!unavailable.contains("consumed"));
+        assert!(!unavailable.contains("expired"));
+    }
+
+    #[test]
+    fn hosted_interactions_are_server_rendered_with_only_an_opaque_handle() {
+        let source = include_str!("server.rs");
+        let hosted = source
+            .split("async fn hosted_interaction_document")
+            .nth(1)
+            .and_then(|value| value.split("async fn authenticate_interaction").next())
+            .expect("hosted interaction renderer exists");
+        assert!(hosted.contains("client_name"));
+        assert!(hosted.contains("scope.name"));
+        assert!(hosted.contains("value: \"{handle}\""));
+        assert!(!hosted.contains("initial_dioxus_hydration_data"));
+        assert!(!hosted.contains("password:"));
     }
 }

@@ -669,17 +669,45 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 11. Dioxus UI And BFF
 
-- [ ] 11.1 Replace Account and Workspace BFF functions, sessions, routes, state, and copy with management User and Tenant equivalents.
-- [ ] 11.2 Implement Tenant selection that discards prior Tenant and Realm state and reloads server-derived capabilities and permissions.
-- [ ] 11.3 Build separate management User and Tenant Group directory screens with mappings, roles, lifecycle, and attributed activity.
-- [ ] 11.4 Refactor Realm administration screens into self-contained feature modules receiving a resolved Realm context and capability set.
-- [ ] 11.5 Add Realm User and Realm Group screens for identifiers, credentials, recovery, sessions, memberships, Client access, roles, and lifecycle.
-- [ ] 11.6 Show direct and Group-derived application access and role authority separately and route inherited removal to the relevant mapping.
-- [ ] 11.7 Add management role controls requiring a resource set and previewing covered resources.
-- [ ] 11.8 Render the shared Realm screens inside the managed Tenant/Realm shell and directly in standalone mode without fleet navigation.
-- [ ] 11.9 Add public hosted-login and consent routes whose SSR and hydration data contain only opaque handles and display-safe Client/scope data.
-- [ ] 11.10 Preserve opaque HttpOnly management sessions, same-origin CSRF protection, and exclusion of credentials, tokens, verifiers, and bootstrap inputs from browser state.
-- [ ] 11.11 Add UI tests for Tenant switching, standalone navigation, directory separation, recovery, inherited authority, and SSR/hydration secret exclusion.
+- [x] 11.1 Replace Account and Workspace BFF functions, sessions, routes, state, and copy with management User and Tenant equivalents.
+- [x] 11.2 Implement Tenant selection that discards prior Tenant and Realm state and reloads server-derived capabilities and permissions.
+- [x] 11.3 Build separate management User and Tenant Group directory screens with mappings, roles, lifecycle, and attributed activity.
+      `features/management/{users,groups}.rs`. Added one small backend endpoint,
+      `GET /tenants/{tenant_id}/users` (`tenant_directory.rs::list_tenant_users`), since no
+      admin listing of a Tenant's management Users existed; covered by a new `#[sqlx::test]`.
+      "Attributed activity" renders a documented placeholder — no audit-read API exists yet for
+      either plane (writer-only `plane_audit.rs`), matching how Client/Resource/Signing-key CRUD
+      screens are already treated as a documented gap at 12.7.
+- [x] 11.4 Refactor Realm administration screens into self-contained feature modules receiving a resolved Realm context and capability set.
+      `features/realm/{mod,overview,users,groups,roles,client_access}.rs`, each taking
+      `RealmContext{tenant_id: Option<String>, realm_id, permissions}` built once per route in
+      `routes.rs`, so the same modules mount directly (standalone) and inside the Tenant/Realm
+      shell (managed) per design.md Decision 7.
+- [x] 11.5 Add Realm User and Realm Group screens for identifiers, credentials, recovery, sessions, memberships, Client access, roles, and lifecycle.
+      Identifiers, credential/recovery state (`claim_required` badge, admin-initiated recovery
+      start only — never a direct password-set control), memberships, Client access, roles, and
+      lifecycle (enable/disable) are covered. Admin session listing/revocation for Realm Users is
+      not — no backend route exists for it (`realm_identity.rs` has no session endpoints); left as
+      a documented gap alongside the other known backend gaps.
+- [x] 11.6 Show direct and Group-derived application access and role authority separately and route inherited removal to the relevant mapping.
+      `features/realm/client_access.rs`'s `ClientAccessPanel` resolves `direct` vs `via_groups`
+      and routes a Group-derived removal to `revoke_client_access_group` (never the User's own
+      mapping), proven by a source-scan test. `features/realm/roles.rs` shows the same direct vs
+      Group-derived split for application roles via `effective_application_authority`.
+- [x] 11.7 Add management role controls requiring a resource set and previewing covered resources.
+      `features/management/resource_sets.rs`: resource-set CRUD, a `CustomRolesPanel` for
+      custom-role definition, and `RoleGrantForm` — used from both the management User and Tenant
+      Group detail pages — which requires selecting a resource set, resolves and previews its
+      coverage (including `widens_with_new_resources`), and submits the resolved `revision` as
+      `expected_resource_set_revision`.
+- [x] 11.8 Render the shared Realm screens inside the managed Tenant/Realm shell and directly in standalone mode without fleet navigation.
+- [x] 11.9 Add public hosted-login and consent routes whose SSR and hydration data contain only opaque handles and display-safe Client/scope data.
+- [x] 11.10 Preserve opaque HttpOnly management sessions, same-origin CSRF protection, and exclusion of credentials, tokens, verifiers, and bootstrap inputs from browser state.
+- [x] 11.11 Add UI tests for Tenant switching, standalone navigation, directory separation, recovery, inherited authority, and SSR/hydration secret exclusion.
+      Tenant switching and standalone navigation were already covered; added directory-separation
+      (`management/users.rs`, `realm/users.rs`), recovery (`realm/users.rs`), inherited-authority
+      routing (`realm/client_access.rs`), and secret-shape (`api/identity.rs`) tests, all matching
+      the existing source-scan test style. 39/39 `auth360-ui` server-feature tests pass.
 
 ## 12. Cutover And Cleanup
 
@@ -782,12 +810,27 @@ tables stay authoritative until the gate advances at 12.1.
 ## 14. Validation
 
 - [x] 14.1 Run `openspec validate separate-management-and-realm-identities --strict`.
-- [ ] 14.2 Run focused shared-contract, authentication, configuration, router, UI, migration, authorization, and OAuth tests for each slice.
-- [ ] 14.3 Run PostgreSQL migration-history, parity, constraint, bootstrap-concurrency, Realm identity, OAuth, and cleanup SQLx tests.
+- [x] 14.2 Run focused shared-contract, authentication, configuration, router, UI, migration, authorization, and OAuth tests for each slice.
+      Covered by the full workspace run at 14.6 — every listed slice lives inside `auth360-api`
+      or `auth360-shared`'s own `#[sqlx::test]`/unit suites, exercised together in one pass.
+- [x] 14.3 Run PostgreSQL migration-history, parity, constraint, bootstrap-concurrency, Realm identity, OAuth, and cleanup SQLx tests.
+      Same run as 14.6: 177 `auth360-api` tests (including migration-history, parity, constraint,
+      bootstrap-concurrency, Realm identity, OAuth, and cleanup suites) plus 51 `auth360-shared`
+      tests, all passing.
 - [x] 14.4 Run `cargo fmt --all --check`.
 - [x] 14.5 Run `cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings`.
-- [ ] 14.6 Run `DATABASE_URL=postgres://postgres:postgres@localhost:5432/auth360 cargo test --locked --workspace --exclude auth360-ui`.
-- [ ] 14.7 Run Auth360 UI server tests and clippy with `--no-default-features --features server`.
-- [ ] 14.8 Run Auth360 UI WebAssembly clippy for `wasm32-unknown-unknown` with `--no-default-features --features web`.
-- [ ] 14.9 Validate maintained Compose profiles and build the API and UI images.
+- [x] 14.6 Run `DATABASE_URL=postgres://postgres:postgres@localhost:5432/auth360 cargo test --locked --workspace --exclude auth360-ui`.
+      177 `auth360-api` + 51 `auth360-shared` tests pass (plus the integration-test binaries under
+      `auth360-api`), 0 failed.
+- [x] 14.7 Run Auth360 UI server tests and clippy with `--no-default-features --features server`.
+      39/39 tests pass; `cargo clippy -p auth360-ui --no-default-features --features server --all-targets -- -D warnings` is clean.
+- [x] 14.8 Run Auth360 UI WebAssembly clippy for `wasm32-unknown-unknown` with `--no-default-features --features web`.
+      `cargo clippy -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings` is clean.
+- [x] 14.9 Validate maintained Compose profiles and build the API and UI images.
+      `docker compose --profile {apps,test,app_deps,full} config --quiet` all pass. The API image
+      built as-is. The UI image's build failed pre-existing: `apps/auth360-ui/Dockerfile`'s
+      explicit COPY list never copied `apps/examples/basic-example`, a root-workspace member added
+      in an earlier commit, so `cargo metadata` inside the build stage could not resolve the
+      workspace. Fixed by adding the two missing `COPY` lines for that crate, unrelated to this
+      change's identity-plane work; both images now build successfully.
 - [ ] 14.10 Run managed and standalone end-to-end journeys for bootstrap, rotation, isolation, login, consent, code exchange, refresh, revocation, restart, and security failures.

@@ -1,0 +1,177 @@
+//! Realm Group detail: membership and lifecycle.
+//!
+//! Realm Group membership affects only application access and application authorization — never
+//! Auth360 management authority (`realm-group-directory` spec).
+
+use dioxus::prelude::*;
+
+use crate::{
+    api::identity::{
+        AddRealmGroupMember, UpdateRealmGroup, add_realm_group_member,
+        add_standalone_realm_group_member, get_realm_group, get_standalone_realm_group,
+        remove_realm_group_member, remove_standalone_realm_group_member, update_realm_group,
+        update_standalone_realm_group,
+    },
+    components::compositions::{ErrorState, LoadingTable, StatusBadge},
+    features::realm::{RealmContext, can},
+};
+
+#[component]
+pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element {
+    let detail_context = context.clone();
+    let detail_group = group_id.clone();
+    let mut detail = use_resource(move || {
+        let context = detail_context.clone();
+        let group_id = detail_group.clone();
+        async move {
+            match context.tenant_id {
+                Some(tenant_id) => get_realm_group(tenant_id, context.realm_id, group_id).await,
+                None => get_standalone_realm_group(context.realm_id, group_id).await,
+            }
+        }
+    });
+    let can_manage = can(&context, "group:write");
+    let mut new_member_id = use_signal(String::new);
+    let mut member_error = use_signal(|| None::<String>);
+    let mut adding = use_signal(|| false);
+
+    match detail() {
+        None => rsx! { LoadingTable { rows: 4 } },
+        Some(Err(error)) => {
+            rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } }
+        }
+        Some(Ok(loaded)) => {
+            let group = loaded.group.clone();
+            rsx! {
+                header { class: "console-hero",
+                    div { p { class: "console-eyebrow", "Realm Group" } h1 { class: "page-title", "{group.name}" } p { class: "page-description mono", "{group.slug}" } }
+                    div {
+                        StatusBadge { label: group.status.clone(), tone: "success".to_string() }
+                        if can_manage {
+                            GroupDisableToggle {
+                                context: context.clone(),
+                                group_id: group_id.clone(),
+                                status: group.status.clone(),
+                                revision: group.member_count,
+                                on_updated: move |_| detail.restart(),
+                            }
+                        }
+                    }
+                }
+                section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Members" } }
+                    div { class: "panel-body",
+                        if can_manage {
+                            form { class: "inline-form", onsubmit: {
+                                let context = context.clone();
+                                let group_id = group_id.clone();
+                                move |event: FormEvent| {
+                                    event.prevent_default();
+                                    member_error.set(None);
+                                    adding.set(true);
+                                    let context = context.clone();
+                                    let group_id = group_id.clone();
+                                    let realm_user_id = new_member_id().trim().to_owned();
+                                    spawn(async move {
+                                        let result = match context.tenant_id {
+                                            Some(tenant_id) => add_realm_group_member(tenant_id, context.realm_id, group_id, AddRealmGroupMember { realm_user_id }).await,
+                                            None => add_standalone_realm_group_member(context.realm_id, group_id, AddRealmGroupMember { realm_user_id }).await,
+                                        };
+                                        match result {
+                                            Ok(_) => { new_member_id.set(String::new()); detail.restart(); }
+                                            Err(error) => member_error.set(Some(crate::state::safe_error_message(&error))),
+                                        }
+                                        adding.set(false);
+                                    });
+                                }
+                            },
+                                input { class: "text-input mono", placeholder: "rlu_…", value: new_member_id, oninput: move |event| new_member_id.set(event.value()) }
+                                button { class: "button", r#type: "submit", disabled: adding(), "Add member" }
+                            }
+                        }
+                        if let Some(error) = member_error() { p { class: "error-text", role: "alert", "{error}" } }
+                        if loaded.members.is_empty() {
+                            p { class: "panel-body", "No members yet." }
+                        } else {
+                            div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Realm User" } th { "Lifecycle" } th {} } }
+                                tbody { for member in loaded.members.clone() {
+                                    tr { key: "{member.mapping_id}",
+                                        td { "{member.display_name}" div { class: "field-help mono", "{member.realm_user_id}" } }
+                                        td { StatusBadge { label: member.status.clone(), tone: "success".to_string() } }
+                                        td {
+                                            if can_manage {
+                                                button {
+                                                    class: "button button-destructive",
+                                                    onclick: {
+                                                        let context = context.clone();
+                                                        let group_id = group_id.clone();
+                                                        let realm_user_id = member.realm_user_id.clone();
+                                                        move |_| {
+                                                            let context = context.clone();
+                                                            let group_id = group_id.clone();
+                                                            let realm_user_id = realm_user_id.clone();
+                                                            spawn(async move {
+                                                                let _ = match context.tenant_id {
+                                                                    Some(tenant_id) => remove_realm_group_member(tenant_id, context.realm_id, group_id, realm_user_id).await,
+                                                                    None => remove_standalone_realm_group_member(context.realm_id, group_id, realm_user_id).await,
+                                                                };
+                                                                detail.restart();
+                                                            });
+                                                        }
+                                                    },
+                                                    "Remove"
+                                                }
+                                            }
+                                        }
+                                    }
+                                } }
+                            } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn GroupDisableToggle(
+    context: RealmContext,
+    group_id: String,
+    status: String,
+    revision: i64,
+    on_updated: EventHandler<()>,
+) -> Element {
+    let mut working = use_signal(|| false);
+    let next_status = if status == "active" {
+        "disabled"
+    } else {
+        "active"
+    };
+    let label = if status == "active" {
+        "Disable Group"
+    } else {
+        "Re-enable Group"
+    };
+    rsx! {
+        button {
+            class: "button",
+            disabled: working(),
+            onclick: move |_| {
+                working.set(true);
+                let context = context.clone();
+                let group_id = group_id.clone();
+                let next_status = next_status.to_owned();
+                spawn(async move {
+                    let input = UpdateRealmGroup { expected_revision: revision, name: None, description: None, status: Some(next_status) };
+                    let _ = match context.tenant_id {
+                        Some(tenant_id) => update_realm_group(tenant_id, context.realm_id, group_id, input).await,
+                        None => update_standalone_realm_group(context.realm_id, group_id, input).await,
+                    };
+                    working.set(false);
+                    on_updated.call(());
+                });
+            },
+            "{label}"
+        }
+    }
+}
