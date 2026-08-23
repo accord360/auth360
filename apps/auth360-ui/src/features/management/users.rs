@@ -10,10 +10,14 @@ use dioxus::prelude::*;
 
 use crate::{
     api::identity::{
-        TenantUserRoleMapping, list_tenant_groups, list_tenant_user_role_mappings,
-        list_tenant_users, revoke_tenant_user_mapping, revoke_tenant_user_role_mapping,
+        CreateTenantInvitation, TenantUserRoleMapping, create_tenant_invitation,
+        list_tenant_groups, list_tenant_user_role_mappings, list_tenant_users,
+        revoke_tenant_user_mapping, revoke_tenant_user_role_mapping, tenant_context,
     },
-    components::compositions::{ErrorState, LoadingTable, StatusBadge},
+    components::{
+        compositions::{ErrorState, LoadingTable, StatusBadge},
+        dialog::{Dialog, DialogDescription, DialogTitle},
+    },
     features::{
         identity_console::can,
         management::resource_sets::{RoleGrantForm, RoleGrantTarget},
@@ -21,12 +25,85 @@ use crate::{
     routes::Route,
 };
 
+fn display_timestamp(timestamp: &str) -> String {
+    let without_fraction = timestamp
+        .split_once('.')
+        .map_or(timestamp, |(seconds, _)| seconds);
+    let timestamp = without_fraction.replace('T', " ");
+    format!("{} UTC", timestamp.trim_end_matches('Z'))
+}
+
 #[component]
 pub fn ManagementUsersPage(tenant_id: String) -> Element {
     let id = tenant_id.clone();
-    let users = use_server_future(move || list_tenant_users(id.clone()))?;
+    let context_id = tenant_id.clone();
+    let mut users = use_server_future(move || list_tenant_users(id.clone()))?;
+    let permissions = use_server_future(move || tenant_context(context_id.clone()))?;
+    let mut inviting = use_signal(|| false);
+    let mut invite_email = use_signal(String::new);
+    let mut invite_name = use_signal(String::new);
+    let mut invite_role = use_signal(|| "member".to_string());
+    let mut invite_error = use_signal(|| None::<String>);
+    let mut invite_result = use_signal(|| None::<String>);
+    let mut submitting_invitation = use_signal(|| false);
+    let can_invite = permissions()
+        .and_then(|result| result.ok())
+        .is_some_and(|context| can(&context.permissions, "user:write"));
     rsx! {
-        header { class: "page-header", div { h1 { class: "page-title", "Management Users" } p { class: "page-description", "The global identities administering this Tenant. Distinct from Realm Users — see each Realm's own User directory for application identities." } } }
+        header { class: "page-header",
+            div { class: "page-header-copy", h1 { class: "page-title", "Management Users" } p { class: "page-description", "The global identities administering this Tenant. Distinct from Realm Users — see each Realm's own User directory for application identities." } }
+            if can_invite { div { class: "page-actions", button { class: "button button-primary", onclick: move |_| { invite_error.set(None); invite_result.set(None); inviting.set(true); }, "Invite Management User" } } }
+        }
+        Dialog {
+            open: inviting(),
+            on_open_change: move |open| {
+                inviting.set(open);
+                if !open { invite_error.set(None); invite_result.set(None); }
+            },
+            class: "invite-management-user-dialog",
+            DialogTitle { "Invite Management User" }
+            DialogDescription { "Invite a global management identity to this Tenant. This grants Tenant membership only; it does not create a Realm User." }
+            form { class: "realm-creation-form", onsubmit: {
+                let tenant_id = tenant_id.clone();
+                move |event: FormEvent| {
+                    event.prevent_default();
+                    invite_error.set(None);
+                    invite_result.set(None);
+                    submitting_invitation.set(true);
+                    let input = CreateTenantInvitation {
+                        email: invite_email().trim().to_owned(),
+                        membership_role: invite_role(),
+                        display_name: (!invite_name().trim().is_empty()).then(|| invite_name().trim().to_owned()),
+                    };
+                    let tenant_id = tenant_id.clone();
+                    spawn(async move {
+                        match create_tenant_invitation(tenant_id, input).await {
+                            Ok(created) => {
+                                let message = if created.status == "activated" {
+                                    "Access was granted immediately because this email already belongs to a verified Management User."
+                                } else {
+                                    "Invitation created. The recipient will join this Tenant after verifying the invited email address."
+                                };
+                                invite_result.set(Some(message.to_string()));
+                                invite_email.set(String::new());
+                                invite_name.set(String::new());
+                                invite_role.set("member".to_string());
+                                users.restart();
+                            }
+                            Err(error) => invite_error.set(Some(crate::state::safe_error_message(&error))),
+                        }
+                        submitting_invitation.set(false);
+                    });
+                }
+            },
+                label { class: "field", span { "Email" } input { class: "text-input", r#type: "email", required: true, autocomplete: "email", placeholder: "admin@example.com", value: invite_email, oninput: move |event| invite_email.set(event.value()) } }
+                label { class: "field", span { "Display Name (Optional)" } input { class: "text-input", autocomplete: "name", value: invite_name, oninput: move |event| invite_name.set(event.value()) } }
+                label { class: "field", span { "Tenant Membership Role" } select { class: "select-input", value: invite_role, onchange: move |event| invite_role.set(event.value()), option { value: "member", "Member" } option { value: "owner", "Owner" } } small { class: "field-help", "Owners can administer this Tenant. Members need a scoped Role assignment to gain authority." } }
+                if let Some(message) = invite_result() { p { class: "success-text", role: "status", "{message}" } }
+                if let Some(error) = invite_error() { p { class: "error-text", role: "alert", "{error}" } }
+                div { class: "form-actions", button { class: "button", r#type: "button", onclick: move |_| inviting.set(false), "Close" } button { class: "button button-primary", r#type: "submit", disabled: submitting_invitation(), if submitting_invitation() { "Sending Invite…" } else { "Send Invite" } } }
+            }
+        }
         match users() {
             None => rsx! { LoadingTable { rows: 4 } },
             Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
@@ -110,9 +187,11 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
         }
         section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Tenant mapping" } }
             div { class: "panel-body",
-                dl { class: "detail-list",
-                    div { dt { "Management role" } dd { "{entry.membership_role}" } }
-                    div { dt { "Joined" } dd { class: "mono", "{entry.joined_at}" } }
+                dl { class: "definition-list",
+                    dt { "Management Role" }
+                    dd { class: "mapping-value", "{entry.membership_role}" }
+                    dt { "Joined" }
+                    dd { class: "mono", "{display_timestamp(&entry.joined_at)}" }
                 }
                 if can_manage {
                     div { class: "form-actions",
@@ -141,7 +220,7 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
                                 });
                                 }
                             },
-                            if revoking() { "Revoking…" } else { "Revoke Tenant membership" }
+                            if revoking() { "Removing…" } else { "Remove From Tenant" }
                         }
                         if let Some(error) = revoke_error() { p { class: "error-text", role: "alert", "{error}" } }
                     }
@@ -157,9 +236,9 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
                 } } },
             }
         }
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Management roles" }
+        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Management Roles" }
             if can_manage {
-                button { class: "button", onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign role" } }
+                button { class: "button", onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign Role" } }
             }
         }
             if show_grant() {
@@ -180,11 +259,11 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
                     if mine.is_empty() {
                         rsx! { p { class: "panel-body", "No direct role mappings. Roles can also come from Group membership." } }
                     } else {
-                        rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Role" } th { "Resource set" } th {} } }
+                        rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Role" } th { "Resource Set" } th {} } }
                             tbody { for mapping in mine {
                                 tr { key: "{mapping.mapping_id}",
-                                    td { "{mapping.role_code}" }
-                                    td { class: "mono", "{mapping.resource_set_id}" }
+                                    td { code { class: "mapping-code", "{mapping.role_code}" } }
+                                    td { span { class: "mapping-resource mono", "{mapping.resource_set_id}" } }
                                     td {
                                         if can_manage {
                                             button {
@@ -254,5 +333,36 @@ mod tests {
             .expect("test module follows the implementation");
         assert!(!implementation.to_lowercase().contains("password"));
         assert!(!implementation.to_lowercase().contains("verifier"));
+    }
+
+    #[test]
+    fn management_user_mapping_uses_the_shared_definition_list() {
+        let implementation = SOURCE
+            .split("#[cfg(test)]")
+            .next()
+            .expect("test module follows the implementation");
+        assert!(implementation.contains("class: \"definition-list\""));
+        assert!(!implementation.contains("class: \"detail-list\""));
+    }
+
+    #[test]
+    fn timestamps_are_condensed_for_human_readability() {
+        assert_eq!(
+            super::display_timestamp("2026-08-23T06:12:06.305560Z"),
+            "2026-08-23 06:12:06 UTC"
+        );
+    }
+
+    #[test]
+    fn management_user_directory_invites_without_claiming_to_create_or_delete_global_users() {
+        let implementation = SOURCE
+            .split("#[cfg(test)]")
+            .next()
+            .expect("test module follows the implementation");
+        assert!(implementation.contains("Invite Management User"));
+        assert!(implementation.contains("create_tenant_invitation"));
+        assert!(implementation.contains("Tenant membership only"));
+        assert!(implementation.contains("Remove From Tenant"));
+        assert!(!implementation.contains("Delete Management User"));
     }
 }

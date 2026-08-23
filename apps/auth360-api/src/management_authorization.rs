@@ -39,7 +39,12 @@ use crate::{
 };
 
 pub(crate) fn router() -> Router<AppState> {
-    Router::new().route("/tenants/{tenant_id}/permissions", get(list_permissions))
+    Router::new()
+        .route("/tenants/{tenant_id}/permissions", get(list_permissions))
+        .route(
+            "/tenants/{tenant_id}/permission-catalog",
+            get(list_permission_catalog),
+        )
 }
 
 /// What a permission is being exercised over.
@@ -426,6 +431,56 @@ struct EffectiveAuthority {
     permissions: Vec<String>,
 }
 
+#[derive(Debug, serde::Serialize)]
+struct PermissionCatalogEntry {
+    code: String,
+    title: String,
+    description: String,
+    composable: bool,
+}
+
+/// The complete management permission vocabulary for Role composition.
+///
+/// The vocabulary itself is not sensitive, but listing it is limited to Role managers so this
+/// route cannot become an alternate authority-discovery surface. Whether each entry can actually
+/// be composed is calculated from current Tenant-wide authority; role creation still rechecks it
+/// inside its own mutation transaction.
+async fn list_permission_catalog(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<Vec<PermissionCatalogEntry>>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+
+    let mut entries = Vec::with_capacity(ConsolePermission::ALL.len());
+    for permission in ConsolePermission::ALL {
+        let composable = holds_code(
+            &mut connection,
+            &context.user_id,
+            &tenant_id,
+            permission.canonical_code(),
+            AuthorityTarget::Tenant,
+        )
+        .await?;
+        entries.push(PermissionCatalogEntry {
+            code: permission.canonical_code().to_owned(),
+            title: permission.title().to_owned(),
+            description: permission.description().to_owned(),
+            composable,
+        });
+    }
+
+    Ok((no_store_headers(), Json(entries)))
+}
+
 /// The caller's own effective permissions in one Tenant.
 ///
 /// Requires only an active mapping, not a permission: a User is always allowed to know what they
@@ -616,6 +671,35 @@ mod tests {
                 .contains(&json!("platform:write"))
         );
 
+        let catalog: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/permission-catalog"),
+                &owner_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        let catalog = catalog.as_array().unwrap();
+        assert_eq!(catalog.len(), 42);
+        let realm_write = catalog
+            .iter()
+            .find(|entry| entry["code"] == "realm:write")
+            .unwrap();
+        assert_eq!(realm_write["title"], "Manage Realms");
+        assert_eq!(
+            realm_write["description"],
+            "Create, update, disable, and administer Realms."
+        );
+        assert_eq!(realm_write["composable"], true);
+        let platform_write = catalog
+            .iter()
+            .find(|entry| entry["code"] == "platform:write")
+            .unwrap();
+        assert_eq!(platform_write["composable"], false);
+
         // Membership alone confers no authority. The mapping exists, so the Tenant is visible,
         // but nothing may be done in it.
         let held = permissions(&app, &member_session, &tenant).await;
@@ -624,6 +708,15 @@ mod tests {
             &app,
             Method::GET,
             &format!("/tenants/{tenant}/groups"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+        let refused = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/permission-catalog"),
             &member_session,
             None,
         )

@@ -347,6 +347,103 @@ impl ConsolePermission {
         }
     }
 
+    /// Short, display-safe name for administration UI. These are management permissions, never
+    /// OAuth scopes or application claims.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::PlatformManage => "Manage Platform",
+            Self::RealmRead => "View Realms",
+            Self::RealmManage => "Manage Realms",
+            Self::UserRead => "View Management Users",
+            Self::UserManage => "Manage Management Users",
+            Self::UserCredentialsManage => "Manage User Credentials",
+            Self::UserSessionRead => "View User Sessions",
+            Self::UserSessionRevoke => "Revoke User Sessions",
+            Self::UserSessionRevokeAll => "Revoke All User Sessions",
+            Self::AgentRead => "View Agents",
+            Self::AgentManage => "Manage Agents",
+            Self::ServiceRead => "View Services",
+            Self::ServiceManage => "Manage Services",
+            Self::WorkloadRead => "View Workloads",
+            Self::WorkloadManage => "Manage Workloads",
+            Self::ClientRead => "View Clients",
+            Self::ClientManage => "Manage Clients",
+            Self::GroupRead => "View Groups",
+            Self::GroupManage => "Manage Groups",
+            Self::ResourceRead => "View Resource Sets",
+            Self::ResourceManage => "Manage Resource Sets",
+            Self::RoleRead => "View Roles",
+            Self::RoleManage => "Manage Roles",
+            Self::GrantRead => "View Grants",
+            Self::GrantManage => "Manage Grants",
+            Self::PolicyRead => "View Policies",
+            Self::PolicyManage => "Manage Policies",
+            Self::RelationshipRead => "View Relationships",
+            Self::RelationshipManage => "Manage Relationships",
+            Self::DelegationRead => "View Delegations",
+            Self::DelegationManage => "Manage Delegations",
+            Self::DelegationRevoke => "Revoke Delegations",
+            Self::ApprovalRead => "View Approvals",
+            Self::ApprovalManage => "Manage Approvals",
+            Self::SessionRead => "View Sessions",
+            Self::SessionRevoke => "Revoke Sessions",
+            Self::AuditRead => "View Audit Events",
+            Self::AuthorizationDecisionRead => "View Authorization Decisions",
+            Self::KeysRead => "View Signing Keys",
+            Self::KeysRotate => "Rotate Signing Keys",
+            Self::ConnectionRead => "View Connections",
+            Self::ConnectionManage => "Manage Connections",
+        }
+    }
+
+    /// Human-readable explanation used by the management-role composer.
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::PlatformManage => "Manage deployment-wide administration across every Tenant.",
+            Self::RealmRead => "View Realm configuration, lifecycle, and status.",
+            Self::RealmManage => "Create, update, disable, and administer Realms.",
+            Self::UserRead => "View management User membership and lifecycle information.",
+            Self::UserManage => "Manage management User membership and lifecycle operations.",
+            Self::UserCredentialsManage => "Manage management User credential security operations.",
+            Self::UserSessionRead => "View management User session information.",
+            Self::UserSessionRevoke => "Revoke individual management User sessions.",
+            Self::UserSessionRevokeAll => "Revoke every active session for a management User.",
+            Self::AgentRead => "View agent configuration and status.",
+            Self::AgentManage => "Create and manage agents.",
+            Self::ServiceRead => "View service configuration and status.",
+            Self::ServiceManage => "Create and manage services.",
+            Self::WorkloadRead => "View workload configuration and status.",
+            Self::WorkloadManage => "Create and manage workloads.",
+            Self::ClientRead => "View OAuth Client configuration and status.",
+            Self::ClientManage => "Create and manage OAuth Clients.",
+            Self::GroupRead => "View management and Realm Group information.",
+            Self::GroupManage => "Create, update, and manage management and Realm Groups.",
+            Self::ResourceRead => "View Resource Sets and their resolved coverage.",
+            Self::ResourceManage => "Create, update, and manage Resource Sets.",
+            Self::RoleRead => "View management Role definitions and assignments.",
+            Self::RoleManage => "Create, update, assign, and revoke management Roles.",
+            Self::GrantRead => "View authorization grants.",
+            Self::GrantManage => "Create and manage authorization grants.",
+            Self::PolicyRead => "View authorization policies.",
+            Self::PolicyManage => "Create and manage authorization policies.",
+            Self::RelationshipRead => "View managed relationships.",
+            Self::RelationshipManage => "Create and manage relationships.",
+            Self::DelegationRead => "View delegated administration.",
+            Self::DelegationManage => "Create and manage delegated administration.",
+            Self::DelegationRevoke => "Revoke delegated administration.",
+            Self::ApprovalRead => "View approval requests and decisions.",
+            Self::ApprovalManage => "Create and manage approval decisions.",
+            Self::SessionRead => "View management session information.",
+            Self::SessionRevoke => "Revoke management sessions.",
+            Self::AuditRead => "View management audit events.",
+            Self::AuthorizationDecisionRead => "View authorization decision records.",
+            Self::KeysRead => "View Realm signing-key status.",
+            Self::KeysRotate => "Rotate Realm signing keys.",
+            Self::ConnectionRead => "View connection configuration and status.",
+            Self::ConnectionManage => "Create and manage connections.",
+        }
+    }
+
     pub fn from_compatible_code(value: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
@@ -1892,6 +1989,18 @@ mod tests {
             ConsolePermission::GroupManage.canonical_code(),
             "group:write"
         );
+    }
+
+    #[test]
+    fn management_permission_display_metadata_is_complete() {
+        for permission in ConsolePermission::ALL {
+            assert!(!permission.title().is_empty());
+            assert!(!permission.description().is_empty());
+            assert!(
+                !permission.description().contains("OAuth scope"),
+                "management permission metadata must not imply an application scope"
+            );
+        }
     }
 
     #[test]

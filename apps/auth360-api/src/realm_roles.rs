@@ -25,7 +25,7 @@ use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use shared::{ConsolePermission, realm::RealmPermissionCode};
 
@@ -56,7 +56,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
-            axum::routing::delete(delete_role),
+            patch(update_role).delete(delete_role),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users",
@@ -89,7 +89,7 @@ pub(crate) fn standalone_router() -> Router<AppState> {
         .route("/realm/{realm_id}/roles", get(list_roles).post(create_role))
         .route(
             "/realm/{realm_id}/roles/{role_id}",
-            axum::routing::delete(delete_role),
+            patch(update_role).delete(delete_role),
         )
         .route(
             "/realm/{realm_id}/roles/{role_id}/users",
@@ -253,6 +253,15 @@ async fn list_permissions(
 struct CreateRoleRequest {
     code: String,
     name: String,
+    description: Option<String>,
+    permissions: Vec<RealmPermissionCode>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateRoleRequest {
+    expected_revision: i64,
+    name: Option<String>,
     description: Option<String>,
     permissions: Vec<RealmPermissionCode>,
 }
@@ -434,6 +443,134 @@ async fn list_roles(
                 })
                 .collect(),
         ),
+    ))
+}
+
+async fn update_role(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmRolePath {
+        tenant_id,
+        realm_id,
+        role_id,
+    }): Path<RealmRolePath>,
+    Json(input): Json<UpdateRoleRequest>,
+) -> Result<(HeaderMap, Json<RealmRoleSummary>), KernelError> {
+    let name = input.name.as_deref().map(validate_name).transpose()?;
+    if input.permissions.is_empty() || input.permissions.len() > MAX_PERMISSIONS_PER_ROLE {
+        return Err(KernelError::field_validation(
+            "permissions",
+            "a role must name between 1 and 100 permissions",
+        ));
+    }
+
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleManage,
+    )
+    .await?;
+
+    let current: Option<(i64, String, Option<String>, String)> = sqlx::query_as(
+        "SELECT revision, name, description, code FROM realm_roles
+         WHERE realm_id=$1 AND id=$2
+         FOR UPDATE",
+    )
+    .bind(&realm_id)
+    .bind(&role_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let (revision, current_name, current_description, code) =
+        current.ok_or_else(|| KernelError::not_found("realm role"))?;
+    if revision != input.expected_revision {
+        return Err(KernelError::revision_conflict(
+            "the role changed since it was read",
+            revision,
+        ));
+    }
+
+    let mapped: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM realm_user_role_mappings
+                 WHERE realm_id=$1 AND realm_role_id=$2 AND revoked_at IS NULL)
+              + (SELECT count(*) FROM realm_group_role_mappings
+                 WHERE realm_id=$1 AND realm_role_id=$2 AND revoked_at IS NULL)",
+    )
+    .bind(&realm_id)
+    .bind(&role_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if mapped > 0 {
+        return Err(KernelError::conflict("the role is still mapped"));
+    }
+
+    let name = name.unwrap_or(current_name);
+    let description = input.description.or(current_description);
+    sqlx::query(
+        "DELETE FROM realm_role_permission_mappings
+         WHERE realm_id=$1 AND realm_role_id=$2",
+    )
+    .bind(&realm_id)
+    .bind(&role_id)
+    .execute(&mut *transaction)
+    .await?;
+    for permission in &input.permissions {
+        sqlx::query(
+            "INSERT INTO realm_role_permission_mappings(
+                id, realm_id, realm_role_id, permission_code
+             ) VALUES($1, $2, $3, $4)",
+        )
+        .bind(new_id("rrpm"))
+        .bind(&realm_id)
+        .bind(&role_id)
+        .bind(permission.as_str())
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| {
+            KernelError::from_write(error, "that permission is not defined in this realm")
+        })?;
+    }
+    sqlx::query(
+        "UPDATE realm_roles
+         SET name=$3, description=$4, revision=revision+1, updated_at=NOW()
+         WHERE realm_id=$1 AND id=$2",
+    )
+    .bind(&realm_id)
+    .bind(&role_id)
+    .bind(&name)
+    .bind(description.as_deref())
+    .execute(&mut *transaction)
+    .await?;
+
+    audit(
+        &mut transaction,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        "realm_role.updated",
+        "realm_role",
+        &role_id,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok((
+        no_store_headers(),
+        Json(RealmRoleSummary {
+            id: role_id,
+            realm_id,
+            code,
+            name,
+            description,
+            revision: revision + 1,
+            permissions: input
+                .permissions
+                .into_iter()
+                .map(RealmPermissionCode::into_string)
+                .collect(),
+        }),
     ))
 }
 
@@ -1211,6 +1348,98 @@ mod tests {
         let held = authority(&app, &session, &tenant, &realm_id, &user_id).await;
         assert_eq!(held["direct_roles"], json!([]));
         assert_eq!(held["permissions"], json!([]));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_unmapped_realm_role_can_be_updated_but_a_mapped_role_cannot(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = roles_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id, user_id) = fixture(
+            &app,
+            &pool,
+            &communication,
+            "owner@example.test",
+            "production",
+        )
+        .await;
+        assert_eq!(
+            define(&app, &session, &tenant, &realm_id, "invoices:read").await,
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            define(&app, &session, &tenant, &realm_id, "invoices:write").await,
+            StatusCode::CREATED
+        );
+        let role: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/roles"),
+                &session,
+                Some(json!({
+                    "code": "invoice_reader",
+                    "name": "Invoice Reader",
+                    "permissions": ["invoices:read"]
+                })),
+            )
+            .await,
+        )
+        .await;
+        let role_id = role["id"].as_str().unwrap();
+
+        let updated: Value = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/tenants/{tenant}/realms/{realm_id}/roles/{role_id}"),
+                &session,
+                Some(json!({
+                    "expected_revision": 1,
+                    "name": "Invoice Editor",
+                    "permissions": ["invoices:write"]
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(updated["name"], "Invoice Editor");
+        assert_eq!(updated["revision"], 2);
+        assert_eq!(updated["permissions"], json!(["invoices:write"]));
+
+        let stale = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/roles/{role_id}"),
+            &session,
+            Some(json!({
+                "expected_revision": 1,
+                "permissions": ["invoices:read"]
+            })),
+        )
+        .await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+
+        let grant = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/roles/{role_id}/users"),
+            &session,
+            Some(json!({ "realm_user_id": user_id })),
+        )
+        .await;
+        assert_eq!(grant.status(), StatusCode::CREATED);
+        let mapped = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/roles/{role_id}"),
+            &session,
+            Some(json!({
+                "expected_revision": 2,
+                "permissions": ["invoices:read"]
+            })),
+        )
+        .await;
+        assert_eq!(mapped.status(), StatusCode::CONFLICT);
     }
 
     #[sqlx::test(migrations = "./migrations")]

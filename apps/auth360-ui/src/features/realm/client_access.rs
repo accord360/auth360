@@ -80,11 +80,11 @@ pub fn ClientAccessPanel(context: RealmContext, realm_user_id: String) -> Elemen
     });
 
     rsx! {
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Client access" } }
+        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Client Access" } }
             div { class: "panel-body",
                 form { class: "inline-form", onsubmit: move |event| { event.prevent_default(); looked_up.set(client_id()); },
                     input { class: "text-input mono", placeholder: "clt_… (Client id)", value: client_id, oninput: move |event| client_id.set(event.value()) }
-                    button { class: "button", r#type: "submit", "Check access" }
+                    button { class: "button", r#type: "submit", "Check Access" }
                 }
                 match resolution() {
                     Some(Some(Ok(resolved))) => rsx! {

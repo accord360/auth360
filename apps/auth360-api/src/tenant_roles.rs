@@ -22,7 +22,7 @@ use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::{get, patch, post},
 };
 use shared::ConsolePermission;
 
@@ -50,7 +50,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route(
             "/tenants/{tenant_id}/roles/{role_id}",
-            axum::routing::delete(delete_role),
+            patch(update_role).delete(delete_role),
         )
         .route(
             "/tenants/{tenant_id}/role-mappings/users",
@@ -79,6 +79,14 @@ pub(crate) fn router() -> Router<AppState> {
 struct CreateRoleRequest {
     code: String,
     name: String,
+    permissions: Vec<ConsolePermission>,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateRoleRequest {
+    expected_version: i64,
+    name: Option<String>,
     permissions: Vec<ConsolePermission>,
 }
 
@@ -281,6 +289,129 @@ async fn create_role(
             code,
             name,
             version: 1,
+            built_in: false,
+            permits_platform_scope: false,
+            permissions: input
+                .permissions
+                .iter()
+                .map(|permission| permission.canonical_code().to_owned())
+                .collect(),
+        }),
+    ))
+}
+
+/// Updates an unreferenced custom Role.
+///
+/// Role mappings are deliberately a precondition rather than something silently rewritten: an
+/// edit can otherwise change another administrator's effective authority without any review of
+/// the assignment that grants it.
+async fn update_role(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, role_id)): Path<(String, String)>,
+    Json(input): Json<UpdateRoleRequest>,
+) -> Result<(HeaderMap, Json<RoleSummary>), KernelError> {
+    let name = input.name.as_deref().map(validate_name).transpose()?;
+    if input.permissions.is_empty() {
+        return Err(KernelError::field_validation(
+            "permissions",
+            "a role needs at least one permission",
+        ));
+    }
+    if input
+        .permissions
+        .contains(&ConsolePermission::PlatformManage)
+    {
+        return Err(KernelError::forbidden());
+    }
+
+    let mut transaction = state.db().begin().await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+
+    let current: Option<(i64, String, String)> = sqlx::query_as(
+        "SELECT version, name, code FROM roles
+         WHERE id=$1 AND tenant_id=$2 AND NOT built_in
+         FOR UPDATE",
+    )
+    .bind(&role_id)
+    .bind(&tenant_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let (version, current_name, code) = current.ok_or_else(|| KernelError::not_found("role"))?;
+    if version != input.expected_version {
+        return Err(KernelError::revision_conflict(
+            "the role changed since it was read",
+            version,
+        ));
+    }
+
+    let referencing: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM user_role_mappings WHERE role_id=$1)
+              + (SELECT count(*) FROM group_role_mappings WHERE role_id=$1)",
+    )
+    .bind(&role_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if referencing > 0 {
+        return Err(KernelError::conflict("the role is still mapped"));
+    }
+
+    crate::management_authorization::require_composable(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        &input.permissions,
+    )
+    .await?;
+
+    let name = name.unwrap_or(current_name);
+    sqlx::query("DELETE FROM role_permission_mappings WHERE role_id=$1")
+        .bind(&role_id)
+        .execute(&mut *transaction)
+        .await?;
+    for permission in &input.permissions {
+        sqlx::query(
+            "INSERT INTO role_permission_mappings(id, role_id, permission_code)
+             VALUES($1, $2, $3)",
+        )
+        .bind(new_id("rpm"))
+        .bind(&role_id)
+        .bind(permission.canonical_code())
+        .execute(&mut *transaction)
+        .await?;
+    }
+    let version: i64 = sqlx::query_scalar(
+        "UPDATE roles SET name=$2, version=version+1 WHERE id=$1 RETURNING version",
+    )
+    .bind(&role_id)
+    .bind(&name)
+    .fetch_one(&mut *transaction)
+    .await?;
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        "tenant_role.updated",
+        "role",
+        &role_id,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok((
+        no_store_headers(),
+        Json(RoleSummary {
+            id: role_id,
+            code,
+            name,
+            version,
             built_in: false,
             permits_platform_scope: false,
             permissions: input
@@ -1119,6 +1250,111 @@ mod tests {
             7,
             "six built-in plus its own"
         );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_unmapped_custom_role_can_be_updated_but_stale_built_in_and_mapped_roles_cannot(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = roles_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let role: Value = decode(
+            authenticated(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/roles"),
+                &session,
+                Some(json!({
+                    "code": "realm_viewer",
+                    "name": "Realm Viewer",
+                    "permissions": ["realm:read"]
+                })),
+            )
+            .await,
+        )
+        .await;
+        let role_id = role["id"].as_str().unwrap();
+
+        let updated: Value = decode(
+            authenticated(
+                &app,
+                Method::PATCH,
+                &format!("/tenants/{tenant}/roles/{role_id}"),
+                &session,
+                Some(json!({
+                    "expected_version": 1,
+                    "name": "Realm Reader",
+                    "permissions": ["realm:read", "group:read"]
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(updated["code"], "realm_viewer");
+        assert_eq!(updated["name"], "Realm Reader");
+        assert_eq!(updated["version"], 2);
+        assert_eq!(updated["permissions"], json!(["realm:read", "group:read"]));
+
+        let stale = authenticated(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/roles/{role_id}"),
+            &session,
+            Some(json!({
+                "expected_version": 1,
+                "permissions": ["realm:read"]
+            })),
+        )
+        .await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+
+        let built_in = authenticated(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/roles/rol_builtin_auditor"),
+            &session,
+            Some(json!({
+                "expected_version": 1,
+                "permissions": ["realm:read"]
+            })),
+        )
+        .await;
+        assert_eq!(built_in.status(), StatusCode::NOT_FOUND);
+
+        let set = built_in_set(&pool, &tenant).await;
+        let owner_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='owner@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let mapped = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/role-mappings/users"),
+            &session,
+            Some(json!({
+                "user_id": owner_id,
+                "role_id": role_id,
+                "resource_set_id": set,
+                "expected_resource_set_revision": 1
+            })),
+        )
+        .await;
+        assert_eq!(mapped.status(), StatusCode::CREATED);
+        let mapped_update = authenticated(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/roles/{role_id}"),
+            &session,
+            Some(json!({
+                "expected_version": 2,
+                "permissions": ["realm:read"]
+            })),
+        )
+        .await;
+        assert_eq!(mapped_update.status(), StatusCode::CONFLICT);
     }
 
     #[sqlx::test(migrations = "./migrations")]

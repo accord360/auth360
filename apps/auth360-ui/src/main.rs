@@ -1,7 +1,9 @@
 mod api;
 mod auth;
 mod components;
+mod copy;
 mod features;
+mod form_values;
 mod routes;
 mod state;
 

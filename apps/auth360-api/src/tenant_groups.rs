@@ -45,7 +45,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route(
             "/tenants/{tenant_id}/groups/{group_id}",
-            get(read_group).patch(update_group),
+            get(read_group).patch(update_group).delete(delete_group),
         )
         .route(
             "/tenants/{tenant_id}/groups/{group_id}/users",
@@ -406,6 +406,68 @@ async fn update_group(
     ))
 }
 
+/// Deletes a Tenant Group only after all active authority relationships have been removed.
+///
+/// The database cascades the historical, revoked Group Role rows; the live member and Role
+/// mappings are checked explicitly so the UI never hides an authority change behind a delete.
+async fn delete_group(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, group_id)): Path<(String, String)>,
+) -> Result<StatusCode, KernelError> {
+    let mut transaction = state.db().begin().await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupManage,
+        AuthorityTarget::Group(&group_id),
+    )
+    .await?;
+
+    let exists: Option<String> =
+        sqlx::query_scalar("SELECT id FROM groups WHERE tenant_id=$1 AND id=$2 FOR UPDATE")
+            .bind(&tenant_id)
+            .bind(&group_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    exists.ok_or_else(|| KernelError::not_found("group"))?;
+
+    let members: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM group_user_mappings WHERE group_id=$1")
+            .bind(&group_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+    let active_roles: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM group_role_mappings WHERE group_id=$1 AND revoked_at IS NULL",
+    )
+    .bind(&group_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if members > 0 || active_roles > 0 {
+        return Err(KernelError::conflict(
+            "the group still has member or role mappings",
+        ));
+    }
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        "tenant_group.deleted",
+        "group",
+        &group_id,
+    )
+    .await?;
+    sqlx::query("DELETE FROM groups WHERE tenant_id=$1 AND id=$2")
+        .bind(&tenant_id)
+        .bind(&group_id)
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 // ---------------------------------------------------------------------------
 // Membership
 // ---------------------------------------------------------------------------
@@ -760,6 +822,52 @@ mod tests {
         )
         .await;
         assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_unused_group_can_be_deleted_but_a_group_with_members_cannot(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "owner@example.test").await;
+
+        let unused = create_group(&app, &session, &tenant, "unused").await;
+        let unused_id = unused["id"].as_str().unwrap();
+        let deleted = authenticated(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/groups/{unused_id}"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+        owner(&app, &communication, "member@example.test").await;
+        assert_eq!(
+            add_member(&app, &session, &tenant, "member@example.test", "member").await,
+            StatusCode::CREATED
+        );
+        let group = create_group(&app, &session, &tenant, "engineering").await;
+        let group_id = group["id"].as_str().unwrap();
+        let member_id = user_id(&pool, "member@example.test").await;
+        let added = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/groups/{group_id}/users"),
+            &session,
+            Some(json!({ "user_id": member_id })),
+        )
+        .await;
+        assert_eq!(added.status(), StatusCode::CREATED);
+        let blocked = authenticated(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/groups/{group_id}"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(blocked.status(), StatusCode::CONFLICT);
     }
 
     #[sqlx::test(migrations = "./migrations")]

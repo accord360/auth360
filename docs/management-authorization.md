@@ -81,6 +81,14 @@ answer, so the response cannot be used to enumerate which permissions the
 caller lacks. A role that is still mapped to anyone cannot be deleted; another
 Tenant's custom role is invisible and therefore unmappable.
 
+The console exposes the same fixed management-permission vocabulary through a
+descriptive catalog (`GET /tenants/{tenant_id}/permission-catalog`). Each entry
+has a code, title, description, and a `composable` flag. `composable=false`
+means the signed-in administrator does not currently hold that permission over
+the Tenant; it remains visible for review but cannot be added to a custom Role.
+Management permissions are administrative authority — they are **not OAuth
+scopes**, application permissions, or token claims.
+
 ## Resource sets
 
 A resource set is the "which resources" half. `resource_sets` is a named,
@@ -114,6 +122,39 @@ Two consequences worth stating plainly:
   every Realm because someone widened the set meanwhile (proven by a test
   that widens a set mid-flight and requires the stale submission to be
   refused and grant nothing).
+
+## Console composition and safe lifecycle
+
+The managed console follows one reviewable sequence:
+
+1. Create a **Resource Set** to define coverage.
+2. Create or update a custom management **Role** by choosing described
+   management permissions.
+3. Open a Management User or Management Group and assign that Role over the
+   selected Resource Set. The console resolves and shows the set's current
+   coverage and revision before it submits the mapping.
+
+The top-bar Tenant selector is the single selected-Tenant control. A switch is
+committed to the API before navigation, so the next screen is rooted in the
+new Tenant boundary.
+
+Lifecycle actions preserve authority explicitly:
+
+- A custom management Role cannot be updated or deleted while it has an active
+  User or Group mapping.
+- A Tenant Group cannot be deleted while it has members or active Role
+  mappings.
+- A Realm Group cannot be deleted while it has members, active Realm-Role
+  mappings, or active Client access.
+- Realm Roles cannot be updated or deleted while active User or Group mappings
+  reference them.
+- Managed Realms and Groups use optimistic revisions for rename/lifecycle
+  changes. Realms are disabled rather than physically deleted; management and
+  Realm Users keep their existing revoke/disable/recovery lifecycle.
+
+The UI asks for confirmation before each deletion. A conflict leaves the
+current view in place and explains that the referencing relationship must be
+revoked or removed first; it never silently cascades active authority.
 
 ## Mappings
 
@@ -203,6 +244,16 @@ Every managed route under `/tenants/{tenant_id}/...` and every standalone
 route under `/realm/...` calls the same Realm application services with a
 mode-specific authority resolution — see `architecture.md`'s "Standalone and
 managed modes share one Realm core".
+
+## Inviting management Users
+
+The Management User directory's **Invite Management User** action creates a
+Tenant invitation for an email, optional display name, and intended `member`
+or `owner` membership role. Existing verified management Users receive an
+active Tenant mapping immediately; unknown addresses receive a verification
+invitation. In both cases Auth360 preserves one global management identity and
+does not create a Realm User. Removing someone from this directory revokes only
+their mapping to the current Tenant; it is not a global User deletion.
 
 ## Authentication
 

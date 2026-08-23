@@ -134,7 +134,7 @@ pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Elem
                             }
                         },
                             input { class: "text-input", r#type: "email", placeholder: "additional email", value: identifier_value, oninput: move |event| identifier_value.set(event.value()) }
-                            button { class: "button", r#type: "submit", disabled: adding_identifier(), "Add identifier" }
+                            button { class: "button", r#type: "submit", disabled: adding_identifier(), "Add Identifier" }
                         }
                     }
                     if let Some(error) = identifier_error() { p { class: "error-text", role: "alert", "{error}" } }

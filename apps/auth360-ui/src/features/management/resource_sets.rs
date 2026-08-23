@@ -11,14 +11,123 @@ use dioxus::prelude::*;
 use crate::{
     api::identity::{
         CreateResourceSet, CreateTenantGroupRoleMapping, CreateTenantRole,
-        CreateTenantUserRoleMapping, ResourceSelector, UpdateResourceSet,
-        create_tenant_group_role_mapping, create_tenant_resource_set, create_tenant_role,
-        create_tenant_user_role_mapping, delete_tenant_resource_set, delete_tenant_role,
-        list_tenant_resource_sets, list_tenant_roles, resolve_tenant_resource_set,
-        update_tenant_resource_set,
+        CreateTenantUserRoleMapping, ManagementPermissionCatalogEntry, ResourceSelector,
+        UpdateResourceSet, UpdateTenantRole, create_tenant_group_role_mapping,
+        create_tenant_resource_set, create_tenant_role, create_tenant_user_role_mapping,
+        delete_tenant_resource_set, delete_tenant_role, list_management_permission_catalog,
+        list_tenant_groups, list_tenant_realms, list_tenant_resource_sets, list_tenant_roles,
+        resolve_tenant_resource_set, update_tenant_resource_set, update_tenant_role,
     },
-    components::compositions::{ErrorState, LoadingTable},
+    components::compositions::{
+        ConfirmDestructiveAction, ConsoleActionRow, ConsolePageHeader, ConsolePanel, ErrorState,
+        LoadingTable,
+    },
 };
+
+fn permission_matches(permission: &ManagementPermissionCatalogEntry, query: &str) -> bool {
+    let query = query.trim().to_ascii_lowercase();
+    query.is_empty()
+        || permission.code.to_ascii_lowercase().contains(&query)
+        || permission.title.to_ascii_lowercase().contains(&query)
+        || permission.description.to_ascii_lowercase().contains(&query)
+}
+
+/// A searchable selector for management permissions. Chosen permissions are deliberately shown
+/// outside the result list so an administrator can review the pending Role without scrolling
+/// through the entire catalogue again.
+#[component]
+fn ManagementPermissionPicker(
+    entries: Vec<ManagementPermissionCatalogEntry>,
+    selected: Signal<Vec<String>>,
+) -> Element {
+    let mut query = use_signal(String::new);
+    let selected_codes = selected();
+    let selected_entries: Vec<_> = entries
+        .iter()
+        .filter(|permission| selected_codes.contains(&permission.code))
+        .collect();
+    let matches: Vec<_> = entries
+        .iter()
+        .filter(|permission| {
+            !selected_codes.contains(&permission.code) && permission_matches(permission, &query())
+        })
+        .collect();
+    rsx! {
+        div { class: "permission-picker",
+            if selected_entries.is_empty() {
+                p { class: "field-help", "No management permissions selected yet." }
+            } else {
+                ul { class: "permission-selection", aria_label: "Selected management permissions",
+                    for permission in selected_entries {
+                        li { key: "selected-{permission.code}", class: "permission-chip",
+                            span { class: "permission-chip-copy",
+                                strong { "{permission.title}" }
+                                code { "{permission.code}" }
+                            }
+                            button {
+                                class: "permission-chip-remove",
+                                r#type: "button",
+                                aria_label: "Remove {permission.title}",
+                                title: "Remove {permission.title}",
+                                onclick: {
+                                    let code = permission.code.clone();
+                                    move |_| {
+                                        let mut updated = selected();
+                                        updated.retain(|selected_code| selected_code != &code);
+                                        selected.set(updated);
+                                    }
+                                },
+                                "×"
+                            }
+                        }
+                    }
+                }
+            }
+            label { class: "field permission-picker-search",
+                span { "Search available permissions" }
+                input {
+                    class: "text-input",
+                    r#type: "search",
+                    placeholder: "Search by permission, code, or description",
+                    value: query,
+                    oninput: move |event| query.set(event.value()),
+                }
+            }
+            if query().trim().is_empty() {
+                p { class: "field-help", "Start typing to filter the permission catalogue." }
+            } else if matches.is_empty() {
+                p { class: "field-help", role: "status", "No available permissions match this search." }
+            } else {
+                div { class: "permission-search-results", role: "listbox", aria_label: "Available management permissions",
+                    for permission in matches {
+                        button {
+                            key: "result-{permission.code}",
+                            class: if permission.composable { "permission-search-result" } else { "permission-search-result is-unavailable" },
+                            r#type: "button",
+                            role: "option",
+                            disabled: !permission.composable,
+                            onclick: {
+                                let code = permission.code.clone();
+                                move |_| {
+                                    let mut updated = selected();
+                                    updated.push(code.clone());
+                                    selected.set(updated);
+                                    query.set(String::new());
+                                }
+                            },
+                            span { class: "permission-catalog-copy",
+                                strong { "{permission.title}" }
+                                code { "{permission.code}" }
+                                span { "{permission.description}" }
+                            }
+                            if !permission.composable { span { class: "status", "Unavailable" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 /// Lists the Tenant's built-in (immutable) and custom management roles, and lets an
 /// administrator define or delete a custom one. Built-in roles have no delete control here — the
@@ -27,26 +136,33 @@ use crate::{
 #[component]
 pub fn CustomRolesPanel(tenant_id: String) -> Element {
     let list_id = tenant_id.clone();
+    let catalog_id = tenant_id.clone();
     let mut roles = use_server_future(move || list_tenant_roles(list_id.clone()))?;
+    let permission_catalog =
+        use_server_future(move || list_management_permission_catalog(catalog_id.clone()))?;
     let mut code = use_signal(String::new);
     let mut name = use_signal(String::new);
-    let mut permissions_csv = use_signal(String::new);
+    let mut selected_permissions = use_signal(Vec::<String>::new);
     let mut form_error = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<String>);
+    let mut editing_role = use_signal(|| None::<String>);
+    let mut edit_role_name = use_signal(String::new);
+    let mut edit_role_permissions = use_signal(Vec::<String>::new);
+    let mut edit_role_error = use_signal(|| None::<String>);
 
     rsx! {
-        section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Management roles" } } div { class: "panel-body",
+        ConsolePanel { title: crate::copy::MANAGEMENT_ROLES.to_string(),
             form { onsubmit: {
                 let tenant_id = tenant_id.clone();
                 move |event: FormEvent| {
                     event.prevent_default();
                     form_error.set(None);
                     let tenant_id = tenant_id.clone();
-                    let permissions = permissions_csv().split(',').map(|value| value.trim().to_owned()).filter(|value| !value.is_empty()).collect();
+                    let permissions = selected_permissions();
                     let input = CreateTenantRole { code: code().trim().to_owned(), name: name().trim().to_owned(), permissions };
                     spawn(async move {
                         match create_tenant_role(tenant_id, input).await {
-                            Ok(_) => { code.set(String::new()); name.set(String::new()); permissions_csv.set(String::new()); roles.restart(); }
+                            Ok(_) => { code.set(String::new()); name.set(String::new()); selected_permissions.set(Vec::new()); roles.restart(); }
                             Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))),
                         }
                     });
@@ -55,10 +171,18 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
                 div { class: "form-grid",
                     label { class: "field", span { "Role code" } input { class: "text-input mono", required: true, value: code, oninput: move |event| code.set(event.value()) } }
                     label { class: "field", span { "Role name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
-                    label { class: "field full", span { "Permissions (comma-separated console permission codes)" } input { class: "text-input mono", required: true, placeholder: "realm:read, client:write", value: permissions_csv, oninput: move |event| permissions_csv.set(event.value()) } }
+                    fieldset { class: "field full permission-catalog",
+                        legend { "Management Permissions" }
+                        p { class: "field-help", "Select the administrative capabilities this custom Role grants. These are Auth360 management permissions, not OAuth scopes or application claims." }
+                        match permission_catalog() {
+                            None => rsx! { LoadingTable { rows: 3 } },
+                            Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                            Some(Ok(entries)) => rsx! { ManagementPermissionPicker { entries, selected: selected_permissions } },
+                        }
+                    }
                 }
                 if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create custom role" } }
+                div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create Custom Role" } }
             }
             match roles() {
                 None => rsx! { LoadingTable { rows: 2 } },
@@ -73,24 +197,82 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
                                 td {
                                     if !role.built_in {
                                         button {
-                                            class: "button button-destructive",
-                                            disabled: deleting().as_deref() == Some(role.id.as_str()),
+                                            class: "button",
                                             onclick: {
+                                                let role_id = role.id.clone();
+                                                let current_name = role.name.clone();
+                                                let current_permissions = role.permissions.clone();
+                                                move |_| {
+                                                    if editing_role().as_deref() == Some(role_id.as_str()) {
+                                                        editing_role.set(None);
+                                                    } else {
+                                                        edit_role_error.set(None);
+                                                        edit_role_name.set(current_name.clone());
+                                                        edit_role_permissions.set(current_permissions.clone());
+                                                        editing_role.set(Some(role_id.clone()));
+                                                    }
+                                                }
+                                            },
+                                            if editing_role().as_deref() == Some(role.id.as_str()) { "Cancel Edit" } else { "Edit" }
+                                        }
+                                        ConfirmDestructiveAction {
+                                            label: "Delete Role".to_string(),
+                                            title: "Delete Custom Management Role?".to_string(),
+                                            target_id: role.id.clone(),
+                                            consequence: "Deletion is allowed only when no User or Group mapping still grants this Role.".to_string(),
+                                            disabled: deleting().as_deref() == Some(role.id.as_str()),
+                                            on_confirm: {
                                                 let tenant_id = tenant_id.clone();
                                                 let role_id = role.id.clone();
-                                                move |_| {
+                                                move |_: MouseEvent| {
                                                     deleting.set(Some(role_id.clone()));
                                                     let tenant_id = tenant_id.clone();
                                                     let role_id = role_id.clone();
                                                     spawn(async move {
-                                                        let _ = delete_tenant_role(tenant_id, role_id).await;
-                                                        roles.restart();
+                                                        match delete_tenant_role(tenant_id, role_id).await {
+                                                            Ok(()) => roles.restart(),
+                                                            Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))),
+                                                        }
                                                         deleting.set(None);
                                                     });
                                                 }
-                                            },
-                                            "Delete"
+                                            }
                                         }
+                                    }
+                                }
+                            }
+                            if !role.built_in && editing_role().as_deref() == Some(role.id.as_str()) {
+                                tr { key: "{role.id}-edit",
+                                    td { colspan: "4",
+                                        form { class: "form-grid", onsubmit: {
+                                            let tenant_id = tenant_id.clone();
+                                            let role_id = role.id.clone();
+                                            let expected_version = role.version;
+                                            move |event: FormEvent| {
+                                                event.prevent_default();
+                                                edit_role_error.set(None);
+                                                let tenant_id = tenant_id.clone();
+                                                let role_id = role_id.clone();
+                                                let input = UpdateTenantRole { expected_version, name: Some(edit_role_name().trim().to_owned()), permissions: edit_role_permissions() };
+                                                spawn(async move {
+                                                    match update_tenant_role(tenant_id, role_id, input).await {
+                                                        Ok(_) => { editing_role.set(None); roles.restart(); }
+                                                        Err(error) => edit_role_error.set(Some(crate::state::safe_error_message(&error))),
+                                                    }
+                                                });
+                                            }
+                                        },
+                                            label { class: "field", span { "Role Name" } input { class: "text-input", required: true, value: edit_role_name, oninput: move |event| edit_role_name.set(event.value()) } }
+                                            fieldset { class: "field full permission-catalog", legend { "Management Permissions" }
+                                                match permission_catalog() {
+                                                    Some(Ok(entries)) => rsx! { ManagementPermissionPicker { entries, selected: edit_role_permissions } },
+                                                    Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                                    None => rsx! { LoadingTable { rows: 2 } },
+                                                }
+                                            }
+                                            div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Save Role" } }
+                                        }
+                                        if let Some(error) = edit_role_error() { p { class: "error-text", role: "alert", "{error}" } }
                                     }
                                 }
                             }
@@ -98,7 +280,7 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
                     } }
                 },
             }
-        } }
+        }
     }
 }
 
@@ -106,27 +288,40 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
 pub fn ResourceSetsPage(tenant_id: String) -> Element {
     let list_id = tenant_id.clone();
     let create_tenant_id = tenant_id.clone();
+    let realm_choices_id = tenant_id.clone();
+    let group_choices_id = tenant_id.clone();
     let mut sets = use_server_future(move || list_tenant_resource_sets(list_id.clone()))?;
+    let realm_choices = use_server_future(move || list_tenant_realms(realm_choices_id.clone()))?;
+    let group_choices = use_server_future(move || list_tenant_groups(group_choices_id.clone()))?;
     let mut creating = use_signal(|| false);
     let mut name = use_signal(String::new);
     let mut description = use_signal(String::new);
     let mut kind = use_signal(|| "realm".to_string());
     let mut selector = use_signal(|| "exact".to_string());
     let mut target_id = use_signal(String::new);
+    let mut client_realm_id = use_signal(String::new);
     let mut form_error = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<String>);
     let mut editing = use_signal(|| None::<String>);
     let mut edit_name = use_signal(String::new);
     let mut edit_description = use_signal(String::new);
     let mut edit_error = use_signal(|| None::<String>);
+    let mut lifecycle_error = use_signal(|| None::<String>);
 
     rsx! {
-        header { class: "page-header", div { h1 { class: "page-title", "Resource sets" } p { class: "page-description", "Named collections of Tenant resources a management role can be scoped to. A role mapping always names exactly one resource set." } } }
-        div { class: "page-actions",
-            button { class: "button", onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create resource set" } }
+        ConsolePageHeader {
+            title: crate::copy::RESOURCE_SETS.to_string(),
+            description: "Define the Tenant coverage a management Role applies to, then assign that Role to a Management User or Management Group.".to_string(),
+            eyebrow: Some("Management Authorization".to_string()),
+            button { class: "button", onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "{crate::copy::CREATE_RESOURCE_SET}" } }
+        }
+        section { class: "authorization-guide", aria_label: "Authorization composition guide",
+            div { class: "authorization-guide-step", span { class: "authorization-step-number", "1" } div { strong { "Create Resource Set" } p { "Choose exactly which Tenant resources a mapping covers." } } }
+            div { class: "authorization-guide-step", span { class: "authorization-step-number", "2" } div { strong { "Compose a Management Role" } p { "Select the Auth360 management permissions it may use." } } }
+            div { class: "authorization-guide-step", span { class: "authorization-step-number", "3" } div { strong { "Assign It" } p { "Open a Management User or Management Group to make a scoped assignment." } } }
         }
         if creating() {
-            section { class: "panel", style: "margin: 1rem 0", div { class: "panel-header", h2 { class: "panel-title", "New resource set" } } div { class: "panel-body",
+            ConsolePanel { title: crate::copy::CREATE_RESOURCE_SET.to_string(),
                 form { onsubmit: move |event| {
                     event.prevent_default();
                     form_error.set(None);
@@ -136,7 +331,10 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                         let id = target_id().trim().to_owned();
                         match kind().as_str() {
                             "realm" => resource.realm_id = Some(id),
-                            "client" => resource.client_id = Some(id),
+                            "client" => {
+                                resource.realm_id = Some(client_realm_id().trim().to_owned());
+                                resource.client_id = Some(id);
+                            }
                             "group" => resource.group_id = Some(id),
                             _ => {}
                         }
@@ -152,6 +350,7 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                                 name.set(String::new());
                                 description.set(String::new());
                                 target_id.set(String::new());
+                                client_realm_id.set(String::new());
                                 creating.set(false);
                                 sets.restart();
                             }
@@ -163,8 +362,8 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                         label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
                         label { class: "field", span { "Description" } input { class: "text-input", value: description, oninput: move |event| description.set(event.value()) } }
                         label { class: "field",
-                            span { "Resource kind" }
-                            select { value: kind, onchange: move |event| kind.set(event.value()),
+                            span { "Coverage Type" }
+                            select { class: "select-input", value: kind, onchange: move |event| { kind.set(event.value()); target_id.set(String::new()); client_realm_id.set(String::new()); },
                                 option { value: "tenant", "Tenant" }
                                 option { value: "realm", "Realm" }
                                 option { value: "client", "Client" }
@@ -172,25 +371,53 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                             }
                         }
                         label { class: "field",
-                            span { "Selector" }
-                            select { value: selector, onchange: move |event| selector.set(event.value()),
-                                option { value: "exact", "Exact resource" }
-                                option { value: "all_of_kind", "All of this kind (including future ones)" }
+                            span { "Coverage Rule" }
+                            select { class: "select-input", value: selector, onchange: move |event| selector.set(event.value()),
+                                option { value: "exact", "One exact resource" }
+                                option { value: "all_of_kind", "Every resource of this type, including future ones" }
                             }
                         }
                         if selector() == "exact" {
-                            label { class: "field full", span { "Resource id" } input { class: "text-input mono", required: true, value: target_id, oninput: move |event| target_id.set(event.value()) } }
+                            if kind() == "tenant" {
+                                p { class: "field-help full", "The current Tenant is the single exact Tenant resource; no identifier is required." }
+                            } else if kind() == "realm" {
+                                label { class: "field full", span { "Realm" }
+                                    match realm_choices() {
+                                        Some(Ok(realms)) => rsx! { select { class: "select-input", required: true, value: target_id, onchange: move |event| target_id.set(event.value()), option { value: "", "Choose a Realm…" } for realm in realms { option { key: "{realm.id}", value: "{realm.id}", "{realm.name} ({realm.slug})" } } } },
+                                        Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                        None => rsx! { LoadingTable { rows: 1 } },
+                                    }
+                                }
+                            } else if kind() == "group" {
+                                label { class: "field full", span { "Management Group" }
+                                    match group_choices() {
+                                        Some(Ok(groups)) => rsx! { select { class: "select-input", required: true, value: target_id, onchange: move |event| target_id.set(event.value()), option { value: "", "Choose a Management Group…" } for group in groups { option { key: "{group.id}", value: "{group.id}", "{group.name} ({group.slug})" } } } },
+                                        Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                        None => rsx! { LoadingTable { rows: 1 } },
+                                    }
+                                }
+                            } else {
+                                label { class: "field", span { "Parent Realm" }
+                                    match realm_choices() {
+                                        Some(Ok(realms)) => rsx! { select { class: "select-input", required: true, value: client_realm_id, onchange: move |event| client_realm_id.set(event.value()), option { value: "", "Choose the Client's Realm…" } for realm in realms { option { key: "{realm.id}", value: "{realm.id}", "{realm.name} ({realm.slug})" } } } },
+                                        Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                        None => rsx! { LoadingTable { rows: 1 } },
+                                    }
+                                }
+                                label { class: "field", span { "Client ID" } input { class: "text-input mono", required: true, placeholder: "clt_…", value: target_id, oninput: move |event| target_id.set(event.value()) } }
+                            }
                         }
                     }
                     if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create resource set" } }
+                    ConsoleActionRow { button { class: "button button-primary", r#type: "submit", "{crate::copy::CREATE_RESOURCE_SET}" } }
                 }
-            } }
+            }
         }
+        if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
         match sets() {
             None => rsx! { LoadingTable { rows: 3 } },
             Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No resource sets are defined." } },
+                            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No Resource Sets are defined." } },
             Some(Ok(items)) => rsx! {
                 div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Name" } th { "Resources" } th { "Revision" } th {} } }
                     tbody { for set in items {
@@ -219,24 +446,28 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                                         },
                                         if editing().as_deref() == Some(set.id.as_str()) { "Cancel" } else { "Edit" }
                                     }
-                                    button {
-                                        class: "button button-destructive",
+                                    ConfirmDestructiveAction {
+                                        label: "Delete Resource Set".to_string(),
+                                        title: "Delete Resource Set?".to_string(),
+                                        target_id: set.id.clone(),
+                                        consequence: "Deletion is allowed only when no Role mapping still uses this Resource Set.".to_string(),
                                         disabled: deleting().as_deref() == Some(set.id.as_str()),
-                                        onclick: {
+                                        on_confirm: {
                                             let tenant_id = tenant_id.clone();
                                             let set_id = set.id.clone();
-                                            move |_| {
+                                            move |_: MouseEvent| {
                                                 deleting.set(Some(set_id.clone()));
                                                 let tenant_id = tenant_id.clone();
                                                 let set_id = set_id.clone();
                                                 spawn(async move {
-                                                    let _ = delete_tenant_resource_set(tenant_id, set_id).await;
-                                                    sets.restart();
+                                                    match delete_tenant_resource_set(tenant_id, set_id).await {
+                                                        Ok(()) => sets.restart(),
+                                                        Err(error) => lifecycle_error.set(Some(crate::state::safe_error_message(&error))),
+                                                    }
                                                     deleting.set(None);
                                                 });
                                             }
-                                        },
-                                        "Delete"
+                                        }
                                     }
                                 }
                             }
@@ -279,7 +510,7 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                 } }
             },
         }
-        div { style: "margin-top: 1rem", CustomRolesPanel { tenant_id: tenant_id.clone() } }
+        div { class: "management-detail", CustomRolesPanel { tenant_id: tenant_id.clone() } }
     }
 }
 
@@ -328,9 +559,9 @@ pub fn RoleGrantForm(
                 (Some(Ok(role_list)), Some(Ok(set_list))) => rsx! {
                     div { class: "form-grid",
                         label { class: "field",
-                            span { "Resource set" }
-                            select { value: selected_set, onchange: move |event| selected_set.set(event.value()),
-                                option { value: "", "Choose a resource set…" }
+                            span { "{crate::copy::RESOURCE_SET}" }
+                            select { class: "select-input", value: selected_set, onchange: move |event| selected_set.set(event.value()),
+                                option { value: "", "Choose a Resource Set…" }
                                 for set in &set_list {
                                     option { key: "{set.id}", value: "{set.id}", "{set.name}" }
                                 }
@@ -338,8 +569,8 @@ pub fn RoleGrantForm(
                         }
                         label { class: "field",
                             span { "Role" }
-                            select { value: selected_role, onchange: move |event| selected_role.set(event.value()),
-                                option { value: "", "Choose a role…" }
+                            select { class: "select-input", value: selected_role, onchange: move |event| selected_role.set(event.value()),
+                                option { value: "", "Choose a Role…" }
                                 for role in &role_list {
                                     option { key: "{role.id}", value: "{role.id}", "{role.name}" }
                                 }
@@ -349,13 +580,13 @@ pub fn RoleGrantForm(
                     match resolution() {
                         Some(Some(resolved)) => rsx! {
                             div { class: "resource-set-preview",
-                                p { class: "field-help", "Covers {resolved.realm_ids.len()} Realm(s), {resolved.client_ids.len()} Client(s), {resolved.group_ids.len()} Group(s) as of revision {resolved.revision}." }
+                                p { class: "field-help", "This Resource Set covers {resolved.realm_ids.len()} Realm(s), {resolved.client_ids.len()} Client(s), and {resolved.group_ids.len()} Management Group(s) at revision {resolved.revision}." }
                                 if resolved.widens_with_new_resources {
                                     p { class: "field-help", "This set grows automatically as new resources of that kind are created." }
                                 }
                             }
                         },
-                        Some(None) if !selected_set().is_empty() => rsx! { p { class: "field-help", "Could not resolve that resource set." } },
+                        Some(None) if !selected_set().is_empty() => rsx! { p { class: "field-help", "Could not resolve that Resource Set." } },
                         _ => rsx! {},
                     }
                     if let Some(error) = error() { p { class: "error-text", role: "alert", "{error}" } }
@@ -401,5 +632,73 @@ pub fn RoleGrantForm(
                 _ => rsx! { LoadingTable { rows: 2 } },
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    const SOURCE: &str = include_str!("resource_sets.rs");
+
+    #[test]
+    fn custom_roles_use_the_descriptive_permission_catalog_not_csv_input() {
+        let roles = SOURCE
+            .split("pub fn CustomRolesPanel")
+            .nth(1)
+            .and_then(|source| source.split("pub fn ResourceSetsPage").next())
+            .expect("custom Role composer exists");
+        assert!(roles.contains("list_management_permission_catalog"));
+        assert!(roles.contains("ManagementPermissionPicker"));
+        let picker = SOURCE
+            .split("fn ManagementPermissionPicker")
+            .nth(1)
+            .and_then(|source| source.split("pub fn CustomRolesPanel").next())
+            .expect("searchable permission picker exists");
+        assert!(picker.contains("permission.title"));
+        assert!(picker.contains("permission.description"));
+        assert!(picker.contains("permission.composable"));
+        assert!(!roles.contains("permissions_csv"));
+    }
+
+    #[test]
+    fn permission_picker_searches_and_renders_removable_selected_chips() {
+        let picker = SOURCE
+            .split("fn ManagementPermissionPicker")
+            .nth(1)
+            .and_then(|source| source.split("pub fn CustomRolesPanel").next())
+            .expect("searchable permission picker exists");
+        assert!(picker.contains("r#type: \"search\""));
+        assert!(picker.contains("permission_matches"));
+        assert!(picker.contains("permission-chip"));
+        assert!(picker.contains("permission-chip-remove"));
+        assert!(picker.contains("updated.retain"));
+        assert!(picker.contains("disabled: !permission.composable"));
+    }
+
+    #[test]
+    fn resource_set_creation_guides_coverage_then_role_then_assignment() {
+        let page = SOURCE
+            .split("pub fn ResourceSetsPage")
+            .nth(1)
+            .and_then(|source| source.split("pub enum RoleGrantTarget").next())
+            .expect("resource set page exists");
+        assert!(page.contains("Create Resource Set"));
+        assert!(page.contains("Compose a Management Role"));
+        assert!(page.contains("Assign It"));
+        assert!(page.contains("client_realm_id"));
+        assert!(page.contains("Choose a Realm…"));
+        assert!(page.contains("Choose a Management Group…"));
+    }
+
+    #[test]
+    fn custom_role_lifecycle_is_revision_aware_and_confirmation_protected() {
+        let roles = SOURCE
+            .split("pub fn CustomRolesPanel")
+            .nth(1)
+            .and_then(|source| source.split("pub fn ResourceSetsPage").next())
+            .expect("custom Role composer exists");
+        assert!(roles.contains("UpdateTenantRole"));
+        assert!(roles.contains("expected_version"));
+        assert!(roles.contains("ConfirmDestructiveAction"));
+        assert!(roles.contains("Delete Custom Management Role?"));
     }
 }

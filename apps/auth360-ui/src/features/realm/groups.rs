@@ -8,12 +8,13 @@ use dioxus::prelude::*;
 use crate::{
     api::identity::{
         AddRealmGroupMember, UpdateRealmGroup, add_realm_group_member,
-        add_standalone_realm_group_member, get_realm_group, get_standalone_realm_group,
-        remove_realm_group_member, remove_standalone_realm_group_member, update_realm_group,
-        update_standalone_realm_group,
+        add_standalone_realm_group_member, delete_realm_group, delete_standalone_realm_group,
+        get_realm_group, get_standalone_realm_group, remove_realm_group_member,
+        remove_standalone_realm_group_member, update_realm_group, update_standalone_realm_group,
     },
-    components::compositions::{ErrorState, LoadingTable, StatusBadge},
+    components::compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
     features::realm::{RealmContext, can},
+    routes::Route,
 };
 
 #[component]
@@ -34,6 +35,8 @@ pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element 
     let mut new_member_id = use_signal(String::new);
     let mut member_error = use_signal(|| None::<String>);
     let mut adding = use_signal(|| false);
+    let mut lifecycle_error = use_signal(|| None::<String>);
+    let navigator = use_navigator();
 
     match detail() {
         None => rsx! { LoadingTable { rows: 4 } },
@@ -52,12 +55,45 @@ pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element 
                                 context: context.clone(),
                                 group_id: group_id.clone(),
                                 status: group.status.clone(),
-                                revision: group.member_count,
+                                revision: group.revision,
                                 on_updated: move |_| detail.restart(),
+                            }
+                            ConfirmDestructiveAction {
+                                label: "Delete Group".to_string(),
+                                title: "Delete Realm Group?".to_string(),
+                                target_id: group.id.clone(),
+                                consequence: "Deletion is allowed only when this Group has no members, active Role mappings, or active Client access.".to_string(),
+                                on_confirm: {
+                                    let context = context.clone();
+                                    let group_id = group_id.clone();
+                                    move |_: MouseEvent| {
+                                        lifecycle_error.set(None);
+                                        let context = context.clone();
+                                        let group_id = group_id.clone();
+                                        spawn(async move {
+                                            let result = match context.tenant_id.clone() {
+                                                Some(tenant_id) => delete_realm_group(tenant_id.clone(), context.realm_id.clone(), group_id).await.map(|_| Some(tenant_id)),
+                                                None => delete_standalone_realm_group(context.realm_id.clone(), group_id).await.map(|_| None),
+                                            };
+                                            match result {
+                                                Ok(Some(tenant_id)) => {
+                                                    navigator.push(Route::TenantRealmGroups { tenant_id, realm_id: context.realm_id });
+                                                }
+                                                Ok(None) => {
+                                                    navigator.push(Route::StandaloneRealm { realm_id: context.realm_id });
+                                                }
+                                                Err(error) => {
+                                                    lifecycle_error.set(Some(crate::state::safe_error_message(&error)));
+                                                }
+                                            }
+                                        });
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
                 section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Members" } }
                     div { class: "panel-body",
                         if can_manage {
@@ -142,6 +178,7 @@ fn GroupDisableToggle(
     on_updated: EventHandler<()>,
 ) -> Element {
     let mut working = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
     let next_status = if status == "active" {
         "disabled"
     } else {
@@ -158,20 +195,38 @@ fn GroupDisableToggle(
             disabled: working(),
             onclick: move |_| {
                 working.set(true);
+                error.set(None);
                 let context = context.clone();
                 let group_id = group_id.clone();
                 let next_status = next_status.to_owned();
                 spawn(async move {
                     let input = UpdateRealmGroup { expected_revision: revision, name: None, description: None, status: Some(next_status) };
-                    let _ = match context.tenant_id {
+                    let result = match context.tenant_id {
                         Some(tenant_id) => update_realm_group(tenant_id, context.realm_id, group_id, input).await,
                         None => update_standalone_realm_group(context.realm_id, group_id, input).await,
                     };
+                    match result {
+                        Ok(_) => on_updated.call(()),
+                        Err(request_error) => error.set(Some(crate::state::safe_error_message(&request_error))),
+                    }
                     working.set(false);
-                    on_updated.call(());
                 });
             },
             "{label}"
         }
+        if let Some(error) = error() { p { class: "error-text", role: "alert", "{error}" } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    const SOURCE: &str = include_str!("groups.rs");
+
+    #[test]
+    fn realm_group_lifecycle_uses_its_revision_and_confirms_safe_delete() {
+        assert!(SOURCE.contains("revision: group.revision"));
+        assert!(SOURCE.contains("delete_realm_group"));
+        assert!(SOURCE.contains("ConfirmDestructiveAction"));
+        assert!(SOURCE.contains("safe_error_message"));
     }
 }

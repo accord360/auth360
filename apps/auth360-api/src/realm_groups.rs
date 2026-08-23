@@ -42,7 +42,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}",
-            get(read_group).patch(update_group),
+            get(read_group).patch(update_group).delete(delete_group),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users",
@@ -62,7 +62,7 @@ pub(crate) fn standalone_router() -> Router<AppState> {
         )
         .route(
             "/realm/{realm_id}/groups/{group_id}",
-            get(read_group).patch(update_group),
+            get(read_group).patch(update_group).delete(delete_group),
         )
         .route(
             "/realm/{realm_id}/groups/{group_id}/users",
@@ -413,6 +413,71 @@ async fn update_group(
     transaction.commit().await?;
 
     Ok((no_store_headers(), Json(into_summary(row, &realm_id))))
+}
+
+async fn delete_group(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmGroupPath {
+        tenant_id,
+        realm_id,
+        group_id,
+    }): Path<RealmGroupPath>,
+) -> Result<StatusCode, KernelError> {
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::GroupManage,
+    )
+    .await?;
+
+    let exists: Option<String> =
+        sqlx::query_scalar("SELECT id FROM realm_groups WHERE realm_id=$1 AND id=$2 FOR UPDATE")
+            .bind(&realm_id)
+            .bind(&group_id)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    exists.ok_or_else(|| KernelError::not_found("realm group"))?;
+
+    let dependencies: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM realm_group_user_mappings
+                 WHERE realm_id=$1 AND realm_group_id=$2)
+              + (SELECT count(*) FROM realm_group_role_mappings
+                 WHERE realm_id=$1 AND realm_group_id=$2 AND revoked_at IS NULL)
+              + (SELECT count(*) FROM client_group_mappings
+                 WHERE realm_id=$1 AND realm_group_id=$2 AND revoked_at IS NULL)",
+    )
+    .bind(&realm_id)
+    .bind(&group_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if dependencies > 0 {
+        return Err(KernelError::conflict(
+            "the group still has members, role mappings, or client access",
+        ));
+    }
+
+    // The foreign keys still cascade historical revoked mappings. They cannot confer authority,
+    // while the explicit active-dependency check above prevents removing live access implicitly.
+    sqlx::query("DELETE FROM realm_groups WHERE realm_id=$1 AND id=$2")
+        .bind(&realm_id)
+        .bind(&group_id)
+        .execute(&mut *transaction)
+        .await?;
+    audit(
+        &mut transaction,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        "realm_group.deleted",
+        &group_id,
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -957,5 +1022,50 @@ mod tests {
         )
         .await;
         assert_eq!(stale.status(), StatusCode::CONFLICT);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn an_unused_realm_group_can_be_deleted_but_a_group_with_members_cannot(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) =
+            realm(&app, &communication, "owner@example.test", "production").await;
+
+        let empty = create_group(&app, &session, &tenant, &realm_id, "empty").await;
+        let deleted = send(
+            &app,
+            Method::DELETE,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/groups/{}",
+                empty["id"].as_str().unwrap()
+            ),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+
+        let populated = create_group(&app, &session, &tenant, &realm_id, "staff").await;
+        let group_id = populated["id"].as_str().unwrap();
+        let user_id = realm_user(&app, &session, &tenant, &realm_id, "ada@example.test").await;
+        claim(&pool, &realm_id, &user_id).await;
+        let member = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}/users"),
+            &session,
+            Some(json!({ "realm_user_id": user_id })),
+        )
+        .await;
+        assert_eq!(member.status(), StatusCode::CREATED);
+        let blocked = send(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/realms/{realm_id}/groups/{group_id}"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(blocked.status(), StatusCode::CONFLICT);
     }
 }

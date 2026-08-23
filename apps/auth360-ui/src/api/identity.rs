@@ -78,6 +78,8 @@ pub struct RealmSummary {
     pub name: String,
     pub issuer: String,
     pub status: String,
+    #[serde(default)]
+    pub config_revision: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,11 +90,24 @@ pub struct CreateTenantRealm {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateTenantRealm {
+    pub expected_config_revision: i64,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DirectoryEntry {
     pub id: String,
     pub name: String,
     pub slug: String,
     pub status: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub revision: i64,
     #[serde(default)]
     pub member_count: i64,
 }
@@ -180,6 +195,25 @@ pub async fn create_tenant_realm(
     input: CreateTenantRealm,
 ) -> Result<RealmSummary> {
     Ok(crate::api::backend::json("POST", &format!("/tenants/{tenant_id}/realms"), &input).await?)
+}
+
+#[get("/api/management/tenants/{tenant_id}/realms/{realm_id}")]
+pub async fn get_tenant_realm(tenant_id: String, realm_id: String) -> Result<RealmSummary> {
+    Ok(crate::api::backend::get(&format!("/tenants/{tenant_id}/realms/{realm_id}"), &[]).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/update")]
+pub async fn update_tenant_realm(
+    tenant_id: String,
+    realm_id: String,
+    input: UpdateTenantRealm,
+) -> Result<RealmSummary> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}"),
+        &input,
+    )
+    .await?)
 }
 
 #[get("/api/management/tenants/{tenant_id}/groups")]
@@ -283,6 +317,25 @@ pub struct TenantMappingRevoked {
     pub removed_group_memberships: i64,
 }
 
+/// Joins a global management identity to one Tenant. The API either activates an existing
+/// verified User or starts its email-verification invitation lifecycle; it never creates a
+/// second identity or a credential.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateTenantInvitation {
+    pub email: String,
+    pub membership_role: String,
+    #[serde(default)]
+    pub display_name: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TenantInvitationCreated {
+    pub invitation_id: String,
+    pub status: String,
+    #[serde(default)]
+    pub expires_at: Option<String>,
+}
+
 #[get("/api/management/tenants/{tenant_id}/users")]
 pub async fn list_tenant_users(tenant_id: String) -> Result<Vec<TenantUserSummary>> {
     Ok(crate::api::backend::get(&format!("/tenants/{tenant_id}/users"), &[]).await?)
@@ -298,6 +351,17 @@ pub async fn revoke_tenant_user_mapping(
         &format!("/tenants/{tenant_id}/users/{user_id}/revoke"),
     )
     .await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/invitations")]
+pub async fn create_tenant_invitation(
+    tenant_id: String,
+    input: CreateTenantInvitation,
+) -> Result<TenantInvitationCreated> {
+    Ok(
+        crate::api::backend::json("POST", &format!("/tenants/{tenant_id}/invitations"), &input)
+            .await?,
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -416,6 +480,16 @@ pub async fn remove_tenant_group_member(
     Ok(())
 }
 
+#[post("/api/management/tenants/{tenant_id}/groups/{group_id}/delete")]
+pub async fn delete_tenant_group(tenant_id: String, group_id: String) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "DELETE",
+        &format!("/tenants/{tenant_id}/groups/{group_id}"),
+    )
+    .await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Management roles and role mappings (11.3 / 11.7)
 // ---------------------------------------------------------------------------
@@ -436,6 +510,24 @@ pub struct CreateTenantRole {
     pub code: String,
     pub name: String,
     pub permissions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateTenantRole {
+    pub expected_version: i64,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub permissions: Vec<String>,
+}
+
+/// A display-safe management-permission entry for the Role composer. Management permissions are
+/// administrative authority, not OAuth scopes or application claims.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManagementPermissionCatalogEntry {
+    pub code: String,
+    pub title: String,
+    pub description: String,
+    pub composable: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,12 +579,33 @@ pub async fn list_tenant_roles(tenant_id: String) -> Result<Vec<TenantRoleSummar
     Ok(crate::api::backend::get(&format!("/tenants/{tenant_id}/roles"), &[]).await?)
 }
 
+#[get("/api/management/tenants/{tenant_id}/permission-catalog")]
+pub async fn list_management_permission_catalog(
+    tenant_id: String,
+) -> Result<Vec<ManagementPermissionCatalogEntry>> {
+    Ok(crate::api::backend::get(&format!("/tenants/{tenant_id}/permission-catalog"), &[]).await?)
+}
+
 #[post("/api/management/tenants/{tenant_id}/roles")]
 pub async fn create_tenant_role(
     tenant_id: String,
     input: CreateTenantRole,
 ) -> Result<TenantRoleSummary> {
     Ok(crate::api::backend::json("POST", &format!("/tenants/{tenant_id}/roles"), &input).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/roles/{role_id}/update")]
+pub async fn update_tenant_role(
+    tenant_id: String,
+    role_id: String,
+    input: UpdateTenantRole,
+) -> Result<TenantRoleSummary> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/tenants/{tenant_id}/roles/{role_id}"),
+        &input,
+    )
+    .await?)
 }
 
 #[post("/api/management/tenants/{tenant_id}/roles/{role_id}/delete")]
@@ -979,6 +1092,27 @@ pub async fn remove_standalone_realm_group_member(
     Ok(())
 }
 
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/delete")]
+pub async fn delete_realm_group(
+    tenant_id: String,
+    realm_id: String,
+    group_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "DELETE",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/realm/{realm_id}/groups/{group_id}/delete")]
+pub async fn delete_standalone_realm_group(realm_id: String, group_id: String) -> Result<()> {
+    crate::api::backend::call_no_content("DELETE", &format!("/realm/{realm_id}/groups/{group_id}"))
+        .await?;
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // Realm application roles, permissions, and effective authority (11.5 / 11.6)
 // ---------------------------------------------------------------------------
@@ -1006,6 +1140,16 @@ pub struct RealmRoleSummary {
 pub struct CreateRealmRole {
     pub code: String,
     pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateRealmRole {
+    pub expected_revision: i64,
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
     pub permissions: Vec<String>,
@@ -1108,6 +1252,35 @@ pub async fn create_standalone_realm_role(
     input: CreateRealmRole,
 ) -> Result<RealmRoleSummary> {
     Ok(crate::api::backend::json("POST", &format!("/realm/{realm_id}/roles"), &input).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/update")]
+pub async fn update_realm_role(
+    tenant_id: String,
+    realm_id: String,
+    role_id: String,
+    input: UpdateRealmRole,
+) -> Result<RealmRoleSummary> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/roles/{role_id}/update")]
+pub async fn update_standalone_realm_role(
+    realm_id: String,
+    role_id: String,
+    input: UpdateRealmRole,
+) -> Result<RealmRoleSummary> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/realm/{realm_id}/roles/{role_id}"),
+        &input,
+    )
+    .await?)
 }
 
 #[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/delete")]
@@ -1556,8 +1729,10 @@ mod tests {
             "/tenants/{tenant_id}/context",
             "/tenants/{tenant_id}/permissions",
             "/tenants/{tenant_id}/realms",
+            "/tenants/{tenant_id}/realms/{realm_id}",
             "/tenants/{tenant_id}/groups",
             "/tenants/{tenant_id}/users",
+            "/tenants/{tenant_id}/invitations",
             "/tenants/{tenant_id}/realms/{realm_id}/users",
             "/tenants/{tenant_id}/realms/{realm_id}/groups",
             "/realm/{realm_id}/users",
@@ -1566,6 +1741,37 @@ mod tests {
             assert!(implementation.contains(route), "missing API route {route}");
         }
         assert!(!implementation.contains("/account/"));
+    }
+
+    #[test]
+    fn lifecycle_server_functions_forward_the_expected_backend_methods_and_paths() {
+        let implementation = SOURCE
+            .split("#[cfg(test)]")
+            .next()
+            .expect("test module follows the implementation");
+        for operation in [
+            "pub async fn create_tenant_invitation",
+            "pub async fn update_tenant_realm",
+            "pub async fn update_tenant_group",
+            "pub async fn delete_tenant_group",
+            "pub async fn update_tenant_role",
+            "pub async fn delete_tenant_role",
+            "pub async fn update_realm_group",
+            "pub async fn delete_realm_group",
+            "pub async fn update_realm_role",
+            "pub async fn delete_realm_role",
+        ] {
+            assert!(implementation.contains(operation), "missing {operation}");
+        }
+        assert!(
+            implementation
+                .contains("\"PATCH\",\n        &format!(\"/tenants/{tenant_id}/roles/{role_id}\")"),
+            "custom management Role updates must forward as PATCH requests"
+        );
+        assert!(
+            implementation.contains("call_no_content(\n        \"DELETE\","),
+            "destructive lifecycle actions must propagate backend errors rather than masking them"
+        );
     }
 
     /// A `#[get(...)]` route whose function takes an argument not captured by a `{name}` path

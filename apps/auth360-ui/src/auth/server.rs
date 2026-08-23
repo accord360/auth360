@@ -639,17 +639,17 @@ async fn logout_page(headers: HeaderMap) -> Result<Html<String>, StatusCode> {
         main { class: "management-login-shell",
             section { class: "management-login-card",
                 div { class: "management-login-brand", ProductMark { class: "management-login-mark" } strong { "Auth360" } }
-                h1 { "Sign out of Auth360?" }
+                h1 { "Sign Out of Auth360?" }
                 p { "This ends your session on this device. You will need to sign in again to reach your Tenants." }
                 form { method: "post", action: "/auth/logout",
                     input { r#type: "hidden", name: "csrf_token", value: csrf }
-                    button { class: "management-login-submit", r#type: "submit", "Sign out" }
+                    button { class: "management-login-submit", r#type: "submit", "Sign Out" }
                 }
                 p { class: "signup-link", a { href: "/console", "Stay signed in" } }
             }
         }
     });
-    Ok(Html(auth_document("Sign out of Auth360", &body, "")))
+    Ok(Html(auth_document("Sign Out of Auth360", &body, "")))
 }
 
 #[derive(Deserialize)]
@@ -1067,7 +1067,7 @@ mod tests {
     fn signed_out_pages_share_one_styled_shell() {
         let login = management_login_document("/console", None);
         let logout = auth_document(
-            "Sign out of Auth360",
+            "Sign Out of Auth360",
             "<main class=\"management-login-shell\"></main>",
             "",
         );

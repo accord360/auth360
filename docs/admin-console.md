@@ -13,7 +13,8 @@ The console renders one of two shells depending on deployment mode, but both
 mount the *same* Realm feature modules — see `architecture.md`'s "Standalone
 and managed modes share one Realm core":
 
-- **Managed shell** (`AUTH360_UI_ACCESS_MODE=management`) — Tenant switcher,
+- **Managed shell** (`AUTH360_UI_ACCESS_MODE=management`) — one top-bar Tenant
+  selector,
   Tenant directory, Tenant Groups, resource sets, and a multi-Realm shell.
   Realm screens mount at `/tenants/:tenant_id/realms/:realm_id/...`.
 - **Standalone shell** (`AUTH360_UI_ACCESS_MODE=standalone`) — no Tenant
@@ -66,9 +67,9 @@ panel takes an already-existing Client ID rather than listing Clients.
 | Area | Module | What it shows |
 | --- | --- | --- |
 | Tenant switcher, Tenant/Realm overview | `identity_console.rs` | Tenant list, selection, per-Tenant Realm list |
-| Management User directory | `management/users.rs` | The Tenant's own members (`GET /tenants/{id}/users`), their role/Group mappings. No create or global-disable control here — identity comes from self-service signup; "lifecycle" at Tenant scope *is* the membership mapping, ended by `revoke_tenant_user_mapping` |
+| Management User directory | `management/users.rs` | The Tenant's own members (`GET /tenants/{id}/users`), their role/Group mappings, and an **Invite Management User** flow. An invitation either activates an existing verified management User's Tenant mapping immediately or waits for the invited email to verify. The console never creates, globally disables, or deletes the identity; **Remove From Tenant** revokes only the independently revocable membership mapping (`revoke_tenant_user_mapping`). |
 | Tenant Groups | `management/groups.rs` | List, create, membership, role assignment. Confers management authority only |
-| Resource sets & custom roles | `management/resource_sets.rs` | Resource-set CRUD, `CustomRolesPanel`, and `RoleGrantForm` (shared by the User and Group detail pages) — always resolves the set and previews its concrete coverage, including whether it silently widens, before a grant is submitted |
+| Resource Sets & custom roles | `management/resource_sets.rs` | Guided Resource Set → custom management Role → User/Group assignment flow. The Role composer lists every management permission with code, title, description, and whether the signed-in administrator may compose it; `RoleGrantForm` resolves and previews concrete coverage, including whether it widens, before a grant is submitted |
 | Realm overview | `realm/overview.rs` | Shared Realm User/Group listing, used by both shells |
 | Realm User detail | `realm/users.rs` | Identifiers, credential/recovery state (`claim_required` badge, admin-initiated recovery start only — no password-set control exists, ever), memberships, lifecycle |
 | Realm Group detail | `realm/groups.rs` | Membership and lifecycle; affects only Client access and application roles |

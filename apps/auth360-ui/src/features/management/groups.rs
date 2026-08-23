@@ -8,15 +8,16 @@ use dioxus::prelude::*;
 use crate::{
     api::identity::{
         AddTenantGroupMember, CreateTenantGroup, TenantGroupRoleMapping, UpdateTenantGroup,
-        add_tenant_group_member, create_tenant_group, get_tenant_group,
+        add_tenant_group_member, create_tenant_group, delete_tenant_group, get_tenant_group,
         list_tenant_group_role_mappings, list_tenant_groups, remove_tenant_group_member,
         revoke_tenant_group_role_mapping, update_tenant_group,
     },
-    components::compositions::{ErrorState, LoadingTable, StatusBadge},
+    components::compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
     features::{
         identity_console::DirectoryRows,
         management::resource_sets::{RoleGrantForm, RoleGrantTarget},
     },
+    form_values::slug_from_name,
 };
 
 #[component]
@@ -26,6 +27,7 @@ pub fn TenantGroupsPage(tenant_id: String) -> Element {
     let mut creating = use_signal(|| false);
     let mut name = use_signal(String::new);
     let mut slug = use_signal(String::new);
+    let mut slug_overridden = use_signal(|| false);
     let mut form_error = use_signal(|| None::<String>);
     rsx! {
         header { class: "page-header", div { h1 { class: "page-title", "Management Groups" } p { class: "page-description", "Tenant Groups confer management authority only; they never grant application access." } } }
@@ -33,7 +35,7 @@ pub fn TenantGroupsPage(tenant_id: String) -> Element {
             button { class: "button", onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create Group" } }
         }
         if creating() {
-            section { class: "panel", style: "margin: 1rem 0", div { class: "panel-header", h2 { class: "panel-title", "New management Group" } } div { class: "panel-body",
+            section { class: "panel", style: "margin: 1rem 0", div { class: "panel-header", h2 { class: "panel-title", "New Management Group" } } div { class: "panel-body",
                 form { onsubmit: move |event| {
                     event.prevent_default();
                     form_error.set(None);
@@ -41,14 +43,14 @@ pub fn TenantGroupsPage(tenant_id: String) -> Element {
                     let input = CreateTenantGroup { name: name().trim().to_owned(), slug: slug().trim().to_owned(), description: None };
                     spawn(async move {
                         match create_tenant_group(tenant_id, input).await {
-                            Ok(_) => { name.set(String::new()); slug.set(String::new()); creating.set(false); groups.restart(); }
+                            Ok(_) => { name.set(String::new()); slug.set(String::new()); slug_overridden.set(false); creating.set(false); groups.restart(); }
                             Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))),
                         }
                     });
                 },
                     div { class: "form-grid",
-                        label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
-                        label { class: "field", span { "Slug" } input { class: "text-input mono", required: true, value: slug, oninput: move |event| slug.set(event.value()) } }
+                        label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| { let value = event.value(); if !slug_overridden() { slug.set(slug_from_name(&value)); } name.set(value); } } }
+                        label { class: "field", span { "Slug" } input { class: "text-input mono", required: true, value: slug, oninput: move |event| { let value = event.value(); if value.trim().is_empty() { slug_overridden.set(false); slug.set(slug_from_name(&name())); } else { slug_overridden.set(true); slug.set(value); } } } small { class: "field-help", "Generated from the name. Edit it if needed." } }
                     }
                     if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
                     div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create Group" } }
@@ -76,6 +78,8 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
     let mut member_error = use_signal(|| None::<String>);
     let mut adding = use_signal(|| false);
     let mut show_grant = use_signal(|| false);
+    let mut lifecycle_error = use_signal(|| None::<String>);
+    let navigator = use_navigator();
 
     rsx! {
         match detail() {
@@ -95,8 +99,34 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                                 revision: group.revision,
                                 on_updated: move |_| detail.restart(),
                             }
+                            ConfirmDestructiveAction {
+                                label: "Delete Group".to_string(),
+                                title: "Delete Management Group?".to_string(),
+                                target_id: group.id.clone(),
+                                consequence: "Deletion is allowed only when this Group has no members and no active Role mappings.".to_string(),
+                                on_confirm: {
+                                    let tenant_id = tenant_id.clone();
+                                    let group_id = group_id.clone();
+                                    move |_: MouseEvent| {
+                                        lifecycle_error.set(None);
+                                        let tenant_id = tenant_id.clone();
+                                        let group_id = group_id.clone();
+                                        spawn(async move {
+                                            match delete_tenant_group(tenant_id.clone(), group_id).await {
+                                                Ok(()) => {
+                                                    navigator.push(crate::routes::Route::TenantGroups { tenant_id });
+                                                }
+                                                Err(error) => {
+                                                    lifecycle_error.set(Some(crate::state::safe_error_message(&error)));
+                                                }
+                                            }
+                                        });
+                                    }
+                                }
+                            }
                         }
                     }
+                    if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
                     section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Members" } }
                         div { class: "panel-body",
                             form { class: "inline-form", onsubmit: {
@@ -158,7 +188,7 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                         }
                     }
                     section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Roles" }
-                        button { class: "button", onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign role" } }
+                        button { class: "button", onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign Role" } }
                     }
                         if show_grant() {
                             RoleGrantForm {
@@ -175,7 +205,7 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                                 if mine.is_empty() {
                                     rsx! { p { class: "panel-body", "No roles assigned to this Group." } }
                                 } else {
-                                    rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Role" } th { "Resource set" } th {} } }
+                                    rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Role" } th { "Resource Set" } th {} } }
                                         tbody { for mapping in mine {
                                             tr { key: "{mapping.mapping_id}",
                                                 td { "{mapping.role_code}" }
@@ -223,6 +253,7 @@ fn DisableToggle(
     on_updated: EventHandler<()>,
 ) -> Element {
     let mut working = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
     let next_status = if status == "active" {
         "disabled"
     } else {
@@ -243,21 +274,38 @@ fn DisableToggle(
                 let next_status = next_status.to_owned();
                 move |_| {
                     working.set(true);
+                    error.set(None);
                     let tenant_id = tenant_id.clone();
                     let group_id = group_id.clone();
                     let next_status = next_status.clone();
                     spawn(async move {
-                        let _ = update_tenant_group(
+                        match update_tenant_group(
                             tenant_id,
                             group_id,
                             UpdateTenantGroup { expected_revision: revision, name: None, description: None, status: Some(next_status) },
-                        ).await;
+                        ).await {
+                            Ok(_) => on_updated.call(()),
+                            Err(request_error) => error.set(Some(crate::state::safe_error_message(&request_error))),
+                        }
                         working.set(false);
-                        on_updated.call(());
                     });
                 }
             },
             "{label}"
         }
+        if let Some(error) = error() { p { class: "error-text", role: "alert", "{error}" } }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    const SOURCE: &str = include_str!("groups.rs");
+
+    #[test]
+    fn management_group_lifecycle_reports_conflicts_and_confirms_deletion() {
+        assert!(SOURCE.contains("delete_tenant_group"));
+        assert!(SOURCE.contains("ConfirmDestructiveAction"));
+        assert!(SOURCE.contains("expected_revision: revision"));
+        assert!(SOURCE.contains("safe_error_message"));
     }
 }

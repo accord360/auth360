@@ -13,15 +13,18 @@ use dioxus::prelude::*;
 
 use crate::{
     api::identity::{
-        CreateTenantRealm, console_deployment, create_tenant_realm, list_tenant_realms,
-        list_tenants, select_tenant, tenant_context,
+        CreateTenantRealm, UpdateTenantRealm, console_deployment, create_tenant_realm,
+        list_tenant_realms, list_tenants, select_tenant, tenant_context, update_tenant_realm,
     },
     components::{
-        button::Button,
-        compositions::{ErrorState, LoadingTable, ProductMark, StatusBadge},
+        compositions::{
+            BreadcrumbSegment, ConsoleBreadcrumb, ErrorState, LoadingTable, ProductMark,
+            StatusBadge,
+        },
         dialog::{Dialog, DialogDescription, DialogTitle},
     },
     features::realm::RealmSection,
+    form_values::{issuer_from_origin, slug_from_name},
     routes::Route,
 };
 
@@ -45,41 +48,234 @@ fn ManagementShell() -> Element {
     let tenants = use_server_future(list_tenants)?;
     let route = use_route::<Route>();
     let active_tenant_id = route_tenant_id(&route).map(str::to_owned);
+    let breadcrumbs = managed_breadcrumbs(&route);
     rsx! {
         div { class: "app-shell",
             aside { class: "app-sidebar",
                 div { class: "brand", ProductMark {}, span { "Auth360" } }
-                p { class: "nav-group-title", "Management" }
-                ul { class: "nav-list",
-                    li { Link { class: "nav-link", to: Route::Tenants {}, "Tenants" } }
+                div { class: "sidebar-tenant-picker",
+                    match tenants() {
+                        None => rsx! { select { class: "select-input tenant-picker", disabled: true, option { "Loading Tenants…" } } },
+                        Some(Err(_)) => rsx! { span { class: "field-help", role: "status", "Tenant selector unavailable." } },
+                        Some(Ok(items)) => rsx! { TenantPicker { tenants: items, active_tenant_id: active_tenant_id.clone() } },
+                    }
                 }
-                match tenants() {
-                    None => rsx! { p { class: "field-help", "Loading your Tenants…" } },
-                    Some(Err(_)) => rsx! { p { class: "field-help", "Tenant navigation is unavailable." } },
-                    Some(Ok(items)) => rsx! { ul { class: "nav-list",
-                        for tenant in items {
-                            li { key: "{tenant.tenant_id}",
-                                TenantSelectionLink {
-                                    active: active_tenant_id.as_deref() == Some(tenant.tenant_id.as_str()),
-                                    tenant,
-                                }
-                            }
-                        }
-                    } },
-                }
-                if let Some(tenant_id) = active_tenant_id {
+                if let Some(tenant_id) = active_tenant_id.clone() {
                     TenantManagementNavigation { tenant_id: tenant_id.clone() }
                     TenantRealmNavigation { tenant_id }
                 }
             }
             main { class: "app-main",
                 header { class: "topbar",
-                    div { class: "topbar-actions", span { class: "breadcrumb", "Auth360 / management" } }
-                    a { class: "nav-link", href: "/logout", "Sign out" }
+                    ConsoleBreadcrumb { segments: breadcrumbs }
+                    a { class: "nav-link", href: "/logout", "Sign Out" }
                 }
                 div { class: "content", Outlet::<Route> {} }
             }
         }
+    }
+}
+
+fn breadcrumb(label: &str, destination: Option<Route>) -> BreadcrumbSegment {
+    BreadcrumbSegment {
+        label: label.to_owned(),
+        destination,
+    }
+}
+
+fn managed_breadcrumbs(route: &Route) -> Vec<BreadcrumbSegment> {
+    let auth360 = || breadcrumb("Auth360", Some(Route::Console {}));
+    let management = |tenant_id: &str| {
+        breadcrumb(
+            "Management",
+            Some(Route::Tenant {
+                tenant_id: tenant_id.to_owned(),
+            }),
+        )
+    };
+    match route {
+        Route::Tenant { .. } => vec![auth360(), breadcrumb("Management", None)],
+        Route::TenantUsers { tenant_id } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb("Management Users", None),
+        ],
+        Route::TenantUser { tenant_id, .. } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Management Users",
+                Some(Route::TenantUsers {
+                    tenant_id: tenant_id.clone(),
+                }),
+            ),
+            breadcrumb("User Details", None),
+        ],
+        Route::TenantGroups { tenant_id } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb("Management Groups", None),
+        ],
+        Route::TenantGroup { tenant_id, .. } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Management Groups",
+                Some(Route::TenantGroups {
+                    tenant_id: tenant_id.clone(),
+                }),
+            ),
+            breadcrumb("Group Details", None),
+        ],
+        Route::TenantResourceSets { tenant_id } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb("Resource Sets", None),
+        ],
+        Route::TenantRealm { tenant_id, .. } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb("Realm Overview", None),
+        ],
+        Route::TenantRealmUsers {
+            tenant_id,
+            realm_id,
+        } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Realm Overview",
+                Some(Route::TenantRealm {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb("Realm Users", None),
+        ],
+        Route::TenantRealmUser {
+            tenant_id,
+            realm_id,
+            ..
+        } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Realm Overview",
+                Some(Route::TenantRealm {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb(
+                "Realm Users",
+                Some(Route::TenantRealmUsers {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb("User Details", None),
+        ],
+        Route::TenantRealmGroups {
+            tenant_id,
+            realm_id,
+        } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Realm Overview",
+                Some(Route::TenantRealm {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb("Realm Groups", None),
+        ],
+        Route::TenantRealmGroup {
+            tenant_id,
+            realm_id,
+            ..
+        } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Realm Overview",
+                Some(Route::TenantRealm {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb(
+                "Realm Groups",
+                Some(Route::TenantRealmGroups {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb("Group Details", None),
+        ],
+        Route::TenantRealmRoles {
+            tenant_id,
+            realm_id,
+        } => vec![
+            auth360(),
+            management(tenant_id),
+            breadcrumb(
+                "Realm Overview",
+                Some(Route::TenantRealm {
+                    tenant_id: tenant_id.clone(),
+                    realm_id: realm_id.clone(),
+                }),
+            ),
+            breadcrumb("Realm Roles", None),
+        ],
+        Route::Tenants { .. } => vec![auth360(), breadcrumb("Tenants", None)],
+        _ => vec![breadcrumb("Auth360", None)],
+    }
+}
+
+/// The sole Tenant selector in the managed console. It commits selection to the API before
+/// entering the next route, keeping the active boundary server-owned and stale futures scoped.
+#[component]
+fn TenantPicker(
+    tenants: Vec<crate::api::identity::TenantMembership>,
+    active_tenant_id: Option<String>,
+) -> Element {
+    let navigator = use_navigator();
+    let mut selecting = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let selected = active_tenant_id.unwrap_or_default();
+    rsx! {
+        label { class: "tenant-picker-label",
+            span { class: "sr-only", "Selected Tenant" }
+            select {
+                class: "select-input tenant-picker",
+                value: selected,
+                disabled: selecting(),
+                onchange: move |event| {
+                    let tenant_id = event.value();
+                    if tenant_id.is_empty() { return; }
+                    selecting.set(true);
+                    error.set(None);
+                    spawn(async move {
+                        match select_tenant(tenant_id.clone()).await {
+                            Ok(_) => {
+                                navigator.push(Route::Tenant { tenant_id });
+                            }
+                            Err(request_error) => {
+                                error.set(Some(crate::state::safe_error_message(&request_error)));
+                            }
+                        }
+                        selecting.set(false);
+                    });
+                },
+                option { value: "", disabled: true, "Select Tenant" }
+                for tenant in tenants {
+                    option { key: "{tenant.tenant_id}", value: "{tenant.tenant_id}", "{tenant.name}" }
+                }
+            }
+        }
+        if selecting() { span { class: "field-help", role: "status", "Switching Tenant…" } }
+        if let Some(error) = error() { span { class: "field-error", role: "alert", "{error}" } }
     }
 }
 
@@ -100,7 +296,7 @@ fn TenantManagementNavigation(tenant_id: String) -> Element {
             ul { class: "nav-list",
                 li { Link { class: if is_users { "nav-link is-active" } else { "nav-link" }, to: Route::TenantUsers { tenant_id: tenant_id.clone() }, "Management Users" } }
                 li { Link { class: if is_groups { "nav-link is-active" } else { "nav-link" }, to: Route::TenantGroups { tenant_id: tenant_id.clone() }, "Management Groups" } }
-                li { Link { class: if is_resource_sets { "nav-link is-active" } else { "nav-link" }, to: Route::TenantResourceSets { tenant_id }, "Resource sets" } }
+                li { Link { class: if is_resource_sets { "nav-link is-active" } else { "nav-link" }, to: Route::TenantResourceSets { tenant_id }, "{crate::copy::RESOURCE_SETS}" } }
             }
         }
     }
@@ -120,7 +316,7 @@ fn TenantRealmNavigation(tenant_id: String) -> Element {
         nav { class: "tenant-nav-context", aria_label: "Current Tenant Realm navigation",
             div { class: "tenant-nav-heading",
                 p { class: "nav-group-title", "Current Tenant" }
-                Link { class: "tenant-overview-link", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Tenant overview" }
+                Link { class: "tenant-overview-link", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Tenant Overview" }
             }
             p { class: "nav-group-title", "Realms" }
             match realms() {
@@ -239,7 +435,7 @@ fn StandaloneShell(realm_id: String) -> Element {
             main { class: "app-main",
                 header { class: "topbar",
                     div { class: "topbar-actions", span { class: "breadcrumb", "Auth360 / standalone Realm" } }
-                    a { class: "nav-link", href: "/logout", "Sign out" }
+                    a { class: "nav-link", href: "/logout", "{crate::copy::SIGN_OUT}" }
                 }
                 div { class: "content", Outlet::<Route> {} }
             }
@@ -258,7 +454,7 @@ pub fn TenantsPage() -> Element {
                 header { class: "console-hero tenant-directory-hero",
                     div {
                         p { class: "console-eyebrow", "Management console" }
-                        h1 { class: "page-title", "Tenant directory" }
+                        h1 { class: "page-title", "Tenant Directory" }
                         p { class: "page-description", "Choose the Tenant boundary you want to administer. Changing it clears prior Realm context and reloads your server-derived authority." }
                     }
                     div { class: "tenant-directory-count",
@@ -358,13 +554,26 @@ pub fn TenantPage(tenant_id: String) -> Element {
     let create_tenant_id = tenant_id.clone();
     let context = use_server_future(move || tenant_context(context_id.clone()))?;
     let mut realms = use_server_future(move || list_tenant_realms(realms_id.clone()))?;
-    let mut selecting = use_signal(|| false);
     let mut creating_realm = use_signal(|| false);
     let mut realm_name = use_signal(String::new);
     let mut realm_slug = use_signal(String::new);
     let mut realm_issuer = use_signal(String::new);
+    let mut slug_overridden = use_signal(|| false);
+    let mut issuer_overridden = use_signal(|| false);
+    let mut console_origin = use_signal(String::new);
     let mut realm_error = use_signal(|| None::<String>);
-    let navigator = use_navigator();
+    let mut editing_realm = use_signal(|| None::<String>);
+    let mut edit_realm_name = use_signal(String::new);
+    let mut edit_realm_status = use_signal(String::new);
+    let mut edit_realm_error = use_signal(|| None::<String>);
+    use_effect(move || {
+        spawn(async move {
+            let evaluator = document::eval("return window.location.origin;");
+            if let Ok(origin) = evaluator.join::<String>().await {
+                console_origin.set(origin);
+            }
+        });
+    });
     rsx! {
         match context() {
             None => rsx! { LoadingTable { rows: 4 } },
@@ -372,11 +581,10 @@ pub fn TenantPage(tenant_id: String) -> Element {
             Some(Ok(context)) => rsx! {
                 header { class: "console-hero",
                     div {
-                        p { class: "console-eyebrow", "Tenant overview" }
+                        p { class: "console-eyebrow", "{crate::copy::TENANT_OVERVIEW}" }
                         h1 { class: "page-title", "{context.name}" }
                         p { class: "page-description", "Build and operate isolated identity Realms for this Tenant. Your current management role is {context.membership_role}." }
                     }
-                    Button { disabled: selecting(), onclick: { let tenant_id = tenant_id.clone(); move |_| { selecting.set(true); let tenant_id = tenant_id.clone(); spawn(async move { if select_tenant(tenant_id.clone()).await.is_ok() { navigator.replace(Route::Tenant { tenant_id }); } selecting.set(false); }); } }, if selecting() { "Selecting…" } else { "Select Tenant" } }
                 }
                 div { class: "metric-grid",
                     div { class: "metric", div { class: "metric-label", "Management members" } div { class: "metric-value", "{context.member_count}" } }
@@ -384,17 +592,15 @@ pub fn TenantPage(tenant_id: String) -> Element {
                     div { class: "metric", div { class: "metric-label", "Authorization revision" } div { class: "metric-value", "{context.authorization_revision}" } }
                 }
                 div { class: "page-actions",
-                    Button { onclick: move |_| creating_realm.set(!creating_realm()), if creating_realm() { "Cancel" } else { "Create Realm" } }
+                    button { class: "button", onclick: move |_| creating_realm.set(!creating_realm()), if creating_realm() { "Cancel" } else { "Create Realm" } }
                     Link { class: "button", to: Route::TenantUsers { tenant_id: tenant_id.clone() }, "Management Users" }
                     Link { class: "button", to: Route::TenantGroups { tenant_id: tenant_id.clone() }, "Management Groups" }
-                    Link { class: "button", to: Route::Tenants {}, "Switch Tenant" }
                 }
                 div { class: "action-grid",
                     button { class: "action-card", onclick: move |_| creating_realm.set(true), strong { "Create a Realm" } span { "Start a new isolated issuer and application identity boundary." } }
                     Link { class: "action-card", to: Route::TenantUsers { tenant_id: tenant_id.clone() }, strong { "Management Users" } span { "Directory of the global identities administering this Tenant." } }
                     Link { class: "action-card", to: Route::TenantGroups { tenant_id: tenant_id.clone() }, strong { "Management Groups" } span { "Organize management Users and their administration authority." } }
-                    Link { class: "action-card", to: Route::TenantResourceSets { tenant_id: tenant_id.clone() }, strong { "Resource sets" } span { "Named collections a management role can be scoped to." } }
-                    Link { class: "action-card", to: Route::Tenants {}, strong { "Switch Tenant" } span { "Change the customer boundary you are administering." } }
+                    Link { class: "action-card", to: Route::TenantResourceSets { tenant_id: tenant_id.clone() }, strong { "{crate::copy::RESOURCE_SETS}" } span { "Named collections a management Role can be scoped to." } }
                 }
                 Dialog {
                     open: creating_realm(),
@@ -435,6 +641,8 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                     realm_name.set(String::new());
                                     realm_slug.set(String::new());
                                     realm_issuer.set(String::new());
+                                    slug_overridden.set(false);
+                                    issuer_overridden.set(false);
                                     creating_realm.set(false);
                                     realms.restart();
                                 }
@@ -448,13 +656,39 @@ pub fn TenantPage(tenant_id: String) -> Element {
                             div { class: "form-grid",
                                 label { class: "field",
                                     span { "Realm name" }
-                                    input { class: "text-input", required: true, maxlength: 200, placeholder: "Customer production", value: realm_name, oninput: move |event| realm_name.set(event.value()) }
+                                    input { class: "text-input", required: true, maxlength: 200, placeholder: "Customer production", value: realm_name, oninput: move |event| {
+                                        let value = event.value();
+                                        let suggested_slug = slug_from_name(&value);
+                                        realm_name.set(value);
+                                        if !slug_overridden() {
+                                            realm_slug.set(suggested_slug.clone());
+                                            if !issuer_overridden() {
+                                                realm_issuer.set(issuer_from_origin(&console_origin(), &suggested_slug));
+                                            }
+                                        }
+                                    } }
                                     small { class: "field-help", "Shown throughout the management console." }
                                 }
                                 label { class: "field",
                                     span { "Realm slug" }
-                                    input { class: "text-input mono", required: true, maxlength: 100, placeholder: "customer-production", value: realm_slug, oninput: move |event| realm_slug.set(event.value()) }
-                                    small { class: "field-help", "Lowercase identifier used in Realm routes." }
+                                    input { class: "text-input mono", required: true, maxlength: 100, placeholder: "customer-production", value: realm_slug, oninput: move |event| {
+                                        let value = event.value();
+                                        if value.trim().is_empty() {
+                                            let suggested_slug = slug_from_name(&realm_name());
+                                            slug_overridden.set(false);
+                                            realm_slug.set(suggested_slug.clone());
+                                            if !issuer_overridden() {
+                                                realm_issuer.set(issuer_from_origin(&console_origin(), &suggested_slug));
+                                            }
+                                        } else {
+                                            slug_overridden.set(true);
+                                            realm_slug.set(value.clone());
+                                            if !issuer_overridden() {
+                                                realm_issuer.set(issuer_from_origin(&console_origin(), &value));
+                                            }
+                                        }
+                                    } }
+                                    small { class: "field-help", "Generated from the name. Edit it if you need a different route identifier." }
                                 }
                             }
                         }
@@ -462,9 +696,18 @@ pub fn TenantPage(tenant_id: String) -> Element {
                             h3 { "Issuer URL" }
                             p { "The issuer is the stable public identity endpoint for tokens issued by this Realm." }
                             label { class: "field",
-                                span { "Issuer" }
-                                input { class: "text-input mono", r#type: "url", required: true, maxlength: 2048, placeholder: "http://localhost:3000/realms/customer-production", value: realm_issuer, oninput: move |event| realm_issuer.set(event.value()) }
-                                small { class: "field-help", "This value must be unique and should remain stable after applications are configured." }
+                                    span { "Issuer" }
+                                    input { class: "text-input mono", r#type: "url", required: true, maxlength: 2048, placeholder: "https://console.example/realms/customer-production", value: realm_issuer, oninput: move |event| {
+                                        let value = event.value();
+                                        if value.trim().is_empty() {
+                                            issuer_overridden.set(false);
+                                            realm_issuer.set(issuer_from_origin(&console_origin(), &realm_slug()));
+                                        } else {
+                                            issuer_overridden.set(true);
+                                            realm_issuer.set(value);
+                                        }
+                                    } }
+                                    small { class: "field-help", "Generated from the current console URL and slug. Edit it if your public issuer is different." }
                             }
                         }
                         if let Some(error) = realm_error() { p { class: "error-text", role: "alert", "{error}" } }
@@ -480,10 +723,53 @@ pub fn TenantPage(tenant_id: String) -> Element {
                         Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                         Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No Realms are owned by this Tenant." } },
                         Some(Ok(items)) => rsx! { div { class: "realm-card-grid", for realm in items {
-                            Link { class: "realm-card", key: "{realm.id}", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() },
-                                div { class: "realm-card-head", h3 { "{realm.name}" } StatusBadge { label: realm.status, tone: "success".to_string() } }
+                            article { class: "realm-card", key: "{realm.id}",
+                                div { class: "realm-card-head",
+                                    Link { class: "entity-link", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() }, h3 { "{realm.name}" } }
+                                    StatusBadge { label: realm.status.clone(), tone: if realm.status == "active" { "success".to_string() } else { "warning".to_string() } }
+                                }
                                 p { class: "mono", "{realm.issuer}" }
-                                div { class: "realm-card-meta", span { class: "field-help", "{realm.slug}" } span { class: "entity-link", "Open Realm →" } }
+                                div { class: "realm-card-meta", span { class: "field-help", "{realm.slug}" } Link { class: "entity-link", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() }, "Open Realm →" } }
+                                button { class: "button", onclick: {
+                                    let realm_id = realm.id.clone();
+                                    let current_name = realm.name.clone();
+                                    let current_status = realm.status.clone();
+                                    move |_| {
+                                        if editing_realm().as_deref() == Some(realm_id.as_str()) {
+                                            editing_realm.set(None);
+                                        } else {
+                                            edit_realm_error.set(None);
+                                            edit_realm_name.set(current_name.clone());
+                                            edit_realm_status.set(current_status.clone());
+                                            editing_realm.set(Some(realm_id.clone()));
+                                        }
+                                    }
+                                }, if editing_realm().as_deref() == Some(realm.id.as_str()) { "Cancel Edit" } else { "Edit Realm" } }
+                                if editing_realm().as_deref() == Some(realm.id.as_str()) {
+                                    form { class: "form-grid", onsubmit: {
+                                        let tenant_id = tenant_id.clone();
+                                        let realm_id = realm.id.clone();
+                                        let expected_config_revision = realm.config_revision;
+                                        move |event: FormEvent| {
+                                            event.prevent_default();
+                                            edit_realm_error.set(None);
+                                            let tenant_id = tenant_id.clone();
+                                            let realm_id = realm_id.clone();
+                                            let input = UpdateTenantRealm { expected_config_revision, name: Some(edit_realm_name().trim().to_owned()), status: Some(edit_realm_status()) };
+                                            spawn(async move {
+                                                match update_tenant_realm(tenant_id, realm_id, input).await {
+                                                    Ok(_) => { editing_realm.set(None); realms.restart(); }
+                                                    Err(error) => edit_realm_error.set(Some(crate::state::safe_error_message(&error))),
+                                                }
+                                            });
+                                        }
+                                    },
+                                        label { class: "field", span { "Realm Name" } input { class: "text-input", required: true, value: edit_realm_name, oninput: move |event| edit_realm_name.set(event.value()) } }
+                                        label { class: "field", span { "Lifecycle" } select { class: "select-input", value: edit_realm_status, onchange: move |event| edit_realm_status.set(event.value()), option { value: "active", "Active" } option { value: "disabled", "Disabled" } } }
+                                        div { class: "form-actions full", button { class: "button button-primary", r#type: "submit", "Save Realm" } }
+                                    }
+                                    if let Some(error) = edit_realm_error() { p { class: "error-text", role: "alert", "{error}" } }
+                                }
                             }
                         } } },
                     }
@@ -515,6 +801,8 @@ pub(crate) fn can(permissions: &[String], code: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::routes::Route;
+
     const SOURCE: &str = include_str!("identity_console.rs");
 
     #[test]
@@ -542,6 +830,105 @@ mod tests {
             .expect("Tenant selection control exists");
         assert!(selector.contains("navigator.push(Route::Tenant { tenant_id })"));
         assert!(!selector.contains("use_context_provider"));
+    }
+
+    #[test]
+    fn managed_shell_has_one_top_bar_tenant_selector_and_no_duplicate_overview_action() {
+        let shell = SOURCE
+            .split("fn ManagementShell")
+            .nth(1)
+            .and_then(|source| source.split("fn TenantPicker").next())
+            .expect("management shell exists");
+        let picker = SOURCE
+            .split("fn TenantPicker")
+            .nth(1)
+            .and_then(|source| source.split("fn TenantManagementNavigation").next())
+            .expect("tenant picker exists");
+        let tenant_page = SOURCE
+            .split("pub fn TenantPage")
+            .nth(1)
+            .and_then(|source| source.split("pub(crate) fn DirectoryRows").next())
+            .expect("tenant overview exists");
+        assert!(shell.contains("TenantPicker"));
+        assert!(!shell.contains("TenantSelectionLink"));
+        assert!(picker.contains("select {"));
+        assert!(picker.contains("select_tenant(tenant_id.clone()).await"));
+        assert!(!tenant_page.contains("Select Tenant"));
+        assert!(!tenant_page.contains("Switch Tenant"));
+    }
+
+    #[test]
+    fn managed_shell_places_the_only_tenant_selector_in_the_sidebar() {
+        let shell = SOURCE
+            .split("fn ManagementShell")
+            .nth(1)
+            .and_then(|source| source.split("fn TenantPicker").next())
+            .expect("management shell exists");
+        assert!(shell.contains("sidebar-tenant-picker"));
+        assert!(shell.contains("TenantPicker"));
+        let sidebar = shell
+            .split("aside { class: \"app-sidebar\"")
+            .nth(1)
+            .and_then(|source| source.split("main { class: \"app-main\"").next())
+            .expect("sidebar exists");
+        assert!(!sidebar.contains("Route::Tenants"));
+        assert!(!shell.contains("topbar-actions"));
+    }
+
+    #[test]
+    fn top_bar_uses_a_linked_ancestor_current_page_breadcrumb() {
+        let shell = SOURCE
+            .split("fn ManagementShell")
+            .nth(1)
+            .and_then(|source| source.split("fn breadcrumb").next())
+            .expect("management shell exists");
+        assert!(shell.contains("ConsoleBreadcrumb"));
+        assert!(shell.contains("managed_breadcrumbs"));
+        let topbar = shell
+            .split("header { class: \"topbar\"")
+            .nth(1)
+            .expect("top bar exists");
+        assert!(!topbar.contains("TenantPicker"));
+    }
+
+    #[test]
+    fn management_breadcrumbs_link_ancestors_and_mark_the_current_page() {
+        let items = super::managed_breadcrumbs(&Route::TenantUsers {
+            tenant_id: "tenant-a".to_string(),
+        });
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].label, "Auth360");
+        assert!(items[0].destination.is_some());
+        assert_eq!(items[1].label, "Management");
+        assert!(items[1].destination.is_some());
+        assert_eq!(items[2].label, "Management Users");
+        assert!(items[2].destination.is_none());
+    }
+
+    #[test]
+    fn realm_creation_keeps_generated_identifiers_editable() {
+        let tenant_page = SOURCE
+            .split("pub fn TenantPage")
+            .nth(1)
+            .and_then(|source| source.split("pub(crate) fn DirectoryRows").next())
+            .expect("tenant overview exists");
+        assert!(tenant_page.contains("slug_from_name"));
+        assert!(tenant_page.contains("issuer_from_origin"));
+        assert!(tenant_page.contains("slug_overridden"));
+        assert!(tenant_page.contains("issuer_overridden"));
+    }
+
+    #[test]
+    fn managed_realms_are_updated_with_their_current_config_revision() {
+        let tenant_page = SOURCE
+            .split("pub fn TenantPage")
+            .nth(1)
+            .and_then(|source| source.split("pub(crate) fn DirectoryRows").next())
+            .expect("tenant overview exists");
+        assert!(tenant_page.contains("UpdateTenantRealm"));
+        assert!(tenant_page.contains("expected_config_revision"));
+        assert!(tenant_page.contains("Save Realm"));
+        assert!(tenant_page.contains("safe_error_message"));
     }
 
     #[test]

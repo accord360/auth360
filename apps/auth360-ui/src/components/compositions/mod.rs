@@ -99,6 +99,85 @@ pub fn EmptyState(title: String, description: String, children: Element) -> Elem
     }
 }
 
+/// Shared page heading for every console surface. Keeping heading, summary, and action alignment
+/// in one component prevents individual features from drifting as copy length changes.
+#[component]
+pub fn ConsolePageHeader(
+    title: String,
+    description: String,
+    #[props(default)] eyebrow: Option<String>,
+    children: Element,
+) -> Element {
+    rsx! {
+        header { class: "page-header",
+            div { class: "page-header-copy",
+                if let Some(eyebrow) = eyebrow { p { class: "console-eyebrow", "{eyebrow}" } }
+                h1 { class: "page-title", "{title}" }
+                p { class: "page-description", "{description}" }
+            }
+            div { class: "page-actions", {children} }
+        }
+    }
+}
+
+/// Shared bordered surface with a consistently aligned heading and optional actions.
+#[component]
+pub fn ConsolePanel(
+    title: String,
+    #[props(default)] actions: Option<Element>,
+    children: Element,
+) -> Element {
+    rsx! {
+        section { class: "panel",
+            div { class: "panel-header",
+                h2 { class: "panel-title", "{title}" }
+                if let Some(actions) = actions { div { class: "panel-actions", {actions} } }
+            }
+            div { class: "panel-body", {children} }
+        }
+    }
+}
+
+/// Wraps related actions so their baseline and wrapping rules remain uniform across pages.
+#[component]
+pub fn ConsoleActionRow(children: Element) -> Element {
+    rsx! { div { class: "console-action-row", {children} } }
+}
+
+/// One location in the console breadcrumb. Ancestors carry a route; the final current-page item
+/// deliberately does not, matching the navigation semantics exposed by the console top bar.
+#[derive(Clone, PartialEq)]
+pub struct BreadcrumbSegment {
+    pub label: String,
+    pub destination: Option<crate::routes::Route>,
+}
+
+/// Dioxus-native breadcrumb composition shared by console shells. The structure mirrors the
+/// familiar linked-ancestors/current-page pattern while keeping routing and theme ownership in
+/// this application.
+#[component]
+pub fn ConsoleBreadcrumb(segments: Vec<BreadcrumbSegment>) -> Element {
+    let last_index = segments.len().saturating_sub(1);
+    rsx! {
+        nav { class: "console-breadcrumb", aria_label: "Breadcrumb",
+            ol { class: "console-breadcrumb-list",
+                for (index, segment) in segments.into_iter().enumerate() {
+                    li { key: "breadcrumb-{index}", class: "console-breadcrumb-item",
+                        if let Some(destination) = segment.destination {
+                            Link { class: "console-breadcrumb-link", to: destination, "{segment.label}" }
+                        } else {
+                            span { class: "console-breadcrumb-current", aria_current: "page", "{segment.label}" }
+                        }
+                    }
+                    if index < last_index {
+                        li { class: "console-breadcrumb-separator", aria_hidden: "true", "/" }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[component]
 pub fn ErrorState(message: String, request_id: Option<String>) -> Element {
     rsx! {
@@ -250,9 +329,55 @@ pub fn DestructiveActionDialog(
     }
 }
 
+/// A reusable confirmation trigger for lifecycle operations. The mutation remains owned by the
+/// calling feature; this component standardizes the irreversible-action acknowledgement.
+#[component]
+pub fn ConfirmDestructiveAction(
+    label: String,
+    title: String,
+    target_id: String,
+    consequence: String,
+    #[props(default)] disabled: bool,
+    on_confirm: EventHandler<MouseEvent>,
+) -> Element {
+    let mut open = use_signal(|| false);
+    let action = if open() {
+        Some(DestructiveAction {
+            title,
+            realm: "Management Console".to_string(),
+            environment: "current environment".to_string(),
+            target_id,
+            consequence,
+            confirm_label: label.clone(),
+        })
+    } else {
+        None
+    };
+    rsx! {
+        button {
+            class: "button button-destructive",
+            r#type: "button",
+            disabled,
+            onclick: move |_| open.set(true),
+            "{label}"
+        }
+        DestructiveActionDialog {
+            action,
+            on_open_change: move |is_open| open.set(is_open),
+            on_confirm: move |event| {
+                open.set(false);
+                on_confirm.call(event);
+            },
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{CLIPBOARD_SCRIPT, CodeSnippet, CopyField, JsonInspector, ProductMark};
+    use super::{
+        CLIPBOARD_SCRIPT, CodeSnippet, ConfirmDestructiveAction, ConsoleActionRow,
+        ConsolePageHeader, ConsolePanel, CopyField, JsonInspector, ProductMark,
+    };
     use dioxus::prelude::*;
 
     #[test]
@@ -296,5 +421,51 @@ mod tests {
         assert!(html.contains("alt=\"\""));
         assert!(html.contains("Auth360"));
         assert!(!html.contains(">A<"));
+    }
+
+    #[test]
+    fn console_layout_primitives_keep_headings_panels_and_action_rows_semantic() {
+        let mut dom = VirtualDom::new(|| {
+            rsx! {
+                ConsolePageHeader {
+                    title: "Resource Sets".to_string(),
+                    description: "Scoped management coverage.".to_string(),
+                    eyebrow: Some("Management".to_string()),
+                    button { class: "button", "Create Resource Set" }
+                }
+                ConsolePanel {
+                    title: "Roles".to_string(),
+                    actions: Some(rsx! { button { class: "button", "Edit" } }),
+                    p { "Content" }
+                }
+                ConsoleActionRow { button { class: "button", "Save" } }
+            }
+        });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("page-header-copy"));
+        assert!(html.contains("panel-actions"));
+        assert!(html.contains("console-action-row"));
+    }
+
+    #[test]
+    fn destructive_actions_are_confirmed_before_the_calling_feature_mutates() {
+        let mut dom = VirtualDom::new(|| {
+            rsx! { ConfirmDestructiveAction {
+                label: "Delete Group".to_string(),
+                title: "Delete Management Group?".to_string(),
+                target_id: "grp_example".to_string(),
+                consequence: "This cannot be undone.".to_string(),
+                on_confirm: move |_| {},
+            } }
+        });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(html.contains("Delete Group"));
+        assert!(html.contains("button-destructive"));
+        assert!(
+            !html.contains("This cannot be undone."),
+            "dialog stays closed initially"
+        );
     }
 }

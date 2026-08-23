@@ -13,6 +13,7 @@ use crate::{
         compositions::{ErrorState, LoadingTable, StatusBadge},
     },
     features::realm::{RealmContext, RealmSection, resolve_permissions},
+    form_values::slug_from_name,
     routes::Route,
 };
 
@@ -46,12 +47,13 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
     let mut user_email = use_signal(String::new);
     let mut group_name = use_signal(String::new);
     let mut group_slug = use_signal(String::new);
+    let mut group_slug_overridden = use_signal(|| false);
     let mut form_error = use_signal(|| None::<String>);
     let title = match section {
         RealmSection::Overview => "Realm overview",
         RealmSection::Users => "Realm Users",
         RealmSection::Groups => "Realm Groups",
-        RealmSection::Roles => "Realm roles",
+        RealmSection::Roles => "Realm Roles",
     };
     let shows_users = section != RealmSection::Groups;
     let shows_groups = section != RealmSection::Users;
@@ -63,7 +65,7 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
     let group_link_realm = context.realm_id.clone();
     rsx! {
         header { class: "console-hero",
-            div { p { class: "console-eyebrow", "Realm administration" } h1 { class: "page-title", "{title}" } p { class: "page-description", "Manage application identities, Groups, and access inside this isolated Realm. These identities are separate from management Users." } }
+            div { p { class: "console-eyebrow", "Realm Administration" } h1 { class: "page-title", "{title}" } p { class: "page-description", "Manage application identities, Groups, and access inside this isolated Realm. These identities are separate from Management Users." } }
             div { class: "page-actions",
                 if shows_users && can_manage_users { Button { onclick: move |_| creating_user.set(!creating_user()), if creating_user() { "Cancel" } else { "Add Realm User" } } }
                 if shows_groups && can_manage_groups { Button { onclick: move |_| creating_group.set(!creating_group()), if creating_group() { "Cancel" } else { "Create Group" } } }
@@ -79,8 +81,8 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
         }
         if shows_groups && creating_group() {
             section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Create Realm Group" } } div { class: "panel-body",
-                form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_group_context.clone(); let input = CreateRealmGroup { name: group_name().trim().to_owned(), slug: group_slug().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_group(tenant_id, context.realm_id, input).await, None => create_standalone_realm_group(context.realm_id, input).await }; match result { Ok(_) => { group_name.set(String::new()); group_slug.set(String::new()); creating_group.set(false); groups.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
-                    div { class: "form-grid", label { class: "field", span { "Group name" } input { class: "text-input", required: true, value: group_name, oninput: move |event| group_name.set(event.value()) } } label { class: "field", span { "Group slug" } input { class: "text-input", required: true, value: group_slug, oninput: move |event| group_slug.set(event.value()) } } }
+                form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_group_context.clone(); let input = CreateRealmGroup { name: group_name().trim().to_owned(), slug: group_slug().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_group(tenant_id, context.realm_id, input).await, None => create_standalone_realm_group(context.realm_id, input).await }; match result { Ok(_) => { group_name.set(String::new()); group_slug.set(String::new()); group_slug_overridden.set(false); creating_group.set(false); groups.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
+                    div { class: "form-grid", label { class: "field", span { "Group name" } input { class: "text-input", required: true, value: group_name, oninput: move |event| { let value = event.value(); if !group_slug_overridden() { group_slug.set(slug_from_name(&value)); } group_name.set(value); } } } label { class: "field", span { "Group slug" } input { class: "text-input mono", required: true, value: group_slug, oninput: move |event| { let value = event.value(); if value.trim().is_empty() { group_slug_overridden.set(false); group_slug.set(slug_from_name(&group_name())); } else { group_slug_overridden.set(true); group_slug.set(value); } } } small { class: "field-help", "Generated from the name. Edit it if needed." } } }
                     if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", button { class: "button", r#type: "submit", "Create Group" } }
                 }
             } }
