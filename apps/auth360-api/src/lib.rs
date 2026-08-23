@@ -181,6 +181,7 @@ fn identity_router(state: AppState) -> Router {
         .route("/ready", get(ready))
         .merge(management_identity::public_router())
         .merge(realm_identity::public_router())
+        .merge(realm_authentication::public_router())
         .merge(oauth::public_router())
         .merge(discovery::router());
     let self_service = management_identity::self_service_router().route_layer(

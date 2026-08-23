@@ -35,7 +35,14 @@ expect() { # expect <actual> <wanted...>
 code() { curl -s -o /tmp/j.body -w '%{http_code}' "$@"; }
 body() { cat /tmp/j.body; }
 jf() { python3 -c "import json,sys; d=json.load(sys.stdin); print(d$1)"; } # jf '["id"]' < body
-psql_c() { psql "$PSQL_URL" -tA -c "$1"; }
+psql_c() {
+  if command -v psql >/dev/null 2>&1; then
+    psql "$PSQL_URL" -tA -c "$1"
+  else
+    # No host psql client: run it inside the compose Postgres container instead.
+    docker compose exec -T postgres psql -U postgres -d auth360 -tA -c "$1"
+  fi
+}
 
 # The action URL is `.../signup?token=<token>` or `.../recover?token=<token>`; only two
 # communication kinds exist (`verify_signup`, `access_invitation`), so a recipient match is enough.
@@ -249,7 +256,7 @@ expect "$c" 201
 RGROUP=$(body | jf '["id"]')
 
 step "add realm user to realm group"
-c=$(code -X POST "$API/tenants/$TENANT/realms/$REALM/groups/$RGROUP/members" -H "$AUTH" -H 'content-type: application/json' \
+c=$(code -X POST "$API/tenants/$TENANT/realms/$REALM/groups/$RGROUP/users" -H "$AUTH" -H 'content-type: application/json' \
   -d "{\"realm_user_id\":\"$RUSER\"}")
 expect "$c" 201
 
@@ -296,7 +303,19 @@ c=$(code "$API/tenants/$TENANT/realms/$REALM/clients/$CLIENT/access/resolution?r
 expect "$c" 200
 
 echo "== oauth authorization-code flow (signing key seeded via seed_signing_key) =="
-(cd "$(dirname "$0")/.." && DATABASE_URL="$PSQL_URL" cargo run --quiet --bin seed_signing_key -- "$REALM" >/tmp/j.key 2>/tmp/j.key.err)
+# seed_signing_key builds SecurityConfig::from_env() like the API binary itself, so it needs the
+# same fixed local-dev values docker-compose.yml's `api` service uses — not just DATABASE_URL.
+(cd "$(dirname "$0")/.." && \
+  AUTH360_DEPLOYMENT_MODE=managed \
+  AUTH360_CLIENT_SECRET_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA \
+  AUTH360_SIGNING_BACKEND=local_dev \
+  AUTH360_DEV_KEY_ENCRYPTION_KEY=AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE \
+  AUTH360_ACCOUNT_CREDENTIAL_PEPPER=BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc \
+  AUTH360_ACCOUNT_SESSION_KEY=CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg \
+  AUTH360_REALM_CREDENTIAL_PEPPER=CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg \
+  AUTH360_REALM_SESSION_KEY=CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk \
+  AUTH360_PUBLIC_UI_ORIGIN=http://localhost:3000 \
+  DATABASE_URL="$PSQL_URL" cargo run --quiet --bin seed_signing_key -- "$REALM" >/tmp/j.key 2>/tmp/j.key.err)
 if [ -s /tmp/j.key ]; then
   step "signing key seeded"; expect ok ok
 else

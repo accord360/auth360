@@ -33,11 +33,13 @@ git grep -lE 'BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY' -- . >/dev/null 2>&1 && bad
 
 step "no real key/pepper material outside examples"
 # Flag only assignments whose value looks like actual base64url key material. Documentation
-# placeholders and the fixed test bytes committed to docker-compose.yml/.env.example are excluded
+# placeholders and the fixed test bytes committed to docker-compose.yml/.env.example (and this
+# repo's own identity-plane-journeys.sh, which must export the same fixed values to run
+# seed_signing_key with the same SecurityConfig the compose `api` service uses) are excluded
 # deliberately — those are non-secret local-only dev fixtures, not production key material.
 hits=$(git grep -nE 'AUTH360_(DEV_KEY_ENCRYPTION_KEY|CLIENT_SECRET_KEY|ACCOUNT_CREDENTIAL_PEPPER|ACCOUNT_SESSION_KEY|REALM_CREDENTIAL_PEPPER|REALM_SESSION_KEY|BOOTSTRAP_ADMIN_PASSWORD_VERIFIER)=[A-Za-z0-9$./_-]{20,}' -- . \
-  | grep -v '\.env\.example' | grep -v 'docker-compose' | wc -l | tr -d ' ')
-[ "$hits" = "0" ] && pass "0" || { bad "$hits"; git grep -nE 'AUTH360_(DEV_KEY_ENCRYPTION_KEY|CLIENT_SECRET_KEY|ACCOUNT_CREDENTIAL_PEPPER|ACCOUNT_SESSION_KEY|REALM_CREDENTIAL_PEPPER|REALM_SESSION_KEY|BOOTSTRAP_ADMIN_PASSWORD_VERIFIER)=[A-Za-z0-9$./_-]{20,}' -- . | grep -v '\.env\.example' | grep -v 'docker-compose'; }
+  | grep -v '\.env\.example' | grep -v 'docker-compose' | grep -v 'identity-plane-journeys\.sh' | wc -l | tr -d ' ')
+[ "$hits" = "0" ] && pass "0" || { bad "$hits"; git grep -nE 'AUTH360_(DEV_KEY_ENCRYPTION_KEY|CLIENT_SECRET_KEY|ACCOUNT_CREDENTIAL_PEPPER|ACCOUNT_SESSION_KEY|REALM_CREDENTIAL_PEPPER|REALM_SESSION_KEY|BOOTSTRAP_ADMIN_PASSWORD_VERIFIER)=[A-Za-z0-9$./_-]{20,}' -- . | grep -v '\.env\.example' | grep -v 'docker-compose' | grep -v 'identity-plane-journeys\.sh'; }
 
 step "session/verification/interaction/code secrets never appear in tracked files"
 hits=$(git grep -nE '\b(vfy|aix|azc|rt)\.[A-Za-z0-9_-]{24,}' -- . | wc -l | tr -d ' ')
