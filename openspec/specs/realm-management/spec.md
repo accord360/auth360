@@ -3,43 +3,46 @@
 ## Purpose
 
 Defines isolated logical authorization-server realms and the control-plane behavior required to create and safely administer their trust configuration.
+
 ## Requirements
+
 ### Requirement: Create an isolated realm
-The control plane SHALL create a realm with an opaque identifier, unique slug,
-globally unique issuer URI, active lifecycle state, security configuration, and
-initial configuration revision.
+In managed mode, the control plane SHALL create Tenant-owned Realms with opaque identifiers, unique slugs and issuers, lifecycle state, security configuration, and initial revision. In standalone mode, initialization SHALL configure exactly one Realm and SHALL not expose runtime Realm creation.
 
 #### Scenario: Create a realm with valid configuration
-- **WHEN** an authenticated administrator submits a valid unused slug, issuer, and supported security configuration
-- **THEN** the system persists and returns an active realm with revision `1`
+- **WHEN** an authorized Tenant User submits valid unused Realm configuration
+- **THEN** Auth360 creates an active Realm owned by the selected Tenant with revision `1`
+
+#### Scenario: Initialize a standalone Realm
+- **WHEN** a fresh standalone deployment receives valid single-Realm configuration
+- **THEN** Auth360 configures exactly one active Realm and makes no Tenant record
 
 #### Scenario: Reject a duplicate issuer
-- **WHEN** an administrator submits an issuer already assigned to any realm
-- **THEN** the system returns a conflict response and creates no realm
+- **WHEN** configuration uses an issuer already assigned to another Realm in the deployment
+- **THEN** Auth360 returns a conflict and creates no Realm
 
 #### Scenario: Reject an invalid issuer
-- **WHEN** an administrator submits an issuer that is not an absolute HTTPS URI outside an explicitly enabled local-development profile
-- **THEN** the system returns a validation error and creates no realm
+- **WHEN** an issuer is not absolute HTTPS outside explicit local development
+- **THEN** Auth360 returns a validation error and changes no Realm
 
 ### Requirement: Read and update realm configuration
-The control plane SHALL return realms by identifier and SHALL apply valid
-updates using optimistic revision checks.
+The Realm administration API SHALL return the resolved Realm and apply authorized valid updates using optimistic revision checks in both standalone and managed modes.
 
 #### Scenario: Read an existing realm
-- **WHEN** an authenticated administrator requests an existing realm
-- **THEN** the system returns its current lifecycle state, issuer, security configuration, and revision
+- **WHEN** an authorized administrator requests the resolved Realm
+- **THEN** Auth360 returns its lifecycle, issuer, security configuration, and revision
 
 #### Scenario: Read an unknown realm
-- **WHEN** an authenticated administrator requests a realm identifier that does not exist
-- **THEN** the system returns a not-found response
+- **WHEN** an administrator requests an unavailable Realm identifier
+- **THEN** Auth360 returns a non-disclosing not-found response
 
 #### Scenario: Update the current revision
-- **WHEN** an authenticated administrator submits a valid update against the current realm revision
-- **THEN** the system applies the update atomically and increments the revision
+- **WHEN** an authorized administrator submits a valid update at the current revision
+- **THEN** Auth360 applies it atomically and increments the revision
 
 #### Scenario: Reject a stale update
-- **WHEN** an administrator submits an update against an older realm revision
-- **THEN** the system returns a conflict response without overwriting the current configuration
+- **WHEN** an administrator submits an older revision
+- **THEN** Auth360 returns a conflict without overwriting current configuration
 
 ### Requirement: Enforce the realm boundary
 Every realm-owned control-plane lookup and mutation SHALL constrain the target
@@ -50,13 +53,12 @@ object by the resolved realm and SHALL reject cross-realm references.
 - **THEN** the system returns a not-found or validation response without revealing the foreign object
 
 ### Requirement: Own every Realm through one Workspace
-Every Realm SHALL belong to exactly one immutable Workspace and SHALL be created, discovered, read, and changed only through an authorized User context for that Workspace.
+Every managed Realm SHALL belong to exactly one immutable Tenant and SHALL be accessed only through authorized Tenant context. A standalone Realm SHALL have no Tenant owner.
 
 #### Scenario: Workspace User creates a Realm
-- **WHEN** an active User with `realm:write` submits valid Realm configuration in the selected Workspace
-- **THEN** Auth360 creates the Realm in that Workspace and attributes the User as creator
+- **WHEN** a User with `realm:write` creates valid Realm configuration in a selected Tenant
+- **THEN** Auth360 creates the Realm for that Tenant and attributes the management User as creator
 
 #### Scenario: User addresses a Realm in another Workspace
-- **WHEN** a User supplies a foreign Realm identifier
-- **THEN** Auth360 applies its non-disclosure policy and changes no state
-
+- **WHEN** a User supplies a Realm owned by another Tenant
+- **THEN** Auth360 applies non-disclosure behavior and changes no state

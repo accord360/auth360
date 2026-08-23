@@ -7,29 +7,26 @@ Defines realm-specific standards metadata and verification-key discovery without
 ## Requirements
 
 ### Requirement: Publish authorization-server metadata per realm
-The protocol plane SHALL publish OAuth authorization-server metadata at the URI
-derived from each active realm issuer and SHALL advertise authorization, token,
-PKCE, grant, response-type, scope, response-mode, client-authentication, revocation, and
-introspection behavior only when that behavior is implemented and enabled for the realm.
+Each ready Realm SHALL publish OAuth authorization-server metadata derived from its issuer and SHALL advertise the implemented authorization endpoint, token endpoint, authorization-code and refresh grants, `code` response type, S256 PKCE, and supported Client authentication methods.
 
 #### Scenario: Discover an active realm
-- **WHEN** a caller requests authorization-server metadata for an active realm whose Authorization Code capability is enabled
-- **THEN** the system returns the exact issuer, JWKS URI, authorization endpoint, token endpoint, supported `code` response type, supported response modes, authorization-code and refresh grants, S256 PKCE method, supported token-endpoint authentication methods, and `scopes_supported` listing every scope defined by an active resource server in that realm
+- **WHEN** a caller requests metadata for an active Realm with usable signing and authorization configuration
+- **THEN** Auth360 returns the exact issuer, JWKS URI, authorization endpoint, token endpoint, supported grants, response type, PKCE method, and Client authentication methods
 
 #### Scenario: Discover a realm with revocation and introspection implemented
-- **WHEN** a caller requests metadata for an active realm where token revocation and introspection are implemented and enabled
+- **WHEN** a caller requests metadata for an active Realm where token revocation and introspection are implemented and enabled
 - **THEN** the metadata additionally includes `revocation_endpoint` and `introspection_endpoint`
 
 #### Scenario: Discover a disabled realm
-- **WHEN** a caller requests metadata for a disabled or unknown realm
-- **THEN** the system returns a not-found response without exposing realm configuration
+- **WHEN** a caller requests metadata for a disabled or unknown Realm
+- **THEN** Auth360 returns not-found without exposing configuration
 
 #### Scenario: Capability is not implemented
-- **WHEN** authorization, token, refresh, revocation, introspection, or another protocol behavior is not implemented or enabled
-- **THEN** the metadata does not advertise that endpoint, grant, response type, scope, or feature as supported
+- **WHEN** authorization, token, or signing behavior is unavailable for the Realm
+- **THEN** Auth360 fails Realm readiness and does not publish metadata that claims the Realm can issue
 
 #### Scenario: A realm's scope catalog changes
-- **WHEN** a realm's active resource servers add, remove, or change scopes
+- **WHEN** a Realm's active resource servers add, remove, or change scopes
 - **THEN** subsequent metadata requests reflect the updated `scopes_supported` list and use a changed cache validator
 
 ### Requirement: Gate OpenID Provider discovery until usable

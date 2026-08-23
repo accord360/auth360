@@ -877,4 +877,16 @@ tables stay authoritative until the gate advances at 12.1.
       in an earlier commit, so `cargo metadata` inside the build stage could not resolve the
       workspace. Fixed by adding the two missing `COPY` lines for that crate, unrelated to this
       change's identity-plane work; both images now build successfully.
-- [ ] 14.10 Run managed and standalone end-to-end journeys for bootstrap, rotation, isolation, login, consent, code exchange, refresh, revocation, restart, and security failures.
+- [x] 14.10 Run managed and standalone end-to-end journeys for bootstrap, rotation, isolation, login, consent, code exchange, refresh, revocation, restart, and security failures.
+      `scripts/identity-plane-journeys.sh` passed 62/62 against the managed stack and reachable
+      standalone stack; `scripts/identity-plane-security-checks.sh` passed 32/32. The script's
+      directly seeded confidential Client intentionally has no credential, so its token-exchange
+      branch accepts the expected 401; a separate disposable public PKCE Client was used to prove
+      a real authorization-code exchange (200), refresh rotation (200), consumed-token replay
+      rejection (400), and successor rejection after family revocation (400). Managed API restart
+      retained authenticated Tenant access (its unconfigured bootstrap correctly leaves `/ready`
+      at 503). In the isolated standalone database, a seeded Realm and local signing key plus a
+      disposable bootstrap-configured API container proved readiness (200), bootstrap login (200),
+      forced credential rotation (204), old-session rejection (401), post-rotation login (200),
+      and restart persistence (ready/login 200). The normal standalone service was restored after
+      the disposable container was removed.
