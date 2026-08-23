@@ -13,6 +13,8 @@ COPY packages/shared/src ./packages/shared/src
 COPY apps/auth360-api/Cargo.toml ./apps/auth360-api/Cargo.toml
 COPY apps/auth360-api/migrations ./apps/auth360-api/migrations
 COPY apps/auth360-api/src ./apps/auth360-api/src
+COPY apps/examples/basic-example/Cargo.toml ./apps/examples/basic-example/Cargo.toml
+COPY apps/examples/basic-example/src ./apps/examples/basic-example/src
 COPY apps/auth360-ui/Cargo.toml ./apps/auth360-ui/Cargo.toml
 COPY apps/auth360-ui/Dioxus.toml ./apps/auth360-ui/Dioxus.toml
 COPY apps/auth360-ui/assets ./apps/auth360-ui/assets

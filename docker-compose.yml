@@ -24,30 +24,27 @@ services:
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360
       RUST_LOG: auth360_api=info,tower_http=info
-      AUTH360_ENV: development
-      AUTH360_CONTROL_ENABLED: "true"
-      AUTH360_BOOTSTRAP_ADMIN_TOKEN: development-only-bootstrap-token-change-me
+      ENVIRONMENT: local
+      AUTH360_DEPLOYMENT_MODE: managed
       AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
       AUTH360_SIGNING_BACKEND: local_dev
       AUTH360_DEV_KEY_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
-      # Enable only after following docs/operator-access.md and supplying the
-      # control Realm, console login URL, audience, and credential pepper.
-      AUTH360_OPERATOR_ACCESS_ENABLED: "false"
-      AUTH360_LEGACY_BOOTSTRAP_ENABLED: "false"
-      # Unified Account + Workspace User access is the default local console path.
-      AUTH360_UNIFIED_IDENTITY_ENABLED: "true"
+      # Global management-User authentication. Keys must be distinct unpadded
+      # base64url encodings of exactly 32 bytes.
       AUTH360_ACCOUNT_CREDENTIAL_PEPPER: BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
       AUTH360_ACCOUNT_SESSION_KEY: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
-      # Enable after registering the console Client and completing the
-      # first-operator setup in docs/operator-access.md.
-      AUTH360_CONSOLE_SESSION_VAULT_ENABLED: "false"
-      # Customer onboarding remains disabled until Operator access is ready.
-      # For local-only verification-link capture, set both signup=true and
-      # communication mode=development_log; production rejects that adapter.
-      AUTH360_CUSTOMER_SIGNUP_ENABLED: "false"
+      # Realm-local application-User authentication, separate from the
+      # management pepper/key above so the two identity planes' credentials
+      # and sessions never interchange.
+      AUTH360_REALM_CREDENTIAL_PEPPER: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+      AUTH360_REALM_SESSION_KEY: CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk
+      # Managed mode's first management User and Tenant come from self-service
+      # signup (see the UI's /register page), not bootstrap. Set these two
+      # together (or their _FILE variants) only to also seed a
+      # platform-operator administrator with no customer Tenant.
+      # AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER: admin@example.test
+      # AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER: $argon2id$...
       AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
-      # Local verification and invitation URLs are intentionally captured in API logs.
-      AUTH360_COMMUNICATION_MODE: development_log
     ports:
       - "3001:3001"
     depends_on:
@@ -66,18 +63,95 @@ services:
       dockerfile: apps/auth360-ui/Dockerfile
     environment:
       API_URL: http://api:3001
-      # Realm issuers are durable public identifiers, so they must name the origin
-      # operators and relying parties can reach, not the Compose service name the
-      # UI server uses internally.
-      AUTH360_PUBLIC_API_URL: http://localhost:3001
+      ENVIRONMENT: local
       IP: 0.0.0.0
       PORT: 3000
-      AUTH360_UI_ACCESS_MODE: account
+      AUTH360_UI_ACCESS_MODE: management
       AUTH360_UI_SECURE_COOKIES: "false"
     ports:
       - "3000:3000"
     depends_on:
       api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # A standalone single-Realm IdP is its own deployment, with its own database, so it never
+  # shares state with the managed `apps` profile above. Bootstrap needs the target Realm row to
+  # already exist (`AUTH360_STANDALONE_REALM_SLUG` selects it, not creates it), so this profile
+  # ships without bootstrap credentials set — starting it only runs migrations. Follow
+  # docs/deployment.md's standalone section to seed the Realm and enable bootstrap.
+  postgres-standalone:
+    image: postgres:17-alpine
+    profiles: ["standalone"]
+    environment:
+      POSTGRES_DB: auth360_standalone
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres-standalone-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auth360_standalone"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api-standalone:
+    profiles: ["standalone"]
+    build:
+      context: .
+      dockerfile: apps/auth360-api/Dockerfile
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@postgres-standalone:5432/auth360_standalone
+      RUST_LOG: auth360_api=info,tower_http=info
+      ENVIRONMENT: local
+      AUTH360_DEPLOYMENT_MODE: standalone
+      AUTH360_STANDALONE_REALM_SLUG: standalone
+      AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      AUTH360_SIGNING_BACKEND: local_dev
+      AUTH360_DEV_KEY_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
+      AUTH360_ACCOUNT_CREDENTIAL_PEPPER: BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
+      AUTH360_ACCOUNT_SESSION_KEY: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+      AUTH360_REALM_CREDENTIAL_PEPPER: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
+      AUTH360_REALM_SESSION_KEY: CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk
+      # Uncomment only after the standalone Realm row exists (docs/deployment.md).
+      # AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER: admin@example.test
+      # AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER: $argon2id$...
+      AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3010
+    ports:
+      - "3011:3001"
+    depends_on:
+      postgres-standalone:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ui-standalone:
+    profiles: ["standalone"]
+    build:
+      context: .
+      dockerfile: apps/auth360-ui/Dockerfile
+    environment:
+      API_URL: http://api-standalone:3001
+      ENVIRONMENT: local
+      IP: 0.0.0.0
+      PORT: 3000
+      AUTH360_UI_ACCESS_MODE: standalone
+      # Set to the Realm id (rlm_...) minted when the standalone Realm row is seeded.
+      AUTH360_UI_STANDALONE_REALM_ID: ""
+      AUTH360_UI_SECURE_COOKIES: "false"
+    ports:
+      - "3010:3000"
+    depends_on:
+      api-standalone:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/health"]
@@ -119,5 +193,6 @@ services:
 
 volumes:
   postgres-data:
+  postgres-standalone-data:
   cargo-registry:
   test-target:

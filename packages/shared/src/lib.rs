@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+pub mod deployment;
+pub mod ids;
+pub mod management;
+pub mod oauth;
+pub mod realm;
+pub mod tenant;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiError {
     pub message: String,
@@ -340,6 +347,103 @@ impl ConsolePermission {
         }
     }
 
+    /// Short, display-safe name for administration UI. These are management permissions, never
+    /// OAuth scopes or application claims.
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::PlatformManage => "Manage Platform",
+            Self::RealmRead => "View Realms",
+            Self::RealmManage => "Manage Realms",
+            Self::UserRead => "View Management Users",
+            Self::UserManage => "Manage Management Users",
+            Self::UserCredentialsManage => "Manage User Credentials",
+            Self::UserSessionRead => "View User Sessions",
+            Self::UserSessionRevoke => "Revoke User Sessions",
+            Self::UserSessionRevokeAll => "Revoke All User Sessions",
+            Self::AgentRead => "View Agents",
+            Self::AgentManage => "Manage Agents",
+            Self::ServiceRead => "View Services",
+            Self::ServiceManage => "Manage Services",
+            Self::WorkloadRead => "View Workloads",
+            Self::WorkloadManage => "Manage Workloads",
+            Self::ClientRead => "View Clients",
+            Self::ClientManage => "Manage Clients",
+            Self::GroupRead => "View Groups",
+            Self::GroupManage => "Manage Groups",
+            Self::ResourceRead => "View Resource Sets",
+            Self::ResourceManage => "Manage Resource Sets",
+            Self::RoleRead => "View Roles",
+            Self::RoleManage => "Manage Roles",
+            Self::GrantRead => "View Grants",
+            Self::GrantManage => "Manage Grants",
+            Self::PolicyRead => "View Policies",
+            Self::PolicyManage => "Manage Policies",
+            Self::RelationshipRead => "View Relationships",
+            Self::RelationshipManage => "Manage Relationships",
+            Self::DelegationRead => "View Delegations",
+            Self::DelegationManage => "Manage Delegations",
+            Self::DelegationRevoke => "Revoke Delegations",
+            Self::ApprovalRead => "View Approvals",
+            Self::ApprovalManage => "Manage Approvals",
+            Self::SessionRead => "View Sessions",
+            Self::SessionRevoke => "Revoke Sessions",
+            Self::AuditRead => "View Audit Events",
+            Self::AuthorizationDecisionRead => "View Authorization Decisions",
+            Self::KeysRead => "View Signing Keys",
+            Self::KeysRotate => "Rotate Signing Keys",
+            Self::ConnectionRead => "View Connections",
+            Self::ConnectionManage => "Manage Connections",
+        }
+    }
+
+    /// Human-readable explanation used by the management-role composer.
+    pub const fn description(self) -> &'static str {
+        match self {
+            Self::PlatformManage => "Manage deployment-wide administration across every Tenant.",
+            Self::RealmRead => "View Realm configuration, lifecycle, and status.",
+            Self::RealmManage => "Create, update, disable, and administer Realms.",
+            Self::UserRead => "View management User membership and lifecycle information.",
+            Self::UserManage => "Manage management User membership and lifecycle operations.",
+            Self::UserCredentialsManage => "Manage management User credential security operations.",
+            Self::UserSessionRead => "View management User session information.",
+            Self::UserSessionRevoke => "Revoke individual management User sessions.",
+            Self::UserSessionRevokeAll => "Revoke every active session for a management User.",
+            Self::AgentRead => "View agent configuration and status.",
+            Self::AgentManage => "Create and manage agents.",
+            Self::ServiceRead => "View service configuration and status.",
+            Self::ServiceManage => "Create and manage services.",
+            Self::WorkloadRead => "View workload configuration and status.",
+            Self::WorkloadManage => "Create and manage workloads.",
+            Self::ClientRead => "View OAuth Client configuration and status.",
+            Self::ClientManage => "Create and manage OAuth Clients.",
+            Self::GroupRead => "View management and Realm Group information.",
+            Self::GroupManage => "Create, update, and manage management and Realm Groups.",
+            Self::ResourceRead => "View Resource Sets and their resolved coverage.",
+            Self::ResourceManage => "Create, update, and manage Resource Sets.",
+            Self::RoleRead => "View management Role definitions and assignments.",
+            Self::RoleManage => "Create, update, assign, and revoke management Roles.",
+            Self::GrantRead => "View authorization grants.",
+            Self::GrantManage => "Create and manage authorization grants.",
+            Self::PolicyRead => "View authorization policies.",
+            Self::PolicyManage => "Create and manage authorization policies.",
+            Self::RelationshipRead => "View managed relationships.",
+            Self::RelationshipManage => "Create and manage relationships.",
+            Self::DelegationRead => "View delegated administration.",
+            Self::DelegationManage => "Create and manage delegated administration.",
+            Self::DelegationRevoke => "Revoke delegated administration.",
+            Self::ApprovalRead => "View approval requests and decisions.",
+            Self::ApprovalManage => "Create and manage approval decisions.",
+            Self::SessionRead => "View management session information.",
+            Self::SessionRevoke => "Revoke management sessions.",
+            Self::AuditRead => "View management audit events.",
+            Self::AuthorizationDecisionRead => "View authorization decision records.",
+            Self::KeysRead => "View Realm signing-key status.",
+            Self::KeysRotate => "Rotate Realm signing keys.",
+            Self::ConnectionRead => "View connection configuration and status.",
+            Self::ConnectionManage => "Create and manage connections.",
+        }
+    }
+
     pub fn from_compatible_code(value: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
@@ -484,6 +588,8 @@ macro_rules! string_identifier {
     };
 }
 
+// Retained only while the remaining root legacy transport declarations below are being removed.
+// No active API or UI route uses these identifiers.
 string_identifier!(AccountId);
 string_identifier!(AccountIdentifierId);
 string_identifier!(AccountCredentialId);
@@ -972,53 +1078,6 @@ pub struct AccountContext {
     pub selected_workspace: Option<SelectedWorkspaceContext>,
     pub capability_revision: i64,
     pub account_session_revision: i64,
-}
-
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StartAccountSignupRequest {
-    pub email: String,
-    pub display_name: String,
-    pub workspace_name: String,
-    pub password: SecretInput,
-}
-
-impl std::fmt::Debug for StartAccountSignupRequest {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("StartAccountSignupRequest")
-            .field("email", &self.email)
-            .field("display_name", &self.display_name)
-            .field("workspace_name", &self.workspace_name)
-            .field("password", &"[REDACTED]")
-            .finish()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ResendAccountSignupRequest {
-    pub email: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VerifyAccountSignupRequest {
-    pub token: SecretInput,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccountSignupSubmission {
-    pub accepted: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccountSignupVerification {
-    pub verified: bool,
-    pub account: Option<AccountSummary>,
-    pub workspace: Option<WorkspaceIdentitySummary>,
-    pub session_handle: Option<SecretInput>,
-    pub session_expires_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1644,11 +1703,98 @@ pub struct AuthorizationServerMetadata {
     pub code_challenge_methods_supported: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub token_endpoint_auth_methods_supported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scopes_supported: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub response_modes_supported: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revocation_endpoint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub introspection_endpoint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JwkSet {
     pub keys: Vec<serde_json::Value>,
+}
+
+/// OpenID Provider discovery document. Served only once a realm satisfies OIDC readiness — an
+/// active signing key, ID token issuance enabled, and UserInfo implemented — so every field here
+/// is present, unlike `AuthorizationServerMetadata`'s optional fields for a realm still becoming
+/// ready.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OidcProviderMetadata {
+    pub issuer: String,
+    pub jwks_uri: String,
+    pub authorization_endpoint: String,
+    pub token_endpoint: String,
+    pub userinfo_endpoint: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end_session_endpoint: Option<String>,
+    pub scopes_supported: Vec<String>,
+    pub response_types_supported: Vec<String>,
+    pub subject_types_supported: Vec<String>,
+    pub id_token_signing_alg_values_supported: Vec<String>,
+}
+
+/// The claims an ID token carries for the `openid` scope. `aud` is the single Client id the token
+/// was issued to, not the resource-server audience list an access token carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdTokenClaims {
+    pub iss: String,
+    pub sub: String,
+    pub aud: String,
+    pub exp: i64,
+    pub iat: i64,
+    /// The moment the subject originally authenticated, not when this token was issued. A refresh
+    /// carries the original grant's `auth_time` forward rather than the refresh time.
+    pub auth_time: i64,
+}
+
+/// Claims returned by the UserInfo endpoint, filtered to what the presented token's granted
+/// scopes permit. `sub` is always present; every other field requires its backing scope.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UserInfoResponse {
+    pub sub: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub email_verified: Option<bool>,
+}
+
+/// RFC 7009 revocation request. `token_type_hint` is advisory only; the endpoint locates the
+/// token by trying it as a refresh token regardless.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenRevocationRequest {
+    pub token: SecretInput,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_type_hint: Option<String>,
+    /// Required for a public Client authenticating with the `none` method, exactly as the token
+    /// endpoint requires it; a confidential Client authenticates via HTTP Basic instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+}
+
+/// RFC 7662 introspection response. Every field beyond `active` is omitted rather than null when
+/// the token is not active, so a caller cannot distinguish "expired" from "revoked" from "never
+/// existed" by which fields happen to be present.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenIntrospectionResponse {
+    pub active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub iat: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aud: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1682,12 +1828,15 @@ mod tests {
         ActivateWorkspaceInvitationRequest, AuthenticateAccountRequest, BuiltInManagementRole,
         CapabilityManifest, CompleteConsoleLoginRequest, ConsoleCapability, ConsolePermission,
         ControlErrorResponse, CreatedClientSecret, Page, PasswordCredentialStatus,
-        RealmSecurityConfig, SecretInput, SetAccountPasswordRequest, StartAccountSignupRequest,
-        VerifyAccountSignupRequest, WorkspaceId,
+        RealmSecurityConfig, SecretInput, SetAccountPasswordRequest, WorkspaceId,
     };
     use super::{
         AddWorkspaceGroupMemberRequest, ClientAccessEntry, ClientAccessPath,
         ClientUserAssignmentStatus, CreateWorkspaceGroupRequest, WorkspaceGroupId, WorkspaceUserId,
+    };
+    use super::{
+        AuthorizationServerMetadata, IdTokenClaims, OidcProviderMetadata,
+        TokenIntrospectionResponse, TokenRevocationRequest, UserInfoResponse,
     };
     use serde_json::json;
 
@@ -1843,6 +1992,18 @@ mod tests {
     }
 
     #[test]
+    fn management_permission_display_metadata_is_complete() {
+        for permission in ConsolePermission::ALL {
+            assert!(!permission.title().is_empty());
+            assert!(!permission.description().is_empty());
+            assert!(
+                !permission.description().contains("OAuth scope"),
+                "management permission metadata must not imply an application scope"
+            );
+        }
+    }
+
+    #[test]
     fn legacy_permissions_map_one_to_one_to_canonical_public_codes() {
         use std::collections::HashSet;
 
@@ -1914,20 +2075,6 @@ mod tests {
 
     #[test]
     fn unified_account_contracts_redact_every_secret_and_reject_unknown_fields() {
-        let signup = StartAccountSignupRequest {
-            email: "ada@example.com".into(),
-            display_name: "Ada".into(),
-            workspace_name: "Analytical Engines".into(),
-            password: SecretInput("sentinel-signup-secret".into()),
-        };
-        assert!(!format!("{signup:?}").contains("sentinel-signup-secret"));
-        assert!(
-            serde_json::from_str::<StartAccountSignupRequest>(
-                r#"{"email":"ada@example.com","display_name":"Ada","workspace_name":"Analytical Engines","password":"safe-value","is_admin":true}"#,
-            )
-            .is_err()
-        );
-
         let login: AuthenticateAccountRequest = serde_json::from_str(
             r#"{"email":"ada@example.com","password":"sentinel-login-secret"}"#,
         )
@@ -1940,9 +2087,6 @@ mod tests {
             .is_err()
         );
 
-        let verify = VerifyAccountSignupRequest {
-            token: SecretInput("sentinel-verification-token".into()),
-        };
         let activate = ActivateWorkspaceInvitationRequest {
             token: SecretInput("sentinel-invitation-token".into()),
         };
@@ -1951,11 +2095,7 @@ mod tests {
             password: SecretInput("sentinel-password-replacement".into()),
         };
 
-        for debug in [
-            format!("{verify:?}"),
-            format!("{activate:?}"),
-            format!("{password:?}"),
-        ] {
+        for debug in [format!("{activate:?}"), format!("{password:?}")] {
             assert!(debug.contains("REDACTED"));
             assert!(!debug.contains("sentinel-"));
         }
@@ -2106,5 +2246,149 @@ mod tests {
         .unwrap();
         assert!(error.error.field_errors.is_empty());
         assert_eq!(error.error.current_revision, None);
+    }
+
+    #[test]
+    fn authorization_server_metadata_omits_unimplemented_fields() {
+        let metadata = AuthorizationServerMetadata {
+            issuer: "https://idp.example.test/realms/demo".into(),
+            jwks_uri: "https://idp.example.test/realms/demo/jwks.json".into(),
+            authorization_endpoint: None,
+            token_endpoint: None,
+            response_types_supported: Vec::new(),
+            grant_types_supported: Vec::new(),
+            code_challenge_methods_supported: Vec::new(),
+            token_endpoint_auth_methods_supported: Vec::new(),
+            scopes_supported: Vec::new(),
+            response_modes_supported: Vec::new(),
+            revocation_endpoint: None,
+            introspection_endpoint: None,
+        };
+        let value = serde_json::to_value(&metadata).unwrap();
+        let object = value.as_object().unwrap();
+        assert_eq!(
+            object.len(),
+            2,
+            "only issuer and jwks_uri survive when nothing is ready"
+        );
+        assert!(object.contains_key("issuer"));
+        assert!(object.contains_key("jwks_uri"));
+
+        let ready = AuthorizationServerMetadata {
+            scopes_supported: vec!["api:read".into()],
+            response_modes_supported: vec!["query".into()],
+            revocation_endpoint: Some("https://idp.example.test/realms/demo/oauth/revoke".into()),
+            introspection_endpoint: Some(
+                "https://idp.example.test/realms/demo/oauth/introspect".into(),
+            ),
+            ..metadata
+        };
+        let round_tripped: AuthorizationServerMetadata =
+            serde_json::from_value(serde_json::to_value(&ready).unwrap()).unwrap();
+        assert_eq!(round_tripped, ready);
+    }
+
+    #[test]
+    fn oidc_and_token_lifecycle_contracts_round_trip() {
+        let provider = OidcProviderMetadata {
+            issuer: "https://idp.example.test/realms/demo".into(),
+            jwks_uri: "https://idp.example.test/realms/demo/jwks.json".into(),
+            authorization_endpoint: "https://idp.example.test/realms/demo/oauth/authorize".into(),
+            token_endpoint: "https://idp.example.test/realms/demo/oauth/token".into(),
+            userinfo_endpoint: "https://idp.example.test/realms/demo/oidc/userinfo".into(),
+            end_session_endpoint: Some("https://idp.example.test/realms/demo/oidc/logout".into()),
+            scopes_supported: vec!["openid".into(), "profile".into()],
+            response_types_supported: vec!["code".into()],
+            subject_types_supported: vec!["public".into()],
+            id_token_signing_alg_values_supported: vec!["ES256".into()],
+        };
+        let round_tripped: OidcProviderMetadata =
+            serde_json::from_value(serde_json::to_value(&provider).unwrap()).unwrap();
+        assert_eq!(round_tripped, provider);
+
+        let claims = IdTokenClaims {
+            iss: "https://idp.example.test/realms/demo".into(),
+            sub: "rusr_example".into(),
+            aud: "cli_example".into(),
+            exp: 2_000_000_000,
+            iat: 1_999_996_400,
+            auth_time: 1_999_996_000,
+        };
+        assert_eq!(
+            serde_json::from_value::<IdTokenClaims>(serde_json::to_value(&claims).unwrap())
+                .unwrap(),
+            claims
+        );
+
+        let minimal_userinfo = UserInfoResponse {
+            sub: "rusr_example".into(),
+            ..Default::default()
+        };
+        let value = serde_json::to_value(&minimal_userinfo).unwrap();
+        assert_eq!(
+            value.as_object().unwrap().len(),
+            1,
+            "only sub without granted scopes"
+        );
+
+        let full_userinfo = UserInfoResponse {
+            sub: "rusr_example".into(),
+            name: Some("Ada Realm".into()),
+            email: Some("ada@example.test".into()),
+            email_verified: Some(true),
+        };
+        assert_eq!(
+            serde_json::from_value::<UserInfoResponse>(
+                serde_json::to_value(&full_userinfo).unwrap()
+            )
+            .unwrap(),
+            full_userinfo
+        );
+
+        let revoke = TokenRevocationRequest {
+            token: SecretInput("rtk_example.secret".into()),
+            token_type_hint: Some("refresh_token".into()),
+            client_id: Some("cli_example".into()),
+        };
+        assert_eq!(
+            serde_json::from_value::<TokenRevocationRequest>(
+                serde_json::to_value(&revoke).unwrap()
+            )
+            .unwrap(),
+            revoke
+        );
+
+        let inactive = TokenIntrospectionResponse {
+            active: false,
+            scope: None,
+            client_id: None,
+            sub: None,
+            exp: None,
+            iat: None,
+            aud: None,
+        };
+        let inactive_value = serde_json::to_value(&inactive).unwrap();
+        assert_eq!(
+            inactive_value.as_object().unwrap().len(),
+            1,
+            "an inactive token must not distinguish revoked/expired/unknown by which fields are present"
+        );
+
+        let active = TokenIntrospectionResponse {
+            active: true,
+            scope: Some("api:read".into()),
+            client_id: Some("cli_example".into()),
+            sub: Some("rusr_example".into()),
+            exp: Some(2_000_000_000),
+            iat: Some(1_999_996_400),
+            aud: Some("https://api.example.test".into()),
+        };
+        assert_eq!(
+            serde_json::from_value::<TokenIntrospectionResponse>(
+                serde_json::to_value(&active).unwrap()
+            )
+            .unwrap(),
+            active
+        );
     }
 }

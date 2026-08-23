@@ -1,0 +1,907 @@
+//! Tenant directory: which Tenants a management User belongs to, which one a session is acting
+//! in, and the lifecycle of the mappings that connect them.
+//!
+//! A management User is global; a Tenant User mapping is what gives them authority inside one
+//! Tenant. The two facts this module exists to keep true:
+//!
+//!   * A session acts in exactly one Tenant at a time, and only one it is actively mapped to.
+//!   * Revoking a mapping withdraws that Tenant's authority and nothing else — the User keeps
+//!     their identity, their credential, their sessions, and every other Tenant they belong to.
+//!
+//! This module is not yet routed: `unified_identity` remains authoritative until the cutover at
+//! section 12.2.
+#![allow(dead_code)]
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::HeaderMap,
+    routing::{get, post},
+};
+
+use shared::ConsolePermission;
+
+use crate::{
+    AppState,
+    context::ManagementRequestContext,
+    error::KernelError,
+    management_authorization::{AuthorityTarget, require_permission},
+    management_identity::no_store_headers,
+    plane_audit::{self, AuditActor, AuditEvent, AuditTarget},
+};
+
+/// A management User belonging to more Tenants than this is not a case the console pages through;
+/// the bound exists so one response cannot grow without limit.
+const MAX_TENANTS: i64 = 100;
+
+/// The Tenant context response never enumerates more than this many Realms. The Realm list proper
+/// is its own paged view.
+const MAX_CONTEXT_REALMS: i64 = 50;
+
+pub(crate) fn router() -> Router<AppState> {
+    Router::new()
+        .route("/tenants", get(list_tenants))
+        .route("/tenants/{tenant_id}/select", post(select_tenant))
+        .route("/tenants/{tenant_id}/context", get(tenant_context))
+        .route("/tenants/{tenant_id}/users", get(list_tenant_users))
+        .route(
+            "/tenants/{tenant_id}/users/{user_id}/revoke",
+            post(revoke_tenant_user),
+        )
+}
+
+/// Requires the acting User to have any active mapping to the named Tenant.
+async fn require_tenant_member(
+    executor: &mut sqlx::PgConnection,
+    context: &ManagementRequestContext,
+    tenant_id: &str,
+) -> Result<String, KernelError> {
+    let mapping: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM tenant_user_mappings
+         WHERE tenant_id=$1 AND user_id=$2 AND status='active'",
+    )
+    .bind(tenant_id)
+    .bind(&context.user_id)
+    .fetch_optional(&mut *executor)
+    .await?;
+
+    mapping.ok_or_else(|| KernelError::not_found("tenant"))
+}
+
+// ---------------------------------------------------------------------------
+// List
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Serialize)]
+struct TenantMembership {
+    mapping_id: String,
+    tenant_id: String,
+    name: String,
+    slug: String,
+    membership_role: String,
+    selected: bool,
+}
+
+#[derive(sqlx::FromRow)]
+struct MembershipRow {
+    mapping_id: String,
+    tenant_id: String,
+    name: String,
+    slug: String,
+    membership_role: String,
+}
+
+/// Lists the Tenants the acting User is actively mapped to.
+///
+/// Scoped to the caller's own mappings, never to the deployment's Tenants: this is the console's
+/// Tenant switcher, and it must not become a way to enumerate other customers.
+async fn list_tenants(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+) -> Result<(HeaderMap, Json<Vec<TenantMembership>>), KernelError> {
+    let rows: Vec<MembershipRow> = sqlx::query_as(
+        "SELECT tum.id AS mapping_id, t.id AS tenant_id, t.name, t.slug, tum.membership_role
+         FROM tenant_user_mappings tum
+         JOIN tenants t ON t.id = tum.tenant_id
+         WHERE tum.user_id=$1 AND tum.status='active' AND t.status='active'
+         ORDER BY t.name, t.id
+         LIMIT $2",
+    )
+    .bind(&context.user_id)
+    .bind(MAX_TENANTS)
+    .fetch_all(state.db())
+    .await?;
+
+    let memberships = rows
+        .into_iter()
+        .map(|row| TenantMembership {
+            selected: context.selected_tenant_id.as_deref() == Some(row.tenant_id.as_str()),
+            mapping_id: row.mapping_id,
+            tenant_id: row.tenant_id,
+            name: row.name,
+            slug: row.slug,
+            membership_role: row.membership_role,
+        })
+        .collect();
+
+    Ok((no_store_headers(), Json(memberships)))
+}
+
+// ---------------------------------------------------------------------------
+// Members
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Serialize)]
+struct TenantUserSummary {
+    mapping_id: String,
+    user_id: String,
+    display_name: String,
+    email: Option<String>,
+    membership_role: String,
+    status: String,
+    joined_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct TenantUserRow {
+    mapping_id: String,
+    user_id: String,
+    display_name: String,
+    email: Option<String>,
+    membership_role: String,
+    status: String,
+    joined_at: chrono::DateTime<chrono::Utc>,
+}
+
+/// Lists the management Users mapped to one Tenant.
+///
+/// This is the console's directory of a Tenant's own members — distinct from `list_tenants`,
+/// which lists the *caller's* Tenants. `tenant_user_mappings.display_name` is denormalised at
+/// mapping time, so this never joins the global `users` table the caller may have no authority to
+/// read; the primary email comes from the same identifier row management authentication resolves.
+async fn list_tenant_users(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<Vec<TenantUserSummary>>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_permission(
+        &mut connection,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+
+    let rows: Vec<TenantUserRow> = sqlx::query_as(
+        "SELECT tum.id AS mapping_id, tum.user_id, tum.display_name,
+                ui.value AS email, tum.membership_role, tum.status, tum.created_at AS joined_at
+         FROM tenant_user_mappings tum
+         LEFT JOIN user_identifiers ui ON ui.user_id = tum.user_id AND ui.is_primary
+         WHERE tum.tenant_id=$1 AND tum.status='active'
+         ORDER BY tum.display_name, tum.id
+         LIMIT $2",
+    )
+    .bind(&tenant_id)
+    .bind(MAX_TENANTS)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    let members = rows
+        .into_iter()
+        .map(|row| TenantUserSummary {
+            mapping_id: row.mapping_id,
+            user_id: row.user_id,
+            display_name: row.display_name,
+            email: row.email,
+            membership_role: row.membership_role,
+            status: row.status,
+            joined_at: row.joined_at,
+        })
+        .collect();
+
+    Ok((no_store_headers(), Json(members)))
+}
+
+// ---------------------------------------------------------------------------
+// Select
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Serialize)]
+struct SelectedTenant {
+    tenant_id: String,
+    mapping_id: String,
+    membership_role: String,
+}
+
+/// Points the acting session at one Tenant.
+///
+/// Selection is server-side session state, not a request parameter, so a stale browser cannot
+/// keep acting in a Tenant whose mapping was revoked. The database enforces the rest: the
+/// `user_sessions_selected_tenant_fkey` composite reference means a session can only ever name a
+/// Tenant the same User is mapped to, so a foreign selection is unrepresentable rather than
+/// checked.
+async fn select_tenant(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<SelectedTenant>), KernelError> {
+    let mut transaction = state.db().begin().await?;
+    let mapping_id = require_tenant_member(&mut transaction, &context, &tenant_id).await?;
+
+    let membership_role: String =
+        sqlx::query_scalar("SELECT membership_role FROM tenant_user_mappings WHERE id=$1")
+            .bind(&mapping_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+
+    sqlx::query("UPDATE user_sessions SET selected_tenant_id=$1 WHERE id=$2")
+        .bind(&tenant_id)
+        .bind(&context.session_id)
+        .execute(&mut *transaction)
+        .await?;
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        "tenant.selected",
+        "tenant",
+        &tenant_id,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok((
+        no_store_headers(),
+        Json(SelectedTenant {
+            tenant_id,
+            mapping_id,
+            membership_role,
+        }),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Bounded context
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Serialize)]
+struct TenantContextResponse {
+    tenant_id: String,
+    name: String,
+    slug: String,
+    membership_role: String,
+    mapping_id: String,
+    authorization_revision: i64,
+    realms: Vec<String>,
+    member_count: i64,
+}
+
+/// The bounded view of one Tenant a console shell needs to render.
+///
+/// Everything here is derived from the caller's own mapping. There is no branch that returns more
+/// for a platform operator, because a wider view is a different, separately authorized endpoint —
+/// keeping them apart is what stops "bounded" from quietly meaning "bounded unless privileged".
+async fn tenant_context(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+) -> Result<(HeaderMap, Json<TenantContextResponse>), KernelError> {
+    let mut connection = state.db().acquire().await?;
+    require_tenant_member(&mut connection, &context, &tenant_id).await?;
+
+    let (mapping_id, membership_role, authorization_revision): (String, String, i64) =
+        sqlx::query_as(
+            "SELECT id, membership_role, authorization_revision FROM tenant_user_mappings
+             WHERE tenant_id=$1 AND user_id=$2 AND status='active'",
+        )
+        .bind(&tenant_id)
+        .bind(&context.user_id)
+        .fetch_one(&mut *connection)
+        .await?;
+
+    let (name, slug): (String, String) =
+        sqlx::query_as("SELECT name, slug FROM tenants WHERE id=$1 AND status='active'")
+            .bind(&tenant_id)
+            .fetch_optional(&mut *connection)
+            .await?
+            .ok_or_else(|| KernelError::not_found("tenant"))?;
+
+    let realms: Vec<String> = sqlx::query_scalar(
+        "SELECT realm_id FROM tenant_realm_mappings
+         WHERE tenant_id=$1 ORDER BY realm_id LIMIT $2",
+    )
+    .bind(&tenant_id)
+    .bind(MAX_CONTEXT_REALMS)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    let member_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM tenant_user_mappings WHERE tenant_id=$1 AND status='active'",
+    )
+    .bind(&tenant_id)
+    .fetch_one(&mut *connection)
+    .await?;
+
+    Ok((
+        no_store_headers(),
+        Json(TenantContextResponse {
+            tenant_id,
+            name,
+            slug,
+            membership_role,
+            mapping_id,
+            authorization_revision,
+            realms,
+            member_count,
+        }),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Mapping lifecycle
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, serde::Serialize)]
+struct MappingRevoked {
+    mapping_id: String,
+    revision: i64,
+    revoked_role_mappings: u64,
+    removed_group_memberships: u64,
+}
+
+/// Revokes one User's membership of one Tenant.
+///
+/// Withdrawing the mapping is not enough on its own: a Tenant-scoped role mapping outlives it in
+/// the same table it always did, so this also revokes that User's role mappings *for this Tenant*.
+/// Their mappings in other Tenants, their platform-scoped authority, their identity, and their
+/// sessions are untouched — the only thing removed is authority derived from this Tenant.
+///
+/// Sessions need no sweep: a session naming this Tenant resolves its context through
+/// `status='active'`, so it stops resolving one the moment this commits.
+async fn revoke_tenant_user(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, user_id)): Path<(String, String)>,
+) -> Result<(HeaderMap, Json<MappingRevoked>), KernelError> {
+    let mut transaction = state.db().begin().await?;
+    require_permission(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserManage,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+
+    // Taken before the count below so two concurrent revocations of the last two owners cannot
+    // both observe a survivor.
+    let target: Option<(String, String)> = sqlx::query_as(
+        "SELECT id, membership_role FROM tenant_user_mappings
+         WHERE tenant_id=$1 AND user_id=$2 AND status='active'
+         FOR UPDATE",
+    )
+    .bind(&tenant_id)
+    .bind(&user_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let (mapping_id, membership_role) =
+        target.ok_or_else(|| KernelError::not_found("tenant user"))?;
+
+    // A Tenant with no owner cannot be administered again by anyone, including its own members.
+    if membership_role == "owner" {
+        let remaining_owners: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM tenant_user_mappings
+             WHERE tenant_id=$1 AND status='active' AND membership_role='owner' AND user_id<>$2",
+        )
+        .bind(&tenant_id)
+        .bind(&user_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+        if remaining_owners == 0 {
+            return Err(KernelError::conflict(
+                "a tenant must keep at least one owner",
+            ));
+        }
+    }
+
+    let revision: i64 = sqlx::query_scalar(
+        "UPDATE tenant_user_mappings
+         SET status='revoked', revoked_at=NOW(), updated_at=NOW(),
+             revision=revision+1, authorization_revision=authorization_revision+1
+         WHERE id=$1
+         RETURNING revision",
+    )
+    .bind(&mapping_id)
+    .fetch_one(&mut *transaction)
+    .await?;
+
+    let revoked_role_mappings = sqlx::query(
+        "UPDATE user_role_mappings SET revoked_at=NOW()
+         WHERE tenant_id=$1 AND user_id=$2 AND revoked_at IS NULL",
+    )
+    .bind(&tenant_id)
+    .bind(&user_id)
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+
+    // Group-derived authority is Tenant-scoped too, so it goes with the membership.
+    let removed_group_memberships = crate::tenant_groups::remove_tenant_group_memberships(
+        &mut transaction,
+        &tenant_id,
+        &user_id,
+    )
+    .await?;
+
+    audit(
+        &mut transaction,
+        &context,
+        &tenant_id,
+        "tenant_user_mapping.revoked",
+        "tenant_user_mapping",
+        &mapping_id,
+    )
+    .await?;
+    transaction.commit().await?;
+
+    Ok((
+        no_store_headers(),
+        Json(MappingRevoked {
+            mapping_id,
+            revision,
+            revoked_role_mappings,
+            removed_group_memberships,
+        }),
+    ))
+}
+
+async fn audit(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context: &ManagementRequestContext,
+    tenant_id: &str,
+    event_type: &str,
+    target_kind: &str,
+    target_id: &str,
+) -> Result<(), KernelError> {
+    plane_audit::append(
+        transaction,
+        AuditActor::management(context, Some(tenant_id)),
+        AuditEvent::new(event_type, AuditTarget::new(target_kind, target_id)),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        Router,
+        body::Body,
+        http::{Method, Request, Response, StatusCode},
+        middleware::from_fn_with_state,
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+
+    use super::router;
+    use crate::{
+        AppState,
+        communication::TestCommunication,
+        config::SecurityConfig,
+        management_identity::{
+            public_router, require_management,
+            tests::{count, decode, signup},
+        },
+    };
+
+    fn directory_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let state = AppState::from_config(pool, SecurityConfig::for_tests("test"))
+            .with_communication(communication);
+        public_router()
+            .merge(
+                router()
+                    .merge(crate::tenant_onboarding::router())
+                    .layer(from_fn_with_state(state.clone(), require_management)),
+            )
+            .with_state(state)
+    }
+
+    async fn authenticated(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        session: &str,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("cookie", format!("auth360_management_session={session}"));
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&body).unwrap())
+            }
+            None => Body::empty(),
+        };
+        app.clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn owner(
+        app: &Router,
+        communication: &TestCommunication,
+        email: &str,
+    ) -> (String, String) {
+        let verified = signup(app, communication, email).await;
+        (
+            verified["session_handle"].as_str().unwrap().to_owned(),
+            verified["tenant_id"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    /// Invites `email` into `tenant` as `role`, which maps them immediately when already verified.
+    async fn add_member(
+        app: &Router,
+        session: &str,
+        tenant: &str,
+        email: &str,
+        role: &str,
+    ) -> StatusCode {
+        authenticated(
+            app,
+            Method::POST,
+            &format!("/tenants/{tenant}/invitations"),
+            session,
+            Some(json!({ "email": email, "membership_role": role })),
+        )
+        .await
+        .status()
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_user_lists_only_the_tenants_they_are_mapped_to(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (member_session, own_tenant) = owner(&app, &communication, "member@example.test").await;
+        let (owner_session, shared_tenant) =
+            owner(&app, &communication, "owner@example.test").await;
+        let (_, foreign_tenant) = owner(&app, &communication, "foreign@example.test").await;
+
+        assert_eq!(
+            add_member(
+                &app,
+                &owner_session,
+                &shared_tenant,
+                "member@example.test",
+                "member"
+            )
+            .await,
+            StatusCode::CREATED
+        );
+
+        let listed: Value =
+            decode(authenticated(&app, Method::GET, "/tenants", &member_session, None).await).await;
+        let ids: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["tenant_id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&own_tenant.as_str()));
+        assert!(ids.contains(&shared_tenant.as_str()));
+        assert!(
+            !ids.contains(&foreign_tenant.as_str()),
+            "the switcher must not enumerate other customers' Tenants"
+        );
+        assert_eq!(ids.len(), 2);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn selection_is_server_side_and_a_foreign_tenant_is_not_disclosed(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (session, own_tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (_, foreign_tenant) = owner(&app, &communication, "foreign@example.test").await;
+
+        let response = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{own_tenant}/select"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Selection lives on the session row, not in anything the caller sends per request.
+        let selected: Option<String> = sqlx::query_scalar(
+            "SELECT s.selected_tenant_id FROM user_sessions s
+             JOIN user_identifiers ui ON ui.user_id = s.user_id
+             WHERE ui.normalized_value='owner@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(selected.as_deref(), Some(own_tenant.as_str()));
+
+        // A Tenant the caller is not mapped to is not selectable and not acknowledged.
+        let response = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{foreign_tenant}/select"),
+            &session,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_tenant_context_is_bounded_to_the_callers_own_membership(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (member_session, _) = owner(&app, &communication, "member@example.test").await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+            "member",
+        )
+        .await;
+
+        let context: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/context"),
+                &member_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(context["tenant_id"], tenant);
+        assert_eq!(context["membership_role"], "member");
+        assert_eq!(context["member_count"], 2);
+        assert_eq!(context["realms"].as_array().unwrap().len(), 0);
+
+        // The same Tenant, viewed by its owner, reports that caller's own membership.
+        let context: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/context"),
+                &owner_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(context["membership_role"], "owner");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn revocation_removes_only_the_affected_tenants_authority(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (member_session, member_own_tenant) =
+            owner(&app, &communication, "member@example.test").await;
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+            "member",
+        )
+        .await;
+
+        let member_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='member@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let sessions_before = count(&pool, "user_sessions").await;
+        let credentials_before = count(&pool, "user_credentials").await;
+
+        let response = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/users/{member_id}/revoke"),
+            &owner_session,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        // Gone from the revoked Tenant.
+        let context = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{tenant}/context"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(context.status(), StatusCode::NOT_FOUND);
+
+        // Still themselves everywhere else: identity, credential, session, and other Tenants.
+        assert_eq!(count(&pool, "user_sessions").await, sessions_before);
+        assert_eq!(count(&pool, "user_credentials").await, credentials_before);
+        let own = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{member_own_tenant}/context"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(own.status(), StatusCode::OK);
+
+        let live_roles: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM user_role_mappings
+             WHERE user_id=$1 AND revoked_at IS NULL",
+        )
+        .bind(&member_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            live_roles, 1,
+            "the member kept exactly the owner role of their own Tenant"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn the_member_directory_excludes_foreign_and_revoked_users(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (_, foreign_tenant) = owner(&app, &communication, "foreign@example.test").await;
+        let (_, _member_own_tenant) = owner(&app, &communication, "member@example.test").await;
+        let (_, _revoked_own_tenant) = owner(&app, &communication, "revoked@example.test").await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+            "member",
+        )
+        .await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "revoked@example.test",
+            "member",
+        )
+        .await;
+        let revoked_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='revoked@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/users/{revoked_id}/revoke"),
+            &owner_session,
+            None,
+        )
+        .await;
+
+        let listed: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/users"),
+                &owner_session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        let emails: Vec<&str> = listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["email"].as_str().unwrap())
+            .collect();
+        assert!(emails.contains(&"owner@example.test"));
+        assert!(emails.contains(&"member@example.test"));
+        assert!(
+            !emails.contains(&"revoked@example.test"),
+            "a revoked membership must not appear in the active directory"
+        );
+        assert_eq!(emails.len(), 2);
+
+        // Not a member of the foreign Tenant at all: not found, not an empty/forbidden directory.
+        let foreign_response = authenticated(
+            &app,
+            Method::GET,
+            &format!("/tenants/{foreign_tenant}/users"),
+            &owner_session,
+            None,
+        )
+        .await;
+        assert_eq!(foreign_response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_tenant_cannot_be_left_without_an_owner(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let owner_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='owner@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let response = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/users/{owner_id}/revoke"),
+            &owner_session,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CONFLICT);
+
+        let status: String = sqlx::query_scalar(
+            "SELECT status FROM tenant_user_mappings WHERE tenant_id=$1 AND user_id=$2",
+        )
+        .bind(&tenant)
+        .bind(&owner_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(status, "active");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn a_member_cannot_revoke_anyone(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (owner_session, tenant) = owner(&app, &communication, "owner@example.test").await;
+        let (member_session, _) = owner(&app, &communication, "member@example.test").await;
+        add_member(
+            &app,
+            &owner_session,
+            &tenant,
+            "member@example.test",
+            "member",
+        )
+        .await;
+
+        let owner_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='owner@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let response = authenticated(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/users/{owner_id}/revoke"),
+            &member_session,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}

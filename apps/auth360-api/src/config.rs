@@ -1,15 +1,22 @@
-use std::{env, fmt, sync::Arc};
+use std::{env, fmt, fs, sync::Arc};
 
+use argon2::PasswordHash;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use url::Url;
 
-use crate::error::KernelError;
+use crate::{domain::validate_slug, error::KernelError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeEnvironment {
-    Development,
-    Test,
-    Production,
+    /// A developer workstation. One-time verification URLs are written only to
+    /// this process's console so local signup can be exercised without mail.
+    Local,
+    /// A shared development deployment.
+    Dev,
+    /// A pre-production quality-assurance deployment.
+    Qa,
+    /// The production deployment.
+    Prod,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,9 +25,67 @@ pub enum CommunicationMode {
     DevelopmentLog,
 }
 
+/// The product boundary selected at process start.
+///
+/// This deliberately replaces the pair of independent legacy enable flags.  A pair could express
+/// a nonsensical half-enabled deployment, while an enum makes every route composition and
+/// readiness decision answer the same question.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeploymentMode {
+    Standalone,
+    Managed,
+}
+
+impl DeploymentMode {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Standalone => "standalone",
+            Self::Managed => "managed",
+        }
+    }
+}
+
+/// One-time administrator inputs, kept out of debug output and every serialized surface.
+///
+/// The verifier is intentionally accepted rather than a plaintext password.  The deployment
+/// operator generates it out of band with the management credential pepper, and Auth360 stores
+/// only that verifier during bootstrap.
+#[derive(Clone)]
+pub struct BootstrapCredentials {
+    identifier: Arc<str>,
+    password_verifier: Arc<str>,
+}
+
+impl BootstrapCredentials {
+    pub fn identifier(&self) -> &str {
+        &self.identifier
+    }
+
+    pub fn password_verifier(&self) -> &str {
+        &self.password_verifier
+    }
+
+    #[cfg(test)]
+    pub(crate) fn for_tests(
+        identifier: impl Into<Arc<str>>,
+        password_verifier: impl Into<Arc<str>>,
+    ) -> Self {
+        Self {
+            identifier: identifier.into(),
+            password_verifier: password_verifier.into(),
+        }
+    }
+}
+
+impl fmt::Debug for BootstrapCredentials {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("BootstrapCredentials([REDACTED])")
+    }
+}
+
 impl RuntimeEnvironment {
     pub fn is_local(self) -> bool {
-        matches!(self, Self::Development | Self::Test)
+        matches!(self, Self::Local)
     }
 }
 
@@ -57,7 +122,10 @@ impl fmt::Debug for SecretKey {
 #[derive(Debug, Clone)]
 pub struct SecurityConfig {
     pub environment: RuntimeEnvironment,
-    pub control_enabled: bool,
+    pub deployment_mode: DeploymentMode,
+    /// The globally unique Realm selector used only by the standalone product boundary.
+    pub standalone_realm_slug: Option<String>,
+    pub bootstrap_credentials: Option<BootstrapCredentials>,
     pub client_secret_key: Option<SecretKey>,
     pub development_key_encryption_key: Option<SecretKey>,
     pub user_auth_argon2_concurrency: u32,
@@ -66,9 +134,13 @@ pub struct SecurityConfig {
     pub invitation_ttl_seconds: u32,
     pub signup_attempts_per_hour: u32,
     pub communication_mode: CommunicationMode,
-    pub unified_identity_enabled: bool,
     pub account_credential_pepper: Option<SecretKey>,
     pub account_session_key: Option<SecretKey>,
+    /// Realm-plane keys. Separate values, not derived from the management ones: an identical
+    /// password must not produce a verifiable hash across planes, and an identical session handle
+    /// must not digest to the same verifier.
+    pub realm_credential_pepper: Option<SecretKey>,
+    pub realm_session_key: Option<SecretKey>,
     pub account_session_ttl_seconds: u32,
     pub account_auth_attempts_per_minute: u32,
 }
@@ -76,8 +148,10 @@ pub struct SecurityConfig {
 impl SecurityConfig {
     pub fn disabled() -> Self {
         Self {
-            environment: RuntimeEnvironment::Development,
-            control_enabled: false,
+            environment: RuntimeEnvironment::Local,
+            deployment_mode: DeploymentMode::Managed,
+            standalone_realm_slug: None,
+            bootstrap_credentials: None,
             client_secret_key: None,
             development_key_encryption_key: None,
             user_auth_argon2_concurrency: 4,
@@ -86,29 +160,22 @@ impl SecurityConfig {
             invitation_ttl_seconds: 604_800,
             signup_attempts_per_hour: 10,
             communication_mode: CommunicationMode::Disabled,
-            unified_identity_enabled: false,
             account_credential_pepper: None,
             account_session_key: None,
+            realm_credential_pepper: None,
+            realm_session_key: None,
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
         }
     }
 
     pub fn from_env() -> Result<Self, KernelError> {
-        let environment = match env::var("AUTH360_ENV")
-            .unwrap_or_else(|_| "development".into())
-            .as_str()
-        {
-            "development" => RuntimeEnvironment::Development,
-            "test" => RuntimeEnvironment::Test,
-            "production" => RuntimeEnvironment::Production,
-            _ => {
-                return Err(KernelError::configuration(
-                    "AUTH360_ENV must be development, test, or production",
-                ));
-            }
-        };
-        let control_enabled = parse_bool("AUTH360_CONTROL_ENABLED", false)?;
+        let environment = runtime_environment_from_env()?;
+        reject_legacy_mode_flag("AUTH360_CONTROL_ENABLED")?;
+        reject_legacy_mode_flag("AUTH360_UNIFIED_IDENTITY_ENABLED")?;
+        let deployment_mode = parse_deployment_mode(&required_secret("AUTH360_DEPLOYMENT_MODE")?)?;
+        let standalone_realm_slug = optional_secret("AUTH360_STANDALONE_REALM_SLUG")?;
+        let bootstrap_credentials = bootstrap_credentials_from_env()?;
         let client_secret_key = optional_secret("AUTH360_CLIENT_SECRET_KEY")?
             .map(|value| SecretKey::decode("AUTH360_CLIENT_SECRET_KEY", &value))
             .transpose()?;
@@ -121,7 +188,7 @@ impl SecurityConfig {
             }
             "local_dev" => {
                 return Err(KernelError::configuration(
-                    "local_dev signing backend is forbidden outside development/test",
+                    "local_dev signing backend is forbidden outside local",
                 ));
             }
             _ => {
@@ -148,21 +215,20 @@ impl SecurityConfig {
         let invitation_ttl_seconds =
             parse_u32("AUTH360_INVITATION_TTL_SECONDS", 604_800, 3_600, 2_592_000)?;
         let signup_attempts_per_hour = parse_u32("AUTH360_SIGNUP_ATTEMPTS_PER_HOUR", 10, 1, 100)?;
-        let communication_mode = match env::var("AUTH360_COMMUNICATION_MODE")
-            .unwrap_or_else(|_| "disabled".into())
-            .as_str()
-        {
-            "disabled" => CommunicationMode::Disabled,
-            "development_log" => CommunicationMode::DevelopmentLog,
-            _ => {
-                return Err(KernelError::configuration(
-                    "AUTH360_COMMUNICATION_MODE must be disabled or development_log",
-                ));
-            }
-        };
-        let unified_identity_enabled = parse_bool("AUTH360_UNIFIED_IDENTITY_ENABLED", false)?;
+        if env::var_os("AUTH360_COMMUNICATION_MODE").is_some() {
+            return Err(KernelError::configuration(
+                "AUTH360_COMMUNICATION_MODE has been replaced by environment-selected delivery",
+            ));
+        }
+        let communication_mode = communication_mode_for(environment);
         let account_credential_pepper = optional_secret("AUTH360_ACCOUNT_CREDENTIAL_PEPPER")?
             .map(|value| SecretKey::decode("AUTH360_ACCOUNT_CREDENTIAL_PEPPER", &value))
+            .transpose()?;
+        let realm_credential_pepper = optional_secret("AUTH360_REALM_CREDENTIAL_PEPPER")?
+            .map(|value| SecretKey::decode("AUTH360_REALM_CREDENTIAL_PEPPER", &value))
+            .transpose()?;
+        let realm_session_key = optional_secret("AUTH360_REALM_SESSION_KEY")?
+            .map(|value| SecretKey::decode("AUTH360_REALM_SESSION_KEY", &value))
             .transpose()?;
         let account_session_key = optional_secret("AUTH360_ACCOUNT_SESSION_KEY")?
             .map(|value| SecretKey::decode("AUTH360_ACCOUNT_SESSION_KEY", &value))
@@ -174,7 +240,9 @@ impl SecurityConfig {
 
         let config = Self {
             environment,
-            control_enabled,
+            deployment_mode,
+            standalone_realm_slug,
+            bootstrap_credentials,
             client_secret_key,
             development_key_encryption_key,
             user_auth_argon2_concurrency,
@@ -183,9 +251,10 @@ impl SecurityConfig {
             invitation_ttl_seconds,
             signup_attempts_per_hour,
             communication_mode,
-            unified_identity_enabled,
             account_credential_pepper,
             account_session_key,
+            realm_credential_pepper,
+            realm_session_key,
             account_session_ttl_seconds,
             account_auth_attempts_per_minute,
         };
@@ -194,51 +263,50 @@ impl SecurityConfig {
     }
 
     fn validate(&self) -> Result<(), KernelError> {
-        if self.control_enabled && !self.unified_identity_enabled {
+        if self.client_secret_key.is_none()
+            || self.account_credential_pepper.is_none()
+            || self.account_session_key.is_none()
+            || self.public_ui_origin.is_none()
+            || self.communication_mode == CommunicationMode::Disabled
+        {
             return Err(KernelError::configuration(
-                "control plane requires unified identity",
+                "deployment mode requires the verifier key, Account credential pepper, Account Session key, public UI origin, and communication delivery",
             ));
         }
-        if self.unified_identity_enabled {
-            if !self.control_enabled
-                || self.client_secret_key.is_none()
-                || self.account_credential_pepper.is_none()
-                || self.account_session_key.is_none()
-                || self.public_ui_origin.is_none()
-                || self.communication_mode == CommunicationMode::Disabled
-            {
+        match (self.deployment_mode, self.standalone_realm_slug.as_deref()) {
+            (DeploymentMode::Standalone, Some(slug)) => validate_slug(slug)?,
+            (DeploymentMode::Standalone, None) => {
                 return Err(KernelError::configuration(
-                    "unified identity requires the control plane, verifier key, Account credential pepper, Account Session key, public UI origin, and communication delivery",
+                    "standalone mode requires AUTH360_STANDALONE_REALM_SLUG",
                 ));
             }
-            if self.environment == RuntimeEnvironment::Production
-                && self.communication_mode == CommunicationMode::DevelopmentLog
-            {
+            (DeploymentMode::Managed, Some(_)) => {
                 return Err(KernelError::configuration(
-                    "development communication logging is forbidden in production",
+                    "AUTH360_STANDALONE_REALM_SLUG is only valid in standalone mode",
                 ));
             }
-            let origin = self.public_ui_origin.as_ref().expect("checked above");
-            let secure = origin.scheme() == "https"
-                || (self.environment.is_local()
-                    && origin.scheme() == "http"
-                    && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
-            if !secure
-                || origin.host_str().is_none()
-                || origin.query().is_some()
-                || origin.fragment().is_some()
-                || origin.path() != "/"
-                || !origin.username().is_empty()
-                || origin.password().is_some()
-            {
-                return Err(KernelError::configuration(
-                    "public UI origin must be trusted HTTPS (or loopback HTTP locally) without path credentials, query, or fragment",
-                ));
-            }
+            (DeploymentMode::Managed, None) => {}
         }
-        if self.control_enabled && self.client_secret_key.is_none() {
+        if !self.environment.is_local() && self.communication_mode == CommunicationMode::Disabled {
             return Err(KernelError::configuration(
-                "control plane requires AUTH360_CLIENT_SECRET_KEY",
+                "dev, qa, and prod require a non-local communication delivery adapter",
+            ));
+        }
+        let origin = self.public_ui_origin.as_ref().expect("checked above");
+        let secure = origin.scheme() == "https"
+            || (self.environment.is_local()
+                && origin.scheme() == "http"
+                && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
+        if !secure
+            || origin.host_str().is_none()
+            || origin.query().is_some()
+            || origin.fragment().is_some()
+            || origin.path() != "/"
+            || !origin.username().is_empty()
+            || origin.password().is_some()
+        {
+            return Err(KernelError::configuration(
+                "public UI origin must be trusted HTTPS (or loopback HTTP locally) without path credentials, query, or fragment",
             ));
         }
         Ok(())
@@ -247,8 +315,10 @@ impl SecurityConfig {
     #[cfg(test)]
     pub fn for_tests(_token: &str) -> Self {
         Self {
-            environment: RuntimeEnvironment::Test,
-            control_enabled: true,
+            environment: RuntimeEnvironment::Local,
+            deployment_mode: DeploymentMode::Managed,
+            standalone_realm_slug: None,
+            bootstrap_credentials: None,
             client_secret_key: Some(SecretKey::for_tests(7)),
             development_key_encryption_key: Some(SecretKey::for_tests(11)),
             user_auth_argon2_concurrency: 4,
@@ -257,9 +327,10 @@ impl SecurityConfig {
             invitation_ttl_seconds: 604_800,
             signup_attempts_per_hour: 10,
             communication_mode: CommunicationMode::DevelopmentLog,
-            unified_identity_enabled: true,
             account_credential_pepper: Some(SecretKey::for_tests(29)),
             account_session_key: Some(SecretKey::for_tests(31)),
+            realm_credential_pepper: Some(SecretKey::for_tests(37)),
+            realm_session_key: Some(SecretKey::for_tests(41)),
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
         }
@@ -286,18 +357,135 @@ fn parse_u32(name: &str, default: u32, minimum: u32, maximum: u32) -> Result<u32
     Ok(value)
 }
 
-fn parse_bool(name: &str, default: bool) -> Result<bool, KernelError> {
-    match env::var(name) {
-        Ok(value) if value == "true" => Ok(true),
-        Ok(value) if value == "false" => Ok(false),
-        Ok(_) => Err(KernelError::configuration(format!(
-            "{name} must be true or false"
-        ))),
-        Err(env::VarError::NotPresent) => Ok(default),
-        Err(_) => Err(KernelError::configuration(format!(
-            "{name} is not valid Unicode"
-        ))),
+fn parse_deployment_mode(value: &str) -> Result<DeploymentMode, KernelError> {
+    match value {
+        "standalone" => Ok(DeploymentMode::Standalone),
+        "managed" => Ok(DeploymentMode::Managed),
+        _ => Err(KernelError::configuration(
+            "AUTH360_DEPLOYMENT_MODE must be standalone or managed",
+        )),
     }
+}
+
+fn parse_runtime_environment(value: &str) -> Result<RuntimeEnvironment, KernelError> {
+    match value {
+        "local" => Ok(RuntimeEnvironment::Local),
+        "dev" => Ok(RuntimeEnvironment::Dev),
+        "qa" => Ok(RuntimeEnvironment::Qa),
+        "prod" => Ok(RuntimeEnvironment::Prod),
+        _ => Err(KernelError::configuration(
+            "AUTH360_ENV must be local, dev, qa, or prod",
+        )),
+    }
+}
+
+/// `ENVIRONMENT` is the canonical deployment-stage selector. Keep the former
+/// `AUTH360_ENV` spelling as a transition fallback so a local checkout does
+/// not silently change posture during the configuration migration. Supplying
+/// both with different values is rejected rather than guessing which security
+/// posture an operator intended.
+fn runtime_environment_from_env() -> Result<RuntimeEnvironment, KernelError> {
+    let environment = env::var("ENVIRONMENT").ok();
+    let legacy_environment = env::var("AUTH360_ENV").ok();
+    match (environment, legacy_environment) {
+        (Some(environment), Some(legacy)) if environment != legacy => Err(
+            KernelError::configuration("ENVIRONMENT and AUTH360_ENV must agree when both are set"),
+        ),
+        (Some(environment), _) => parse_runtime_environment(&environment),
+        (None, Some(legacy)) => parse_runtime_environment(&legacy),
+        (None, None) => parse_runtime_environment("local"),
+    }
+}
+
+fn communication_mode_for(environment: RuntimeEnvironment) -> CommunicationMode {
+    if environment.is_local() {
+        CommunicationMode::DevelopmentLog
+    } else {
+        CommunicationMode::Disabled
+    }
+}
+
+fn reject_legacy_mode_flag(name: &str) -> Result<(), KernelError> {
+    if env::var_os(name).is_some() {
+        return Err(KernelError::configuration(format!(
+            "{name} has been replaced by AUTH360_DEPLOYMENT_MODE"
+        )));
+    }
+    Ok(())
+}
+
+fn bootstrap_credentials_from_env() -> Result<Option<BootstrapCredentials>, KernelError> {
+    let identifier = direct_or_file("AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER")?;
+    let password_verifier = direct_or_file("AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER")?;
+    bootstrap_credentials(identifier, password_verifier)
+}
+
+/// Resolves one secret source without ever including its value or its file path in an error.
+fn direct_or_file(name: &str) -> Result<Option<String>, KernelError> {
+    let direct = optional_secret(name)?;
+    let file_name = format!("{name}_FILE");
+    let file =
+        match env::var(&file_name) {
+            Ok(path) if path.is_empty() => {
+                return Err(KernelError::configuration(format!(
+                    "{file_name} must not be empty when set"
+                )));
+            }
+            Ok(path) => Some(fs::read_to_string(path).map_err(|_| {
+                KernelError::configuration(format!("{file_name} could not be read"))
+            })?),
+            Err(env::VarError::NotPresent) => None,
+            Err(_) => {
+                return Err(KernelError::configuration(format!(
+                    "{file_name} is not valid Unicode"
+                )));
+            }
+        };
+    select_input(name, direct, file)
+}
+
+fn select_input(
+    name: &str,
+    direct: Option<String>,
+    file: Option<String>,
+) -> Result<Option<String>, KernelError> {
+    match (direct, file) {
+        (Some(_), Some(_)) => Err(KernelError::configuration(format!(
+            "{name} and {name}_FILE are mutually exclusive"
+        ))),
+        (Some(value), None) | (None, Some(value)) if value.is_empty() => Err(
+            KernelError::configuration(format!("{name} must not be empty when set")),
+        ),
+        (Some(value), None) | (None, Some(value)) => Ok(Some(value)),
+        (None, None) => Ok(None),
+    }
+}
+
+fn bootstrap_credentials(
+    identifier: Option<String>,
+    password_verifier: Option<String>,
+) -> Result<Option<BootstrapCredentials>, KernelError> {
+    let (identifier, password_verifier) = match (identifier, password_verifier) {
+        (Some(identifier), Some(password_verifier)) => (identifier, password_verifier),
+        (None, None) => return Ok(None),
+        _ => {
+            return Err(KernelError::configuration(
+                "bootstrap identifier and password verifier must be configured together",
+            ));
+        }
+    };
+    let hash = PasswordHash::new(&password_verifier).map_err(|_| {
+        KernelError::configuration("bootstrap password verifier must be a valid Argon2id hash")
+    })?;
+    if hash.algorithm.as_str() != "argon2id" {
+        return Err(KernelError::configuration(
+            "bootstrap password verifier must be a valid Argon2id hash",
+        ));
+    }
+    Ok(Some(BootstrapCredentials {
+        identifier: Arc::from(identifier),
+        password_verifier: Arc::from(password_verifier),
+    }))
 }
 
 fn optional_secret(name: &str) -> Result<Option<String>, KernelError> {
@@ -321,7 +509,7 @@ fn required_secret(name: &str) -> Result<String, KernelError> {
 mod tests {
     use url::Url;
 
-    use super::{CommunicationMode, RuntimeEnvironment, SecretKey, SecurityConfig};
+    use super::{CommunicationMode, DeploymentMode, RuntimeEnvironment, SecretKey, SecurityConfig};
 
     #[test]
     fn secret_keys_are_redacted() {
@@ -329,18 +517,104 @@ mod tests {
     }
 
     #[test]
-    fn control_plane_requires_unified_identity() {
+    fn test_configuration_selects_a_concrete_deployment_mode() {
         let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
-        config.unified_identity_enabled = false;
+        assert_eq!(config.deployment_mode, DeploymentMode::Managed);
+        config.deployment_mode = DeploymentMode::Standalone;
+        config.standalone_realm_slug = Some("standalone".into());
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn standalone_mode_requires_only_a_valid_standalone_realm_slug() {
+        let mut config = SecurityConfig::for_tests("unused");
+        config.deployment_mode = DeploymentMode::Standalone;
+        assert!(config.validate().is_err());
+        config.standalone_realm_slug = Some("Not-a-slug".into());
+        assert!(config.validate().is_err());
+        config.standalone_realm_slug = Some("standalone".into());
+        assert!(config.validate().is_ok());
+        config.deployment_mode = DeploymentMode::Managed;
         assert!(config.validate().is_err());
     }
 
     #[test]
-    fn unified_identity_is_disabled_by_default_and_requires_complete_keys() {
-        assert!(!SecurityConfig::disabled().unified_identity_enabled);
+    fn deployment_mode_parser_rejects_missing_and_legacy_values() {
+        assert_eq!(
+            super::parse_deployment_mode("standalone").unwrap(),
+            DeploymentMode::Standalone
+        );
+        assert_eq!(
+            super::parse_deployment_mode("managed").unwrap(),
+            DeploymentMode::Managed
+        );
+        assert!(super::parse_deployment_mode("").is_err());
+        assert!(super::parse_deployment_mode("true").is_err());
+    }
 
+    #[test]
+    fn local_environment_is_the_only_console_link_sink() {
+        assert_eq!(
+            super::parse_runtime_environment("local").unwrap(),
+            RuntimeEnvironment::Local
+        );
+        for environment in ["dev", "qa", "prod"] {
+            let environment = super::parse_runtime_environment(environment).unwrap();
+            assert_eq!(
+                super::communication_mode_for(environment),
+                CommunicationMode::Disabled
+            );
+        }
+        assert_eq!(
+            super::communication_mode_for(RuntimeEnvironment::Local),
+            CommunicationMode::DevelopmentLog
+        );
+        assert!(super::parse_runtime_environment("development").is_err());
+    }
+
+    #[test]
+    fn bootstrap_inputs_are_paired_validated_and_redacted() {
+        let verifier = "$argon2id$v=19$m=19456,t=2,p=1$c29tZS1zYWx0$MDEyMzQ1Njc4OWFiY2RlZg";
+        let bootstrap =
+            super::bootstrap_credentials(Some("admin@example.test".into()), Some(verifier.into()))
+                .unwrap()
+                .unwrap();
+        assert_eq!(bootstrap.identifier(), "admin@example.test");
+        assert_eq!(bootstrap.password_verifier(), verifier);
+        let debug = format!("{bootstrap:?}");
+        assert!(!debug.contains("admin@example.test"));
+        assert!(!debug.contains(verifier));
+        assert!(super::bootstrap_credentials(Some("admin@example.test".into()), None).is_err());
+        assert!(super::bootstrap_credentials(None, Some(verifier.into())).is_err());
+        assert!(
+            super::bootstrap_credentials(
+                Some("admin@example.test".into()),
+                Some("not-an-argon2-verifier".into()),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn bootstrap_direct_and_file_inputs_are_mutually_exclusive() {
+        assert!(
+            super::select_input("AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER", None, None)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            super::select_input(
+                "AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER",
+                Some("admin@example.test".into()),
+                Some("mounted-secret".into()),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn deployment_mode_requires_complete_management_identity_configuration() {
         let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
-        config.unified_identity_enabled = true;
         assert!(config.validate().is_ok());
 
         config.account_session_key = None;
@@ -354,7 +628,7 @@ mod tests {
         assert!(config.validate().is_err());
 
         config.public_ui_origin = Some(Url::parse("http://localhost:3000/").unwrap());
-        config.environment = RuntimeEnvironment::Production;
+        config.environment = RuntimeEnvironment::Prod;
         assert!(config.validate().is_err());
         config.communication_mode = CommunicationMode::Disabled;
         assert!(config.validate().is_err());

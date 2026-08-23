@@ -1,0 +1,73 @@
+# management-console-usability Specification
+
+## Purpose
+Defines a clear, consistent, and stable management-console experience for selecting Tenant context and composing scoped administration authority.
+
+## Requirements
+
+### Requirement: Select the active Tenant from one persistent control
+In managed mode, the console SHALL present one sidebar Tenant dropdown as the primary active-Tenant control and SHALL not duplicate Tenant-selection actions in the Tenant overview, action cards, or top bar.
+
+#### Scenario: Administrator selects another Tenant
+- **WHEN** an administrator selects a different available Tenant from the sidebar dropdown
+- **THEN** the console selects that Tenant through the server-backed operation and reloads only the new Tenant's authorized context, Realm navigation, and page data
+
+#### Scenario: Standalone console is rendered
+- **WHEN** an administrator opens a standalone deployment
+- **THEN** the console does not render a Tenant dropdown
+
+### Requirement: Present the current page location in the top bar
+The managed console top bar SHALL present a semantic breadcrumb with linked ancestor pages, separators, and a current-page item without duplicating active-Tenant selection.
+
+#### Scenario: Administrator navigates within the console
+- **WHEN** an administrator opens a Tenant, Realm, or detail page
+- **THEN** the top bar shows `Auth360 / Management / Current Page`, where ancestor items navigate to their corresponding console pages and the current-page item is exposed as the present location
+
+### Requirement: Guide scoped management-authority composition
+The console SHALL explain that Resource Sets define resource coverage, management Roles define permissions, and a role assignment binds a Role to a management User or Tenant Group over one Resource Set.
+
+#### Scenario: Administrator creates a Resource Set
+- **WHEN** an administrator successfully creates a Resource Set
+- **THEN** the console presents the next steps to select or create a management Role and assign it to a User or Group over that Resource Set
+
+#### Scenario: Administrator composes a management Role
+- **WHEN** an administrator opens the management Role composer
+- **THEN** the console presents a searchable management-permission picker that filters by code, title, and human-readable description instead of requiring comma-separated permission codes
+
+#### Scenario: Administrator selects a management permission
+- **WHEN** an administrator selects a composable permission from the filtered picker
+- **THEN** the console displays it as a selected chip with its title and a remove control, and does not show it again as a selectable result
+
+#### Scenario: Administrator removes a selected management permission
+- **WHEN** an administrator activates a selected permission's remove control
+- **THEN** the console removes that permission from the pending custom Role and makes it available in the picker again
+
+#### Scenario: Administrator binds a Role over a Resource Set
+- **WHEN** an administrator selects a management Role and Resource Set for a User or Group
+- **THEN** the console shows the Role's permissions and the Resource Set's resolved coverage and widening behavior before enabling the assignment
+
+### Requirement: Keep navigation resource state stable
+The console SHALL retain asynchronous page state across ordinary renders and SHALL fetch each directory or page resource only when its route, selected Tenant, selected Realm, or explicit refresh action changes.
+
+#### Scenario: Administrator navigates within one Tenant
+- **WHEN** an administrator opens or changes a Tenant subpage without changing its context
+- **THEN** the console does not repeatedly re-request unchanged directories and does not emit client element-reclamation errors
+
+### Requirement: Suggest editable identifiers in creation flows
+The console SHALL derive a URL-safe slug from a supplied name for management Group, Realm Group, and Realm creation while allowing an administrator to edit the proposed slug before submission.
+
+#### Scenario: Administrator accepts a suggested slug
+- **WHEN** an administrator enters a name in a creation form that requires a slug
+- **THEN** the console populates the slug field with a lowercase URL-safe suggestion and submits that displayed value only after the administrator confirms creation
+
+#### Scenario: Administrator overrides a suggested slug
+- **WHEN** an administrator changes the suggested slug
+- **THEN** later name changes do not overwrite the administrator's slug unless they clear the override
+
+#### Scenario: Administrator creates a Realm
+- **WHEN** an administrator enters or changes a Realm slug without having edited the issuer URL
+- **THEN** the console proposes an issuer URL derived from the current console origin and slug, while retaining an editable issuer field
+
+#### Scenario: Administrator overrides the Realm issuer
+- **WHEN** an administrator changes the proposed issuer URL
+- **THEN** later slug changes do not overwrite that issuer value unless they clear the override

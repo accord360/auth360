@@ -1,17 +1,34 @@
-mod audit;
-mod collections;
+mod auth_mechanics;
+mod bootstrap;
+mod client_access;
 mod communication;
 pub mod config;
-mod control;
+mod context;
+#[cfg(test)]
+mod cutover_parity_tests;
 mod discovery;
 mod domain;
 mod error;
-mod groups;
-mod management;
+mod management_authorization;
+mod management_identity;
+#[cfg(test)]
+mod management_plane_tests;
+mod oauth;
 mod password;
-mod resource_sets;
+mod plane_audit;
+mod realm_authentication;
+mod realm_groups;
+mod realm_identity;
+#[cfg(test)]
+mod realm_plane_tests;
+mod realm_roles;
 mod signing;
-mod unified_identity;
+mod tenant_directory;
+mod tenant_groups;
+mod tenant_onboarding;
+mod tenant_realms;
+mod tenant_resource_sets;
+mod tenant_roles;
 
 use std::{iter, sync::Arc};
 
@@ -23,7 +40,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::get,
 };
-use config::SecurityConfig;
+use config::{DeploymentMode, SecurityConfig};
 use domain::{Clock, RandomSource, RingRandomSource, SystemClock};
 use error::KernelError;
 use shared::ApiError;
@@ -31,7 +48,13 @@ use signing::{KeyBackend, LocalDevelopmentKeyBackend};
 use sqlx::PgPool;
 use tower_http::{sensitive_headers::SetSensitiveRequestHeadersLayer, trace::TraceLayer};
 
-pub use control::verify_client_secret;
+/// Runs one-time administrator provisioning after migrations complete and before the API listens.
+pub async fn initialize_bootstrap(
+    db: &PgPool,
+    security: &SecurityConfig,
+) -> Result<(), KernelError> {
+    bootstrap::ensure(db, security).await.map(|_| ())
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -43,6 +66,10 @@ pub struct AppState {
     communication: Arc<dyn communication::CommunicationPort>,
     user_auth_argon2: Arc<tokio::sync::Semaphore>,
     account_dummy_password_hash: Option<Arc<str>>,
+    /// The Realm plane's dummy hash, precomputed under the Realm pepper. Separate from the
+    /// management one for the same reason the peppers are: verifying a miss must cost the same as
+    /// a hit *in that plane*, and a hash made under the other pepper would never verify.
+    realm_dummy_password_hash: Option<Arc<str>>,
 }
 
 impl AppState {
@@ -64,6 +91,11 @@ impl AppState {
             .as_ref()
             .and_then(|pepper| password::dummy_hash(pepper).ok())
             .map(Arc::from);
+        let realm_dummy_password_hash = security
+            .realm_credential_pepper
+            .as_ref()
+            .and_then(|pepper| password::dummy_hash(pepper).ok())
+            .map(Arc::from);
         Self {
             db,
             security: Arc::new(security),
@@ -73,6 +105,7 @@ impl AppState {
             communication,
             user_auth_argon2,
             account_dummy_password_hash,
+            realm_dummy_password_hash,
         }
     }
 
@@ -108,6 +141,10 @@ impl AppState {
         self.account_dummy_password_hash.as_deref()
     }
 
+    pub(crate) fn realm_dummy_password_hash(&self) -> Option<&str> {
+        self.realm_dummy_password_hash.as_deref()
+    }
+
     #[cfg(test)]
     pub(crate) fn with_communication(
         mut self,
@@ -132,34 +169,49 @@ impl AppState {
 }
 
 pub fn app(state: AppState) -> Router {
-    let mut router = Router::new()
+    identity_router(state)
+}
+
+/// Composes the managed or standalone route surface for the caller's deployment mode. The
+/// Account/Workspace compatibility plane this once ran alongside was removed at cutover (12.7):
+/// this is the only router, not a "next generation" one.
+fn identity_router(state: AppState) -> Router {
+    let public = Router::new()
         .route("/health", get(health))
         .route("/ready", get(ready))
+        .merge(management_identity::public_router())
+        .merge(realm_identity::public_router())
+        .merge(realm_authentication::public_router())
+        .merge(oauth::public_router())
         .merge(discovery::router());
-
-    if state.security.unified_identity_enabled {
-        router = router.merge(unified_identity::public_router());
+    let self_service = management_identity::self_service_router().route_layer(
+        middleware::from_fn_with_state(state.clone(), management_identity::require_management),
+    );
+    let realm_core = match state.security.deployment_mode {
+        DeploymentMode::Managed => realm_identity::router()
+            .merge(realm_groups::router())
+            .merge(realm_roles::router())
+            .merge(client_access::router())
+            .merge(tenant_onboarding::router())
+            .merge(tenant_directory::router())
+            .merge(tenant_groups::router())
+            .merge(tenant_realms::router())
+            .merge(tenant_resource_sets::router())
+            .merge(tenant_roles::router())
+            .merge(management_authorization::router()),
+        DeploymentMode::Standalone => realm_identity::standalone_router()
+            .merge(realm_groups::standalone_router())
+            .merge(realm_roles::standalone_router())
+            .merge(client_access::standalone_router()),
     }
+    .route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        management_identity::require_management,
+    ));
 
-    if state.security.control_enabled && state.security.unified_identity_enabled {
-        let management = control::router().merge(collections::router());
-        let protected = management.route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            management::require_management,
-        ));
-        let protected = protected.merge(
-            unified_identity::management_router()
-                .merge(groups::router())
-                .merge(resource_sets::router())
-                .route_layer(middleware::from_fn_with_state(
-                    state.clone(),
-                    unified_identity::require_account_management,
-                )),
-        );
-        router = router.nest("/v1", protected);
-    }
-
-    router
+    public
+        .merge(self_service)
+        .merge(realm_core)
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(SetSensitiveRequestHeadersLayer::new(iter::once(
@@ -176,17 +228,65 @@ async fn ready(State(state): State<AppState>) -> Response {
     if sqlx::query("SELECT 1").execute(&state.db).await.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
     }
-    if state.security.unified_identity_enabled {
-        let cutover_complete = sqlx::query_scalar::<_, bool>(
-            "SELECT cleanup_completed AND phase='complete'
-             FROM unified_identity_cutover_state WHERE singleton=TRUE",
+    let cutover_complete = sqlx::query_scalar::<_, bool>(
+        "SELECT phase IN ('cutover', 'cleaned')
+         FROM identity_plane_migration_gate WHERE singleton=TRUE",
+    )
+    .fetch_optional(&state.db)
+    .await;
+    if !matches!(cutover_complete, Ok(Some(true))) {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "identity-plane cutover is not ready",
         )
-        .fetch_optional(&state.db)
-        .await;
-        if !matches!(cutover_complete, Ok(Some(true))) {
+            .into_response();
+    }
+
+    let bootstrap_complete: Result<bool, sqlx::Error> = sqlx::query_scalar(
+        "SELECT state='completed' AND deployment_mode=$1
+         FROM bootstrap_state WHERE singleton=TRUE",
+    )
+    .bind(state.security.deployment_mode.as_str())
+    .fetch_optional(&state.db)
+    .await
+    .map(|state| state.unwrap_or(false));
+    if !matches!(bootstrap_complete, Ok(true)) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "bootstrap is not ready").into_response();
+    }
+
+    if state.security.deployment_mode == DeploymentMode::Standalone {
+        let Some(slug) = state.security.standalone_realm_slug.as_deref() else {
             return (
                 StatusCode::SERVICE_UNAVAILABLE,
-                "unified identity cutover is not ready",
+                "standalone realm is not configured",
+            )
+                .into_response();
+        };
+        let configured_realm: Result<Option<String>, sqlx::Error> = sqlx::query_scalar(
+            "SELECT id
+             FROM realms
+             WHERE status='active' AND slug=$1 AND BTRIM(issuer)<>''
+               AND (SELECT count(*) FROM realms WHERE status='active')=1",
+        )
+        .bind(slug)
+        .fetch_optional(&state.db)
+        .await;
+        let Ok(Some(realm_id)) = configured_realm else {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "standalone realm is not ready",
+            )
+                .into_response();
+        };
+        if state.key_backend().is_none()
+            || !matches!(
+                discovery::protocol_issuance_ready(&state, &realm_id).await,
+                Ok(true)
+            )
+        {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "standalone protocol is not ready",
             )
                 .into_response();
         }
@@ -218,5 +318,229 @@ impl IntoResponse for LegacyError {
             }),
         )
             .into_response()
+    }
+}
+
+#[cfg(test)]
+mod router_tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+
+    use super::{AppState, identity_router};
+    use crate::config::{DeploymentMode, SecurityConfig};
+
+    #[tokio::test]
+    async fn next_generation_router_keeps_tenant_routes_out_of_standalone() {
+        let managed = identity_router(AppState::test_without_database());
+        let managed_response = managed
+            .oneshot(
+                Request::post("/tenants/ten_example/realms/rlm_example/users")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(managed_response.status(), StatusCode::UNAUTHORIZED);
+
+        let seed = AppState::test_without_database();
+        let mut security = SecurityConfig::for_tests("test");
+        security.deployment_mode = DeploymentMode::Standalone;
+        security.standalone_realm_slug = Some("example".into());
+        let standalone = identity_router(AppState::from_config(seed.db.clone(), security));
+        let standalone_response = standalone
+            .oneshot(
+                Request::post("/tenants/ten_example/realms/rlm_example/users")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(standalone_response.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn standalone_readiness_requires_bootstrap_one_realm_and_protocol_dependencies(
+        pool: PgPool,
+    ) {
+        sqlx::query(
+            "INSERT INTO realms(id, slug, name, issuer, security_config)
+             VALUES('rlm_ready', 'ready', 'Ready Realm',
+                    'https://idp.example.test/realms/ready', '{}'::jsonb)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let mut config = SecurityConfig::for_tests("test");
+        config.deployment_mode = DeploymentMode::Standalone;
+        config.standalone_realm_slug = Some("ready".into());
+        let unavailable = identity_router(AppState::from_config(pool.clone(), config.clone()))
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        sqlx::query(
+            "INSERT INTO users(id, display_name, status) VALUES('usr_ready', 'Ready', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE bootstrap_state
+             SET state='completed', deployment_mode='standalone', bootstrap_user_id='usr_ready',
+                 completed_at=NOW()
+             WHERE singleton=TRUE",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO signing_keys(
+                id, realm_id, kid, algorithm, status, public_jwk, encrypted_private_key,
+                encryption_nonce, backend_ref, not_before
+             ) VALUES(
+                'key_ready', 'rlm_ready', 'ready-key', 'ES256', 'active',
+                '{\"kty\":\"EC\",\"crv\":\"P-256\"}'::jsonb, E'\\\\x00',
+                decode('000000000000000000000000', 'hex'), 'test', NOW()
+             )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let ready = identity_router(AppState::from_config(pool.clone(), config.clone()))
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(ready.status(), StatusCode::OK);
+
+        sqlx::query(
+            "INSERT INTO realms(id, slug, name, issuer, security_config)
+             VALUES('rlm_other', 'other', 'Other Realm',
+                    'https://idp.example.test/realms/other', '{}'::jsonb)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let multiple_realms = identity_router(AppState::from_config(pool, config))
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(multiple_realms.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    /// The mirror of the Tenant-route assertion above.  A managed deployment must not expose the
+    /// standalone Realm surface either: `/realm/*` resolves authority from the one configured
+    /// Realm, which is a claim a managed deployment cannot make.
+    #[tokio::test]
+    async fn next_generation_router_keeps_standalone_realm_routes_out_of_managed() {
+        let seed = AppState::test_without_database();
+        let mut security = SecurityConfig::for_tests("test");
+        security.deployment_mode = DeploymentMode::Standalone;
+        security.standalone_realm_slug = Some("example".into());
+        let standalone = identity_router(AppState::from_config(seed.db.clone(), security));
+        let standalone_response = standalone
+            .oneshot(
+                Request::post("/realm/rlm_example/users")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(standalone_response.status(), StatusCode::UNAUTHORIZED);
+
+        let managed = identity_router(AppState::test_without_database());
+        let managed_response = managed
+            .oneshot(
+                Request::post("/realm/rlm_example/users")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(managed_response.status(), StatusCode::NOT_FOUND);
+    }
+
+    /// Managed readiness carries no Realm requirement, so what it must prove instead is that the
+    /// deployment was bootstrapped *in the mode it is now running*.  Restarting a managed
+    /// deployment with standalone configuration (or the reverse) would otherwise resolve authority
+    /// against a bootstrap that granted a different kind, so readiness fails closed while liveness
+    /// stays available for the operator diagnosing it.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn managed_readiness_requires_the_gate_and_a_mode_matching_bootstrap(pool: PgPool) {
+        let config = SecurityConfig::for_tests("test");
+        let ready = |pool: PgPool| async {
+            identity_router(AppState::from_config(
+                pool,
+                SecurityConfig::for_tests("test"),
+            ))
+            .oneshot(Request::get("/ready").body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+            .status()
+        };
+        assert_eq!(config.deployment_mode, DeploymentMode::Managed);
+
+        // The cutover migration leaves a migrated database at `cutover`, so walking the gate back
+        // is what actually proves readiness consults it rather than passing incidentally.
+        sqlx::query(
+            "UPDATE identity_plane_migration_gate SET phase='backfilled' WHERE singleton=TRUE",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(ready(pool.clone()).await, StatusCode::SERVICE_UNAVAILABLE);
+
+        sqlx::query(
+            "UPDATE identity_plane_migration_gate SET phase='cutover' WHERE singleton=TRUE",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            ready(pool.clone()).await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the gate alone must not open readiness before bootstrap completes"
+        );
+
+        sqlx::query(
+            "INSERT INTO users(id, display_name, status) VALUES('usr_managed', 'Managed', 'active')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE bootstrap_state
+             SET state='completed', deployment_mode='standalone',
+                 bootstrap_user_id='usr_managed', completed_at=NOW()
+             WHERE singleton=TRUE",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            ready(pool.clone()).await,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "a restart in the other mode must not inherit the recorded bootstrap"
+        );
+        let liveness = identity_router(AppState::from_config(
+            pool.clone(),
+            SecurityConfig::for_tests("test"),
+        ))
+        .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+        assert_eq!(liveness.status(), StatusCode::OK);
+
+        sqlx::query("UPDATE bootstrap_state SET deployment_mode='managed' WHERE singleton=TRUE")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(ready(pool).await, StatusCode::OK);
     }
 }

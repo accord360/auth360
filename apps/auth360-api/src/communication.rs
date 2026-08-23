@@ -5,7 +5,6 @@ use crate::{config::CommunicationMode, error::KernelError};
 #[derive(Clone, Copy)]
 pub(crate) enum CommunicationKind {
     VerifySignup,
-    AccessGranted,
     AccessInvitation,
 }
 
@@ -13,7 +12,6 @@ impl CommunicationKind {
     fn label(self) -> &'static str {
         match self {
             Self::VerifySignup => "verify_signup",
-            Self::AccessGranted => "access_granted",
             Self::AccessInvitation => "access_invitation",
         }
     }

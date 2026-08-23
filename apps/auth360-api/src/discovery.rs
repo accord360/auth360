@@ -6,7 +6,7 @@ use axum::{
     routing::get,
 };
 use serde_json::Value;
-use shared::{AuthorizationServerMetadata, JwkSet};
+use shared::{AuthorizationServerMetadata, JwkSet, OidcProviderMetadata};
 use sqlx::FromRow;
 
 use crate::{AppState, error::KernelError};
@@ -20,7 +20,7 @@ pub fn router() -> Router<AppState> {
         .route("/realms/{slug}/jwks.json", get(jwks))
         .route(
             "/realms/{slug}/.well-known/openid-configuration",
-            get(oidc_not_available),
+            get(openid_configuration),
         )
 }
 
@@ -38,23 +38,130 @@ async fn authorization_server_metadata(
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
     let issuer = realm.issuer.trim_end_matches('/').to_owned();
+    let issuance_ready = protocol_issuance_ready(&state, &realm.id).await?;
+    let authentication_methods = if issuance_ready {
+        sqlx::query_scalar(
+            "SELECT DISTINCT token_endpoint_auth_method
+             FROM oauth_clients
+             WHERE realm_id=$1 AND status='active'
+               AND token_endpoint_auth_method IN ('none', 'client_secret_basic')
+             ORDER BY token_endpoint_auth_method",
+        )
+        .bind(&realm.id)
+        .fetch_all(state.db())
+        .await?
+    } else {
+        Vec::new()
+    };
+    let response_types = if issuance_ready {
+        vec!["code".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let grant_types = if issuance_ready {
+        vec!["authorization_code".to_owned(), "refresh_token".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let challenge_methods = if issuance_ready {
+        vec!["S256".to_owned()]
+    } else {
+        Vec::new()
+    };
+    // The response mode this realm's authorization endpoint actually implements. Kept as a Vec of
+    // one rather than a bool so a future additional mode (e.g. `fragment`) is purely additive.
+    let response_modes = if issuance_ready {
+        vec!["query".to_owned()]
+    } else {
+        Vec::new()
+    };
+    let scopes_supported = scopes_supported(&state, &realm.id, issuance_ready).await?;
     let metadata = AuthorizationServerMetadata {
         issuer: issuer.clone(),
         jwks_uri: format!("{issuer}/jwks.json"),
-        authorization_endpoint: None,
-        token_endpoint: None,
-        response_types_supported: Vec::new(),
-        grant_types_supported: Vec::new(),
-        code_challenge_methods_supported: Vec::new(),
-        token_endpoint_auth_methods_supported: Vec::new(),
+        authorization_endpoint: issuance_ready.then(|| format!("{issuer}/oauth/authorize")),
+        token_endpoint: issuance_ready.then(|| format!("{issuer}/oauth/token")),
+        response_types_supported: response_types,
+        grant_types_supported: grant_types,
+        code_challenge_methods_supported: challenge_methods,
+        token_endpoint_auth_methods_supported: authentication_methods,
+        response_modes_supported: response_modes,
+        scopes_supported: scopes_supported.clone(),
+        revocation_endpoint: issuance_ready.then(|| format!("{issuer}/oauth/revoke")),
+        introspection_endpoint: issuance_ready.then(|| format!("{issuer}/oauth/introspect")),
     };
     Ok((
         cache_headers(format!(
-            "metadata-{}-{}",
-            realm.config_revision, realm.key_set_revision
+            "metadata-{}-{}-{}",
+            realm.config_revision,
+            realm.key_set_revision,
+            scopes_supported.join(",")
         ))?,
         Json(metadata),
     ))
+}
+
+/// Every scope name defined by an active resource server in the realm, deduplicated and sorted.
+/// A realm not yet ready to issue advertises no scopes, matching every other field on the
+/// metadata document.
+async fn scopes_supported(
+    state: &AppState,
+    realm_id: &str,
+    issuance_ready: bool,
+) -> Result<Vec<String>, KernelError> {
+    if !issuance_ready {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar(
+        "SELECT DISTINCT s.name
+         FROM scopes s
+         JOIN resource_servers r
+           ON r.realm_id = s.realm_id AND r.id = s.resource_server_id AND r.status = 'active'
+         WHERE s.realm_id = $1
+         ORDER BY s.name",
+    )
+    .bind(realm_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(Into::into)
+}
+
+/// Discovery remains conservative until the forward-only identity cutover says the new protocol
+/// tables are authoritative. An active signing key is required, and every active Client must use
+/// a Client-authentication method and grant set the token endpoint actually implements.
+pub(crate) async fn protocol_issuance_ready(
+    state: &AppState,
+    realm_id: &str,
+) -> Result<bool, KernelError> {
+    sqlx::query_scalar(
+        "SELECT
+            EXISTS(
+                SELECT 1 FROM identity_plane_migration_gate
+                WHERE singleton=TRUE AND phase IN ('cutover', 'cleaned')
+            )
+            AND EXISTS(
+                SELECT 1 FROM signing_keys
+                WHERE realm_id=$1 AND status='active' AND not_before<=NOW()
+                  AND (sign_until IS NULL OR sign_until>NOW())
+            )
+            AND NOT EXISTS(
+                SELECT 1 FROM oauth_clients
+                WHERE realm_id=$1 AND status='active'
+                  AND (
+                    NOT require_pkce
+                    OR NOT (grant_types @> ARRAY['authorization_code','refresh_token']::TEXT[])
+                    OR NOT (
+                        (client_type='public' AND token_endpoint_auth_method='none')
+                        OR (client_type='confidential'
+                            AND token_endpoint_auth_method='client_secret_basic')
+                    )
+                  )
+            )",
+    )
+    .bind(realm_id)
+    .fetch_one(state.db())
+    .await
+    .map_err(Into::into)
 }
 
 async fn jwks(
@@ -81,8 +188,46 @@ async fn jwks(
     ))
 }
 
-async fn oidc_not_available() -> Result<Json<Value>, KernelError> {
-    Err(KernelError::not_found("OpenID Provider configuration"))
+/// OpenID Provider discovery. Gated on the same readiness the OAuth metadata endpoint uses: an
+/// active signing key and a fully issuance-capable Client set. ID token issuance and UserInfo have
+/// no separate per-realm toggle, so "OIDC ready" and "OAuth issuance ready" are the same
+/// condition; a realm that is not ready gets a not-found response rather than a partial document,
+/// exactly like the OAuth metadata endpoint's own "not yet ready" behavior.
+async fn openid_configuration(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<impl IntoResponse, KernelError> {
+    let realm = active_realm(&state, &slug).await?;
+    if !protocol_issuance_ready(&state, &realm.id).await? {
+        return Err(KernelError::not_found("OpenID Provider configuration"));
+    }
+    let issuer = realm.issuer.trim_end_matches('/').to_owned();
+
+    let mut scopes = scopes_supported(&state, &realm.id, true).await?;
+    if !scopes.iter().any(|scope| scope == "openid") {
+        scopes.push("openid".to_owned());
+        scopes.sort();
+    }
+
+    let metadata = OidcProviderMetadata {
+        issuer: issuer.clone(),
+        jwks_uri: format!("{issuer}/jwks.json"),
+        authorization_endpoint: format!("{issuer}/oauth/authorize"),
+        token_endpoint: format!("{issuer}/oauth/token"),
+        userinfo_endpoint: format!("{issuer}/oidc/userinfo"),
+        end_session_endpoint: Some(format!("{issuer}/oidc/logout")),
+        scopes_supported: scopes,
+        response_types_supported: vec!["code".to_owned()],
+        subject_types_supported: vec!["public".to_owned()],
+        id_token_signing_alg_values_supported: vec!["ES256".to_owned()],
+    };
+    Ok((
+        cache_headers(format!(
+            "oidc-{}-{}",
+            realm.config_revision, realm.key_set_revision
+        ))?,
+        Json(metadata),
+    ))
 }
 
 async fn active_realm(state: &AppState, slug: &str) -> Result<DiscoveryRealm, KernelError> {

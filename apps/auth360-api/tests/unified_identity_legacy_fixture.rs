@@ -125,8 +125,38 @@ async fn unified_identity_legacy_fixture_loads(pool: PgPool) {
     assert_eq!(collision_groups, 1);
 }
 
-#[sqlx::test(migrations = "./migrations")]
+/// Everything through the point where the legacy Workspace-owned tables this test seeds still
+/// exist, plus this change's own expand migrations (so the new `users` table's constraints can be
+/// checked) - but stopping short of backfill/cutover/cleanup, which retire those legacy tables.
+async fn apply_through_expand(pool: &PgPool) {
+    apply_pre_unification_migrations(pool).await;
+    for (position, migration) in [
+        include_str!("../migrations/20260815000002_add_unified_workspace_identity.sql"),
+        include_str!("../migrations/20260815000003_finalize_unified_identity_cutover.sql"),
+        include_str!("../migrations/20260815000004_drop_realm_owned_human_identity.sql"),
+        include_str!("../migrations/20260816000001_add_workspace_groups.sql"),
+        include_str!("../migrations/20260816000002_drop_todo_scaffolding.sql"),
+        include_str!("../migrations/20260816000003_add_resource_sets.sql"),
+        include_str!("../migrations/20260816000004_backfill_resource_sets.sql"),
+        include_str!("../migrations/20260816000005_drop_single_target_columns.sql"),
+        include_str!("../migrations/20260817000001_expand_management_identity.sql"),
+        include_str!("../migrations/20260817000002_expand_realm_identity.sql"),
+        include_str!("../migrations/20260817000003_expand_oauth_protocol.sql"),
+        include_str!("../migrations/20260817000004_expand_migration_control.sql"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::raw_sql(migration)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("pre-backfill migration {position} failed: {error}"));
+    }
+}
+
+#[sqlx::test(migrations = false)]
 async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
+    apply_through_expand(&pool).await;
     sqlx::raw_sql(
         r#"
         INSERT INTO customer_workspaces(id,name) VALUES
@@ -215,6 +245,10 @@ async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
     .await;
     assert!(unsafe_verified_merge.is_err());
 
+    // The pre-unification identity tables must be gone. The expand-phase `users`,
+    // `user_identifiers`, `user_sessions`, and `user_auth_attempts` tables are the *new*
+    // management plane, not the retired Realm-owned model; they share a name but have
+    // different schemas and CHECK constraints.
     let retired: Vec<String> = sqlx::query_scalar(
         "SELECT table_name FROM information_schema.tables
          WHERE table_schema='public' AND table_name = ANY($1)
@@ -226,12 +260,8 @@ async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
             "operator_credentials",
             "operator_sessions",
             "principals",
-            "users",
-            "user_identifiers",
             "user_password_credentials",
-            "user_sessions",
             "user_authentication_interactions",
-            "user_auth_attempts",
         ][..],
     )
     .fetch_all(&pool)
@@ -240,6 +270,19 @@ async fn unified_identity_constraints_fail_closed_after_cutover(pool: PgPool) {
     assert!(
         retired.is_empty(),
         "cutover must leave exactly one human identity model, found: {retired:?}"
+    );
+
+    // The new management tables must exist with the new prefix-checking constraints.
+    let management_users: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.table_constraints
+         WHERE table_name = 'users' AND constraint_name LIKE '%check%'",
+    )
+    .fetch_one(&pool)
+    .await
+    .expect("management users table must have constraints");
+    assert!(
+        management_users > 0,
+        "management users table must have CHECK constraints"
     );
 }
 

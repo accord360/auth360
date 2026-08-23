@@ -7,6 +7,11 @@ use ring::{
 
 use crate::{config::SecretKey, error::KernelError};
 
+// Signing-key generation has no route yet in the new plane - it was removed with `control.rs` at
+// cutover (12.7) and is a documented gap for a future change - so this is unreachable from
+// production today. Kept, not deleted, because the backend abstraction and its implementation are
+// real, tested capability that future work needs rather than legacy cruft.
+#[allow(dead_code)]
 pub struct GeneratedKey {
     pub public_jwk: serde_json::Value,
     pub encrypted_private_key: Vec<u8>,
@@ -15,11 +20,8 @@ pub struct GeneratedKey {
 }
 
 pub trait KeyBackend: Send + Sync {
+    #[allow(dead_code)]
     fn generate_es256(&self, kid: &str) -> Result<GeneratedKey, KernelError>;
-    #[allow(
-        dead_code,
-        reason = "the signing port is exercised when token issuance is added"
-    )]
     fn sign_es256(
         &self,
         encrypted_private_key: &[u8],

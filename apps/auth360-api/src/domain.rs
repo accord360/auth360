@@ -166,6 +166,12 @@ pub fn validate_security_config(config: &RealmSecurityConfig) -> Result<(), Kern
     }
 }
 
+// Client, redirect-URI, audience, scope, and expiry validation for Client/resource-server/scope
+// creation. That surface has no route yet in the new plane - it was removed with `control.rs` at
+// cutover (12.7) and is a documented gap for a future change - so these are unreachable from
+// production today. Kept, not deleted, because the validation logic itself is reusable and two of
+// them already carry their own tests below.
+#[allow(dead_code)]
 pub fn validate_client(input: &CreateOAuthClientRequest) -> Result<String, KernelError> {
     let name = validate_name(&input.name)?;
     match (input.client_type, input.token_endpoint_auth_method) {
@@ -201,6 +207,7 @@ pub fn validate_client(input: &CreateOAuthClientRequest) -> Result<String, Kerne
     Ok(name)
 }
 
+#[allow(dead_code)]
 pub fn validate_redirect_uri(value: &str) -> Result<Url, KernelError> {
     if value.contains('*') {
         return Err(KernelError::validation(
@@ -222,6 +229,7 @@ pub fn validate_redirect_uri(value: &str) -> Result<Url, KernelError> {
     Ok(url)
 }
 
+#[allow(dead_code)]
 pub fn validate_audience(value: &str) -> Result<(), KernelError> {
     let url = Url::parse(value)
         .map_err(|_| KernelError::validation("audience must be an absolute URL"))?;
@@ -233,6 +241,7 @@ pub fn validate_audience(value: &str) -> Result<(), KernelError> {
     Ok(())
 }
 
+#[allow(dead_code)]
 pub fn validate_scope_name(value: &str) -> Result<(), KernelError> {
     let valid = !value.is_empty()
         && value.len() <= 128
@@ -248,6 +257,7 @@ pub fn validate_scope_name(value: &str) -> Result<(), KernelError> {
     }
 }
 
+#[allow(dead_code)]
 pub fn parse_optional_future_time(
     value: Option<&str>,
     now: DateTime<Utc>,
@@ -287,26 +297,12 @@ mod tests {
 
     #[test]
     fn issuer_requires_https_except_for_local_loopback() {
+        assert!(validate_issuer("https://auth.example/realms/a", RuntimeEnvironment::Prod).is_ok());
         assert!(
-            validate_issuer(
-                "https://auth.example/realms/a",
-                RuntimeEnvironment::Production
-            )
-            .is_ok()
+            validate_issuer("http://localhost:3001/realms/a", RuntimeEnvironment::Local).is_ok()
         );
         assert!(
-            validate_issuer(
-                "http://localhost:3001/realms/a",
-                RuntimeEnvironment::Development
-            )
-            .is_ok()
-        );
-        assert!(
-            validate_issuer(
-                "http://auth.example/realms/a",
-                RuntimeEnvironment::Development
-            )
-            .is_err()
+            validate_issuer("http://auth.example/realms/a", RuntimeEnvironment::Local).is_err()
         );
     }
 

@@ -7,6 +7,41 @@
 
 use sqlx::PgPool;
 
+/// Everything through this change's own expand migrations, stopping short of
+/// backfill/cutover/cleanup - which retire the legacy Workspace Group tables this file tests.
+async fn apply_through_expand(pool: &PgPool) {
+    for (position, migration) in [
+        include_str!("../migrations/20260807000001_create_todos.sql"),
+        include_str!("../migrations/20260808000001_create_auth_kernel.sql"),
+        include_str!("../migrations/20260808000002_add_admin_collection_indexes.sql"),
+        include_str!("../migrations/20260809000001_establish_operator_access.sql"),
+        include_str!("../migrations/20260809000002_add_console_session_vault.sql"),
+        include_str!("../migrations/20260809000003_establish_principal_identity.sql"),
+        include_str!("../migrations/20260811000001_establish_user_authentication.sql"),
+        include_str!("../migrations/20260815000001_add_customer_onboarding_and_sharing.sql"),
+        include_str!("../migrations/20260815000002_add_unified_workspace_identity.sql"),
+        include_str!("../migrations/20260815000003_finalize_unified_identity_cutover.sql"),
+        include_str!("../migrations/20260815000004_drop_realm_owned_human_identity.sql"),
+        include_str!("../migrations/20260816000001_add_workspace_groups.sql"),
+        include_str!("../migrations/20260816000002_drop_todo_scaffolding.sql"),
+        include_str!("../migrations/20260816000003_add_resource_sets.sql"),
+        include_str!("../migrations/20260816000004_backfill_resource_sets.sql"),
+        include_str!("../migrations/20260816000005_drop_single_target_columns.sql"),
+        include_str!("../migrations/20260817000001_expand_management_identity.sql"),
+        include_str!("../migrations/20260817000002_expand_realm_identity.sql"),
+        include_str!("../migrations/20260817000003_expand_oauth_protocol.sql"),
+        include_str!("../migrations/20260817000004_expand_migration_control.sql"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sqlx::raw_sql(migration)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("pre-backfill migration {position} failed: {error}"));
+    }
+}
+
 /// Two Workspaces, each with one owner, and a Group owned by the first.
 async fn seed_two_workspaces(pool: &PgPool) {
     sqlx::raw_sql(
@@ -51,8 +86,9 @@ async fn add_member(
     .map(|_| ())
 }
 
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test(migrations = false)]
 async fn group_membership_cannot_cross_a_workspace_boundary(pool: PgPool) {
+    apply_through_expand(&pool).await;
     seed_two_workspaces(&pool).await;
 
     add_member(
@@ -84,8 +120,9 @@ async fn group_membership_cannot_cross_a_workspace_boundary(pool: PgPool) {
     );
 }
 
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test(migrations = false)]
 async fn membership_is_not_duplicated(pool: PgPool) {
+    apply_through_expand(&pool).await;
     seed_two_workspaces(&pool).await;
     add_member(
         &pool, "gmb_1", "wsp_a", "grp_a", "wusr_a", "acc_a", "wusr_a",
@@ -109,8 +146,9 @@ async fn membership_is_not_duplicated(pool: PgPool) {
     assert_eq!(count, 1);
 }
 
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test(migrations = false)]
 async fn group_slugs_are_unique_only_within_their_workspace(pool: PgPool) {
+    apply_through_expand(&pool).await;
     seed_two_workspaces(&pool).await;
 
     let reused = sqlx::raw_sql(
@@ -136,8 +174,9 @@ async fn group_slugs_are_unique_only_within_their_workspace(pool: PgPool) {
     .expect("the same slug is available in another Workspace");
 }
 
-#[sqlx::test(migrations = "./migrations")]
+#[sqlx::test(migrations = false)]
 async fn a_group_holds_at_most_one_active_assignment_per_client(pool: PgPool) {
+    apply_through_expand(&pool).await;
     seed_two_workspaces(&pool).await;
     sqlx::raw_sql(
         "INSERT INTO realms(id,workspace_id,slug,name,issuer,security_config,created_by_account_id,created_by_workspace_user_id)

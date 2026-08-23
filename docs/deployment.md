@@ -10,65 +10,197 @@ docker build -f apps/auth360-api/Dockerfile -t auth360-api .
 docker build -f apps/auth360-ui/Dockerfile -t auth360-ui .
 ```
 
-The API image expects `DATABASE_URL` at runtime. Optional settings are `HOST`,
-`PORT`, and `RUST_LOG`. Enabling the control plane requires both
-`AUTH360_CONTROL_ENABLED=true` and `AUTH360_UNIFIED_IDENTITY_ENABLED=true` with
-their fail-closed key material — `AUTH360_CLIENT_SECRET_KEY`,
-`AUTH360_ACCOUNT_CREDENTIAL_PEPPER`, and `AUTH360_ACCOUNT_SESSION_KEY`, each a
-distinct unpadded base64url 32-byte value. Startup refuses a partial
-configuration. See
-[`management-authorization.md`](management-authorization.md).
+## Deployment modes
 
-The UI image contains the Dioxus SSR server executable and its web assets.
-`API_URL` is runtime configuration for the UI server:
+`AUTH360_DEPLOYMENT_MODE` is required and must be exactly `standalone` or
+`managed` (`config.rs::parse_deployment_mode`); anything else, and the retired
+`AUTH360_CONTROL_ENABLED`/`AUTH360_UNIFIED_IDENTITY_ENABLED` flags, fail
+startup rather than expose a partially enabled deployment. See
+[`architecture.md`](architecture.md#standalone-and-managed-modes-share-one-realm-core)
+for the conceptual model — this section is the operational how-to.
 
-```sh
-docker run --rm -p 3000:3000 \
-  -e API_URL=https://api.example.com \
-  auth360-ui
-```
+Both modes require the same fail-closed key material:
 
-Web browsers call same-origin Dioxus server functions. Those functions forward
-domain operations to `API_URL`, so the API service is not responsible for SSR,
-frontend assets, or hydration.
+| Variable | Purpose |
+| --- | --- |
+| `AUTH360_CLIENT_SECRET_KEY` | Encrypts stored OAuth Client secrets |
+| `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` | Management-plane password pepper |
+| `AUTH360_ACCOUNT_SESSION_KEY` | Management-plane session verifier key |
+| `AUTH360_REALM_CREDENTIAL_PEPPER` | Realm-plane password pepper |
+| `AUTH360_REALM_SESSION_KEY` | Realm-plane session verifier key |
+| `AUTH360_PUBLIC_UI_ORIGIN` | Trusted HTTPS origin (or loopback HTTP in `local`) the UI is served from |
 
-Production UI instances also require `AUTH360_UI_ACCESS_MODE=account` and
-`AUTH360_UI_SECURE_COOKIES=true`. All API replicas must share the same
-`AUTH360_ACCOUNT_SESSION_KEY` and `AUTH360_CLIENT_SECRET_KEY`, or a session
-handle issued by one replica will not resolve on another. Complete redacted
-examples are committed in both application `.env.example` files.
+Each `*_KEY`/`*_PEPPER` value is a distinct unpadded base64url encoding of
+exactly 32 bytes (`SecretKey::decode`). The management and Realm pairs must
+never share a value — an identical password in both planes must not produce a
+verifiable hash in the other, and an identical session handle byte string
+must not digest to the same verifier (`config.rs::SecurityConfig::validate`).
+Startup also requires a non-`disabled` communication delivery outside
+`local`, and refuses a `public_ui_origin` carrying a path, query, fragment, or
+credentials.
 
-The console also derives new Realm issuers as `{issuer base}/realms/{slug}`. The
-issuer base is `AUTH360_PUBLIC_API_URL` when set and `API_URL` otherwise, and
-must be a valid HTTP(S) URL whose host is suitable for durable issuer
-identifiers.
+### Standalone
 
-When the UI server reaches the API over a private network, these two values
-differ and both must be set. The `apps` Compose profile is the reference case:
-the UI calls `API_URL=http://api:3001` inside the Compose network but publishes
-`AUTH360_PUBLIC_API_URL=http://localhost:3001`, the origin operators and relying
-parties actually resolve. Leaving only a private hostname configured makes Realm
-creation fail closed — the API rejects a non-HTTPS, non-loopback issuer — rather
-than minting an issuer nobody can discover.
+Additionally requires `AUTH360_STANDALONE_REALM_SLUG`. Managed mode rejects
+that setting rather than silently treating it as a second configuration path.
+
+**The Realm row must already exist before you can bootstrap or reach
+`/ready`.** There is currently no API route that creates a Realm outside a
+Tenant (`tenant_realms.rs` only exposes Tenant-owned creation in managed
+mode — the standalone Realm-creation surface was a documented gap left by the
+legacy `control.rs` deletion at cutover, task 12.7). To bring up a fresh
+standalone deployment today:
+
+1. Run the API once so migrations apply, then insert the Realm row directly:
+   ```sql
+   INSERT INTO realms (id, slug, name, issuer, security_config)
+   VALUES ('rlm_standalone', 'standalone', 'Standalone', 'http://localhost:3011/realms/standalone', '{}');
+   ```
+   The slug must match `AUTH360_STANDALONE_REALM_SLUG`, and `/ready` requires
+   this to be the deployment's **only** active Realm.
+2. Give it a signing key. There is also no admin route for this yet
+   (`signing.rs`'s `KeyBackend` abstraction is real and tested, but
+   unreachable from production — task 10.2's documented gap). Use the
+   temporary local/E2E helper instead:
+   ```sh
+   AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
+     DATABASE_URL=<url> cargo run -p auth360-api --bin seed_signing_key -- rlm_standalone
+   ```
+   This binary is explicitly not for production use (see its module doc);
+   deploy a KMS/Vault-backed `KeyBackend` before a real standalone key exists
+   through a supported path.
+3. Only now set `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER`/`_PASSWORD_VERIFIER` (or
+   their `_FILE` forms) and restart — bootstrap resolves the Realm by slug
+   under `FOR KEY SHARE` and fails closed if it is missing (`bootstrap.rs`).
+
+### Managed
+
+Rejects `AUTH360_STANDALONE_REALM_SLUG`. Managed mode's ordinary path to a
+first Tenant is **self-service signup** (`POST /signup/start`, or the UI's
+`/register` page) — not bootstrap. Signup creates a management User, a
+Tenant, an owner `tenant_user_mappings` row, and the Tenant's built-in
+"Entire tenant" resource set in one transaction (task 6.2); it needs no
+configuration beyond the shared key material above.
+
+Set `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER`/`_PASSWORD_VERIFIER` only if you
+additionally want a platform-operator administrator with deployment-wide
+authority and no customer Tenant (task 9.4) — useful for an operator account
+that manages the deployment itself, not for a first customer.
+
+## Bootstrap
+
+On a fresh database, provide both `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER` and
+`AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER`, or their respective mutually
+exclusive `_FILE` variants (`<name>_FILE` pointing at a mounted secret file).
+Setting both the direct and `_FILE` form of the same variable is rejected, as
+is an empty value from either source. The password input is an externally
+generated **Argon2id verifier**, not a plaintext password — generate it out
+of band with `argon2` matching the deployment's credential pepper. Auth360
+never sees or accepts a plaintext bootstrap password.
+
+`bootstrap::ensure` runs once at API startup, after migrations, and locks the
+singleton `bootstrap_state` row under `FOR UPDATE` before writing anything:
+
+- **No credentials configured** → stays `pending`. This is the ordinary
+  managed-mode state; self-service signup is unaffected.
+- **Already `completed`** → returns without inspecting or changing the
+  configured secret values. A restart, or a second replica starting
+  concurrently, is idempotent and **never resets an established
+  credential**, even if the original bootstrap environment variables remain
+  mounted.
+- **First successful run** → creates the management User, a verified
+  identifier, and the credential (with `rotation_required=TRUE`) in one
+  transaction, plus:
+  - **managed**: a `platform_scoped=TRUE` mapping to the built-in
+    `rol_builtin_platform_operator` role — no Tenant is created.
+  - **standalone**: a direct mapping (`tenant_id`/`resource_set_id` both
+    `NULL`) to the built-in `rol_builtin_realm_administrator` role over the
+    configured Realm.
+
+The bootstrap User is restricted to credential rotation and bounded recovery
+until the initial credential is replaced (task 9.6) — sign in, then rotate
+immediately via the credential-rotation flow before doing anything else.
+Removing or disabling authority anywhere in the system is rejected when it
+would leave no effective administrator (task 9.7).
+
+## Readiness diagnostics
+
+`/health` is liveness only — `SELECT 1` against the database. `/ready`
+(`lib.rs::ready`) additionally requires, **in order**:
+
+1. **Cutover complete** — `identity_plane_migration_gate.phase` is `cutover`
+   or `cleaned`. A database still mid-expand/backfill stays closed.
+2. **Bootstrap complete for this mode** — `bootstrap_state.state='completed'`
+   **and** `bootstrap_state.deployment_mode` matches the running process's
+   `AUTH360_DEPLOYMENT_MODE`. Restarting the same database under the other
+   mode does not inherit a prior bootstrap; the process starts un-ready.
+3. **Standalone only** — the configured `AUTH360_STANDALONE_REALM_SLUG`
+   names an active Realm with a non-empty issuer, and it is the
+   deployment's **only** active Realm (a second active Realm closes
+   readiness — see the "Standalone" steps above for how the row gets
+   created); a signing backend is configured; and
+   `discovery::protocol_issuance_ready` passes for it.
+
+Managed mode's `/ready` does **not** gate on any individual Tenant Realm's
+protocol readiness — each Realm's own
+`/.well-known/oauth-authorization-server/realms/{slug}` reports that
+independently, since a managed deployment can have Realms in varying states
+of readiness at once.
 
 ## Local stack
 
 ```sh
-docker compose --profile apps up --build
+docker compose --profile apps up --build         # managed mode: api:3001, ui:3000
+docker compose --profile standalone up --build   # standalone mode: api-standalone:3011, ui-standalone:3010
 ```
 
-Compose persists development data in the `postgres-data` volume. To stop the
-stack without deleting data:
+The `standalone` profile runs against its own `postgres-standalone` database
+(port 5434) so it never shares state with `apps`. It ships with bootstrap
+credentials commented out — starting it only runs migrations — because the
+standalone Realm row does not exist yet; follow the "Standalone" steps above,
+uncomment `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER`/`_PASSWORD_VERIFIER` in
+`docker-compose.yml`, set `AUTH360_UI_STANDALONE_REALM_ID` to the minted
+`rlm_...` id, and restart.
+
+Compose persists development data in the `postgres-data` /
+`postgres-standalone-data` volumes. To stop a stack without deleting data:
 
 ```sh
 docker compose down
 ```
 
-To intentionally remove the development database too:
+To intentionally remove the development database(s) too:
 
 ```sh
 docker compose down --volumes
 ```
+
+## Secret generation and rotation
+
+Generate each key as 32 random bytes, unpadded base64url-encoded — e.g.
+`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. Never reuse a value
+across the management/Realm pair or across environments.
+
+| Rotating this... | ...does this |
+| --- | --- |
+| `AUTH360_ACCOUNT_SESSION_KEY` | Invalidates every outstanding management session handle deployment-wide. Prefer exact per-User session revocation for an ordinary incident response; treat a full key rotation as a blunt, deployment-wide action. |
+| `AUTH360_REALM_SESSION_KEY` | Same, scoped to Realm-plane application sessions only — management sessions are unaffected, and vice versa. |
+| `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` / `AUTH360_REALM_CREDENTIAL_PEPPER` | Invalidates every stored password verifier in that plane. This is not an online recovery action — it requires a planned credential-reprovisioning path for every affected User. |
+| `AUTH360_CLIENT_SECRET_KEY` | Breaks decryption of every stored Client secret. Requires reissuing Client secrets. |
+| `AUTH360_DEV_KEY_ENCRYPTION_KEY` | Local-only. If lost, every `local_dev`-encrypted signing key becomes unrecoverable — generate and seed a new one (see "Standalone" above); do not change or reuse the Realm's issuer while doing so. |
+
+All API replicas sharing one database must use identical values for every
+key above, or a session/verifier issued by one replica will not resolve on
+another. Rolling restarts with unchanged keys preserve established sessions.
+
+**Signing-key rotation has no admin route today.** Unlike the retired
+control-plane model, there is currently no authenticated endpoint to stage,
+activate, or retire a Realm's ES256 signing key — see "Standalone" above and
+[`runbooks/development-key-rotation.md`](runbooks/development-key-rotation.md)
+for the current, local-only workaround. `local_dev` key custody is
+explicitly forbidden outside `local`; a production deployment needs a
+KMS/Vault/HSM-backed `KeyBackend` and an admin surface to drive it, both of
+which are a documented gap for a future change.
 
 ## Production notes
 
@@ -81,21 +213,16 @@ docker compose down --volumes
 - Run at least two API replicas only after migrations are safe to execute concurrently.
 - Deploy the digest-pinned images produced by the release workflow; see
   [`ci-cd.md`](ci-cd.md) for registry and GitOps configuration.
-- Human identity is unified behind `AUTH360_UNIFIED_IDENTITY_ENABLED`. The
-  control plane refuses to start without it, and `/ready` fails closed until the
-  cutover migrations report complete. Supply `AUTH360_ACCOUNT_CREDENTIAL_PEPPER`
-  and `AUTH360_ACCOUNT_SESSION_KEY` from secret storage as distinct 32-byte
-  values, using one value for each across API replicas. See
-  [`unified-identity-migration.md`](unified-identity-migration.md).
-- Rotate the Account Session verifier key as an incident-revocation action: all
-  outstanding handles become unusable. Prefer exact or per-Account session
-  revocation for ordinary response so unaffected Accounts retain sessions.
-- The browser receives only a verifier-backed `HttpOnly` session handle. Handles,
-  credential verifiers, and Client secrets must not enter browser storage, SSR
+- `/ready` fails closed until the identity-plane cutover and this process's
+  own bootstrap both report complete — see "Readiness diagnostics" above.
+- The browser receives only a verifier-backed `HttpOnly` session cookie for
+  whichever plane it authenticated against. Session handles, credential
+  verifiers, and Client secrets must never enter browser storage, SSR
   payloads, or container logs.
-- All API replicas must use the same `AUTH360_CLIENT_SECRET_KEY` and
-  `AUTH360_ACCOUNT_SESSION_KEY` and share PostgreSQL. Rolling restarts preserve
-  established sessions.
-- Rotating `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` invalidates every stored password
-  verifier and requires a planned credential-reprovisioning path. It is not an
-  online recovery action.
+- Production UI instances require `AUTH360_UI_ACCESS_MODE=management` (or
+  `standalone`, matching the API's deployment mode) and
+  `AUTH360_UI_SECURE_COOKIES=true`. See
+  [`management-authorization.md`](management-authorization.md) for how the
+  session cookie is resolved and authorized, and
+  [`architecture.md`](architecture.md) for the console UI's shared Realm
+  screens.
