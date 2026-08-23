@@ -7,10 +7,14 @@
 -- history from before the unified-identity migration), `identity_plane_provenance` (this change's
 -- own legacy-to-new-plane mapping), `identity_plane_parity_reports` and
 -- `unified_identity_migration_reports` (durable parity evidence from both migrations),
--- `unified_identity_cutover_state` (the prior migration's own completion record), and
+-- `unified_identity_cutover_state` (the prior migration's own completion record),
 -- `identity_plane_migration_gate` (advanced to `cleaned` below, not dropped, so readiness keeps a
--- single source of truth for migration phase). None of these carry credentials, tokens, or secret
--- material — they are bounded counts, booleans, and opaque historical identifiers.
+-- single source of truth for migration phase), and `management_permission_definitions` (seeded by
+-- the legacy migration, but still the live FK target of the new plane's own
+-- `role_permission_mappings.permission_code` — see `20260817000001_expand_management_identity.sql`
+-- — so it is not superseded schema despite predating this change). None of these carry
+-- credentials, tokens, or secret material — they are bounded counts, booleans, permission-code
+-- catalog rows, and opaque historical identifiers.
 --
 -- Everything else here is either fully superseded (Account -> User, Workspace -> Tenant, Workspace
 -- User -> Tenant User mapping, Workspace Group -> Group, legacy role/grant tables -> roles and
@@ -62,6 +66,13 @@ ALTER TABLE scopes
 -- The legacy tables themselves. `CASCADE` only reaches constraints between tables in this same
 -- list — nothing in the retained schema references any of them after the column drops above — so
 -- it removes no data outside what this statement already names.
+--
+-- `management_permission_definitions` is deliberately absent from this list: dropping it here
+-- would `CASCADE` straight through the new plane's own `role_permission_mappings.permission_code`
+-- foreign key, silently removing that constraint (a `DROP TABLE ... CASCADE` drops dependent
+-- constraints without error, it does not fail the way `DROP TABLE` alone would) rather than
+-- failing loudly. That would leave future role/permission-mapping inserts unchecked against the
+-- known permission-code catalog with no test surfacing the gap. See the retained-tables note above.
 DROP TABLE IF EXISTS
     account_auth_attempts,
     account_signup_attempts,
@@ -88,7 +99,6 @@ DROP TABLE IF EXISTS
     client_allowed_scopes,
     management_role_permissions,
     management_roles,
-    management_permission_definitions,
     realm_user_subjects,
     legacy_realm_user_identity_mappings,
     unified_audit_events,

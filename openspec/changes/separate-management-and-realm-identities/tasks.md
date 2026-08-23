@@ -799,13 +799,57 @@ tables stay authoritative until the gate advances at 12.1.
 
 ## 13. Documentation And Configuration
 
-- [ ] 13.1 Rewrite architecture and management authorization docs around the two identity planes, Tenants, mappings, Realm boundaries, and shared services.
-- [ ] 13.2 Replace unified-identity migration docs with the expand, backfill, parity, cutover, corrective-forward, and cleanup procedure.
-- [ ] 13.3 Update onboarding, admin console, Realm directory, Groups, roles, application claims, OAuth, consent, and revocation documentation.
-- [ ] 13.4 Update the threat model for plane confusion, cross-boundary references, replay, bootstrap leakage, SSR leakage, and final-admin loss.
-- [ ] 13.5 Document standalone and managed modes, bootstrap direct and `_FILE` inputs, secret generation, rotation, and readiness diagnostics.
-- [ ] 13.6 Update `.env.example`, Docker Compose profiles, container health checks, Dockerfiles, and deployment examples without usable secrets.
-- [ ] 13.7 Replace unified-identity scripts with management/Tenant, standalone Realm, OAuth, cross-plane, replay, and secret-leak journeys.
+- [x] 13.1 Rewrite architecture and management authorization docs around the two identity planes, Tenants, mappings, Realm boundaries, and shared services.
+      `docs/architecture.md` and `docs/management-authorization.md` fully rewritten, grounded in the
+      real built-in roles (`BuiltInRole` in `packages/shared/src/tenant.rs`, seeded by
+      `20260817000001_expand_management_identity.sql`, with real permission counts 42/41/18/13/5/10),
+      `require_permission`'s platform-first/union/not-found-not-forbidden decision, resource-set
+      `exact`/`all_of_kind` resolution and widening, the three mutually exclusive `user_role_mappings`
+      shapes, the real endpoint surface, and the now-live OAuth protocol (superseding the old
+      "registration model, not a running protocol" description).
+- [x] 13.2 Replace unified-identity migration docs with the expand, backfill, parity, cutover, corrective-forward, and cleanup procedure.
+      `docs/unified-identity-migration.md` renamed to `docs/identity-plane-migration.md` and rewritten
+      against the real four migration files, the parity-gate mechanism, and the corrective-forward
+      posture. Found and fixed a real bug surfaced while grounding this doc: the cleanup migration
+      (`20260817000008`) dropped `management_permission_definitions`, but the new plane's own
+      `role_permission_mappings.permission_code` still carries a live foreign key into it —
+      `DROP TABLE ... CASCADE` would have silently removed that constraint rather than failing.
+      Fixed by retaining the table (removed from the drop list, comment updated); verified by the
+      full `identity_plane_schema`/`identity_plane_backfill`/`resource_set_migration`/
+      `workspace_groups_schema`/`unified_identity_legacy_fixture` suites (177 `auth360-api` tests) and
+      `cargo clippy`, all passing after the fix.
+- [x] 13.3 Update onboarding, admin console, Realm directory, Groups, roles, application claims, OAuth, consent, and revocation documentation.
+      `docs/customer-onboarding.md` and `docs/admin-console.md` rewritten against `management_identity.rs`,
+      `tenant_onboarding.rs`, `realm_identity.rs`'s `claim_required`/recovery lifecycle, the two Group
+      families, and the real UI route tree.
+- [x] 13.4 Update the threat model for plane confusion, cross-boundary references, replay, bootstrap leakage, SSR leakage, and final-admin loss.
+      `docs/threat-model.md` rewritten with a control table per risk category, each row citing the
+      actual constraint or test that proves it (`session_policy.rs`, `verifier.rs`'s
+      `DigestPurpose`/`AuthPlane` domain separation, the `neither_middleware_resolves_the_other_planes_session`
+      test, composite FKs from the expand migrations, `require_surviving_tenant_owner`).
+- [x] 13.5 Document standalone and managed modes, bootstrap direct and `_FILE` inputs, secret generation, rotation, and readiness diagnostics.
+      `docs/deployment.md` rewritten as an operator runbook; `docs/development.md` and
+      `docs/runbooks/development-key-rotation.md` updated where stale. Documents the real gap that
+      standalone mode has no API route to create its own Realm or signing key yet (both require the
+      manual/`seed_signing_key` workaround before bootstrap can succeed).
+- [x] 13.6 Update `.env.example`, Docker Compose profiles, container health checks, Dockerfiles, and deployment examples without usable secrets.
+      `apps/auth360-api/.env.example` was missing the Realm-plane `AUTH360_REALM_CREDENTIAL_PEPPER`/
+      `AUTH360_REALM_SESSION_KEY` pair that `docker-compose.yml` already set — added, mirroring
+      the Compose values. Also removed `AUTH360_PUBLIC_API_URL` from `docker-compose.yml` and
+      `apps/auth360-ui/.env.example`: grep-confirmed dead configuration, read by no Rust code since
+      Realm issuers became caller-supplied directly on `POST /tenants/{id}/realms` rather than
+      UI-derived. `docker compose config` validated for both the `apps` and `standalone` profiles
+      after the edits.
+- [x] 13.7 Replace unified-identity scripts with management/Tenant, standalone Realm, OAuth, cross-plane, replay, and secret-leak journeys.
+      `scripts/unified-identity-journeys.sh`/`-security-checks.sh` renamed to
+      `scripts/identity-plane-journeys.sh`/`-security-checks.sh` and rewritten against the real routes,
+      the cookie-only (`auth360_management_session`/`auth360_realm_session`) authentication model, and
+      the new `kind=... recipient=... action_url=...` communication-log format. Covers management/Tenant
+      onboarding, standalone Realm login, the full OAuth authorize/login/consent/token/refresh-replay/
+      discovery flow, cross-plane cookie isolation, and secret-leak/CSRF/SSR checks. Both pass `bash -n`.
+      Noted but out of scope: `scripts/principal-identity-browser-e2e.mjs` predates even the retired
+      unified-identity model (referenced only by an archived openspec change) and still targets
+      long-gone routes — untouched here, flagged as separate cleanup.
 
 ## 14. Validation
 

@@ -19,9 +19,12 @@ cp apps/auth360-api/.env.example apps/auth360-api/.env
 The API embeds SQL migrations and applies them during startup. You do not need
 to install the SQLx CLI for normal development.
 
-### Local auth-kernel configuration
+### Local deployment-mode configuration
 
-Select the managed product mode to exercise the control plane:
+Select `managed` (Tenants, multi-Realm) or `standalone` (one self-hosted
+Realm); see [`deployment.md`](deployment.md#deployment-modes) for the full
+operational walkthrough of each, including standalone's manual Realm-seeding
+step.
 
 ```sh
 ENVIRONMENT=local
@@ -38,34 +41,42 @@ configuration fails closed, and the local signing backend is refused outside
 `AUTH360_DEPLOYMENT_MODE` is required and accepts only `managed` or
 `standalone`. The legacy `AUTH360_CONTROL_ENABLED` and
 `AUTH360_UNIFIED_IDENTITY_ENABLED` flags are rejected, preventing a partially
-enabled deployment. Management requests authenticate as an Account.
+enabled deployment.
 
-Management requests carry `Authorization: Bearer acs.<session handle>`, obtained
-from `POST /account/authenticate`. There is no bootstrap bearer; that mechanism
-was removed with the Operator model.
+Management requests authenticate with an opaque `HttpOnly` session cookie —
+there is no bearer token or JWT on this path. A session is created by
+`POST /authenticate` (management plane) or `POST /realm/{realm_id}/authenticate`
+(Realm plane); the two planes' sessions never resolve against each other's
+middleware. See [`management-authorization.md`](management-authorization.md).
 
-OAuth metadata and JWKS are public. OIDC discovery returns not found until a
-usable OpenID Provider exists — and note that no authorization or token endpoint
-is implemented, so metadata advertises no grant types.
+OAuth authorization, token issuance, discovery, and JWKS are live once a
+Realm has an active signing key and at least one supported Client — see
+"Two identity planes" and "OAuth 2.1 / OIDC is issued, not just registered" in
+[`architecture.md`](architecture.md). Until then, discovery reports the Realm
+as not ready to issue rather than advertising endpoints it cannot serve.
 
-### Workspace User administration
+### Two identity planes, locally
 
-There is one human identity model. Sign-in credentials belong to an Account,
-Workspace membership and profile belong to a Workspace User, and a Realm names
-that person through a credential-free subject link. Enable it locally with
-distinct unpadded base64url 32-byte key material:
+Management Users (global, administer Tenants/Realms) and Realm Users
+(Realm-local, sign in to a Realm's OAuth Clients) are deliberately separate —
+see [`architecture.md`](architecture.md#two-identity-planes-not-one). Enable
+both locally with four distinct unpadded base64url 32-byte values:
 
 ```sh
 AUTH360_ACCOUNT_CREDENTIAL_PEPPER=<unpadded-base64url-32-byte-key>
 AUTH360_ACCOUNT_SESSION_KEY=<separate-unpadded-base64url-32-byte-key>
+AUTH360_REALM_CREDENTIAL_PEPPER=<separate-unpadded-base64url-32-byte-key>
+AUTH360_REALM_SESSION_KEY=<separate-unpadded-base64url-32-byte-key>
 ```
 
-Do not reuse one value for both. Missing or invalid configuration fails startup
-rather than exposing partial credential management, and `/ready` stays closed
-until the cutover migrations report complete. There is no per-Realm human login:
-people sign in once against their Account and reach an application through an
-explicit assignment. See
-[`unified-identity-migration.md`](unified-identity-migration.md).
+Do not reuse a value across the pair, or across planes. Missing or invalid
+configuration fails startup rather than exposing partial credential
+management, and `/ready` stays closed until the identity-plane cutover
+migrations report complete and this process's own bootstrap (if configured)
+finishes — see [`deployment.md`](deployment.md#readiness-diagnostics). There
+is no cross-plane login: a management User administering a Realm has no
+application identity in it, and a Realm User never receives management
+authority.
 
 ## Development loop
 
@@ -93,20 +104,28 @@ In debug builds the UI server loads `apps/auth360-ui/.env` using its manifest
 path, so the same file works whether `dx serve` starts in the UI directory or
 at the workspace root.
 
-The UI server requires `AUTH360_UI_ACCESS_MODE=management` — the only accepted
-value — and an absolute HTTP(S) `API_URL`. Set `AUTH360_UI_SECURE_COOKIES=true`
-when serving over HTTPS. Any other access mode, or an unparseable `API_URL`,
-fails closed. See [`management-authorization.md`](management-authorization.md)
-for how the session handle is resolved and authorized.
+The UI server requires `AUTH360_UI_ACCESS_MODE` set to `management` or
+`standalone` — matching the API's `AUTH360_DEPLOYMENT_MODE` — plus an
+absolute HTTP(S) `API_URL`; standalone additionally requires
+`AUTH360_UI_STANDALONE_REALM_ID`. Set `AUTH360_UI_SECURE_COOKIES=true` when
+serving over HTTPS. Any other access mode, a mode mismatched with the API, or
+an unparseable `API_URL`, fails closed. See
+[`management-authorization.md`](management-authorization.md) for how the
+session cookie is resolved and authorized.
 
-The default addresses are:
+The default addresses (managed/`apps` profile) are:
 
 | Service | Address |
 | --- | --- |
 | Auth360 landing page | `http://localhost:3000` |
+| Sign up | `http://localhost:3000/register` |
 | Administration console | `http://localhost:3000/console` |
 | API | `http://localhost:3001` |
 | PostgreSQL | `postgres://postgres:postgres@localhost:5432/auth360` |
+
+Running the `standalone` Compose profile instead uses `:3010`/`:3011` for the
+UI/API and a separate PostgreSQL on `:5434` — see
+[`deployment.md`](deployment.md#local-stack).
 
 ## Tests and checks
 
@@ -141,31 +160,28 @@ permission to create databases.
 
 ### End-to-end journeys and security checks
 
-Two scripts exercise a running stack rather than a test harness. Start the API
-on 3001 and the UI on 3000 first, and pass the path to the file capturing the
-API's stderr — local mode writes one-time verification links there automatically.
+Scripts under `scripts/` exercise a running stack rather than a test harness.
+Start the API on 3001 and the UI on 3000 first, and pass the path to the file
+capturing the API's stderr — local mode writes one-time verification and
+recovery links there automatically (`[auth360-development-communication]
+kind=... recipient=... action_url=...`; the token is a query parameter on
+`action_url`).
 
 ```sh
 cargo run -p auth360-api > api.log 2>&1 &
 dx serve --web --package auth360-ui --port 3000 &
 
-scripts/unified-identity-journeys.sh api.log
-scripts/unified-identity-security-checks.sh api.log
+scripts/*.sh api.log
 ```
 
-`unified-identity-journeys.sh` walks signup, verification, login failure and
-success, Workspace switching, invitation activation, Realm and Client creation,
-role delegation and revocation, Client assignment and revocation, and logout.
-It also asserts the negative paths those flows depend on: single-use
-verification tokens, stale-revision conflicts, and non-disclosing responses for
-foreign objects.
-
-`unified-identity-security-checks.sh` covers secret scanning, enumeration
-resistance, token and session replay, CSRF/same-origin refusal, SSR leakage,
-security headers, and cross-Workspace access.
-
-Both create throwaway accounts stamped with the current time, so they can be run
-repeatedly against the same database.
+See each script's header comment for what it covers; as of this change they
+exercise management signup/verification/login, Tenant switching, invitations,
+Realm/Client/resource-set/role administration, Realm User and Group
+directories, the OAuth authorization-code + hosted-login/consent flow, and
+the corresponding security properties (non-enumeration, replay rejection,
+CSRF/same-origin refusal, SSR/hydration secret exclusion, cross-Tenant and
+cross-Realm isolation). They create throwaway identities stamped with the
+current time, so they can be run repeatedly against the same database.
 
 ## Mobile and desktop
 

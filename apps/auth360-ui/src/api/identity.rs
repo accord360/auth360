@@ -1361,7 +1361,9 @@ pub async fn standalone_client_access_listing(
     .await?)
 }
 
-#[get("/api/management/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/resolution?realm_user_id")]
+#[get(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/resolution?realm_user_id"
+)]
 pub async fn resolve_client_access(
     tenant_id: String,
     realm_id: String,
@@ -1603,9 +1605,7 @@ mod tests {
                 }
             }
             let args_start = signature.find('(').expect("function has an argument list") + 1;
-            let args_end = signature
-                .find(") ->")
-                .expect("function has a return type");
+            let args_end = signature.find(") ->").expect("function has a return type");
             let args = &signature[args_start..args_end];
             let arg_names: Vec<&str> = args
                 .split(',')

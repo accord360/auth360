@@ -1,39 +1,61 @@
 # Development key rotation runbook
 
-This runbook applies only to the local signing backend.
+This runbook applies only to the local `local_dev` signing backend
+(`signing.rs::LocalDevelopmentKeyBackend`). Unlike the retired
+control-plane model, signing keys are now **actively used**: `/oauth/token`
+signs every issued access token with a Realm's active key, so a Realm with no
+active key cannot issue (`discovery::protocol_issuance_ready` reports it not
+ready — see [`architecture.md`](../architecture.md)).
 
-Signing keys are administered but not yet used to issue tokens: there is no
-`/authorize` or `/token` endpoint. Rotation therefore affects what JWKS
-publishes, not any live signature verification.
+## Current gap: no admin route
 
-1. Configure distinct random client-secret and development-key encryption keys.
-2. Enable the control plane and `local_dev` signing only in `local`,
-   and sign in as an Account holding `keys:rotate` over the target Realm.
-3. Create a staged ES256 key through the authenticated realm endpoint.
-4. Activate it. A prior active key becomes retiring atomically and remains in
-   JWKS through its verification window.
-5. Confirm JWKS contains the new key and all still-valid retiring public keys.
-6. Retire an old key only after `verify_until`; earlier requests are rejected.
+There is currently **no authenticated endpoint** to stage, activate, or
+retire a Realm's signing key. The legacy `control.rs` handlers that did this
+were deleted at cutover (task 12.7) without replacement — a documented gap
+for a future change. The `KeyBackend` trait and `LocalDevelopmentKeyBackend`
+are kept, tested, and reachable only from `#[cfg(test)]` fixtures and the
+one-off `apps/auth360-api/src/bin/seed_signing_key.rs` binary.
 
-If the development encryption key is lost, encrypted local keys cannot be
-recovered. Generate and activate a new key after restoring control access. Do
-not change or reuse the realm issuer during recovery.
+## Seeding a key for local/E2E testing
 
-For credential exposure, rotate the affected environment secret, restart all API
-instances, and inspect append-only audit events. Rotating
-`AUTH360_ACCOUNT_SESSION_KEY` invalidates every outstanding session handle;
-prefer exact per-Account session revocation for ordinary response. Production
-use of `local_dev` is prohibited; deploy a KMS/Vault-backed change before
-defining a production key recovery procedure.
+```sh
+AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
+  DATABASE_URL=<url> cargo run -p auth360-api --bin seed_signing_key -- <realm_id>
+```
 
-## Console workflow
+This inserts one `active` ES256 key for the named Realm (see the binary's own
+module doc). It is explicitly **not for production use** — it exists only to
+unblock manual and end-to-end testing of a Realm created through the
+console, since no admin API can do this yet. Delete it once a real
+signing-key management surface exists.
 
-The Realm signing-key screen exposes public metadata only. Generate an ES256
-key in `STAGED`, inspect its `kid` and public JWK, then use the dedicated
-activation confirmation. Activation changes the key used for new signatures;
-the previous active key becomes retiring and remains in JWKS through its
-verification overlap window. Retirement is a separate confirmed operation.
+There is no rotation path either: to replace a key today you must insert a
+new `active` `signing_keys` row and mark the previous one `retired` directly
+in SQL (see `oauth.rs`'s test fixtures for the exact shape — `status`,
+`public_jwk`, `encrypted_private_key`, `encryption_nonce`, `backend_ref`,
+`not_before`). Retiring a key without an active replacement makes the Realm
+stop issuing immediately; requests already in flight that need to verify a
+signature made under the retired key still succeed within its stored
+validity, since JWKS continues to publish retired-but-not-expired public
+keys.
 
-Never paste private key material into the console. A production deployment must
-replace `local_dev` custody with an approved KMS, Vault, or HSM-backed signing
-implementation before key rotation is treated as production-ready.
+If the development encryption key (`AUTH360_DEV_KEY_ENCRYPTION_KEY`) is
+lost, every key encrypted under it is unrecoverable. Seed a new key after
+restoring access; do not change or reuse the Realm's issuer while doing so.
+
+## Incident response
+
+For credential exposure: rotate the affected environment secret, restart
+every API instance, and inspect `plane_audit_events` for the affected Realm
+and Client. Rotating `AUTH360_REALM_SESSION_KEY` invalidates every
+outstanding Realm-plane session handle deployment-wide; rotating
+`AUTH360_ACCOUNT_SESSION_KEY` does the same for management sessions. Prefer
+exact per-User or per-Realm-User session revocation for an ordinary
+response — a full key rotation is a blunt, deployment-wide action. See
+[`deployment.md`](../deployment.md#secret-generation-and-rotation) for the
+full key inventory and blast radius of each.
+
+Production use of `local_dev` is prohibited — it is refused outside
+`ENVIRONMENT=local` at startup. Deploy a KMS/Vault/HSM-backed `KeyBackend`,
+and build an admin surface to drive it, before treating signing-key rotation
+as production-ready.

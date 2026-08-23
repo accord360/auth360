@@ -1,83 +1,155 @@
 # Auth kernel threat model
 
+Auth360 has two independent identity planes — see
+[`architecture.md`](architecture.md)'s "Two identity planes, not one". This
+document assumes that split and focuses on what could break it, plus the
+threats that exist within each plane on its own.
+
 ## Protected assets
 
-- realm issuers and security configuration
-- OAuth client registrations and credential verifiers
-- redirect URIs, resource audiences, and scopes
-- signing private keys and lifecycle state
-- Account identity, identifiers, password verifiers, and session handles
-- Workspace membership, role assignments, resource sets, and grants
-- audit lineage
+- management User identity, identifiers, password verifiers, and session state (`users`, `user_identifiers`, `user_credentials`, `user_sessions`)
+- Tenant membership, management Group membership, role mappings, and resource sets (`tenant_user_mappings`, `group_user_mappings`, `user_role_mappings`, `group_role_mappings`, `resource_sets`)
+- Realm User identity, identifiers, password verifiers, and session state (`realm_users`, `realm_user_identifiers`, `realm_user_credentials`, `realm_user_sessions`), all Realm-local
+- Realm issuer configuration, signing keys, Clients, resource servers, and scopes
+- OAuth authorization interactions, authorization codes, refresh-token families, and issued-token evidence
+- audit lineage in both planes (`plane_audit_events`) and the pre-cutover `audit_events` history
 
 ## Trust boundaries
 
-- administrator to `/v1` management plane
-- anonymous caller to the public `/account/*` plane
-- public standards client to metadata/JWKS protocol plane
+- management User browser to the Dioxus same-origin BFF, and BFF to the management API
+- anonymous caller to the public management `/signup/*`, `/authenticate`, `/session/*` routes
+- Realm application user to a Realm's hosted login/consent and `/realm/*` authentication routes
+- public standards client to a Realm's discovery/JWKS/token endpoints
+- **the management plane to the Realm plane** — the boundary this change exists to make structural rather than conventional
+- one Tenant to every other Tenant
+- one Realm to every other Realm
 - API process to PostgreSQL and key custody
-- one Workspace to every other Workspace
-- one realm to every other realm
-- administrator browser to the Dioxus same-origin BFF
-- Dioxus BFF to the management API
 
-## Initial threats and controls
+## Plane confusion
+
+The management and Realm planes share nothing that would let one credential,
+session, or context resolve as the other:
 
 | Threat | Control |
 | --- | --- |
-| Unauthenticated trust-root mutation | The `/v1` router is mounted only when both control and unified identity are enabled, and every request must resolve an active Account session |
-| Account password disclosure/cracking | API-private Argon2id with random salt and a deployment pepper; secret-redacting requests; metadata-only responses; bounded Argon2 concurrency |
-| Authentication enumeration or stuffing | Generic wrong/unknown failures, a peppered dummy hash so an unknown Account costs the same as a wrong password, per-email attempt buckets, no raw identifier telemetry labels |
-| Session theft or fixation | Authentication mints an unrelated random handle and stores only a keyed verifier; resolution rechecks the active Account, Workspace User, and current authorization revision on every request |
-| Privilege escalation through role composition | A custom role may carry only permissions the composer already holds, checked inside the mutation transaction; every refusal is identical so the failure cannot enumerate missing authority |
-| Privilege escalation through set widening | Editing a resource set requires role administration at Workspace scope, not over what the set covers; the built-in "Entire workspace" set is immutable |
-| Stale privilege after revocation | Permissions are read from the database per request, never carried in the credential; any role, set, grant, or membership change advances `authorization_state.revision` and older contexts fail closed |
-| Cross-site logout/mutation | Same-origin/Fetch Metadata checks protect cookie-authenticated POST routes; cookies are HttpOnly, SameSite, bounded, and Secure outside loopback development |
-| Cross-Workspace privilege | Composite foreign keys make a foreign member, binding, or assignment unrepresentable rather than merely rejected; Workspace-owned routes compare against the session's selected Workspace and return non-disclosing not-found |
-| Authorization-header disclosure | Header is marked sensitive before tracing; secret wrappers redact debug output |
-| Realm boundary bypass | Realm-filtered queries, composite same-realm foreign keys, and non-enumerating errors |
-| Identifier race or enumeration | Database uniqueness over the active normalized identifier; deterministic API-owned normalization; foreign IDs and conflicts are not disclosed |
-| Management/application authority confusion | Management permission codes and OAuth scopes are separate vocabularies; a Client assignment confers no management authority and a role confers no application access |
-| Host-header issuer poisoning | Discovery derives public URIs from the stored issuer |
-| Redirect wildcard/normalization bypass | Exact values are stored; wildcards, fragments, userinfo, and unsupported schemes are rejected |
-| Client-secret database disclosure | Secrets are returned once; only versioned keyed-HMAC verification material is stored |
-| Private signing-key disclosure | APIs expose public JWK only; development keys are AES-256-GCM encrypted under separate configuration |
-| Insecure production fallback | Local signing is rejected outside `local` and missing custody fails closed |
-| Key-rotation verification outage | Prior active keys remain retiring and published through their verification windows |
-| Audit omission or leakage | Mutation and allowlisted audit event share a transaction; rows are append-only and omit secret fields |
-| Session handle exposed to browser script | Only the server-feature BFF reads it, from an HttpOnly cookie; server-function arguments/results, SSR state, URLs, raw views, and browser storage exclude it |
-| Cross-site management mutation | Same-origin and Fetch Metadata checks reject unsafe cross-site server-function requests; authenticated responses use `no-store` |
-| Accidental cross-realm mutation | Typed realm-owned routes, realm predicates, stale-response ownership checks, and explicit dirty-form realm-switch confirmation |
-| Client secret retained after creation | The API returns plaintext once; the UI keeps it only in ephemeral memory until acknowledgement and later views expose metadata only |
-| Browser becomes policy authority | Capability gating controls presentation only; unavailable domains stay absent and all management enforcement remains server-side |
-| Audit explanation ambiguity | Known events use deterministic structured renderers and unknown events use a neutral fallback with raw evidence available |
+| A Realm session cookie is accepted by management middleware, or vice versa | Distinct cookie names (`auth360_management_session` vs `auth360_realm_session`), so a browser holding both sends each only where it belongs (`auth_mechanics/session_policy.rs`) |
+| A leaked or forged handle from one plane resolves a session in the other | Every digest is domain-separated by `DigestPurpose` **and** `AuthPlane` (`auth_mechanics/verifier.rs`); identical handle bytes under the two planes hash to unrelated verifiers, so a cross-plane lookup matches no row |
+| A handler written for one plane accidentally accepts the other's context or handle type | `ManagementSessionHandle` and `RealmSessionHandle` are distinct newtypes with no conversion in either direction; `ManagementRequestContext` and `RealmRequestContext` (`context.rs`) share no base type and no `From` impl — passing the wrong one is a compile error, not a runtime miss |
+| Reviewers assume the separation without a running proof | `realm_plane_tests.rs::neither_middleware_resolves_the_other_planes_session` presents a management session cookie to Realm session resolution and a Realm cookie to management middleware, requires both to fail, and then requires each to accept its own |
+| A management User's password is replayed as Realm credentials, or vice versa | Separate credential peppers per plane (`AUTH360_ACCOUNT_CREDENTIAL_PEPPER` / `AUTH360_REALM_CREDENTIAL_PEPPER`) and separate session keys; a test proves the same password stored in both planes produces different hashes |
+| CSRF requirements differ between planes but a shared code path applies one policy to both | `SessionPolicy::requires_csrf` is `true` for management (first-party cookie console) and `false` for Realm (hosted-login continuation is bound to a server-side interaction handle instead) — set once per plane at construction, not branched per request |
+
+## Cross-boundary references
+
+A row naming a foreign Tenant, Realm, Group, or Client is made structurally
+unrepresentable by composite foreign keys, not merely rejected by a handler
+check:
+
+| Reference | Constraint |
+| --- | --- |
+| A management Group's member must belong to the same Tenant as the Group | `group_user_mappings` → `FOREIGN KEY (tenant_id, user_id) REFERENCES tenant_user_mappings(tenant_id, user_id)` |
+| A resource-set mapping naming a Client must name that Client's own Realm | `resource_set_resource_mappings` → `FOREIGN KEY (realm_id, client_id) REFERENCES oauth_clients(realm_id, id)` |
+| A role mapping's resource set must belong to the same Tenant as the mapping | `user_role_mappings` / `group_role_mappings` → `FOREIGN KEY (tenant_id, resource_set_id) REFERENCES resource_sets(tenant_id, id)` |
+| A Realm Group's member, a Client access grant, or a Realm role mapping must belong to the same Realm as the row granting it | every Realm satellite table keys on `realm_users(realm_id, id)` / `realm_groups(realm_id, id)`, e.g. `FOREIGN KEY (realm_id, realm_user_id) REFERENCES realm_users(realm_id, id)` (repeated across sessions, credentials, Group memberships, Client access, and role mappings in `20260817000002_expand_realm_identity.sql`) |
+| A role mapped platform-wide must not also carry a Tenant or resource set, and a Tenant-scoped mapping must not carry a Realm | `user_role_mappings`'s `CHECK` enforces the three mutually exclusive shapes described in [`management-authorization.md`](management-authorization.md#mappings) |
+| A Realm can have at most one Tenant owner | `tenant_realm_mappings` → `UNIQUE (realm_id)` |
+
+Handler-level checks add non-disclosure on top of this: `require_permission`
+and `require_tenant_mapping` (`management_authorization.rs`) answer a caller
+with no authority over a Tenant with the same not-found response whether the
+Tenant exists or not, and the same pattern holds for a foreign Realm, Client,
+or Group addressed by ID (see `management-authorization.md`'s "The decision").
+A dedicated test class forces cross-boundary rows with direct SQL (bypassing
+the handler entirely) to prove the database itself refuses them — e.g.
+`realm_plane_tests.rs`'s cross-Realm insertion tests for Group membership,
+session, credential, and identifier rows.
+
+## Replay
+
+| Secret | Storage | Replay control |
+| --- | --- | --- |
+| Signup verification token, invitation token, recovery token | keyed HMAC-SHA256 digest only (`DigestPurpose::SignupToken` / `InvitationToken` / `RecoveryToken`); the plaintext is never stored | `SecretLifecycle::refusal` checks `consumed_at` **before** `expires_at` — a replayed-and-expired secret is still reported as a replay, because the leak matters more than the clock |
+| Session handle | keyed digest, compared with `subtle::ConstantTimeEq` | domain-separated per plane and purpose (`DigestPurpose::Session`); revocation, expiry, or a `security_revision` change ends it (`SessionState::refusal`) |
+| OAuth authorization code | keyed digest, consumed under `FOR UPDATE`, session- and PKCE-bound | single-use; a replayed code revokes the entire descendant refresh-token family and returns `invalid_grant` (`oauth.rs`, proven by `authorization_code_refresh_and_replay_are_bound_and_secret_safe`) |
+| OAuth refresh token | keyed digest, rotated every use under `FOR UPDATE OF t, f` | replay revokes the whole family (`refresh_families.status='revoked'`); introspection of any token from a revoked family reports `active: false` even if that specific token's own row looks live (`introspecting_a_token_whose_family_was_revoked_returns_inactive`) |
+| CSRF token | keyed digest bound to the session | `DigestPurpose::CsrfToken`, required only for management (see above) |
+
+Every purpose above is a distinct `DigestPurpose` variant mixed into the
+digest, so a leaked authorization code cannot be replayed as a refresh token
+and a management session handle cannot be replayed as a Realm one even if the
+raw bytes happened to collide (`every_purpose_is_domain_separated` test).
+
+## Bootstrap secret leakage
+
+`AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER` and `AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER`
+(`config.rs::bootstrap_credentials_from_env`) accept a direct value or a
+`_FILE` variant naming a path to read, never both — `select_input` rejects a
+name set two ways as a configuration error before startup proceeds, and an
+empty value (direct or file) is rejected the same way. Errors never include
+the value or the file path, only the variable name. Startup runs bootstrap
+after migrations, under a singleton `bootstrap_state` row locked `FOR UPDATE`
+(`bootstrap.rs`), so concurrent replicas serialize rather than racing to
+create two first administrators, and a later restart with the same
+environment variables still set neither creates a new User nor resets the
+existing credential — the row already reads `completed`. See
+`architecture.md`'s "Bootstrap" for the full initialization sequence.
+
+## SSR / hydration leakage
+
+The Dioxus UI server holds management and Realm session cookies as
+`HttpOnly` (`apps/auth360-ui/src/auth/server.rs`) and never places a session
+handle, verifier, credential, or bootstrap input in server-rendered or
+hydrated state:
+
+- Recovery and hosted-consent forms are deliberately server-rendered only,
+  with no `initial_dioxus_hydration_data` blob — proven directly by
+  `recovery_form_is_server_rendered_without_hydration_or_persisted_secrets`
+  and the equivalent hosted-login test, both asserting the marker string is
+  absent from the document.
+- A spent or invalid verification link's failure page is asserted to
+  disclose no token or secret (`verification_failure_pages_disclose_no_token_or_secret`).
+- `packages/shared`'s `secret_shaped_fields_are_always_secret_input_typed`
+  test (exercised from `apps/auth360-ui/src/api/identity.rs`) asserts every
+  contract field carrying a credential, verifier, or token uses `SecretInput`,
+  whose `Debug` impl always renders `[REDACTED]` regardless of what a future
+  field addition forgets to guard by hand.
+- Session cookies set `HttpOnly`, and the logout response clears them the
+  same way (`cookie.contains("HttpOnly")` assertions on both the set and
+  clear paths).
+
+## Final-administrator loss
+
+| Threat | Control |
+| --- | --- |
+| Revoking the last owner mapping of a Tenant leaves it with no administrator | `tenant_directory.rs`'s revocation path takes the target Tenant's owner mappings `FOR UPDATE` before counting survivors — taken before the count so two concurrent revocations of the last two owners cannot both observe a survivor — and refuses the revocation that would leave zero |
+| Revoking a role mapping (direct or Group-derived) that carries the Tenant's only owner authority | `tenant_roles.rs::require_surviving_tenant_owner` locks the mapping's role row `FOR UPDATE` (both the direct `user_role_mappings` and Group-derived `group_role_mappings` shapes) and refuses a revocation that would leave the Tenant with no effective owner |
+| A managed deployment loses its only platform operator | Bootstrap's platform-operator mapping is the sole source of platform-scoped authority (9.4); it is not reachable through a Tenant, so ordinary Tenant-scoped revocation flows cannot touch it |
 
 ## Residual risks and release limits
 
-Account passwords remain weaker than MFA or passkeys, and the current
-authentication throttle is process/database policy rather than a distributed
-edge control. Local signing is not production key custody; management access
-uses opaque handles and therefore does not depend on that signing fallback.
+Password authentication remains weaker than MFA or passkeys in both planes,
+and both planes' authentication throttles are process/database policy rather
+than a distributed edge control. Local (`local_dev`) signing is not
+production key custody and is rejected outside local environments; management
+and Realm session authentication use opaque handles and do not depend on the
+signing backend at all.
 
-Server-side sessions, resource-set-scoped assignments, revision invalidation,
-and transaction-time enforcement exist. Residual risks include password
-authentication without MFA, deployment compromise of the session and pepper
-keys, and database growth from expired session and signup verifiers until
-operational cleanup is added. Hiding a control in the UI is never accepted as
-enforcement.
+Two things are worth naming explicitly so they are not mistaken for gaps in
+this document rather than gaps in the product:
 
-Two gaps are structural rather than residual, and are named here so they are not
-mistaken for controls:
+- **No management route creates a Client, resource server, scope, or signing
+  key.** The only surface that ever did this (`control.rs`) was deleted at
+  cutover; it was already unreachable in production before deletion. Until a
+  new-plane creation surface exists, that administrative action is not
+  covered by any authorization check described here because it has no route
+  to reach.
+- **No admin API reads audit history**, and **no admin route lists or
+  revokes individual Realm User sessions** (an administrator can only disable
+  the Realm User outright, which revokes all of them at once). See
+  `management-authorization.md`'s "Known gaps" for the full list.
 
-- **No OAuth issuance path exists.** There is no `/authorize` or `/token`, so
-  the authorization-code, PKCE, and refresh-rotation controls that earlier
-  revisions of this document listed no longer describe running code. Registered
-  redirect URIs, scopes, and client credential verifiers are administered but
-  never exercised in a token flow. Reintroducing issuance requires re-deriving
-  those controls, not assuming them — plus parser fuzzing and external
-  conformance suites for each added feature.
-- **Group membership confers no management authority.**
-  `workspace_group_role_assignments` exists but is unread, so a deployment
-  cannot rely on Group-based administration being enforced — or being denied by
-  design. Until the resolver reads it, treat any documentation implying
-  Group-scoped management as unimplemented.
+Database growth from expired session, signup-verification, invitation, and
+recovery-token rows until operational cleanup is added remains a residual
+risk in both planes. Hiding a control in the UI is never accepted as
+enforcement; every control above is enforced server-side and re-checked
+inside the mutation transaction it protects.

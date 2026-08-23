@@ -32,8 +32,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let random = SystemRandom::new();
     let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random)
         .map_err(|_| std::io::Error::other("could not generate ES256 key"))?;
-    let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, document.as_ref(), &random)
-        .map_err(|_| std::io::Error::other("could not load ES256 key"))?;
+    let pair =
+        EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, document.as_ref(), &random)
+            .map_err(|_| std::io::Error::other("could not load ES256 key"))?;
     let public = pair.public_key().as_ref();
     let kid = format!("dev-{}", &realm_id[realm_id.len().saturating_sub(8)..]);
     let mut encryption_nonce = [0_u8; 12];

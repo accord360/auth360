@@ -64,10 +64,6 @@ services:
     environment:
       API_URL: http://api:3001
       ENVIRONMENT: local
-      # Realm issuers are durable public identifiers, so they must name the origin
-      # operators and relying parties can reach, not the Compose service name the
-      # UI server uses internally.
-      AUTH360_PUBLIC_API_URL: http://localhost:3001
       IP: 0.0.0.0
       PORT: 3000
       AUTH360_UI_ACCESS_MODE: management
@@ -146,7 +142,6 @@ services:
     environment:
       API_URL: http://api-standalone:3001
       ENVIRONMENT: local
-      AUTH360_PUBLIC_API_URL: http://localhost:3011
       IP: 0.0.0.0
       PORT: 3000
       AUTH360_UI_ACCESS_MODE: standalone
