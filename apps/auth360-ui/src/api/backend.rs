@@ -83,6 +83,38 @@ pub(crate) async fn call_no_content(method: &str, path: &str) -> ServerFnResult<
     Err(upstream_error(status.as_u16(), error))
 }
 
+/// Like [`json`], for management mutations that carry a request body but whose success response
+/// has no body (`201 Created` with an empty body, as `add_redirect_uri` returns) — `json`'s
+/// `send()` would fail decoding that empty body as `T`.
+pub(crate) async fn json_no_content(
+    method: &str,
+    path: &str,
+    body: &impl Serialize,
+) -> ServerFnResult<()> {
+    let (base, session_handle) = crate::auth::server::management_credential().await?;
+    let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(ServerFnError::new)?;
+    let response = client()?
+        .request(method, format!("{base}{path}"))
+        .header(
+            reqwest::header::COOKIE,
+            management_session_cookie(&session_handle),
+        )
+        .json(body)
+        .send()
+        .await
+        .map_err(|error| ServerFnError::ServerError {
+            message: "Auth360 management API is unavailable".into(),
+            code: 502,
+            details: Some(serde_json::Value::String(error.without_url().to_string())),
+        })?;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let error = response.json::<ControlErrorResponse>().await.ok();
+    Err(upstream_error(status.as_u16(), error))
+}
+
 pub(crate) async fn json<T: DeserializeOwned>(
     method: &str,
     path: &str,

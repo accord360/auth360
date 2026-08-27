@@ -95,3 +95,18 @@ impl CommunicationPort for TestCommunication {
         Ok(())
     }
 }
+
+/// A communication sink that always fails, for exercising the delivery-failure path of Realm
+/// User creation/provisioning/recovery without needing a real `DisabledCommunication` config.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct FailingCommunication;
+
+#[cfg(test)]
+impl CommunicationPort for FailingCommunication {
+    fn send(&self, _communication: &Communication) -> Result<(), KernelError> {
+        Err(KernelError::configuration(
+            "communication delivery is disabled",
+        ))
+    }
+}

@@ -7,7 +7,7 @@ Defines realm-specific standards metadata and verification-key discovery without
 ## Requirements
 
 ### Requirement: Publish authorization-server metadata per realm
-Each ready Realm SHALL publish OAuth authorization-server metadata derived from its issuer and SHALL advertise the implemented authorization endpoint, token endpoint, authorization-code and refresh grants, `code` response type, S256 PKCE, and supported Client authentication methods.
+Each ready Realm SHALL publish OAuth authorization-server metadata derived from its issuer and SHALL advertise the implemented authorization endpoint, token endpoint, authorization-code and refresh grants, `code` response type, S256 PKCE, and supported Client authentication methods. Realm-wide readiness SHALL use exactly the same grant-type, PKCE, and Client-type/authentication-method validity rules enforced at Client configuration time, so that a Client configuration accepted by Client validation can never independently disqualify the Realm's readiness.
 
 #### Scenario: Discover an active realm
 - **WHEN** a caller requests metadata for an active Realm with usable signing and authorization configuration
@@ -28,6 +28,10 @@ Each ready Realm SHALL publish OAuth authorization-server metadata derived from 
 #### Scenario: A realm's scope catalog changes
 - **WHEN** a Realm's active resource servers add, remove, or change scopes
 - **THEN** subsequent metadata requests reflect the updated `scopes_supported` list and use a changed cache validator
+
+#### Scenario: A legally configured Client does not degrade Realm readiness
+- **WHEN** an active Client is configured with `authorization_code` and mandatory PKCE but without `refresh_token`, a combination Client validation accepts
+- **THEN** Auth360 does not disqualify the Realm's readiness because of that Client
 
 ### Requirement: Gate OpenID Provider discovery until usable
 The protocol plane SHALL publish OpenID Provider discovery only when the realm

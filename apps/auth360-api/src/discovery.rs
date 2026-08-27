@@ -38,7 +38,7 @@ async fn authorization_server_metadata(
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
     let issuer = state.security().realm_issuer(&realm.slug);
-    let issuance_ready = protocol_issuance_ready(&state, &realm.id).await?;
+    let issuance_ready = protocol_issuance_ready(state.db(), &realm.id).await?;
     let authentication_methods = if issuance_ready {
         sqlx::query_scalar(
             "SELECT DISTINCT token_endpoint_auth_method
@@ -134,8 +134,8 @@ async fn scopes_supported(
 /// onboarding checklist. A Realm is ready only when it has the cutover, an active signing key,
 /// and at least one complete interactive or machine flow. This avoids advertising endpoints for a
 /// half-configured Client and prevents the console from disagreeing with discovery.
-pub(crate) async fn protocol_issuance_ready(
-    state: &AppState,
+pub(crate) async fn protocol_issuance_ready<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
     realm_id: &str,
 ) -> Result<bool, KernelError> {
     sqlx::query_scalar(
@@ -192,7 +192,7 @@ pub(crate) async fn protocol_issuance_ready(
                 WHERE realm_id=$1 AND status='active'
                   AND (
                     (grant_types @> ARRAY['authorization_code']::TEXT[] AND
-                     (NOT require_pkce OR NOT (grant_types @> ARRAY['refresh_token']::TEXT[]) OR NOT (
+                     (NOT require_pkce OR NOT (
                         (client_type='public' AND token_endpoint_auth_method='none') OR
                         (client_type='confidential' AND token_endpoint_auth_method='client_secret_basic')
                      )))
@@ -202,7 +202,7 @@ pub(crate) async fn protocol_issuance_ready(
             )",
     )
     .bind(realm_id)
-    .fetch_one(state.db())
+    .fetch_one(executor)
     .await
     .map_err(Into::into)
 }
@@ -241,7 +241,7 @@ async fn openid_configuration(
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
-    if !protocol_issuance_ready(&state, &realm.id).await? {
+    if !protocol_issuance_ready(state.db(), &realm.id).await? {
         return Err(KernelError::not_found("OpenID Provider configuration"));
     }
     let issuer = state.security().realm_issuer(&realm.slug);

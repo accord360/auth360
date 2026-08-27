@@ -313,7 +313,7 @@ async fn ready(State(state): State<AppState>) -> Response {
         };
         if state.key_backend().is_none()
             || !matches!(
-                discovery::protocol_issuance_ready(&state, &realm_id).await,
+                discovery::protocol_issuance_ready(state.db(), &realm_id).await,
                 Ok(true)
             )
         {

@@ -307,6 +307,15 @@ async fn update_client(
     )
     .await?;
     realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    // Locks the target row before the credential-existence check so a concurrent
+    // `create_credential` on the same client cannot interleave between this read and the
+    // update below.
+    let _locked: Option<String> =
+        sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2 FOR UPDATE")
+            .bind(&realm_id)
+            .bind(&client_id)
+            .fetch_optional(&mut *tx)
+            .await?;
     let credential_exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM client_credentials WHERE realm_id=$1 AND client_id=$2 AND status='active' AND revoked_at IS NULL)").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
     validate_client_update(
         input.application_type,
@@ -410,14 +419,17 @@ async fn create_credential(
         ConsolePermission::ClientManage,
     )
     .await?;
-    let confidential: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2 AND client_type='confidential'",
+    // Locks the target row, regardless of its current type, before checking that type — so a
+    // concurrent `update_client` downgrading this client to public cannot commit between this
+    // check and the credential insert below.
+    let client_type: Option<String> = sqlx::query_scalar(
+        "SELECT client_type FROM oauth_clients WHERE realm_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(&realm_id)
     .bind(&client_id)
     .fetch_optional(&mut *tx)
     .await?;
-    if confidential.is_none() {
+    if client_type.as_deref() != Some("confidential") {
         return Err(KernelError::not_found("client"));
     }
     let id = new_id("crd");
@@ -675,7 +687,7 @@ async fn onboarding(
         serde_json::from_value(security_value).map_err(|_| KernelError::Internal)?;
     let key_count:i64=sqlx::query_scalar("SELECT count(*) FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
     let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL)").bind(&realm_id).fetch_one(&mut *tx).await?;
-    let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW())) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
     let clients = client_rows
         .into_iter()
         .map(|row| {
@@ -703,8 +715,8 @@ async fn onboarding(
             },
         )
         .collect::<Vec<_>>();
-    let ready = crate::discovery::protocol_issuance_ready(&state, &realm_id).await?;
-    let endpoints = endpoint_list(&issuer, ready);
+    let ready = crate::discovery::protocol_issuance_ready(&mut *tx, &realm_id).await?;
+    let endpoints = endpoint_list(&issuer, &state.security().realm_discovery_url(&slug), ready);
     // Resolve each action independently. A Realm reader can see the live readiness state without
     // being offered mutations they cannot perform; this uses the same Realm-scoped authority
     // path as the mutations themselves in both deployment modes.
@@ -889,15 +901,11 @@ fn item_or_na(
     }
     item(code, complete, explanation, allowed, action)
 }
-fn endpoint_list(issuer: &str, ready: bool) -> Vec<RealmProtocolEndpoint> {
+fn endpoint_list(issuer: &str, discovery_url: &str, ready: bool) -> Vec<RealmProtocolEndpoint> {
     let base = issuer.trim_end_matches('/');
     [
         ("issuer", Some(base.to_owned()), true),
-        (
-            "discovery",
-            Some(format!("{base}/.well-known/oauth-authorization-server")),
-            true,
-        ),
+        ("discovery", Some(discovery_url.to_owned()), true),
         (
             "authorization",
             ready.then(|| format!("{base}/oauth/authorize")),
@@ -942,6 +950,7 @@ mod tests {
     use serde_json::{Value, json};
     use sqlx::PgPool;
     use tower::ServiceExt;
+    use url::Url;
 
     use crate::{
         AppState,
@@ -1190,6 +1199,123 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn concurrent_public_downgrade_and_credential_creation_never_leave_a_public_client_with_a_credential(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "client-race").await;
+
+        let created: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({
+                    "name": "Web app",
+                    "application_type": "regular_web",
+                    "callback_uri": "https://web.example.test/callback"
+                })),
+            )
+            .await,
+        )
+        .await;
+        let client_id = created["id"].as_str().unwrap().to_owned();
+
+        let client_uri = format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}");
+        let credentials_uri = format!("{client_uri}/credentials");
+        let downgrade = send(
+            &app,
+            Method::PATCH,
+            &client_uri,
+            Some(&session),
+            Some(json!({
+                "expected_revision": 1,
+                "name": "Web app",
+                "status": "active",
+                "application_type": "regular_web",
+                "client_type": "public",
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "require_pkce": true,
+                "require_dpop": false
+            })),
+        );
+        let create = send(
+            &app,
+            Method::POST,
+            &credentials_uri,
+            Some(&session),
+            Some(json!({ "expires_at": null })),
+        );
+        let (downgrade, create) = tokio::join!(downgrade, create);
+
+        // Whichever operation observed the other's committed state loses: at most one of the
+        // two requests can have succeeded.
+        assert!(
+            downgrade.status().is_success() != create.status().is_success(),
+            "exactly one of the concurrent requests must be rejected (downgrade={}, create={})",
+            downgrade.status(),
+            create.status()
+        );
+
+        let invariant_holds: bool = sqlx::query_scalar(
+            "SELECT NOT EXISTS(
+                SELECT 1 FROM oauth_clients c
+                JOIN client_credentials cred ON cred.realm_id=c.realm_id AND cred.client_id=c.id
+                WHERE c.id=$1 AND c.client_type='public'
+                  AND cred.status='active' AND cred.revoked_at IS NULL
+             )",
+        )
+        .bind(&client_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(
+            invariant_holds,
+            "client must never end up public with an active credential"
+        );
+    }
+
+    /// `onboarding` reads readiness through the same transaction it already holds instead of
+    /// acquiring a second pool connection — otherwise a pool sized smaller than the concurrent
+    /// request count deadlocks every request against itself. Reproduces the hazard with a
+    /// two-connection pool and enough concurrent onboarding requests to reveal it.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn concurrent_onboarding_requests_do_not_self_starve_a_small_pool(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let small_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(2)
+            .connect_with((*pool.connect_options()).clone())
+            .await
+            .unwrap();
+        let app = app(small_pool, communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "onboarding-pool").await;
+        let uri = format!("/tenants/{tenant}/realms/{realm_id}/onboarding");
+
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let app = app.clone();
+                let session = session.clone();
+                let uri = uri.clone();
+                tokio::spawn(async move {
+                    send(&app, Method::GET, &uri, Some(&session), None)
+                        .await
+                        .status()
+                })
+            })
+            .collect();
+        for handle in handles {
+            let status = tokio::time::timeout(std::time::Duration::from_secs(10), handle)
+                .await
+                .expect("concurrent onboarding requests must not deadlock a small pool")
+                .unwrap();
+            assert_eq!(status, StatusCode::OK);
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn resource_scope_and_key_management_remain_realm_scoped_and_keep_key_overlap(
         pool: PgPool,
     ) {
@@ -1416,6 +1542,199 @@ mod tests {
                 "{secret_shape} leaked into onboarding"
             );
         }
+    }
+
+    /// `endpoint_list`'s advertised discovery URL must be the literal path the discovery router
+    /// registers (`/.well-known/oauth-authorization-server/realms/{slug}`), not a path built by
+    /// concatenating onto `issuer` (which already ends in `/realms/{slug}`, producing the wrong
+    /// shape).
+    #[sqlx::test(migrations = "./migrations")]
+    async fn onboarding_discovery_url_matches_the_registered_discovery_route(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool, communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "discovery-url").await;
+
+        let onboarding: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/realms/{realm_id}/onboarding"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let discovery_url = onboarding["endpoints"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|endpoint| endpoint["code"] == "discovery")
+            .unwrap()["url"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let discovery_path = Url::parse(&discovery_url).unwrap().path().to_owned();
+        assert_eq!(
+            discovery_path,
+            "/.well-known/oauth-authorization-server/realms/discovery-url"
+        );
+        let discovery_response = send(&app, Method::GET, &discovery_path, None, None).await;
+        assert_eq!(discovery_response.status(), StatusCode::OK);
+    }
+
+    /// The onboarding checklist's `machine_ready` must agree with actual token-issuance
+    /// readiness: a Client whose only credential has expired (but was never explicitly revoked)
+    /// is not machine-ready, matching `protocol_issuance_ready`'s own expiry check.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn machine_ready_is_false_when_the_only_credential_is_expired(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "expired-credential").await;
+        let onboarding_uri = format!("/tenants/{tenant}/realms/{realm_id}/onboarding");
+
+        let resource: Value = decode(send(&app, Method::POST, &format!("/tenants/{tenant}/realms/{realm_id}/resources"), Some(&session), Some(json!({"name":"API","audience":"https://api.expired.test","require_dpop":false}))).await).await;
+        let scope: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/resources/{}/scopes",
+                    resource["id"].as_str().unwrap()
+                ),
+                Some(&session),
+                Some(json!({"name":"api:read","description":"Read API"})),
+            )
+            .await,
+        )
+        .await;
+        let client: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({"name":"Agent","application_type":"machine_to_machine"})),
+            )
+            .await,
+        )
+        .await;
+        let client_id = client["id"].as_str().unwrap();
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{}",
+                    scope["id"].as_str().unwrap()
+                ),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/signing-keys"),
+                Some(&session),
+                Some(json!({}))
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        let credential: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+                ),
+                Some(&session),
+                Some(json!({"expires_at": null})),
+            )
+            .await,
+        )
+        .await;
+
+        sqlx::query(
+            "UPDATE client_credentials
+             SET created_at=NOW() - INTERVAL '2 hours', expires_at=NOW() - INTERVAL '1 hour'
+             WHERE id=$1",
+        )
+        .bind(credential["id"].as_str().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let onboarding: Value =
+            decode(send(&app, Method::GET, &onboarding_uri, Some(&session), None).await).await;
+        assert_eq!(
+            onboarding["checklist"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["code"] == "machine_ready")
+                .unwrap()["state"],
+            "incomplete",
+            "an expired-but-unrevoked credential must not count toward machine readiness"
+        );
+    }
+
+    /// A Realm seeded with a minimal or legacy-shaped `security_config` (for example the empty
+    /// object `docs/deployment.md` bootstraps with) must be readable through the onboarding
+    /// projection, which strictly deserializes `RealmSecurityConfig`, not just through the
+    /// lenient `.get()` fallbacks `discovery.rs`/`oauth.rs` use.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn onboarding_tolerates_minimal_security_config(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "legacy-config").await;
+
+        sqlx::query("UPDATE realms SET security_config='{}'::jsonb WHERE id=$1")
+            .bind(&realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let onboarding: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/realms/{realm_id}/onboarding"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(onboarding["realm"]["security"]["oidc_enabled"], false);
+        assert_eq!(
+            onboarding["realm"]["security"]["access_token_ttl_seconds"],
+            900
+        );
+        assert_eq!(
+            onboarding["realm"]["security"]["refresh_token_ttl_seconds"],
+            1_209_600
+        );
+        assert_eq!(
+            onboarding["realm"]["security"]["agent_token_ttl_seconds"],
+            300
+        );
+        assert_eq!(
+            onboarding["realm"]["security"]["authorization_code_ttl_seconds"],
+            60
+        );
+        assert_eq!(
+            onboarding["realm"]["security"]["refresh_token_rotation"],
+            true
+        );
+        assert_eq!(onboarding["realm"]["security"]["dpop_policy"], "optional");
     }
 
     #[sqlx::test(migrations = "./migrations")]

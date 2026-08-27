@@ -64,7 +64,19 @@ pub fn RealmOnboardingPage(context: RealmContext) -> Element {
                                     span { class: "field-help", "{checklist_state(item.state)}" }
                                 }
                                 p { "{item.explanation}" }
-                                if let Some(action) = item.action { p { class: "field-help", "Next: {checklist_action(&action)}" } }
+                                if let Some(action) = item.action {
+                                    if action == "users" {
+                                        p { class: "field-help",
+                                            "Next: "
+                                            match context.tenant_id.clone() {
+                                                Some(tenant_id) => rsx! { Link { to: Route::TenantRealmUsers { tenant_id, realm_id: context.realm_id.clone() }, "{checklist_action(&action)}" } },
+                                                None => rsx! { Link { to: Route::StandaloneRealmUsers { realm_id: context.realm_id.clone() }, "{checklist_action(&action)}" } },
+                                            }
+                                        }
+                                    } else {
+                                        p { class: "field-help", "Next: {checklist_action(&action)}" }
+                                    }
+                                }
                             }
                         } }
                     }

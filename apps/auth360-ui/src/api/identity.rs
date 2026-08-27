@@ -448,13 +448,12 @@ pub async fn add_onboarding_callback(
     client_id: String,
     input: AddOnboardingCallback,
 ) -> Result<()> {
-    crate::api::backend::json::<serde_json::Value>(
+    Ok(crate::api::backend::json_no_content(
         "POST",
         &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris"),
         &input,
     )
-    .await?;
-    Ok(())
+    .await?)
 }
 
 #[post("/api/realm/{realm_id}/oauth-clients/{client_id}/callbacks")]
@@ -463,13 +462,12 @@ pub async fn add_standalone_onboarding_callback(
     client_id: String,
     input: AddOnboardingCallback,
 ) -> Result<()> {
-    crate::api::backend::json::<serde_json::Value>(
+    Ok(crate::api::backend::json_no_content(
         "POST",
         &format!("/realm/{realm_id}/oauth-clients/{client_id}/redirect-uris"),
         &input,
     )
-    .await?;
-    Ok(())
+    .await?)
 }
 
 #[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources")]
@@ -2075,6 +2073,34 @@ mod tests {
             implementation.contains("call_no_content(\n        \"DELETE\","),
             "destructive lifecycle actions must propagate backend errors rather than masking them"
         );
+    }
+
+    /// `add_redirect_uri` returns `201 Created` with an empty body; decoding it as JSON (the
+    /// `json` helper's `.json()` call) always fails. The onboarding callback registrations must
+    /// use the no-content variant instead, or a successful registration surfaces as a decode
+    /// error to the console.
+    #[test]
+    fn onboarding_callback_registration_does_not_decode_an_empty_body_as_json() {
+        let implementation = SOURCE
+            .split("#[cfg(test)]")
+            .next()
+            .expect("test module follows the implementation");
+        for operation in [
+            "pub async fn add_onboarding_callback",
+            "pub async fn add_standalone_onboarding_callback",
+        ] {
+            let body = implementation
+                .split(operation)
+                .nth(1)
+                .unwrap_or_else(|| panic!("missing {operation}"))
+                .split("\n}")
+                .next()
+                .unwrap();
+            assert!(
+                body.contains("json_no_content"),
+                "{operation} must use json_no_content, not json::<...>, for an empty-body 201 response"
+            );
+        }
     }
 
     /// A `#[get(...)]` route whose function takes an argument not captured by a `{name}` path

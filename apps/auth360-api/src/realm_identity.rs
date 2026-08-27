@@ -137,6 +137,18 @@ pub(crate) struct RealmUserSummary {
     /// establishes one, and the console needs to show that without exposing anything about it.
     pub has_active_credential: bool,
     pub identifiers: Vec<RealmIdentifier>,
+    /// Whether the activation/recovery link that accompanies this response was actually
+    /// delivered. A communication failure never rolls back the already-committed Realm User —
+    /// it surfaces here so the caller can offer an explicit resend instead of retrying the
+    /// create and hitting a uniqueness conflict on the same identifier.
+    pub delivery: DeliveryStatus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum DeliveryStatus {
+    Sent,
+    Failed,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -282,6 +294,7 @@ fn into_summary(
         status: row.status,
         revision: row.revision,
         has_active_credential: row.has_active_credential,
+        delivery: DeliveryStatus::Sent,
     }
 }
 
@@ -629,7 +642,7 @@ async fn provision_management_user(
         &realm_user_id,
     )
     .await?;
-    let summary = load_realm_user(&mut transaction, &realm_id, &realm_user_id).await?;
+    let mut summary = load_realm_user(&mut transaction, &realm_id, &realm_user_id).await?;
     transaction.commit().await?;
     let mut action_url = state
         .security()
@@ -638,13 +651,21 @@ async fn provision_management_user(
         .ok_or_else(|| KernelError::configuration("public UI origin is unavailable"))?;
     action_url.set_path("/recover");
     action_url.query_pairs_mut().append_pair("token", &token);
-    state
+    // The Realm User already exists and committed: a delivery failure here must not surface as a
+    // request error, or a retry with the same email hits a uniqueness conflict against the row
+    // that already exists. Report the failure through `delivery` instead; the console can offer
+    // an explicit resend (which reuses this same activation-issuance path via `start_recovery`).
+    if state
         .communication()
         .send(&crate::communication::Communication {
             kind: crate::communication::CommunicationKind::AccessInvitation,
             recipient: email.display().to_owned(),
             action_url: action_url.into(),
-        })?;
+        })
+        .is_err()
+    {
+        summary.delivery = DeliveryStatus::Failed;
+    }
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
@@ -686,7 +707,7 @@ async fn create_user(
         &realm_user_id,
     )
     .await?;
-    let summary = load_realm_user(&mut transaction, &realm_id, &realm_user_id).await?;
+    let mut summary = load_realm_user(&mut transaction, &realm_id, &realm_user_id).await?;
     transaction.commit().await?;
 
     let mut activation_url = state
@@ -700,13 +721,21 @@ async fn create_user(
         .append_pair("token", &activation_token);
     // `ENVIRONMENT=local` selects DevelopmentLogCommunication in configuration. Non-local mode
     // has no console fallback: DisabledCommunication returns a bounded delivery error instead.
-    state
+    // The Realm User row already committed above, so a delivery failure here must not surface as
+    // a request error — a retry against the same email would otherwise hit a uniqueness conflict
+    // on a row that already exists. Report it through `delivery` instead; the console can offer
+    // an explicit resend via `start_recovery`, which reuses this same activation-issuance path.
+    if state
         .communication()
         .send(&crate::communication::Communication {
             kind: crate::communication::CommunicationKind::AccessInvitation,
             recipient: email.display().to_owned(),
             action_url: activation_url.into(),
-        })?;
+        })
+        .is_err()
+    {
+        summary.delivery = DeliveryStatus::Failed;
+    }
 
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
@@ -948,6 +977,7 @@ async fn add_identifier(
 struct RecoveryStarted {
     realm_user_id: String,
     expires_in_seconds: i64,
+    delivery: DeliveryStatus,
 }
 
 async fn start_recovery(
@@ -988,13 +1018,7 @@ async fn start_recovery(
         .ok_or_else(|| KernelError::configuration("public UI origin is unavailable"))?;
     url.set_path("/recover");
     url.query_pairs_mut().append_pair("token", &token);
-    state
-        .communication()
-        .send(&crate::communication::Communication {
-            kind: crate::communication::CommunicationKind::AccessInvitation,
-            recipient: recipient.value.clone(),
-            action_url: url.into(),
-        })?;
+    let recipient = recipient.value.clone();
 
     audit(
         &mut transaction,
@@ -1007,11 +1031,30 @@ async fn start_recovery(
     .await?;
     transaction.commit().await?;
 
+    // The recovery token already committed: a delivery failure here must not fail the request —
+    // the caller would otherwise have no way to tell a genuinely failed recovery start from one
+    // whose link simply didn't arrive, and retrying this same resend action is exactly what
+    // should happen next.
+    let delivery = if state
+        .communication()
+        .send(&crate::communication::Communication {
+            kind: crate::communication::CommunicationKind::AccessInvitation,
+            recipient,
+            action_url: url.into(),
+        })
+        .is_ok()
+    {
+        DeliveryStatus::Sent
+    } else {
+        DeliveryStatus::Failed
+    };
+
     Ok((
         no_store_headers(),
         Json(RecoveryStarted {
             realm_user_id,
             expires_in_seconds: RECOVERY_TTL_SECONDS.into(),
+            delivery,
         }),
     ))
 }
@@ -1364,6 +1407,73 @@ mod tests {
         assert!(communication.messages().iter().any(
             |message| message.0 == "access_invitation" && message.2.contains("/recover?token=")
         ));
+    }
+
+    /// A communication failure must not orphan the already-committed Realm User: creation still
+    /// reports success (the row is real and usable), just with `delivery: "failed"`, and a
+    /// subsequent resend against the same user succeeds without hitting the uniqueness conflict a
+    /// failed retry-by-recreate would.
+    #[sqlx::test(migrations = "./migrations")]
+    async fn communication_failure_reports_delivery_failed_instead_of_orphaning_the_user(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realm_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) =
+            realm(&app, &communication, "owner@example.test", "delivery").await;
+
+        let failing_state = AppState::from_config(pool.clone(), SecurityConfig::for_tests("test"))
+            .with_communication(Arc::new(crate::communication::FailingCommunication));
+        let failing_app = router()
+            .merge(crate::tenant_realms::router())
+            .layer(from_fn_with_state(
+                failing_state.clone(),
+                require_management,
+            ))
+            .with_state(failing_state);
+
+        let created = send(
+            &failing_app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users"),
+            Some(&session),
+            Some(json!({ "display_name": "Ada", "email": "ada@delivery.test" })),
+        )
+        .await;
+        assert_eq!(created.status(), StatusCode::CREATED);
+        let created: Value = decode(created).await;
+        assert_eq!(created["delivery"], "failed");
+        let realm_user_id = created["id"].as_str().unwrap().to_owned();
+
+        // Retrying the create against the same email must not be required, and would conflict if
+        // it were attempted — the row already exists and is usable via resend instead.
+        let duplicate = send(
+            &failing_app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users"),
+            Some(&session),
+            Some(json!({ "display_name": "Ada", "email": "ada@delivery.test" })),
+        )
+        .await;
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        let resend = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/users/{realm_user_id}/recovery"),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(resend.status(), StatusCode::OK);
+        let resend: Value = decode(resend).await;
+        assert_eq!(resend["delivery"], "sent");
+        assert!(
+            communication
+                .messages()
+                .iter()
+                .any(|message| message.1 == "ada@delivery.test")
+        );
     }
 
     /// The other half of the standalone seam. Tenant ownership is the managed shape of authority,

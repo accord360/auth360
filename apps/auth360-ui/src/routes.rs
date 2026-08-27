@@ -46,6 +46,8 @@ pub enum Route {
     TenantRealm { tenant_id: String, realm_id: String },
     #[route("/realm/:realm_id")]
     StandaloneRealm { realm_id: String },
+    #[route("/realm/:realm_id/users")]
+    StandaloneRealmUsers { realm_id: String },
     #[route("/realm/:realm_id/users/:realm_user_id")]
     StandaloneRealmUser {
         realm_id: String,
@@ -190,6 +192,17 @@ pub fn StandaloneRealm(realm_id: String) -> Element {
         match context() {
             None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
             Some(context) => rsx! { crate::features::realm::overview::RealmOnboardingPage { context } },
+        }
+    }
+}
+
+#[component]
+pub fn StandaloneRealmUsers(realm_id: String) -> Element {
+    let context = realm_context(None, realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmListPage { context, section: crate::features::realm::RealmSection::Users } },
         }
     }
 }
@@ -352,6 +365,17 @@ mod tests {
         assert_eq!(Route::Signup {}.to_string(), "/register");
         assert_eq!(Route::Tenants {}.to_string(), "/tenants");
         assert!(ROUTES_SOURCE.contains("return_to=/tenants"));
+    }
+
+    #[test]
+    fn standalone_realm_users_is_reachable_without_a_pre_known_realm_user_id() {
+        assert_eq!(
+            Route::StandaloneRealmUsers {
+                realm_id: "r1".into()
+            }
+            .to_string(),
+            "/realm/r1/users"
+        );
     }
 
     #[test]

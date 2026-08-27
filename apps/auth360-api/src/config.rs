@@ -416,6 +416,22 @@ impl SecurityConfig {
         issuer.to_string().trim_end_matches('/').to_owned()
     }
 
+    /// The absolute URL of the discovery route `discovery.rs`'s router actually registers it at:
+    /// `/.well-known/oauth-authorization-server/realms/{slug}`, with the well-known segment
+    /// first and the Realm slug appended last — the opposite nesting from [`Self::realm_issuer`],
+    /// which already ends in `/realms/{slug}`. Built directly from the origin so the two paths
+    /// can never diverge by string-concatenating one onto the other.
+    pub fn realm_discovery_url(&self, slug: &str) -> String {
+        let mut url = self
+            .public_protocol_origin
+            .clone()
+            .expect("validated product configuration has a public protocol origin");
+        url.set_path(&format!(
+            "/.well-known/oauth-authorization-server/realms/{slug}"
+        ));
+        url.to_string()
+    }
+
     #[cfg(test)]
     pub fn for_tests(_token: &str) -> Self {
         Self {

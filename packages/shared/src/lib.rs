@@ -1430,19 +1430,48 @@ pub enum DpopPolicy {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RealmSecurityConfig {
+    #[serde(default)]
     pub oidc_enabled: bool,
+    /// Kept serde-defaulted, and matching the same fallback `oauth.rs`/`discovery.rs` already use
+    /// when this field is absent from stored JSON, so a minimal or legacy `security_config` reads
+    /// identically everywhere rather than failing strict deserialization.
+    #[serde(default = "default_access_token_ttl_seconds")]
     pub access_token_ttl_seconds: u32,
     /// Kept serde-defaulted so an old Realm JSON document remains readable during rollout.
     #[serde(default = "default_refresh_token_ttl_seconds")]
     pub refresh_token_ttl_seconds: u32,
+    #[serde(default = "default_agent_token_ttl_seconds")]
     pub agent_token_ttl_seconds: u32,
+    #[serde(default = "default_authorization_code_ttl_seconds")]
     pub authorization_code_ttl_seconds: u32,
+    #[serde(default = "default_refresh_token_rotation")]
     pub refresh_token_rotation: bool,
+    #[serde(default = "default_dpop_policy")]
     pub dpop_policy: DpopPolicy,
+}
+
+pub const fn default_access_token_ttl_seconds() -> u32 {
+    900
 }
 
 pub const fn default_refresh_token_ttl_seconds() -> u32 {
     1_209_600
+}
+
+pub const fn default_agent_token_ttl_seconds() -> u32 {
+    300
+}
+
+pub const fn default_authorization_code_ttl_seconds() -> u32 {
+    60
+}
+
+pub const fn default_refresh_token_rotation() -> bool {
+    true
+}
+
+pub const fn default_dpop_policy() -> DpopPolicy {
+    DpopPolicy::Optional
 }
 
 impl Default for RealmSecurityConfig {

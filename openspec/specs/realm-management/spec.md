@@ -26,7 +26,7 @@ In managed mode, the control plane SHALL create Tenant-owned Realms with opaque 
 - **THEN** Auth360 returns a validation error and changes no Realm
 
 ### Requirement: Read and update realm configuration
-The Realm administration API SHALL return the resolved Realm and apply authorized valid updates using optimistic revision checks in both standalone and managed modes.
+The Realm administration API SHALL return the resolved Realm and apply authorized valid updates using optimistic revision checks in both standalone and managed modes, and SHALL successfully read a Realm whose stored security configuration is minimal, legacy-shaped, or missing fields introduced by a later change, applying the same documented defaults every other consumer of that configuration uses.
 
 #### Scenario: Read an existing realm
 - **WHEN** an authorized administrator requests the resolved Realm
@@ -43,6 +43,10 @@ The Realm administration API SHALL return the resolved Realm and apply authorize
 #### Scenario: Reject a stale update
 - **WHEN** an administrator submits an older revision
 - **THEN** Auth360 returns a conflict without overwriting current configuration
+
+#### Scenario: Read a realm with minimal stored security configuration
+- **WHEN** an authorized administrator requests a Realm whose stored security configuration omits fields added by a later change (for example a freshly bootstrapped Realm seeded with an empty configuration object)
+- **THEN** Auth360 returns the Realm using documented default values for the missing fields rather than failing the request
 
 ### Requirement: Enforce the realm boundary
 Every realm-owned control-plane lookup and mutation SHALL constrain the target

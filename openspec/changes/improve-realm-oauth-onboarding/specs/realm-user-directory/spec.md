@@ -25,7 +25,7 @@ An authorized administrator SHALL be able to select themselves or another manage
 
 #### Scenario: Provisioning is reachable in standalone mode
 - **WHEN** an authorized administrator of a standalone deployment opens the Realm's Users setup step
-- **THEN** the console offers the same self- or other-administrator provisioning action available in managed mode, without requiring an already-known Realm User identifier to reach it
+- **THEN** the console offers a Realm User list-and-create screen equivalent to managed mode's, without requiring an already-known Realm User identifier to reach it
 
 ### Requirement: Activate the provisioned Realm credential by email
 The activation link SHALL be single-use, time-bounded, Realm-bound, and delivered through the configured communication sink. Completing it SHALL establish an independent Realm credential and activate only the provisioned Realm User.
