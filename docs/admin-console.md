@@ -56,11 +56,11 @@ data cannot bleed across a Tenant switch.
 /recover                                     Realm User credential-recovery completion (public)
 ```
 
-(`apps/auth360-ui/src/routes.rs`.) There is deliberately no `/clients` route
-today — OAuth Client, resource-server, scope, and signing-key *creation* has
-no backend route yet (a documented gap left by the cutover; see
-`management-authorization.md`'s "Known gaps"), so `realm/client_access.rs`'s
-panel takes an already-existing Client ID rather than listing Clients.
+(`apps/auth360-ui/src/routes.rs`.) The Realm overview is a guided OAuth quick
+start. It displays trusted issuer/discovery/endpoint values and safe readiness
+state, supports Native, SPA, Regular Web, and Machine-to-Machine Client
+presets, and keeps a newly created confidential Client secret in the immediate
+no-store response only.
 
 ## Screens
 
@@ -70,7 +70,7 @@ panel takes an already-existing Client ID rather than listing Clients.
 | Management User directory | `management/users.rs` | The Tenant's own members (`GET /tenants/{id}/users`), their role/Group mappings, and an **Invite Management User** flow. An invitation either activates an existing verified management User's Tenant mapping immediately or waits for the invited email to verify. The console never creates, globally disables, or deletes the identity; **Remove From Tenant** revokes only the independently revocable membership mapping (`revoke_tenant_user_mapping`). |
 | Tenant Groups | `management/groups.rs` | List, create, membership, role assignment. Confers management authority only |
 | Resource Sets & custom roles | `management/resource_sets.rs` | Guided Resource Set → custom management Role → User/Group assignment flow. The Role composer lists every management permission with code, title, description, and whether the signed-in administrator may compose it; `RoleGrantForm` resolves and previews concrete coverage, including whether it widens, before a grant is submitted |
-| Realm overview | `realm/overview.rs` | Shared Realm User/Group listing, used by both shells |
+| Realm overview | `realm/overview.rs` | Connection details, readiness, token policy, four Client presets, and safe flow guidance |
 | Realm User detail | `realm/users.rs` | Identifiers, credential/recovery state (`claim_required` badge, admin-initiated recovery start only — no password-set control exists, ever), memberships, lifecycle |
 | Realm Group detail | `realm/groups.rs` | Membership and lifecycle; affects only Client access and application roles |
 | Realm application roles | `realm/roles.rs` | Permission/role definition, grants; `RealmPermissionCode` and the database both refuse management permission codes here |
@@ -123,9 +123,8 @@ full authorize → login → consent → token shape.
 
 ## Known gaps
 
-- No console screen creates a Client, resource server, scope, or signing
-  key — there is no backend route to call (see
-  `management-authorization.md`'s "Known gaps").
+- Signing-key activation remains deployment/backend-admin operated; the quick
+  start reports its status and never generates a key as a side effect.
 - No "Attributed activity" / audit panel reads real data yet; `plane_audit.rs`
   is write-only, so these render a documented placeholder.
 - No session listing or revocation UI exists for Realm Users — the backend

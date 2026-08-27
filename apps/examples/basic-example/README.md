@@ -38,6 +38,18 @@ curl --fail --silent --show-error \
   "$AUTH360_TOKEN_ENDPOINT"
 ```
 
+For a Machine-to-Machine Client, create a one-time credential in the Realm
+quick-start and keep it in an environment variable. Do not paste the returned
+access token into the console or commit the secret:
+
+```sh
+curl --fail --silent --show-error \
+  --user "$CLIENT_ID:$CLIENT_SECRET" \
+  --data-urlencode grant_type=client_credentials \
+  --data-urlencode "scope=$AUTH360_REQUIRED_SCOPE" \
+  "$AUTH360_ISSUER/oauth/token"
+```
+
 Store the returned `access_token` only in your shell session, then call the
 single protected route:
 

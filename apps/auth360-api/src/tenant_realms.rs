@@ -24,7 +24,7 @@ use shared::{ConsolePermission, RealmSecurityConfig};
 use crate::{
     AppState,
     context::ManagementRequestContext,
-    domain::{new_id, validate_issuer, validate_name, validate_security_config, validate_slug},
+    domain::{new_id, validate_name, validate_security_config, validate_slug},
     error::KernelError,
     management_authorization::{AuthorityTarget, require_permission},
     management_identity::no_store_headers,
@@ -51,7 +51,6 @@ pub(crate) fn router() -> Router<AppState> {
 struct CreateTenantRealmRequest {
     slug: String,
     name: String,
-    issuer: String,
     #[serde(default)]
     security: RealmSecurityConfig,
 }
@@ -89,7 +88,7 @@ async fn create_realm(
 ) -> Result<(StatusCode, HeaderMap, Json<TenantRealm>), KernelError> {
     validate_slug(&input.slug)?;
     let name = validate_name(&input.name)?;
-    let issuer = validate_issuer(&input.issuer, state.security().environment)?;
+    let issuer = state.security().realm_issuer(&input.slug);
     validate_security_config(&input.security)?;
 
     let mut transaction = state.db().begin().await?;
@@ -115,7 +114,7 @@ async fn create_realm(
     .bind(&realm_id)
     .bind(&input.slug)
     .bind(&name)
-    .bind(issuer.as_str().trim_end_matches('/'))
+    .bind(&issuer)
     .bind(serde_json::to_value(&input.security).map_err(|_| KernelError::Internal)?)
     .fetch_one(&mut *transaction)
     .await
@@ -155,7 +154,7 @@ async fn create_realm(
             mapping_id,
             slug: input.slug,
             name,
-            issuer: input.issuer,
+            issuer,
             status: "active".to_owned(),
             config_revision: 1,
             created_at: created_at.to_rfc3339(),
@@ -281,8 +280,8 @@ async fn update_realm(
 
     // Ownership is part of the lookup, so a Realm this Tenant does not own is not found rather
     // than refused.
-    let current: Option<(String, String, i64)> = sqlx::query_as(
-        "SELECT r.name, r.status, r.config_revision
+    let current: Option<(String, String, String, i64)> = sqlx::query_as(
+        "SELECT r.name, r.slug, r.status, r.config_revision
          FROM tenant_realm_mappings trm
          JOIN realms r ON r.id = trm.realm_id
          WHERE trm.tenant_id=$1 AND trm.realm_id=$2
@@ -292,7 +291,7 @@ async fn update_realm(
     .bind(&realm_id)
     .fetch_optional(&mut *transaction)
     .await?;
-    let (current_name, current_status, config_revision) =
+    let (current_name, slug, current_status, config_revision) =
         current.ok_or_else(|| KernelError::not_found("realm"))?;
 
     if config_revision != input.expected_config_revision {
@@ -304,14 +303,16 @@ async fn update_realm(
 
     let name = name.unwrap_or(current_name);
     let status = input.status.unwrap_or(current_status);
+    let issuer = state.security().realm_issuer(&slug);
 
     sqlx::query(
-        "UPDATE realms SET name=$2, status=$3, config_revision=config_revision+1, updated_at=NOW()
+        "UPDATE realms SET name=$2, status=$3, issuer=$4, config_revision=config_revision+1, updated_at=NOW()
          WHERE id=$1",
     )
     .bind(&realm_id)
     .bind(&name)
     .bind(&status)
+    .bind(&issuer)
     .execute(&mut *transaction)
     .await?;
 
@@ -466,8 +467,7 @@ mod tests {
             session,
             Some(json!({
                 "slug": slug,
-                "name": slug,
-                "issuer": format!("https://{slug}.example.test")
+                "name": slug
             })),
         )
         .await
@@ -484,6 +484,7 @@ mod tests {
         let realm: Value = decode(response).await;
         let realm_id = realm["id"].as_str().unwrap();
         assert_eq!(realm["tenant_id"], tenant);
+        assert_eq!(realm["issuer"], "http://localhost:3001/realms/production");
 
         // Ownership is a mapping row, not a column on the Realm.
         let owner_tenant: String =

@@ -1432,10 +1432,17 @@ pub enum DpopPolicy {
 pub struct RealmSecurityConfig {
     pub oidc_enabled: bool,
     pub access_token_ttl_seconds: u32,
+    /// Kept serde-defaulted so an old Realm JSON document remains readable during rollout.
+    #[serde(default = "default_refresh_token_ttl_seconds")]
+    pub refresh_token_ttl_seconds: u32,
     pub agent_token_ttl_seconds: u32,
     pub authorization_code_ttl_seconds: u32,
     pub refresh_token_rotation: bool,
     pub dpop_policy: DpopPolicy,
+}
+
+pub const fn default_refresh_token_ttl_seconds() -> u32 {
+    1_209_600
 }
 
 impl Default for RealmSecurityConfig {
@@ -1443,6 +1450,7 @@ impl Default for RealmSecurityConfig {
         Self {
             oidc_enabled: false,
             access_token_ttl_seconds: 600,
+            refresh_token_ttl_seconds: default_refresh_token_ttl_seconds(),
             agent_token_ttl_seconds: 300,
             authorization_code_ttl_seconds: 60,
             refresh_token_rotation: true,
@@ -1497,6 +1505,18 @@ pub enum OAuthClientType {
     Confidential,
 }
 
+/// The administrator-selected application use case. This is intentionally separate from the
+/// effective OAuth protocol fields: Native and SPA clients are both public PKCE clients today.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OAuthApplicationType {
+    Native,
+    #[default]
+    SinglePageWeb,
+    RegularWeb,
+    MachineToMachine,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClientAuthMethod {
@@ -1508,6 +1528,8 @@ pub enum ClientAuthMethod {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreateOAuthClientRequest {
     pub name: String,
+    #[serde(default)]
+    pub application_type: OAuthApplicationType,
     pub client_type: OAuthClientType,
     pub token_endpoint_auth_method: ClientAuthMethod,
     pub grant_types: Vec<String>,
@@ -1517,8 +1539,14 @@ pub struct CreateOAuthClientRequest {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateOAuthClientRequest {
+    pub expected_revision: i64,
     pub name: String,
     pub status: LifecycleStatus,
+    pub application_type: OAuthApplicationType,
+    pub client_type: OAuthClientType,
+    pub token_endpoint_auth_method: ClientAuthMethod,
+    pub grant_types: Vec<String>,
+    pub require_pkce: bool,
     pub require_dpop: bool,
 }
 
@@ -1530,14 +1558,85 @@ pub struct OAuthClient {
     pub created_by_account_id: Option<String>,
     pub created_by_workspace_user_id: Option<String>,
     pub name: String,
+    pub application_type: OAuthApplicationType,
     pub client_type: OAuthClientType,
     pub status: LifecycleStatus,
     pub token_endpoint_auth_method: ClientAuthMethod,
     pub grant_types: Vec<String>,
     pub require_pkce: bool,
     pub require_dpop: bool,
+    pub config_revision: i64,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// Public, bounded data used by the Realm quick-start. It deliberately contains no credential,
+/// code, verifier, or token fields so it is safe to serialize into SSR hydration.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RealmOnboardingSummary {
+    pub realm: RealmOnboardingRealm,
+    pub endpoints: Vec<RealmProtocolEndpoint>,
+    pub checklist: Vec<RealmOnboardingItem>,
+    pub clients: Vec<OAuthClientOnboardingSummary>,
+    pub resource_scopes: Vec<RealmResourceScopeSummary>,
+    pub active_signing_key_count: u32,
+    pub usable_realm_user_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RealmOnboardingRealm {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+    pub issuer: String,
+    pub status: LifecycleStatus,
+    pub security: RealmSecurityConfig,
+    pub revision: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RealmProtocolEndpoint {
+    pub code: String,
+    pub url: Option<String>,
+    pub available: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RealmOnboardingItem {
+    pub code: String,
+    pub state: RealmOnboardingState,
+    pub explanation: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealmOnboardingState {
+    Complete,
+    Incomplete,
+    Blocked,
+    NotApplicable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OAuthClientOnboardingSummary {
+    pub id: String,
+    pub name: String,
+    pub application_type: OAuthApplicationType,
+    pub status: LifecycleStatus,
+    pub config_revision: i64,
+    pub callback_count: u32,
+    pub credential_count: u32,
+    pub allowed_scope_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RealmResourceScopeSummary {
+    pub resource_server_id: String,
+    pub audience: String,
+    pub scope_id: String,
+    pub scope: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

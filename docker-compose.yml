@@ -45,6 +45,7 @@ services:
       # AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER: admin@example.test
       # AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER: $argon2id$...
       AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
+      AUTH360_PUBLIC_PROTOCOL_ORIGIN: http://localhost:3001
     ports:
       - "3001:3001"
     depends_on:
@@ -123,6 +124,7 @@ services:
       # AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER: admin@example.test
       # AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER: $argon2id$...
       AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3010
+      AUTH360_PUBLIC_PROTOCOL_ORIGIN: http://localhost:3011
     ports:
       - "3011:3001"
     depends_on:

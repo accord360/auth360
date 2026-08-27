@@ -130,6 +130,10 @@ pub struct SecurityConfig {
     pub development_key_encryption_key: Option<SecretKey>,
     pub user_auth_argon2_concurrency: u32,
     pub public_ui_origin: Option<Url>,
+    /// The public origin that terminates or forwards OAuth and discovery traffic to this API.
+    /// It is deliberately separate from `public_ui_origin`: an administration console may live on
+    /// a different origin or port from the authorization server.
+    pub public_protocol_origin: Option<Url>,
     pub signup_verification_ttl_seconds: u32,
     pub invitation_ttl_seconds: u32,
     pub signup_attempts_per_hour: u32,
@@ -156,6 +160,7 @@ impl SecurityConfig {
             development_key_encryption_key: None,
             user_auth_argon2_concurrency: 4,
             public_ui_origin: None,
+            public_protocol_origin: None,
             signup_verification_ttl_seconds: 1_800,
             invitation_ttl_seconds: 604_800,
             signup_attempts_per_hour: 10,
@@ -206,6 +211,15 @@ impl SecurityConfig {
                 })
             })
             .transpose()?;
+        let public_protocol_origin = optional_secret("AUTH360_PUBLIC_PROTOCOL_ORIGIN")?
+            .map(|value| {
+                Url::parse(&value).map_err(|_| {
+                    KernelError::configuration(
+                        "AUTH360_PUBLIC_PROTOCOL_ORIGIN must be an absolute URL",
+                    )
+                })
+            })
+            .transpose()?;
         let signup_verification_ttl_seconds = parse_u32(
             "AUTH360_SIGNUP_VERIFICATION_TTL_SECONDS",
             1_800,
@@ -247,6 +261,7 @@ impl SecurityConfig {
             development_key_encryption_key,
             user_auth_argon2_concurrency,
             public_ui_origin,
+            public_protocol_origin,
             signup_verification_ttl_seconds,
             invitation_ttl_seconds,
             signup_attempts_per_hour,
@@ -267,10 +282,11 @@ impl SecurityConfig {
             || self.account_credential_pepper.is_none()
             || self.account_session_key.is_none()
             || self.public_ui_origin.is_none()
+            || self.public_protocol_origin.is_none()
             || self.communication_mode == CommunicationMode::Disabled
         {
             return Err(KernelError::configuration(
-                "deployment mode requires the verifier key, Account credential pepper, Account Session key, public UI origin, and communication delivery",
+                "deployment mode requires the verifier key, Account credential pepper, Account Session key, public UI origin, public protocol origin, and communication delivery",
             ));
         }
         match (self.deployment_mode, self.standalone_realm_slug.as_deref()) {
@@ -292,24 +308,43 @@ impl SecurityConfig {
                 "dev, qa, and prod require a non-local communication delivery adapter",
             ));
         }
-        let origin = self.public_ui_origin.as_ref().expect("checked above");
-        let secure = origin.scheme() == "https"
-            || (self.environment.is_local()
-                && origin.scheme() == "http"
-                && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
-        if !secure
-            || origin.host_str().is_none()
-            || origin.query().is_some()
-            || origin.fragment().is_some()
-            || origin.path() != "/"
-            || !origin.username().is_empty()
-            || origin.password().is_some()
-        {
-            return Err(KernelError::configuration(
-                "public UI origin must be trusted HTTPS (or loopback HTTP locally) without path credentials, query, or fragment",
-            ));
+        for (name, origin) in [
+            (
+                "public UI origin",
+                self.public_ui_origin.as_ref().expect("checked above"),
+            ),
+            (
+                "public protocol origin",
+                self.public_protocol_origin.as_ref().expect("checked above"),
+            ),
+        ] {
+            let secure = origin.scheme() == "https"
+                || (self.environment.is_local()
+                    && origin.scheme() == "http"
+                    && matches!(origin.host_str(), Some("localhost" | "127.0.0.1" | "::1")));
+            if !secure
+                || origin.host_str().is_none()
+                || origin.query().is_some()
+                || origin.fragment().is_some()
+                || origin.path() != "/"
+                || !origin.username().is_empty()
+                || origin.password().is_some()
+            {
+                return Err(KernelError::configuration(format!(
+                    "{name} must be trusted HTTPS (or loopback HTTP locally) without path credentials, query, or fragment"
+                )));
+            }
         }
         Ok(())
+    }
+
+    pub fn realm_issuer(&self, slug: &str) -> String {
+        let mut issuer = self
+            .public_protocol_origin
+            .clone()
+            .expect("validated product configuration has a public protocol origin");
+        issuer.set_path(&format!("/realms/{slug}"));
+        issuer.to_string().trim_end_matches('/').to_owned()
     }
 
     #[cfg(test)]
@@ -323,6 +358,7 @@ impl SecurityConfig {
             development_key_encryption_key: Some(SecretKey::for_tests(11)),
             user_auth_argon2_concurrency: 4,
             public_ui_origin: Some(Url::parse("http://localhost:3000/").unwrap()),
+            public_protocol_origin: Some(Url::parse("http://localhost:3001/").unwrap()),
             signup_verification_ttl_seconds: 1_800,
             invitation_ttl_seconds: 604_800,
             signup_attempts_per_hour: 10,
@@ -632,5 +668,24 @@ mod tests {
         assert!(config.validate().is_err());
         config.communication_mode = CommunicationMode::Disabled;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn protocol_origin_is_independent_from_the_console_and_builds_realm_issuers() {
+        let mut config = SecurityConfig::for_tests("test");
+        assert_eq!(
+            config.realm_issuer("finsnap-dev"),
+            "http://localhost:3001/realms/finsnap-dev"
+        );
+
+        config.public_protocol_origin = Some(Url::parse("http://localhost:3001/api").unwrap());
+        assert!(config.validate().is_err());
+
+        config.public_protocol_origin = Some(Url::parse("https://auth.example/").unwrap());
+        config.public_ui_origin = Some(Url::parse("https://auth.example/").unwrap());
+        assert!(
+            config.validate().is_ok(),
+            "a proxy may share one public origin"
+        );
     }
 }

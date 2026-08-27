@@ -67,6 +67,10 @@ pub(crate) fn router() -> Router<AppState> {
             "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/recovery",
             post(start_recovery),
         )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user",
+            post(provision_management_user),
+        )
 }
 
 /// The standalone binding deliberately has no Tenant segment. The optional scope carried by the
@@ -577,6 +581,73 @@ struct RealmUserPath {
     realm_user_id: String,
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProvisionManagementUserRequest {
+    user_id: String,
+}
+
+/// Copies only verified profile information into a new Realm-local identity. There is deliberately
+/// no foreign key or durable mapping between the management and application identity planes.
+async fn provision_management_user(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Json(input): Json<ProvisionManagementUserRequest>,
+) -> Result<(StatusCode, HeaderMap, Json<RealmUserSummary>), KernelError> {
+    let tenant_id = tenant_id.ok_or_else(|| KernelError::not_found("realm"))?;
+    let mut transaction = state.db().begin().await?;
+    require_realm_authority(
+        &mut transaction,
+        &context,
+        Some(&tenant_id),
+        &realm_id,
+        ConsolePermission::UserManage,
+    )
+    .await?;
+    let profile: Option<(String, String)> = sqlx::query_as(
+        "SELECT u.display_name, i.value
+         FROM tenant_user_mappings m JOIN users u ON u.id=m.user_id
+         JOIN user_identifiers i ON i.user_id=u.id AND i.is_primary AND i.verified_at IS NOT NULL AND i.disabled_at IS NULL
+         WHERE m.tenant_id=$1 AND m.user_id=$2 AND m.status='active' AND u.status='active'",
+    ).bind(&tenant_id).bind(&input.user_id).fetch_optional(&mut *transaction).await?;
+    let (display_name, email) = profile.ok_or_else(|| KernelError::not_found("management user"))?;
+    let email = NormalizedIdentifier::parse_email(&email)?;
+    let realm_user_id =
+        create_realm_user(&mut transaction, &realm_id, &display_name, &email).await?;
+    let token =
+        start_credential_recovery(&state, &mut transaction, &realm_id, &realm_user_id).await?;
+    audit(
+        &mut transaction,
+        &context,
+        Some(&tenant_id),
+        &realm_id,
+        "realm_user.provisioned_from_management",
+        &realm_user_id,
+    )
+    .await?;
+    let summary = load_realm_user(&mut transaction, &realm_id, &realm_user_id).await?;
+    transaction.commit().await?;
+    let mut action_url = state
+        .security()
+        .public_ui_origin
+        .clone()
+        .ok_or_else(|| KernelError::configuration("public UI origin is unavailable"))?;
+    action_url.set_path("/recover");
+    action_url.query_pairs_mut().append_pair("token", &token);
+    state
+        .communication()
+        .send(&crate::communication::Communication {
+            kind: crate::communication::CommunicationKind::AccessInvitation,
+            recipient: email.display().to_owned(),
+            action_url: action_url.into(),
+        })?;
+    Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
+}
+
 async fn create_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -601,6 +672,11 @@ async fn create_user(
 
     let realm_user_id =
         create_realm_user(&mut transaction, &realm_id, &display_name, &email).await?;
+    // A newly provisioned Realm identity is claim-required. Issue its one-hour, Realm-bound
+    // activation/recovery link through the configured sink; no management credential is copied
+    // or made valid in this identity plane.
+    let activation_token =
+        start_credential_recovery(&state, &mut transaction, &realm_id, &realm_user_id).await?;
     audit(
         &mut transaction,
         &context,
@@ -612,6 +688,25 @@ async fn create_user(
     .await?;
     let summary = load_realm_user(&mut transaction, &realm_id, &realm_user_id).await?;
     transaction.commit().await?;
+
+    let mut activation_url = state
+        .security()
+        .public_ui_origin
+        .clone()
+        .ok_or_else(|| KernelError::configuration("public UI origin is unavailable"))?;
+    activation_url.set_path("/recover");
+    activation_url
+        .query_pairs_mut()
+        .append_pair("token", &activation_token);
+    // `ENVIRONMENT=local` selects DevelopmentLogCommunication in configuration. Non-local mode
+    // has no console fallback: DisabledCommunication returns a bounded delivery error instead.
+    state
+        .communication()
+        .send(&crate::communication::Communication {
+            kind: crate::communication::CommunicationKind::AccessInvitation,
+            recipient: email.display().to_owned(),
+            action_url: activation_url.into(),
+        })?;
 
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
@@ -1214,6 +1309,63 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn management_user_provisioning_copies_only_verified_profile_data(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realm_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "provisioner@example.test").await;
+        let session = verified["session_handle"].as_str().unwrap();
+        let tenant = verified["tenant_id"].as_str().unwrap();
+        let management_user_id = verified["user_id"].as_str().unwrap();
+        let created: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms"),
+                Some(session),
+                Some(json!({
+                    "slug": "provisioned",
+                    "name": "Provisioned",
+                    "issuer": "https://provisioned.example.test"
+                })),
+            )
+            .await,
+        )
+        .await;
+        let realm_id = created["id"].as_str().unwrap();
+
+        let realm_user: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/provision-management-user"),
+                Some(session),
+                Some(json!({ "user_id": management_user_id })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(realm_user["status"], "claim_required");
+        assert_eq!(
+            realm_user["identifiers"][0]["value"],
+            "provisioner@example.test"
+        );
+        assert_eq!(realm_user["has_active_credential"], false);
+        let copied_user_id = realm_user["id"].as_str().unwrap();
+        assert_ne!(copied_user_id, management_user_id);
+        let cross_plane_links: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM realm_users WHERE id=$1 AND realm_id=$2")
+                .bind(copied_user_id)
+                .bind(realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(cross_plane_links, 1);
+        assert!(communication.messages().iter().any(
+            |message| message.0 == "access_invitation" && message.2.contains("/recover?token=")
+        ));
     }
 
     /// The other half of the standalone seam. Tenant ownership is the managed shape of authority,

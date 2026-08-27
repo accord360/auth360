@@ -1,0 +1,1492 @@
+//! Shared Realm-scoped OAuth administration and safe onboarding projection.
+//!
+//! Managed and standalone routes intentionally bind the same handlers.  Tenant authority is a
+//! route concern; all data queries are constrained by the resolved Realm ID.
+
+use axum::{
+    Extension, Json, Router,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    routing::{get, patch, post},
+};
+use chrono::{DateTime, Utc};
+use shared::{
+    ClientAuthMethod, ConsolePermission, LifecycleStatus, OAuthApplicationType,
+    OAuthClientOnboardingSummary, OAuthClientType, RealmOnboardingItem, RealmOnboardingRealm,
+    RealmOnboardingState, RealmOnboardingSummary, RealmProtocolEndpoint, RealmResourceScopeSummary,
+    RealmSecurityConfig,
+};
+
+use crate::{
+    AppState,
+    context::ManagementRequestContext,
+    domain::{
+        client_preset, new_id, validate_audience, validate_client_update, validate_name,
+        validate_redirect_uri, validate_scope_name, validate_security_config,
+    },
+    error::KernelError,
+    management_identity::no_store_headers,
+    realm_identity::require_realm_authority,
+};
+
+pub(crate) fn router() -> Router<AppState> {
+    routes("/tenants/{tenant_id}/realms/{realm_id}")
+}
+pub(crate) fn standalone_router() -> Router<AppState> {
+    routes("/realm/{realm_id}")
+}
+fn routes(prefix: &'static str) -> Router<AppState> {
+    Router::new()
+        .route(&format!("{prefix}/onboarding"), get(onboarding))
+        .route(
+            &format!("{prefix}/oauth-clients"),
+            get(list_clients).post(create_client),
+        )
+        .route(
+            &format!("{prefix}/oauth-clients/{{client_id}}"),
+            patch(update_client),
+        )
+        .route(
+            &format!("{prefix}/oauth-clients/{{client_id}}/redirect-uris"),
+            post(add_redirect_uri),
+        )
+        .route(
+            &format!("{prefix}/oauth-clients/{{client_id}}/credentials"),
+            post(create_credential),
+        )
+        .route(&format!("{prefix}/resources"), post(create_resource))
+        .route(&format!("{prefix}/signing-keys"), post(rotate_signing_key))
+        .route(
+            &format!("{prefix}/resources/{{resource_id}}/scopes"),
+            post(create_scope),
+        )
+        .route(
+            &format!("{prefix}/oauth-clients/{{client_id}}/scopes/{{scope_id}}"),
+            post(allow_scope),
+        )
+        .route(&format!("{prefix}/security"), patch(update_security))
+}
+
+#[derive(serde::Deserialize)]
+struct RealmPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+}
+#[derive(serde::Deserialize)]
+struct ClientPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+}
+#[derive(serde::Deserialize)]
+struct ResourcePath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    resource_id: String,
+}
+#[derive(serde::Deserialize)]
+struct ScopePath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+    scope_id: String,
+}
+
+#[derive(serde::Serialize)]
+struct SigningKeyView {
+    id: String,
+    kid: String,
+    status: String,
+    created_at: String,
+}
+
+async fn authorize(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    context: &ManagementRequestContext,
+    tenant: Option<&str>,
+    realm: &str,
+    permission: ConsolePermission,
+) -> Result<(), KernelError> {
+    require_realm_authority(tx, context, tenant, realm, permission).await
+}
+async fn realm_exists(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tenant: Option<&str>,
+    realm: &str,
+) -> Result<(), KernelError> {
+    let found: Option<String> = match tenant {
+        Some(tenant) => sqlx::query_scalar("SELECT r.id FROM tenant_realm_mappings m JOIN realms r ON r.id=m.realm_id WHERE m.tenant_id=$1 AND r.id=$2").bind(tenant).bind(realm).fetch_optional(&mut **tx).await?,
+        None => sqlx::query_scalar("SELECT id FROM realms WHERE id=$1").bind(realm).fetch_optional(&mut **tx).await?,
+    };
+    found
+        .ok_or_else(|| KernelError::not_found("realm"))
+        .map(|_| ())
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateClient {
+    name: String,
+    application_type: OAuthApplicationType,
+    #[serde(default)]
+    callback_uri: Option<String>,
+    #[serde(default)]
+    require_dpop: bool,
+}
+#[derive(serde::Serialize)]
+struct ClientView {
+    id: String,
+    name: String,
+    application_type: OAuthApplicationType,
+    client_type: OAuthClientType,
+    token_endpoint_auth_method: ClientAuthMethod,
+    grant_types: Vec<String>,
+    require_pkce: bool,
+    require_dpop: bool,
+    status: LifecycleStatus,
+    config_revision: i64,
+    callbacks: Vec<String>,
+}
+#[derive(sqlx::FromRow)]
+struct ClientRow {
+    id: String,
+    name: String,
+    application_type: String,
+    client_type: String,
+    token_endpoint_auth_method: String,
+    grant_types: Vec<String>,
+    require_pkce: bool,
+    require_dpop: bool,
+    status: String,
+    config_revision: i64,
+}
+#[derive(sqlx::FromRow)]
+struct OnboardingClientRow {
+    id: String,
+    name: String,
+    application_type: String,
+    status: String,
+    config_revision: i64,
+    callback_count: i64,
+    credential_count: i64,
+    allowed_scope_count: i64,
+}
+fn app_type(value: &str) -> Result<OAuthApplicationType, KernelError> {
+    serde_json::from_value(serde_json::Value::String(value.into()))
+        .map_err(|_| KernelError::Internal)
+}
+fn lifecycle(value: &str) -> Result<LifecycleStatus, KernelError> {
+    serde_json::from_value(serde_json::Value::String(value.into()))
+        .map_err(|_| KernelError::Internal)
+}
+fn client_type(value: &str) -> Result<OAuthClientType, KernelError> {
+    serde_json::from_value(serde_json::Value::String(value.into()))
+        .map_err(|_| KernelError::Internal)
+}
+fn auth_method(value: &str) -> Result<ClientAuthMethod, KernelError> {
+    serde_json::from_value(serde_json::Value::String(value.into()))
+        .map_err(|_| KernelError::Internal)
+}
+async fn client_view(
+    executor: &mut sqlx::PgConnection,
+    realm: &str,
+    row: ClientRow,
+) -> Result<ClientView, KernelError> {
+    let callbacks=sqlx::query_scalar("SELECT redirect_uri FROM client_redirect_uris WHERE realm_id=$1 AND client_id=$2 ORDER BY redirect_uri").bind(realm).bind(&row.id).fetch_all(&mut *executor).await?;
+    Ok(ClientView {
+        id: row.id,
+        name: row.name,
+        application_type: app_type(&row.application_type)?,
+        client_type: client_type(&row.client_type)?,
+        token_endpoint_auth_method: auth_method(&row.token_endpoint_auth_method)?,
+        grant_types: row.grant_types,
+        require_pkce: row.require_pkce,
+        require_dpop: row.require_dpop,
+        status: lifecycle(&row.status)?,
+        config_revision: row.config_revision,
+        callbacks,
+    })
+}
+async fn list_clients(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+) -> Result<(HeaderMap, Json<Vec<ClientView>>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let rows=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 ORDER BY name,id LIMIT 100").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        result.push(client_view(&mut tx, &realm_id, row).await?);
+    }
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(result)))
+}
+async fn create_client(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Json(input): Json<CreateClient>,
+) -> Result<(StatusCode, HeaderMap, Json<ClientView>), KernelError> {
+    let name = validate_name(&input.name)?;
+    let preset = client_preset(input.application_type);
+    if let Some(uri) = input.callback_uri.as_deref() {
+        validate_redirect_uri(uri)?;
+    } else if input.application_type != OAuthApplicationType::MachineToMachine {
+        return Err(KernelError::field_validation(
+            "callback_uri",
+            "interactive clients require an exact callback URI",
+        ));
+    }
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let id = new_id("cli");
+    sqlx::query("INSERT INTO oauth_clients(id,realm_id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop) VALUES($1,$2,$3,$4,$5,$6,$7,TRUE,$8)").bind(&id).bind(&realm_id).bind(&name).bind(serde_json::to_value(input.application_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(preset.client_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(preset.token_endpoint_auth_method).unwrap().as_str().unwrap()).bind(&preset.grant_types).bind(input.require_dpop).execute(&mut *tx).await?;
+    if let Some(uri) = input.callback_uri {
+        sqlx::query("INSERT INTO client_redirect_uris(id,realm_id,client_id,redirect_uri) VALUES($1,$2,$3,$4)").bind(new_id("rdu")).bind(&realm_id).bind(&id).bind(uri).execute(&mut *tx).await?;
+    }
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&id).fetch_one(&mut *tx).await?;
+    let view = client_view(&mut tx, &realm_id, row).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, no_store_headers(), Json(view)))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateClient {
+    expected_revision: i64,
+    name: String,
+    status: LifecycleStatus,
+    application_type: OAuthApplicationType,
+    client_type: OAuthClientType,
+    token_endpoint_auth_method: ClientAuthMethod,
+    grant_types: Vec<String>,
+    require_pkce: bool,
+    require_dpop: bool,
+}
+async fn update_client(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+    Json(input): Json<UpdateClient>,
+) -> Result<(HeaderMap, Json<ClientView>), KernelError> {
+    let name = validate_name(&input.name)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let credential_exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM client_credentials WHERE realm_id=$1 AND client_id=$2 AND status='active' AND revoked_at IS NULL)").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    validate_client_update(
+        input.application_type,
+        input.client_type,
+        input.token_endpoint_auth_method,
+        &input.grant_types,
+        input.require_pkce,
+        credential_exists,
+    )?;
+    let changed=sqlx::query("UPDATE oauth_clients SET name=$3,status=$4,application_type=$5,client_type=$6,token_endpoint_auth_method=$7,grant_types=$8,require_pkce=$9,require_dpop=$10,config_revision=config_revision+1,updated_at=NOW() WHERE realm_id=$1 AND id=$2 AND config_revision=$11").bind(&realm_id).bind(&client_id).bind(name).bind(serde_json::to_value(input.status).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.application_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.client_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.token_endpoint_auth_method).unwrap().as_str().unwrap()).bind(&input.grant_types).bind(input.require_pkce).bind(input.require_dpop).bind(input.expected_revision).execute(&mut *tx).await?;
+    if changed.rows_affected() == 0 {
+        return Err(KernelError::revision_conflict(
+            "the client changed since it was read",
+            input.expected_revision,
+        ));
+    }
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    let view = client_view(&mut tx, &realm_id, row).await?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(view)))
+}
+
+#[derive(serde::Deserialize)]
+struct RedirectInput {
+    redirect_uri: String,
+}
+async fn add_redirect_uri(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+    Json(input): Json<RedirectInput>,
+) -> Result<(StatusCode, HeaderMap), KernelError> {
+    validate_redirect_uri(&input.redirect_uri)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    let found:Option<String>=sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2 AND NOT (grant_types @> ARRAY['client_credentials']::TEXT[])").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?;
+    if found.is_none() {
+        return Err(KernelError::not_found("client"));
+    }
+    sqlx::query("INSERT INTO client_redirect_uris(id,realm_id,client_id,redirect_uri) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING").bind(new_id("rdu")).bind(&realm_id).bind(&client_id).bind(input.redirect_uri).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, no_store_headers()))
+}
+#[derive(serde::Deserialize)]
+struct CredentialInput {
+    expires_at: Option<String>,
+}
+#[derive(serde::Serialize)]
+struct CreatedCredential {
+    id: String,
+    secret: String,
+    expires_at: Option<String>,
+}
+async fn create_credential(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+    Json(input): Json<CredentialInput>,
+) -> Result<(StatusCode, HeaderMap, Json<CreatedCredential>), KernelError> {
+    let expiry = input
+        .expires_at
+        .as_deref()
+        .map(|value| {
+            DateTime::parse_from_rfc3339(value)
+                .map(|value| value.with_timezone(&Utc))
+                .map_err(|_| {
+                    KernelError::field_validation(
+                        "expires_at",
+                        "expires_at must be RFC3339 in the future",
+                    )
+                })
+        })
+        .transpose()?;
+    if expiry.is_some_and(|value| value <= Utc::now()) {
+        return Err(KernelError::field_validation(
+            "expires_at",
+            "expires_at must be in the future",
+        ));
+    }
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    let confidential: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2 AND client_type='confidential'",
+    )
+    .bind(&realm_id)
+    .bind(&client_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if confidential.is_none() {
+        return Err(KernelError::not_found("client"));
+    }
+    let id = new_id("crd");
+    let handle =
+        crate::auth_mechanics::verifier::generate_handle(&mut |buf| state.fill_random(buf), "sec")?;
+    let secret = format!("{id}.{handle}");
+    let verifier = crate::oauth::client_secret_verifier(&state, secret.as_bytes())?;
+    sqlx::query("INSERT INTO client_credentials(id,realm_id,client_id,secret_verifier,expires_at) VALUES($1,$2,$3,$4,$5)").bind(&id).bind(&realm_id).bind(&client_id).bind(verifier).bind(expiry).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(CreatedCredential {
+            id,
+            secret,
+            expires_at: input.expires_at,
+        }),
+    ))
+}
+
+#[derive(serde::Deserialize)]
+struct CreateResource {
+    name: String,
+    audience: String,
+    #[serde(default)]
+    require_dpop: bool,
+}
+#[derive(serde::Deserialize)]
+struct CreateScope {
+    name: String,
+    description: String,
+}
+async fn create_resource(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Json(input): Json<CreateResource>,
+) -> Result<(StatusCode, HeaderMap, Json<serde_json::Value>), KernelError> {
+    let name = validate_name(&input.name)?;
+    validate_audience(&input.audience)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await?;
+    let id = new_id("res");
+    sqlx::query("INSERT INTO resource_servers(id,realm_id,name,audience,require_dpop) VALUES($1,$2,$3,$4,$5)").bind(&id).bind(&realm_id).bind(name).bind(input.audience).bind(input.require_dpop).execute(&mut *tx).await.map_err(|error|KernelError::from_write(error,"resource audience already exists"))?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(serde_json::json!({"id":id})),
+    ))
+}
+
+/// Generates an ES256 key only through the configured local-development backend. Production has
+/// no permissive fallback: a missing/unsupported backend is a configuration error, not a weaker
+/// key or a key written to application logs. The previous active key becomes retiring and remains
+/// publishable through its bounded verify window.
+async fn rotate_signing_key(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+) -> Result<(StatusCode, HeaderMap, Json<SigningKeyView>), KernelError> {
+    let backend = state.key_backend().ok_or_else(|| {
+        KernelError::configuration(
+            "signing-key generation requires a configured local development backend",
+        )
+    })?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::KeysRotate,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let key_id = new_id("key");
+    let kid = format!(
+        "{}-{}",
+        &realm_id[realm_id.len().saturating_sub(8)..],
+        &key_id[key_id.len().saturating_sub(8)..]
+    );
+    let generated = backend.generate_es256(&kid)?;
+    sqlx::query(
+        "UPDATE signing_keys SET status='retiring', sign_until=NOW(), verify_until=NOW()+INTERVAL '24 hours'
+         WHERE realm_id=$1 AND status='active'",
+    ).bind(&realm_id).execute(&mut *tx).await?;
+    let created_at: DateTime<Utc> = sqlx::query_scalar(
+        "INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before)
+         VALUES($1,$2,$3,'ES256','active',$4,$5,$6,$7,NOW()) RETURNING created_at",
+    ).bind(&key_id).bind(&realm_id).bind(&kid).bind(generated.public_jwk).bind(generated.encrypted_private_key).bind(generated.encryption_nonce.to_vec()).bind(generated.backend_ref).fetch_one(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE realms SET key_set_revision=key_set_revision+1, updated_at=NOW() WHERE id=$1",
+    )
+    .bind(&realm_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(SigningKeyView {
+            id: key_id,
+            kid,
+            status: "active".into(),
+            created_at: created_at.to_rfc3339(),
+        }),
+    ))
+}
+async fn create_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+    Json(input): Json<CreateScope>,
+) -> Result<(StatusCode, HeaderMap, Json<serde_json::Value>), KernelError> {
+    validate_scope_name(&input.name)?;
+    let description = validate_name(&input.description)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await?;
+    let id = new_id("scp");
+    let inserted=sqlx::query("INSERT INTO scopes(id,realm_id,resource_server_id,name,description) SELECT $1,$2,id,$3,$4 FROM resource_servers WHERE realm_id=$2 AND id=$5").bind(&id).bind(&realm_id).bind(input.name).bind(description).bind(&resource_id).execute(&mut *tx).await?;
+    if inserted.rows_affected() == 0 {
+        return Err(KernelError::not_found("resource server"));
+    }
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        no_store_headers(),
+        Json(serde_json::json!({"id":id})),
+    ))
+}
+async fn allow_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ScopePath {
+        tenant_id,
+        realm_id,
+        client_id,
+        scope_id,
+    }): Path<ScopePath>,
+) -> Result<(StatusCode, HeaderMap), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    let done=sqlx::query("INSERT INTO client_scope_mappings(id,realm_id,client_id,scope_id) SELECT $1,$2,c.id,s.id FROM oauth_clients c JOIN scopes s ON s.realm_id=c.realm_id WHERE c.realm_id=$2 AND c.id=$3 AND s.id=$4 ON CONFLICT DO NOTHING").bind(new_id("csm")).bind(&realm_id).bind(&client_id).bind(&scope_id).execute(&mut *tx).await?;
+    if done.rows_affected() == 0 {
+        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2) AND EXISTS(SELECT 1 FROM scopes WHERE realm_id=$1 AND id=$3)").bind(&realm_id).bind(&client_id).bind(&scope_id).fetch_one(&mut *tx).await?;
+        if !exists {
+            return Err(KernelError::not_found("client or scope"));
+        }
+    }
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, no_store_headers()))
+}
+
+#[derive(serde::Deserialize)]
+struct SecurityUpdate {
+    expected_revision: i64,
+    security: RealmSecurityConfig,
+}
+async fn update_security(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Json(input): Json<SecurityUpdate>,
+) -> Result<(HeaderMap, Json<RealmSecurityConfig>), KernelError> {
+    validate_security_config(&input.security)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RealmManage,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let result=sqlx::query("UPDATE realms SET security_config=$2,config_revision=config_revision+1,updated_at=NOW() WHERE id=$1 AND config_revision=$3").bind(&realm_id).bind(serde_json::to_value(&input.security).map_err(|_|KernelError::Internal)?).bind(input.expected_revision).execute(&mut *tx).await?;
+    if result.rows_affected() == 0 {
+        return Err(KernelError::revision_conflict(
+            "the realm changed since it was read",
+            input.expected_revision,
+        ));
+    }
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(input.security)))
+}
+
+async fn onboarding(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+) -> Result<(HeaderMap, Json<RealmOnboardingSummary>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RealmRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let (id, slug, name, status, security_value, revision): (
+        String,
+        String,
+        String,
+        String,
+        serde_json::Value,
+        i64,
+    ) = sqlx::query_as(
+        "SELECT id,slug,name,status,security_config,config_revision FROM realms WHERE id=$1",
+    )
+    .bind(&realm_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let issuer = state.security().realm_issuer(&slug);
+    let security: RealmSecurityConfig =
+        serde_json::from_value(security_value).map_err(|_| KernelError::Internal)?;
+    let key_count:i64=sqlx::query_scalar("SELECT count(*) FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
+    let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL)").bind(&realm_id).fetch_one(&mut *tx).await?;
+    let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let clients = client_rows
+        .into_iter()
+        .map(|row| {
+            Ok(OAuthClientOnboardingSummary {
+                id: row.id,
+                name: row.name,
+                application_type: app_type(&row.application_type)?,
+                status: lifecycle(&row.status)?,
+                config_revision: row.config_revision,
+                callback_count: row.callback_count as u32,
+                credential_count: row.credential_count as u32,
+                allowed_scope_count: row.allowed_scope_count as u32,
+            })
+        })
+        .collect::<Result<Vec<_>, KernelError>>()?;
+    let scope_rows:Vec<(String,String,String,String)>=sqlx::query_as("SELECT r.id,r.audience,s.id,s.name FROM scopes s JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id WHERE s.realm_id=$1 AND r.status='active' ORDER BY r.audience,s.name LIMIT 100").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let scopes = scope_rows
+        .into_iter()
+        .map(
+            |(resource_server_id, audience, scope_id, scope)| RealmResourceScopeSummary {
+                resource_server_id,
+                audience,
+                scope_id,
+                scope,
+            },
+        )
+        .collect::<Vec<_>>();
+    let ready = crate::discovery::protocol_issuance_ready(&state, &realm_id).await?;
+    let endpoints = endpoint_list(&issuer, ready);
+    // Resolve each action independently. A Realm reader can see the live readiness state without
+    // being offered mutations they cannot perform; this uses the same Realm-scoped authority
+    // path as the mutations themselves in both deployment modes.
+    let can_rotate_keys = authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::KeysRotate,
+    )
+    .await
+    .is_ok();
+    let can_manage_resources = authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await
+    .is_ok();
+    let can_manage_clients = authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await
+    .is_ok();
+    let can_manage_users = authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::UserManage,
+    )
+    .await
+    .is_ok();
+    let has_interactive_client = clients.iter().any(|client| {
+        client.status == LifecycleStatus::Active
+            && client.application_type != OAuthApplicationType::MachineToMachine
+    });
+    let has_client_scope = clients
+        .iter()
+        .any(|client| client.status == LifecycleStatus::Active && client.allowed_scope_count > 0);
+    let interactive_callback_ready = clients.iter().any(|client| {
+        client.status == LifecycleStatus::Active
+            && client.application_type != OAuthApplicationType::MachineToMachine
+            && client.callback_count > 0
+            && client.allowed_scope_count > 0
+    });
+    let machine_ready = clients.iter().any(|client| {
+        client.status == LifecycleStatus::Active
+            && client.application_type == OAuthApplicationType::MachineToMachine
+            && client.credential_count > 0
+            && client.allowed_scope_count > 0
+            && key_count > 0
+    });
+    let interactive_ready =
+        has_interactive_client && interactive_callback_ready && key_count > 0 && user_count > 0;
+    let mut checklist = vec![
+        item(
+            "signing_key",
+            key_count > 0,
+            "Activate a signing key",
+            can_rotate_keys,
+            "keys",
+        ),
+        item(
+            "resource_scope",
+            !scopes.is_empty(),
+            "Create a protected resource and scope",
+            can_manage_resources,
+            "resources",
+        ),
+        item(
+            "client",
+            !clients.is_empty(),
+            "Create an OAuth client",
+            can_manage_clients,
+            "clients",
+        ),
+        item(
+            "client_scope",
+            has_client_scope,
+            "Allow a resource scope for an OAuth client",
+            can_manage_clients,
+            "clients",
+        ),
+        item_or_na(
+            "client_callback",
+            has_interactive_client,
+            interactive_callback_ready,
+            "Configure an exact callback URI for an interactive Client",
+            can_manage_clients,
+            "clients",
+        ),
+        item(
+            "test_user",
+            !has_interactive_client || user_count > 0,
+            "Provision or create a distinct Realm User",
+            can_manage_users,
+            "users",
+        ),
+    ];
+    checklist.push(item_or_na(
+        "interactive_ready",
+        has_interactive_client,
+        interactive_ready,
+        "Complete an interactive authorization-code setup",
+        can_manage_clients && can_manage_users && can_rotate_keys,
+        "clients",
+    ));
+    checklist.push(item_or_na(
+        "machine_ready",
+        clients
+            .iter()
+            .any(|client| client.application_type == OAuthApplicationType::MachineToMachine),
+        machine_ready,
+        "Complete a machine client-credentials setup",
+        can_manage_clients && can_manage_resources && can_rotate_keys,
+        "clients",
+    ));
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(RealmOnboardingSummary {
+            realm: RealmOnboardingRealm {
+                id,
+                slug,
+                name,
+                issuer,
+                status: lifecycle(&status)?,
+                security,
+                revision,
+            },
+            endpoints,
+            checklist,
+            clients,
+            resource_scopes: scopes,
+            active_signing_key_count: key_count as u32,
+            usable_realm_user_count: user_count as u32,
+        }),
+    ))
+}
+fn item(
+    code: &str,
+    complete: bool,
+    explanation: &str,
+    allowed: bool,
+    action: &str,
+) -> RealmOnboardingItem {
+    RealmOnboardingItem {
+        code: code.into(),
+        state: if complete {
+            RealmOnboardingState::Complete
+        } else if allowed {
+            RealmOnboardingState::Incomplete
+        } else {
+            RealmOnboardingState::Blocked
+        },
+        explanation: explanation.into(),
+        action: (!complete && allowed).then(|| action.into()),
+    }
+}
+fn item_or_na(
+    code: &str,
+    applicable: bool,
+    complete: bool,
+    explanation: &str,
+    allowed: bool,
+    action: &str,
+) -> RealmOnboardingItem {
+    if !applicable {
+        return RealmOnboardingItem {
+            code: code.into(),
+            state: RealmOnboardingState::NotApplicable,
+            explanation: explanation.into(),
+            action: None,
+        };
+    }
+    item(code, complete, explanation, allowed, action)
+}
+fn endpoint_list(issuer: &str, ready: bool) -> Vec<RealmProtocolEndpoint> {
+    let base = issuer.trim_end_matches('/');
+    [
+        ("issuer", Some(base.to_owned()), true),
+        (
+            "discovery",
+            Some(format!("{base}/.well-known/oauth-authorization-server")),
+            true,
+        ),
+        (
+            "authorization",
+            ready.then(|| format!("{base}/oauth/authorize")),
+            ready,
+        ),
+        ("token", ready.then(|| format!("{base}/oauth/token")), ready),
+        ("jwks", Some(format!("{base}/jwks.json")), true),
+        (
+            "revocation",
+            ready.then(|| format!("{base}/oauth/revoke")),
+            ready,
+        ),
+        (
+            "introspection",
+            ready.then(|| format!("{base}/oauth/introspect")),
+            ready,
+        ),
+        (
+            "userinfo",
+            ready.then(|| format!("{base}/oidc/userinfo")),
+            ready,
+        ),
+    ]
+    .into_iter()
+    .map(|(code, url, available)| RealmProtocolEndpoint {
+        code: code.into(),
+        url,
+        available,
+    })
+    .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::{
+        Router,
+        body::Body,
+        http::{Method, Request, Response, StatusCode},
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+    use tower::ServiceExt;
+
+    use crate::{
+        AppState,
+        communication::TestCommunication,
+        config::{DeploymentMode, SecurityConfig},
+        management_identity::tests::{decode, signup},
+    };
+
+    fn app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        crate::app(
+            AppState::from_config(pool, SecurityConfig::for_tests("test"))
+                .with_communication(communication),
+        )
+    }
+
+    fn standalone_app(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let mut config = SecurityConfig::for_tests("test");
+        config.deployment_mode = DeploymentMode::Standalone;
+        config.standalone_realm_slug = Some("client-admin".into());
+        crate::app(AppState::from_config(pool, config).with_communication(communication))
+    }
+
+    fn app_without_key_backend(pool: PgPool, communication: Arc<TestCommunication>) -> Router {
+        let mut config = SecurityConfig::for_tests("test");
+        config.development_key_encryption_key = None;
+        crate::app(AppState::from_config(pool, config).with_communication(communication))
+    }
+
+    async fn send(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        session: Option<&str>,
+        body: Option<Value>,
+    ) -> Response<Body> {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(session) = session {
+            request = request.header("cookie", format!("auth360_management_session={session}"));
+        }
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(serde_json::to_vec(&body).unwrap())
+            }
+            None => Body::empty(),
+        };
+        app.clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap()
+    }
+
+    async fn realm(
+        app: &Router,
+        communication: &TestCommunication,
+        slug: &str,
+    ) -> (String, String, String) {
+        let verified = signup(app, communication, &format!("{slug}@example.test")).await;
+        let session = verified["session_handle"].as_str().unwrap().to_owned();
+        let tenant = verified["tenant_id"].as_str().unwrap().to_owned();
+        let created: Value = decode(
+            send(
+                app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms"),
+                Some(&session),
+                Some(json!({
+                    "slug": slug,
+                    "name": slug,
+                    "issuer": format!("https://{slug}.example.test")
+                })),
+            )
+            .await,
+        )
+        .await;
+        (session, tenant, created["id"].as_str().unwrap().to_owned())
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn client_management_is_revision_safe_scoped_and_never_persists_the_one_time_secret(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "client-admin").await;
+
+        let created: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({
+                    "name": "Service",
+                    "application_type": "machine_to_machine"
+                })),
+            )
+            .await,
+        )
+        .await;
+        let client_id = created["id"].as_str().unwrap();
+        assert_eq!(created["grant_types"], json!(["client_credentials"]));
+        assert_eq!(created["config_revision"], 1);
+        assert!(created.get("secret").is_none());
+
+        let interactive: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({
+                    "name": "Browser app",
+                    "application_type": "single_page_web",
+                    "callback_uri": "https://browser.example.test/callback?next=one"
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            interactive["callbacks"],
+            json!(["https://browser.example.test/callback?next=one"]),
+            "the exact submitted callback is retained without normalization"
+        );
+
+        let credential: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+                ),
+                Some(&session),
+                Some(json!({ "expires_at": null })),
+            )
+            .await,
+        )
+        .await;
+        let secret = credential["secret"].as_str().unwrap();
+        assert!(secret.starts_with("crd_"));
+        let stored: Vec<u8> =
+            sqlx::query_scalar("SELECT secret_verifier FROM client_credentials WHERE id=$1")
+                .bind(credential["id"].as_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored.len(), 32);
+        assert_ne!(stored, secret.as_bytes());
+
+        let callback = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris"),
+            Some(&session),
+            Some(json!({ "redirect_uri": "https://service.example.test/callback" })),
+        )
+        .await;
+        assert_eq!(callback.status(), StatusCode::NOT_FOUND);
+
+        let updated: Value = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}"),
+                Some(&session),
+                Some(json!({
+                    "expected_revision": 1,
+                    "name": "Service v2",
+                    "status": "active",
+                    "application_type": "machine_to_machine",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["client_credentials"],
+                    "require_pkce": true,
+                    "require_dpop": false
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(updated["config_revision"], 2);
+
+        let stale = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}"),
+            Some(&session),
+            Some(json!({
+                "expected_revision": 1,
+                "name": "Stale",
+                "status": "active",
+                "application_type": "machine_to_machine",
+                "client_type": "confidential",
+                "token_endpoint_auth_method": "client_secret_basic",
+                "grant_types": ["client_credentials"],
+                "require_pkce": true,
+                "require_dpop": false
+            })),
+        )
+        .await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+
+        let (_other_session, other_tenant, other_realm) =
+            realm(&app, &communication, "other").await;
+        let foreign = send(
+            &app,
+            Method::POST,
+            &format!(
+                "/tenants/{other_tenant}/realms/{other_realm}/oauth-clients/{client_id}/credentials"
+            ),
+            Some(&session),
+            Some(json!({ "expires_at": null })),
+        )
+        .await;
+        assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+
+        let user_id: String = sqlx::query_scalar(
+            "SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id)
+             VALUES('urm_oauth_standalone',$1,'rol_builtin_realm_administrator',FALSE,$2)",
+        )
+        .bind(user_id)
+        .bind(&realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let standalone = standalone_app(pool, communication);
+        let standalone_created = send(
+            &standalone,
+            Method::POST,
+            &format!("/realm/{realm_id}/oauth-clients"),
+            Some(&session),
+            Some(json!({
+                "name": "Standalone browser",
+                "application_type": "native",
+                "callback_uri": "http://127.0.0.1:8080/callback"
+            })),
+        )
+        .await;
+        assert_eq!(standalone_created.status(), StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn resource_scope_and_key_management_remain_realm_scoped_and_keep_key_overlap(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "resource-admin").await;
+
+        let resource: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/resources"),
+                Some(&session),
+                Some(json!({
+                    "name": "Hello API",
+                    "audience": "https://api.example.test",
+                    "require_dpop": false
+                })),
+            )
+            .await,
+        )
+        .await;
+        let resource_id = resource["id"].as_str().unwrap();
+        let scope = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}/scopes"),
+            Some(&session),
+            Some(json!({ "name": "hello:read", "description": "Read hello" })),
+        )
+        .await;
+        assert_eq!(scope.status(), StatusCode::CREATED);
+
+        let duplicate = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/resources"),
+            Some(&session),
+            Some(json!({
+                "name": "Duplicate audience",
+                "audience": "https://api.example.test",
+                "require_dpop": false
+            })),
+        )
+        .await;
+        assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+        for _ in 0..2 {
+            let key = send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/signing-keys"),
+                Some(&session),
+                Some(json!({})),
+            )
+            .await;
+            assert_eq!(key.status(), StatusCode::CREATED);
+        }
+        let key_statuses: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT status,verify_until IS NOT NULL FROM signing_keys WHERE realm_id=$1 ORDER BY created_at",
+        )
+        .bind(&realm_id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            key_statuses,
+            vec![("retiring".into(), true), ("active".into(), false)]
+        );
+
+        let (_other_session, other_tenant, other_realm) =
+            realm(&app, &communication, "resource-other").await;
+        let foreign = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{other_tenant}/realms/{other_realm}/resources"),
+            Some(&session),
+            Some(json!({
+                "name": "Foreign",
+                "audience": "https://foreign.example.test",
+                "require_dpop": false
+            })),
+        )
+        .await;
+        assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+
+        let no_backend = app_without_key_backend(pool, communication);
+        let refused = send(
+            &no_backend,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm_id}/signing-keys"),
+            Some(&session),
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn onboarding_projection_tracks_machine_readiness_without_secret_material(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool, communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "onboarding").await;
+        let onboarding_uri = format!("/tenants/{tenant}/realms/{realm_id}/onboarding");
+        let empty: Value =
+            decode(send(&app, Method::GET, &onboarding_uri, Some(&session), None).await).await;
+        assert_eq!(empty["active_signing_key_count"], 0);
+        assert_eq!(
+            empty["checklist"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["code"] == "machine_ready")
+                .unwrap()["state"],
+            "not_applicable"
+        );
+        assert!(
+            empty["endpoints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|endpoint| endpoint["code"] == "token"
+                    && endpoint["available"] == false
+                    && endpoint["url"].is_null())
+        );
+
+        let resource: Value = decode(send(&app, Method::POST, &format!("/tenants/{tenant}/realms/{realm_id}/resources"), Some(&session), Some(json!({"name":"API","audience":"https://api.onboarding.test","require_dpop":false}))).await).await;
+        let scope: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/resources/{}/scopes",
+                    resource["id"].as_str().unwrap()
+                ),
+                Some(&session),
+                Some(json!({"name":"api:read","description":"Read API"})),
+            )
+            .await,
+        )
+        .await;
+        let client: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({"name":"Agent","application_type":"machine_to_machine"})),
+            )
+            .await,
+        )
+        .await;
+        let client_id = client["id"].as_str().unwrap();
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{}",
+                    scope["id"].as_str().unwrap()
+                ),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        let _: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+                ),
+                Some(&session),
+                Some(json!({"expires_at":null})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/signing-keys"),
+                Some(&session),
+                Some(json!({}))
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+
+        let ready: Value =
+            decode(send(&app, Method::GET, &onboarding_uri, Some(&session), None).await).await;
+        assert_eq!(
+            ready["checklist"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["code"] == "machine_ready")
+                .unwrap()["state"],
+            "complete"
+        );
+        assert!(
+            ready["endpoints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|endpoint| endpoint["code"] == "token"
+                    && endpoint["available"] == true
+                    && endpoint["url"].is_string())
+        );
+        let serialized = ready.to_string();
+        for secret_shape in [
+            "secret_verifier",
+            "\"access_token\":",
+            "\"refresh_token\":",
+            "\"secret\":",
+        ] {
+            assert!(
+                !serialized.contains(secret_shape),
+                "{secret_shape} leaked into onboarding"
+            );
+        }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn realm_security_update_is_revision_safe_and_validates_refresh_policy(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "realm-security").await;
+        let security = json!({
+            "oidc_enabled": false,
+            "access_token_ttl_seconds": 900,
+            "refresh_token_ttl_seconds": 600,
+            "agent_token_ttl_seconds": 300,
+            "authorization_code_ttl_seconds": 60,
+            "refresh_token_rotation": true,
+            "dpop_policy": "optional"
+        });
+        let uri = format!("/tenants/{tenant}/realms/{realm_id}/security");
+        let saved: Value = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &uri,
+                Some(&session),
+                Some(json!({"expected_revision":1,"security":security})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(saved["refresh_token_ttl_seconds"], 600);
+        let revision: i64 = sqlx::query_scalar("SELECT config_revision FROM realms WHERE id=$1")
+            .bind(&realm_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(revision, 2);
+
+        let stale = send(
+            &app,
+            Method::PATCH,
+            &uri,
+            Some(&session),
+            Some(json!({"expected_revision":1,"security":saved})),
+        )
+        .await;
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        let unsafe_ttl = send(
+            &app,
+            Method::PATCH,
+            &uri,
+            Some(&session),
+            Some(json!({"expected_revision":2,"security":{
+                "oidc_enabled":false,"access_token_ttl_seconds":900,"refresh_token_ttl_seconds":299,
+                "agent_token_ttl_seconds":300,"authorization_code_ttl_seconds":60,
+                "refresh_token_rotation":true,"dpop_policy":"optional"
+            }})),
+        )
+        .await;
+        assert_eq!(unsafe_ttl.status(), StatusCode::BAD_REQUEST);
+        let unsupported_oidc = send(
+            &app,
+            Method::PATCH,
+            &uri,
+            Some(&session),
+            Some(json!({"expected_revision":2,"security":{
+                "oidc_enabled":true,"access_token_ttl_seconds":900,"refresh_token_ttl_seconds":600,
+                "agent_token_ttl_seconds":300,"authorization_code_ttl_seconds":60,
+                "refresh_token_rotation":true,"dpop_policy":"optional"
+            }})),
+        )
+        .await;
+        assert_eq!(unsupported_oidc.status(), StatusCode::BAD_REQUEST);
+    }
+}

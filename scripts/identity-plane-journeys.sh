@@ -10,7 +10,8 @@
 # at the end if the `standalone` profile (API 3011 / UI 3010) is reachable.
 #
 # Usage: identity-plane-journeys.sh <path-to-api-stderr-log>
-#   The log must contain the API's `[auth360-development-communication] ...` lines (AUTH360_COMMUNICATION_MODE=development_log).
+#   With ENVIRONMENT=local, the log contains the API's explicit
+#   `[auth360-development-communication] ...` activation/verification lines.
 set -uo pipefail
 
 API=http://localhost:3001
@@ -315,6 +316,7 @@ echo "== oauth authorization-code flow (signing key seeded via seed_signing_key)
   AUTH360_REALM_CREDENTIAL_PEPPER=CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg \
   AUTH360_REALM_SESSION_KEY=CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk \
   AUTH360_PUBLIC_UI_ORIGIN=http://localhost:3000 \
+  AUTH360_PUBLIC_PROTOCOL_ORIGIN=http://localhost:3001 \
   DATABASE_URL="$PSQL_URL" cargo run --quiet --bin seed_signing_key -- "$REALM" >/tmp/j.key 2>/tmp/j.key.err)
 if [ -s /tmp/j.key ]; then
   step "signing key seeded"; expect ok ok

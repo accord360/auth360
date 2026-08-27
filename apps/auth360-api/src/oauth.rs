@@ -913,6 +913,8 @@ struct TokenRequest {
     refresh_token: Option<String>,
     #[serde(default)]
     client_id: Option<String>,
+    #[serde(default)]
+    scope: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -920,7 +922,8 @@ struct TokenResponse {
     access_token: String,
     token_type: &'static str,
     expires_in: i64,
-    refresh_token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
     scope: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     id_token: Option<String>,
@@ -975,6 +978,9 @@ async fn token(
     let issued = match request.grant_type.as_str() {
         "authorization_code" => exchange_code(&state, &realm_id, &client_id, &request).await,
         "refresh_token" => rotate_refresh(&state, &realm_id, &client_id, &request).await,
+        "client_credentials" => {
+            issue_client_credentials(&state, &realm_id, &client_id, &headers, &request).await
+        }
         _ => Err(OAuthError::direct(
             "unsupported_grant_type",
             StatusCode::BAD_REQUEST,
@@ -985,6 +991,181 @@ async fn token(
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(header::PRAGMA, HeaderValue::from_static("no-cache"));
     Ok((StatusCode::OK, headers, Json(issued)).into_response())
+}
+
+/// Non-human issuance deliberately does not reuse `issue`: it has no Realm User, session,
+/// refresh family, refresh token, or ID token.  Keeping it separate makes accidental claim or
+/// lifecycle leakage between the two principal kinds much harder.
+async fn issue_client_credentials(
+    state: &AppState,
+    realm_id: &str,
+    client_id: &str,
+    headers: &HeaderMap,
+    request: &TokenRequest,
+) -> Result<TokenResponse, OAuthError> {
+    let invalid_scope = || OAuthError::direct("invalid_scope", StatusCode::BAD_REQUEST);
+    let invalid_client = || OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED);
+    let client: Option<(String, Vec<String>, bool)> = sqlx::query_as(
+        "SELECT client_type, grant_types, require_dpop FROM oauth_clients
+         WHERE realm_id=$1 AND id=$2 AND status='active'",
+    )
+    .bind(realm_id)
+    .bind(client_id)
+    .fetch_optional(state.db())
+    .await
+    .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    let Some((kind, grants, require_dpop)) = client else {
+        return Err(invalid_client());
+    };
+    if kind != "confidential" || !grants.iter().any(|grant| grant == "client_credentials") {
+        return Err(OAuthError::direct(
+            "unauthorized_client",
+            StatusCode::BAD_REQUEST,
+        ));
+    }
+    let allowed: Vec<(String, String, bool)> = sqlx::query_as(
+        "SELECT s.name, r.audience, r.require_dpop FROM client_scope_mappings c
+         JOIN scopes s ON s.realm_id=c.realm_id AND s.id=c.scope_id
+         JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
+         WHERE c.realm_id=$1 AND c.client_id=$2 AND r.status='active' ORDER BY s.name",
+    )
+    .bind(realm_id)
+    .bind(client_id)
+    .fetch_all(state.db())
+    .await
+    .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    let scopes = match request
+        .scope
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) => value
+            .split_ascii_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+        None if allowed.len() == 1 => vec![allowed[0].0.clone()],
+        None => return Err(invalid_scope()),
+    };
+    if scopes.is_empty()
+        || scopes
+            .iter()
+            .any(|scope| !allowed.iter().any(|(name, _, _)| name == scope))
+    {
+        return Err(invalid_scope());
+    }
+    let mut audiences = scopes
+        .iter()
+        .filter_map(|scope| {
+            allowed
+                .iter()
+                .find(|(name, _, _)| name == scope)
+                .map(|(_, audience, _)| audience.clone())
+        })
+        .collect::<Vec<_>>();
+    audiences.sort();
+    audiences.dedup();
+    let mut transaction = state
+        .db()
+        .begin()
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    let (slug, security): (String, serde_json::Value) =
+        sqlx::query_as("SELECT slug, security_config FROM realms WHERE id=$1")
+            .bind(realm_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    let issuer = state.security().realm_issuer(&slug);
+    let ttl = bounded_ttl(
+        &security,
+        "access_token_ttl_seconds",
+        DEFAULT_ACCESS_TTL_SECONDS as i32,
+        60,
+        3600,
+    ) as i64;
+    let realm_requires_dpop = matches!(
+        security
+            .get("dpop_policy")
+            .and_then(serde_json::Value::as_str),
+        Some("required") | Some("required_for_agents")
+    );
+    let resource_requires_dpop = scopes.iter().any(|scope| {
+        allowed
+            .iter()
+            .any(|(name, _, required)| name == scope && *required)
+    });
+    let dpop_jkt = if require_dpop || realm_requires_dpop || resource_requires_dpop {
+        verify_dpop_proof(
+            headers,
+            state,
+            &format!("{}/oauth/token", issuer.trim_end_matches('/')),
+        )?
+        .into()
+    } else {
+        None
+    };
+    let key: Option<(String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+        "SELECT id, kid, encrypted_private_key, encryption_nonce FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW()) ORDER BY not_before DESC LIMIT 1"
+    ).bind(realm_id).fetch_optional(&mut *transaction).await.map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    let Some((key_id, kid, encrypted, nonce)) = key else {
+        return Err(OAuthError::direct(
+            "server_error",
+            StatusCode::INTERNAL_SERVER_ERROR,
+        ));
+    };
+    let now = state.now();
+    let expires_at = now + chrono::Duration::seconds(ttl);
+    let header = serde_json::json!({"alg":"ES256","typ":"JWT","kid":kid});
+    let jti = new_id("jti");
+    let mut claims = serde_json::json!({"iss":issuer,"sub":client_id,"client_id":client_id,"client_principal":true,"realm_id":realm_id,"aud":audiences,"scope":scopes.join(" "),"iat":now.timestamp(),"exp":expires_at.timestamp(),"jti":jti});
+    if let Some(jkt) = dpop_jkt {
+        claims["cnf"] = serde_json::json!({"jkt":jkt});
+    }
+    let input =
+        format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).map_err(|_| OAuthError::direct(
+                "server_error",
+                StatusCode::INTERNAL_SERVER_ERROR
+            ))?),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(|_| OAuthError::direct(
+                "server_error",
+                StatusCode::INTERNAL_SERVER_ERROR
+            ))?)
+        );
+    let signature = state
+        .key_backend()
+        .ok_or_else(|| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
+        .sign_es256(&encrypted, &nonce, input.as_bytes())
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
+    sqlx::query("INSERT INTO issued_tokens(id, realm_id, client_id, realm_user_id, grant_type, scopes, signing_key_id, access_token_expires_at, client_principal, token_id) VALUES($1,$2,$3,NULL,'client_credentials',$4,$5,$6,TRUE,$7)")
+        .bind(new_id("itk")).bind(realm_id).bind(client_id).bind(&scopes).bind(key_id).bind(expires_at).bind(jti).execute(&mut *transaction).await.map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::Anonymous(AuditPlane::Application),
+        AuditEvent::new(
+            "token.client_credentials.issued",
+            AuditTarget::new("oauth_client", client_id)
+                .in_realm(realm_id)
+                .for_client(client_id),
+        ),
+    )
+    .await
+    .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    Ok(TokenResponse {
+        access_token: token,
+        token_type: "Bearer",
+        expires_in: ttl,
+        refresh_token: None,
+        scope: scopes.join(" "),
+        id_token: None,
+    })
 }
 
 /// RFC 7009 token revocation. Revokes the presented refresh token's entire rotation family - every
@@ -1039,6 +1220,33 @@ async fn revoke(
              WHERE family_id=$1 AND revoked_at IS NULL",
         )
         .bind(&family_id)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| server_error())?;
+    }
+
+    // Machine access tokens are independently revocable (they have no refresh family). We only
+    // accept a token whose signature verifies in this Realm and whose persisted client principal
+    // belongs to the authenticated Client; every other value keeps RFC 7009's uniform success.
+    if let Some(claims) = verify_realm_jwt(&state, &realm_id, &request.token.0)
+        .await
+        .map_err(|_| server_error())?
+        && claims
+            .get("client_principal")
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+        && claims.get("client_id").and_then(serde_json::Value::as_str)
+            == Some(authenticated_client_id.as_str())
+        && let Some(jti) = claims.get("jti").and_then(serde_json::Value::as_str)
+    {
+        sqlx::query(
+            "UPDATE issued_tokens SET revoked_at=NOW()
+             WHERE realm_id=$1 AND client_id=$2 AND token_id=$3
+               AND client_principal=TRUE AND revoked_at IS NULL",
+        )
+        .bind(&realm_id)
+        .bind(&authenticated_client_id)
+        .bind(jti)
         .execute(&mut *transaction)
         .await
         .map_err(|_| server_error())?;
@@ -1121,6 +1329,33 @@ async fn introspect(
         .await
         .map_err(|_| server_error())?;
         if family_revoked {
+            return Ok((response_headers, Json(inactive)).into_response());
+        }
+    }
+    if claims
+        .get("client_principal")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        let Some((client_id, jti)) = claims
+            .get("client_id")
+            .and_then(serde_json::Value::as_str)
+            .zip(claims.get("jti").and_then(serde_json::Value::as_str))
+        else {
+            return Ok((response_headers, Json(inactive)).into_response());
+        };
+        let live: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM issued_tokens
+             WHERE realm_id=$1 AND client_id=$2 AND token_id=$3 AND client_principal=TRUE
+               AND revoked_at IS NULL AND access_token_expires_at>NOW())",
+        )
+        .bind(&realm_id)
+        .bind(client_id)
+        .bind(jti)
+        .fetch_one(state.db())
+        .await
+        .map_err(|_| server_error())?;
+        if !live {
             return Ok((response_headers, Json(inactive)).into_response());
         }
     }
@@ -1221,6 +1456,92 @@ async fn verify_realm_jwt(
         return Ok(None);
     }
     Ok(Some(claims))
+}
+
+/// Validates the DPoP proof's ES256 signature and its token-endpoint binding, returning the RFC
+/// 7638 JWK thumbprint used as the access-token confirmation claim. The proof is intentionally
+/// never stored or logged; the resulting thumbprint is public key material, not a bearer secret.
+fn verify_dpop_proof(
+    headers: &HeaderMap,
+    state: &AppState,
+    expected_htu: &str,
+) -> Result<String, OAuthError> {
+    let invalid = || OAuthError::direct("invalid_request", StatusCode::BAD_REQUEST);
+    let proof = headers
+        .get("dpop")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| value.len() <= 8_192)
+        .ok_or_else(invalid)?;
+    let mut parts = proof.split('.');
+    let (Some(header_part), Some(payload_part), Some(signature), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(invalid());
+    };
+    let (header_bytes, payload_bytes, signature) = (
+        URL_SAFE_NO_PAD.decode(header_part),
+        URL_SAFE_NO_PAD.decode(payload_part),
+        URL_SAFE_NO_PAD.decode(signature),
+    );
+    let (Ok(header_bytes), Ok(payload_bytes), Ok(signature)) =
+        (header_bytes, payload_bytes, signature)
+    else {
+        return Err(invalid());
+    };
+    let (Ok(header), Ok(payload)) = (
+        serde_json::from_slice::<serde_json::Value>(&header_bytes),
+        serde_json::from_slice::<serde_json::Value>(&payload_bytes),
+    ) else {
+        return Err(invalid());
+    };
+    if header.get("alg").and_then(serde_json::Value::as_str) != Some("ES256")
+        || header.get("typ").and_then(serde_json::Value::as_str) != Some("dpop+jwt")
+        || payload.get("htm").and_then(serde_json::Value::as_str) != Some("POST")
+        || payload.get("htu").and_then(serde_json::Value::as_str) != Some(expected_htu)
+        || payload
+            .get("jti")
+            .and_then(serde_json::Value::as_str)
+            .is_none_or(|jti| jti.is_empty() || jti.len() > 256)
+        || payload
+            .get("iat")
+            .and_then(serde_json::Value::as_i64)
+            .is_none_or(|iat| (state.now().timestamp() - iat).abs() > 300)
+    {
+        return Err(invalid());
+    }
+    let Some(jwk) = header.get("jwk") else {
+        return Err(invalid());
+    };
+    let (Some(kty), Some(crv), Some(x), Some(y)) = (
+        jwk.get("kty").and_then(serde_json::Value::as_str),
+        jwk.get("crv").and_then(serde_json::Value::as_str),
+        jwk.get("x").and_then(serde_json::Value::as_str),
+        jwk.get("y").and_then(serde_json::Value::as_str),
+    ) else {
+        return Err(invalid());
+    };
+    if kty != "EC" || crv != "P-256" {
+        return Err(invalid());
+    }
+    let (Ok(x_bytes), Ok(y_bytes)) = (URL_SAFE_NO_PAD.decode(x), URL_SAFE_NO_PAD.decode(y)) else {
+        return Err(invalid());
+    };
+    if x_bytes.len() != 32 || y_bytes.len() != 32 {
+        return Err(invalid());
+    }
+    let mut public_key = Vec::with_capacity(65);
+    public_key.push(4);
+    public_key.extend_from_slice(&x_bytes);
+    public_key.extend_from_slice(&y_bytes);
+    let signing_input = format!("{header_part}.{payload_part}");
+    if ring::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public_key)
+        .verify(signing_input.as_bytes(), &signature)
+        .is_err()
+    {
+        return Err(invalid());
+    }
+    let canonical = format!(r#"{{"crv":"P-256","kty":"EC","x":"{x}","y":"{y}"}}"#);
+    Ok(URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, canonical.as_bytes())))
 }
 
 /// A `WWW-Authenticate` challenge for a missing, expired, or invalid bearer token — RFC 6750's
@@ -1553,7 +1874,10 @@ async fn verify_client_secret_for_client(
 
 /// Keyed-HMAC verifier for a Client secret. Never stores or logs the secret itself, only this
 /// digest, so a database read cannot recover a usable credential.
-fn client_secret_verifier(state: &AppState, secret: &[u8]) -> Result<Vec<u8>, KernelError> {
+pub(crate) fn client_secret_verifier(
+    state: &AppState,
+    secret: &[u8],
+) -> Result<Vec<u8>, KernelError> {
     let key = state
         .security()
         .client_secret_key
@@ -1881,11 +2205,12 @@ async fn issue(
     scopes: &[String],
     grant_type: &str,
 ) -> Result<TokenResponse, KernelError> {
-    let (issuer, security): (String, serde_json::Value) =
-        sqlx::query_as("SELECT issuer, security_config FROM realms WHERE id=$1")
+    let (slug, security): (String, serde_json::Value) =
+        sqlx::query_as("SELECT slug, security_config FROM realms WHERE id=$1")
             .bind(realm_id)
             .fetch_one(&mut **transaction)
             .await?;
+    let issuer = state.security().realm_issuer(&slug);
     let ttl = security
         .get("access_token_ttl_seconds")
         .and_then(serde_json::Value::as_i64)
@@ -2068,7 +2393,7 @@ async fn issue(
         access_token,
         token_type: "Bearer",
         expires_in: ttl,
-        refresh_token: refresh,
+        refresh_token: Some(refresh),
         scope: scopes.join(" "),
         id_token,
     })
@@ -2115,8 +2440,9 @@ mod tests {
     }
 
     fn oauth_app(pool: PgPool, communication: Arc<TestCommunication>) -> (AppState, Router) {
-        let state = AppState::from_config(pool, SecurityConfig::for_tests("test"))
-            .with_communication(communication);
+        let mut config = SecurityConfig::for_tests("test");
+        config.public_protocol_origin = Some(Url::parse("https://oauth.example.test/").unwrap());
+        let state = AppState::from_config(pool, config).with_communication(communication);
         let app = crate::management_identity::public_router()
             .merge(crate::realm_identity::public_router())
             .merge(crate::discovery::router())
@@ -2393,6 +2719,48 @@ mod tests {
         format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
     }
 
+    #[tokio::test]
+    async fn dpop_proof_requires_an_es256_token_endpoint_binding() {
+        use axum::http::HeaderMap;
+        use chrono::Utc;
+        use ring::{
+            rand::SystemRandom,
+            signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair},
+        };
+
+        let random = SystemRandom::new();
+        let pkcs8 =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random).unwrap();
+        let key =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &random)
+                .unwrap();
+        let point = key.public_key().as_ref();
+        let x = URL_SAFE_NO_PAD.encode(&point[1..33]);
+        let y = URL_SAFE_NO_PAD.encode(&point[33..65]);
+        let header =
+            json!({"typ":"dpop+jwt","alg":"ES256","jwk":{"kty":"EC","crv":"P-256","x":x,"y":y}});
+        let htu = "https://issuer.example.test/oauth/token";
+        let payload =
+            json!({"htu":htu,"htm":"POST","iat":Utc::now().timestamp(),"jti":"dpop-test"});
+        let input = format!(
+            "{}.{}",
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&header).unwrap()),
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(&payload).unwrap())
+        );
+        let proof = format!(
+            "{input}.{}",
+            URL_SAFE_NO_PAD.encode(key.sign(&random, input.as_bytes()).unwrap().as_ref())
+        );
+        let mut headers = HeaderMap::new();
+        headers.insert("dpop", proof.parse().unwrap());
+        let state = AppState::test_without_database();
+        assert!(super::verify_dpop_proof(&headers, &state, htu).is_ok());
+        assert!(
+            super::verify_dpop_proof(&headers, &state, "https://other.example.test/oauth/token")
+                .is_err()
+        );
+    }
+
     async fn create_fixture(pool: PgPool, with_signing_key: bool) -> Fixture {
         let communication = Arc::new(TestCommunication::default());
         let (state, app) = oauth_app(pool.clone(), communication.clone());
@@ -2607,6 +2975,153 @@ mod tests {
             client_id,
             redirect_uri,
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn client_credentials_is_realm_scoped_revocable_and_never_gains_human_claims(
+        pool: PgPool,
+    ) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let client_id = "cli_machine_protocol";
+        sqlx::query(
+            "INSERT INTO oauth_clients(id,realm_id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce)
+             VALUES($1,$2,'Machine','machine_to_machine','confidential','client_secret_basic',ARRAY['client_credentials'],TRUE)",
+        )
+        .bind(client_id)
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO client_scope_mappings(id,realm_id,client_id,scope_id)
+             VALUES('csm_machine_read',$1,$2,'scp_oauth_read')",
+        )
+        .bind(&fixture.realm_id)
+        .bind(client_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let credential_id = "crd_machine_protocol";
+        let secret = format!("{credential_id}.machine-secret-never-stored");
+        sqlx::query(
+            "INSERT INTO client_credentials(id,realm_id,client_id,secret_verifier)
+             VALUES($1,$2,$3,$4)",
+        )
+        .bind(credential_id)
+        .bind(&fixture.realm_id)
+        .bind(client_id)
+        .bind(client_secret_verifier(&fixture.state, secret.as_bytes()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+        let basic = format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode(format!("{client_id}:{secret}"))
+        );
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+
+        let omitted = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "client_credentials")],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(
+            omitted.status(),
+            StatusCode::OK,
+            "one allowed scope is unambiguous"
+        );
+        let omitted: Value = decode(omitted).await;
+        assert!(omitted["refresh_token"].is_null());
+        assert!(omitted["id_token"].is_null());
+
+        let denied_scope = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "client_credentials"), ("scope", "api:write")],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(denied_scope.status(), StatusCode::BAD_REQUEST);
+        let denied_scope: Value = decode(denied_scope).await;
+        assert_eq!(denied_scope["error"], "invalid_scope");
+
+        let issued = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "client_credentials"), ("scope", "api:read")],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(issued.status(), StatusCode::OK);
+        let issued: Value = decode(issued).await;
+        let token = issued["access_token"].as_str().unwrap().to_owned();
+        let payload = token.split('.').nth(1).unwrap();
+        let claims: Value =
+            serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
+        assert_eq!(claims["sub"], client_id);
+        assert_eq!(claims["client_principal"], true);
+        assert_eq!(claims["scope"], "api:read");
+        assert_eq!(claims["aud"], json!(["https://api.example.test"]));
+        for forbidden in [
+            "realm_user_id",
+            "roles",
+            "permissions",
+            "family_id",
+            "session_id",
+            "refresh_token",
+        ] {
+            assert!(
+                claims.get(forbidden).is_none(),
+                "machine token must not contain {forbidden}"
+            );
+        }
+
+        let introspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &token)],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(introspected.status(), StatusCode::OK);
+        let introspected: Value = decode(introspected).await;
+        assert_eq!(introspected["active"], true);
+
+        let revoked = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/revoke", fixture.realm_slug),
+            &[("token", &token)],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(revoked.status(), StatusCode::OK);
+        let inactive = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &token)],
+            Some(&basic),
+        )
+        .await;
+        let inactive: Value = decode(inactive).await;
+        assert_eq!(inactive["active"], false);
+
+        sqlx::query("UPDATE client_credentials SET revoked_at=NOW() WHERE id=$1")
+            .bind(credential_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let revoked_credential = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "client_credentials"), ("scope", "api:read")],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(revoked_credential.status(), StatusCode::UNAUTHORIZED);
+        let revoked_credential: Value = decode(revoked_credential).await;
+        assert_eq!(revoked_credential["error"], "invalid_client");
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3142,7 +3657,7 @@ mod tests {
         assert_eq!(ready["response_types_supported"], json!(["code"]));
         assert_eq!(
             ready["grant_types_supported"],
-            json!(["authorization_code", "refresh_token"])
+            json!(["authorization_code", "refresh_token", "client_credentials"])
         );
         assert_eq!(ready["code_challenge_methods_supported"], json!(["S256"]));
         assert_eq!(

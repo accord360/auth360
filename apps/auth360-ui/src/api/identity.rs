@@ -5,7 +5,9 @@
 
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
-use shared::SecretInput;
+use shared::{
+    LifecycleStatus, OAuthApplicationType, RealmOnboardingSummary, RealmSecurityConfig, SecretInput,
+};
 
 /// Public management-signup input. It deliberately lives in the UI boundary rather
 /// than reusing any retired identity-plane wire contract.
@@ -86,7 +88,6 @@ pub struct RealmSummary {
 pub struct CreateTenantRealm {
     pub slug: String,
     pub name: String,
-    pub issuer: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +134,89 @@ pub struct CreateRealmUser {
 pub struct CreateRealmGroup {
     pub name: String,
     pub slug: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateOnboardingClient {
+    pub name: String,
+    pub application_type: OAuthApplicationType,
+    pub callback_uri: Option<String>,
+    pub require_dpop: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingClient {
+    pub id: String,
+    pub name: String,
+    pub application_type: OAuthApplicationType,
+    pub client_type: shared::OAuthClientType,
+    pub token_endpoint_auth_method: shared::ClientAuthMethod,
+    pub grant_types: Vec<String>,
+    pub require_pkce: bool,
+    pub require_dpop: bool,
+    pub status: LifecycleStatus,
+    pub config_revision: i64,
+    pub callbacks: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateOnboardingCredential {
+    pub expires_at: Option<String>,
+}
+
+/// Present only in the immediate, no-store credential response. The Realm overview never keeps it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedOnboardingCredential {
+    pub id: String,
+    pub secret: SecretInput,
+    pub expires_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(not(feature = "server"), allow(dead_code))]
+pub struct UpdateRealmSecurity {
+    pub expected_revision: i64,
+    pub security: RealmSecurityConfig,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateOnboardingClient {
+    pub expected_revision: i64,
+    pub name: String,
+    pub status: LifecycleStatus,
+    pub application_type: OAuthApplicationType,
+    pub client_type: shared::OAuthClientType,
+    pub token_endpoint_auth_method: shared::ClientAuthMethod,
+    pub grant_types: Vec<String>,
+    pub require_pkce: bool,
+    pub require_dpop: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddOnboardingCallback {
+    pub redirect_uri: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreateOnboardingResource {
+    pub name: String,
+    pub audience: String,
+    pub require_dpop: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(dead_code)]
+pub struct CreateOnboardingScope {
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SigningKeySummary {
+    pub id: String,
+    pub kid: String,
+    pub status: String,
+    pub created_at: String,
 }
 
 #[post("/api/public/management-signups")]
@@ -212,6 +296,225 @@ pub async fn update_tenant_realm(
         "PATCH",
         &format!("/tenants/{tenant_id}/realms/{realm_id}"),
         &input,
+    )
+    .await?)
+}
+
+#[get("/api/management/tenants/{tenant_id}/realms/{realm_id}/onboarding")]
+pub async fn tenant_realm_onboarding(
+    tenant_id: String,
+    realm_id: String,
+) -> Result<RealmOnboardingSummary> {
+    Ok(crate::api::backend::get(
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/onboarding"),
+        &[],
+    )
+    .await?)
+}
+
+#[get("/api/realm/{realm_id}/onboarding")]
+pub async fn standalone_realm_onboarding(realm_id: String) -> Result<RealmOnboardingSummary> {
+    Ok(crate::api::backend::get(&format!("/realm/{realm_id}/onboarding"), &[]).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients")]
+pub async fn create_onboarding_client(
+    tenant_id: String,
+    realm_id: String,
+    input: CreateOnboardingClient,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients")]
+pub async fn create_standalone_onboarding_client(
+    realm_id: String,
+    input: CreateOnboardingClient,
+) -> Result<OnboardingClient> {
+    Ok(
+        crate::api::backend::json("POST", &format!("/realm/{realm_id}/oauth-clients"), &input)
+            .await?,
+    )
+}
+
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+)]
+pub async fn create_onboarding_credential(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    input: CreateOnboardingCredential,
+) -> Result<CreatedOnboardingCredential> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/credentials")]
+pub async fn create_standalone_onboarding_credential(
+    realm_id: String,
+    client_id: String,
+    input: CreateOnboardingCredential,
+) -> Result<CreatedOnboardingCredential> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/credentials"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/security")]
+pub async fn update_onboarding_security(
+    tenant_id: String,
+    realm_id: String,
+    input: UpdateRealmSecurity,
+) -> Result<RealmSecurityConfig> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/security"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/security")]
+pub async fn update_standalone_onboarding_security(
+    realm_id: String,
+    input: UpdateRealmSecurity,
+) -> Result<RealmSecurityConfig> {
+    Ok(crate::api::backend::json("PATCH", &format!("/realm/{realm_id}/security"), &input).await?)
+}
+
+#[get("/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients")]
+pub async fn list_onboarding_clients(
+    tenant_id: String,
+    realm_id: String,
+) -> Result<Vec<OnboardingClient>> {
+    Ok(crate::api::backend::get(
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients"),
+        &[],
+    )
+    .await?)
+}
+
+#[get("/api/realm/{realm_id}/oauth-clients")]
+pub async fn list_standalone_onboarding_clients(realm_id: String) -> Result<Vec<OnboardingClient>> {
+    Ok(crate::api::backend::get(&format!("/realm/{realm_id}/oauth-clients"), &[]).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/update")]
+pub async fn update_onboarding_client(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    input: UpdateOnboardingClient,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/update")]
+pub async fn update_standalone_onboarding_client(
+    realm_id: String,
+    client_id: String,
+    input: UpdateOnboardingClient,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/callbacks")]
+pub async fn add_onboarding_callback(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    input: AddOnboardingCallback,
+) -> Result<()> {
+    crate::api::backend::json::<serde_json::Value>(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris"),
+        &input,
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/callbacks")]
+pub async fn add_standalone_onboarding_callback(
+    realm_id: String,
+    client_id: String,
+    input: AddOnboardingCallback,
+) -> Result<()> {
+    crate::api::backend::json::<serde_json::Value>(
+        "POST",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/redirect-uris"),
+        &input,
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources")]
+pub async fn create_onboarding_resource(
+    tenant_id: String,
+    realm_id: String,
+    input: CreateOnboardingResource,
+) -> Result<serde_json::Value> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/resources"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/resources")]
+pub async fn create_standalone_onboarding_resource(
+    realm_id: String,
+    input: CreateOnboardingResource,
+) -> Result<serde_json::Value> {
+    Ok(crate::api::backend::json("POST", &format!("/realm/{realm_id}/resources"), &input).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/signing-keys")]
+pub async fn rotate_onboarding_signing_key(
+    tenant_id: String,
+    realm_id: String,
+) -> Result<SigningKeySummary> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/signing-keys"),
+        &serde_json::json!({}),
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/signing-keys")]
+pub async fn rotate_standalone_onboarding_signing_key(
+    realm_id: String,
+) -> Result<SigningKeySummary> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/realm/{realm_id}/signing-keys"),
+        &serde_json::json!({}),
     )
     .await?)
 }

@@ -24,7 +24,7 @@ use crate::{
         dialog::{Dialog, DialogDescription, DialogTitle},
     },
     features::realm::RealmSection,
-    form_values::{issuer_from_origin, slug_from_name},
+    form_values::slug_from_name,
     routes::Route,
 };
 
@@ -557,23 +557,12 @@ pub fn TenantPage(tenant_id: String) -> Element {
     let mut creating_realm = use_signal(|| false);
     let mut realm_name = use_signal(String::new);
     let mut realm_slug = use_signal(String::new);
-    let mut realm_issuer = use_signal(String::new);
     let mut slug_overridden = use_signal(|| false);
-    let mut issuer_overridden = use_signal(|| false);
-    let mut console_origin = use_signal(String::new);
     let mut realm_error = use_signal(|| None::<String>);
     let mut editing_realm = use_signal(|| None::<String>);
     let mut edit_realm_name = use_signal(String::new);
     let mut edit_realm_status = use_signal(String::new);
     let mut edit_realm_error = use_signal(|| None::<String>);
-    use_effect(move || {
-        spawn(async move {
-            let evaluator = document::eval("return window.location.origin;");
-            if let Ok(origin) = evaluator.join::<String>().await {
-                console_origin.set(origin);
-            }
-        });
-    });
     rsx! {
         match context() {
             None => rsx! { LoadingTable { rows: 4 } },
@@ -633,16 +622,13 @@ pub fn TenantPage(tenant_id: String) -> Element {
                         let input = CreateTenantRealm {
                             name: realm_name().trim().to_owned(),
                             slug: realm_slug().trim().to_owned(),
-                            issuer: realm_issuer().trim().to_owned(),
                         };
                         spawn(async move {
                             match create_tenant_realm(tenant_id, input).await {
                                 Ok(_) => {
                                     realm_name.set(String::new());
                                     realm_slug.set(String::new());
-                                    realm_issuer.set(String::new());
                                     slug_overridden.set(false);
-                                    issuer_overridden.set(false);
                                     creating_realm.set(false);
                                     realms.restart();
                                 }
@@ -662,9 +648,6 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                         realm_name.set(value);
                                         if !slug_overridden() {
                                             realm_slug.set(suggested_slug.clone());
-                                            if !issuer_overridden() {
-                                                realm_issuer.set(issuer_from_origin(&console_origin(), &suggested_slug));
-                                            }
                                         }
                                     } }
                                     small { class: "field-help", "Shown throughout the management console." }
@@ -677,15 +660,9 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                             let suggested_slug = slug_from_name(&realm_name());
                                             slug_overridden.set(false);
                                             realm_slug.set(suggested_slug.clone());
-                                            if !issuer_overridden() {
-                                                realm_issuer.set(issuer_from_origin(&console_origin(), &suggested_slug));
-                                            }
                                         } else {
                                             slug_overridden.set(true);
                                             realm_slug.set(value.clone());
-                                            if !issuer_overridden() {
-                                                realm_issuer.set(issuer_from_origin(&console_origin(), &value));
-                                            }
                                         }
                                     } }
                                     small { class: "field-help", "Generated from the name. Edit it if you need a different route identifier." }
@@ -693,22 +670,8 @@ pub fn TenantPage(tenant_id: String) -> Element {
                             }
                         }
                         section { class: "setup-section",
-                            h3 { "Issuer URL" }
-                            p { "The issuer is the stable public identity endpoint for tokens issued by this Realm." }
-                            label { class: "field",
-                                    span { "Issuer" }
-                                    input { class: "text-input mono", r#type: "url", required: true, maxlength: 2048, placeholder: "https://console.example/realms/customer-production", value: realm_issuer, oninput: move |event| {
-                                        let value = event.value();
-                                        if value.trim().is_empty() {
-                                            issuer_overridden.set(false);
-                                            realm_issuer.set(issuer_from_origin(&console_origin(), &realm_slug()));
-                                        } else {
-                                            issuer_overridden.set(true);
-                                            realm_issuer.set(value);
-                                        }
-                                    } }
-                                    small { class: "field-help", "Generated from the current console URL and slug. Edit it if your public issuer is different." }
-                            }
+                            h3 { "Public issuer" }
+                            p { "Auth360 derives the OAuth issuer from this deployment's public protocol address and the Realm slug. Configure the protocol address in deployment settings; do not use the console URL unless it proxies OAuth traffic to the API." }
                         }
                         if let Some(error) = realm_error() { p { class: "error-text", role: "alert", "{error}" } }
                         div { class: "form-actions",
@@ -913,9 +876,8 @@ mod tests {
             .and_then(|source| source.split("pub(crate) fn DirectoryRows").next())
             .expect("tenant overview exists");
         assert!(tenant_page.contains("slug_from_name"));
-        assert!(tenant_page.contains("issuer_from_origin"));
         assert!(tenant_page.contains("slug_overridden"));
-        assert!(tenant_page.contains("issuer_overridden"));
+        assert!(tenant_page.contains("public protocol address"));
     }
 
     #[test]

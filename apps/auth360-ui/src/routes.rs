@@ -123,7 +123,7 @@ pub fn TenantRealm(tenant_id: String, realm_id: String) -> Element {
     rsx! {
         match context() {
             None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
-            Some(context) => rsx! { crate::features::realm::overview::RealmListPage { context, section: crate::features::realm::RealmSection::Overview } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmOnboardingPage { context } },
         }
     }
 }
@@ -189,7 +189,7 @@ pub fn StandaloneRealm(realm_id: String) -> Element {
     rsx! {
         match context() {
             None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
-            Some(context) => rsx! { crate::features::realm::overview::RealmListPage { context, section: crate::features::realm::RealmSection::Overview } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmOnboardingPage { context } },
         }
     }
 }

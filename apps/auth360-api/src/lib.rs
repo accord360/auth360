@@ -13,12 +13,15 @@ mod management_authorization;
 mod management_identity;
 #[cfg(test)]
 mod management_plane_tests;
+#[cfg(test)]
+mod migration_tests;
 mod oauth;
 mod password;
 mod plane_audit;
 mod realm_authentication;
 mod realm_groups;
 mod realm_identity;
+mod realm_oauth_admin;
 #[cfg(test)]
 mod realm_plane_tests;
 mod realm_roles;
@@ -53,7 +56,35 @@ pub async fn initialize_bootstrap(
     db: &PgPool,
     security: &SecurityConfig,
 ) -> Result<(), KernelError> {
+    normalize_realm_issuers(db, security).await?;
     bootstrap::ensure(db, security).await.map(|_| ())
+}
+
+/// Reconcile the stored Realm issuers before the process begins serving OAuth traffic. This keeps
+/// discovery documents and signed token claims on the configured public protocol origin after a
+/// deployment moves from a direct API address to a reverse proxy (or the reverse).
+async fn normalize_realm_issuers(
+    db: &PgPool,
+    security: &SecurityConfig,
+) -> Result<(), KernelError> {
+    let mut transaction = db.begin().await?;
+    let realms: Vec<(String, String)> = sqlx::query_as("SELECT id, slug FROM realms FOR UPDATE")
+        .fetch_all(&mut *transaction)
+        .await?;
+    for (realm_id, slug) in realms {
+        let issuer = security.realm_issuer(&slug);
+        sqlx::query(
+            "UPDATE realms
+             SET issuer=$2, config_revision=config_revision+1, updated_at=NOW()
+             WHERE id=$1 AND issuer IS DISTINCT FROM $2",
+        )
+        .bind(realm_id)
+        .bind(issuer)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(())
 }
 
 #[derive(Clone)]
@@ -192,6 +223,7 @@ fn identity_router(state: AppState) -> Router {
             .merge(realm_groups::router())
             .merge(realm_roles::router())
             .merge(client_access::router())
+            .merge(realm_oauth_admin::router())
             .merge(tenant_onboarding::router())
             .merge(tenant_directory::router())
             .merge(tenant_groups::router())
@@ -202,7 +234,8 @@ fn identity_router(state: AppState) -> Router {
         DeploymentMode::Standalone => realm_identity::standalone_router()
             .merge(realm_groups::standalone_router())
             .merge(realm_roles::standalone_router())
-            .merge(client_access::standalone_router()),
+            .merge(client_access::standalone_router())
+            .merge(realm_oauth_admin::standalone_router()),
     }
     .route_layer(middleware::from_fn_with_state(
         state.clone(),
@@ -330,8 +363,30 @@ mod router_tests {
     use sqlx::PgPool;
     use tower::ServiceExt;
 
-    use super::{AppState, identity_router};
+    use super::{AppState, identity_router, normalize_realm_issuers};
     use crate::config::{DeploymentMode, SecurityConfig};
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn startup_reconciles_existing_realm_issuers_to_the_public_protocol_origin(pool: PgPool) {
+        sqlx::query(
+            "INSERT INTO realms(id, slug, name, issuer, security_config)
+             VALUES('rlm_finsnap', 'finsnap-dev', 'Finsnap Dev',
+                    'http://localhost:3000/realms/finsnap-dev', '{}'::jsonb)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        normalize_realm_issuers(&pool, &SecurityConfig::for_tests("test"))
+            .await
+            .unwrap();
+
+        let issuer: String = sqlx::query_scalar("SELECT issuer FROM realms WHERE id='rlm_finsnap'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(issuer, "http://localhost:3001/realms/finsnap-dev");
+    }
 
     #[tokio::test]
     async fn next_generation_router_keeps_tenant_routes_out_of_standalone() {

@@ -29,6 +29,7 @@ Both modes require the same fail-closed key material:
 | `AUTH360_REALM_CREDENTIAL_PEPPER` | Realm-plane password pepper |
 | `AUTH360_REALM_SESSION_KEY` | Realm-plane session verifier key |
 | `AUTH360_PUBLIC_UI_ORIGIN` | Trusted HTTPS origin (or loopback HTTP in `local`) the UI is served from |
+| `AUTH360_PUBLIC_PROTOCOL_ORIGIN` | Trusted HTTPS origin (or loopback HTTP in `local`) that serves or reverse-proxies OAuth, JWKS, and discovery traffic to the API |
 
 Each `*_KEY`/`*_PEPPER` value is a distinct unpadded base64url encoding of
 exactly 32 bytes (`SecretKey::decode`). The management and Realm pairs must
@@ -38,6 +39,13 @@ must not digest to the same verifier (`config.rs::SecurityConfig::validate`).
 Startup also requires a non-`disabled` communication delivery outside
 `local`, and refuses a `public_ui_origin` carrying a path, query, fragment, or
 credentials.
+
+`AUTH360_PUBLIC_PROTOCOL_ORIGIN` is separate from `AUTH360_PUBLIC_UI_ORIGIN`.
+Every Realm issuer is derived as `<protocol-origin>/realms/<realm-slug>` and
+therefore its OAuth, JWKS, and discovery URLs must reach the API. In the local
+compose stack this is `http://localhost:3001`, while the console remains on
+`http://localhost:3000`. A production deployment may use one shared origin
+only when its reverse proxy forwards the public protocol paths to the API.
 
 ### Standalone
 

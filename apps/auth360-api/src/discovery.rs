@@ -27,7 +27,7 @@ pub fn router() -> Router<AppState> {
 #[derive(FromRow)]
 struct DiscoveryRealm {
     id: String,
-    issuer: String,
+    slug: String,
     config_revision: i64,
     key_set_revision: i64,
 }
@@ -37,7 +37,7 @@ async fn authorization_server_metadata(
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
-    let issuer = realm.issuer.trim_end_matches('/').to_owned();
+    let issuer = state.security().realm_issuer(&realm.slug);
     let issuance_ready = protocol_issuance_ready(&state, &realm.id).await?;
     let authentication_methods = if issuance_ready {
         sqlx::query_scalar(
@@ -59,7 +59,11 @@ async fn authorization_server_metadata(
         Vec::new()
     };
     let grant_types = if issuance_ready {
-        vec!["authorization_code".to_owned(), "refresh_token".to_owned()]
+        vec![
+            "authorization_code".to_owned(),
+            "refresh_token".to_owned(),
+            "client_credentials".to_owned(),
+        ]
     } else {
         Vec::new()
     };
@@ -126,9 +130,10 @@ async fn scopes_supported(
     .map_err(Into::into)
 }
 
-/// Discovery remains conservative until the forward-only identity cutover says the new protocol
-/// tables are authoritative. An active signing key is required, and every active Client must use
-/// a Client-authentication method and grant set the token endpoint actually implements.
+/// One conservative Realm-scoped predicate used by both public discovery and the administrator's
+/// onboarding checklist. A Realm is ready only when it has the cutover, an active signing key,
+/// and at least one complete interactive or machine flow. This avoids advertising endpoints for a
+/// half-configured Client and prevents the console from disagreeing with discovery.
 pub(crate) async fn protocol_issuance_ready(
     state: &AppState,
     realm_id: &str,
@@ -139,22 +144,60 @@ pub(crate) async fn protocol_issuance_ready(
                 SELECT 1 FROM identity_plane_migration_gate
                 WHERE singleton=TRUE AND phase IN ('cutover', 'cleaned')
             )
+            AND EXISTS(SELECT 1 FROM realms WHERE id=$1 AND status='active')
             AND EXISTS(
                 SELECT 1 FROM signing_keys
                 WHERE realm_id=$1 AND status='active' AND not_before<=NOW()
                   AND (sign_until IS NULL OR sign_until>NOW())
             )
+            AND (
+                EXISTS(
+                    SELECT 1 FROM oauth_clients c
+                    WHERE c.realm_id=$1 AND c.status='active'
+                      AND c.grant_types @> ARRAY['authorization_code','refresh_token']::TEXT[]
+                      AND c.require_pkce
+                      AND ((c.client_type='public' AND c.token_endpoint_auth_method='none')
+                        OR (c.client_type='confidential' AND c.token_endpoint_auth_method='client_secret_basic'))
+                      AND EXISTS(SELECT 1 FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id)
+                      AND EXISTS(
+                          SELECT 1 FROM client_scope_mappings m
+                          JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
+                          JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
+                          WHERE m.realm_id=c.realm_id AND m.client_id=c.id AND r.status='active'
+                      )
+                      AND EXISTS(
+                          SELECT 1 FROM realm_users u
+                          WHERE u.realm_id=c.realm_id AND u.status='active'
+                            AND EXISTS(SELECT 1 FROM realm_user_credentials d
+                                WHERE d.realm_id=u.realm_id AND d.realm_user_id=u.id
+                                  AND d.status='active' AND d.revoked_at IS NULL)
+                      )
+                )
+                OR EXISTS(
+                    SELECT 1 FROM oauth_clients c
+                    WHERE c.realm_id=$1 AND c.status='active'
+                      AND c.grant_types = ARRAY['client_credentials']::TEXT[]
+                      AND c.client_type='confidential' AND c.token_endpoint_auth_method='client_secret_basic'
+                      AND EXISTS(SELECT 1 FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW()))
+                      AND EXISTS(
+                          SELECT 1 FROM client_scope_mappings m
+                          JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
+                          JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
+                          WHERE m.realm_id=c.realm_id AND m.client_id=c.id AND r.status='active'
+                      )
+                )
+            )
             AND NOT EXISTS(
                 SELECT 1 FROM oauth_clients
                 WHERE realm_id=$1 AND status='active'
                   AND (
-                    NOT require_pkce
-                    OR NOT (grant_types @> ARRAY['authorization_code','refresh_token']::TEXT[])
-                    OR NOT (
-                        (client_type='public' AND token_endpoint_auth_method='none')
-                        OR (client_type='confidential'
-                            AND token_endpoint_auth_method='client_secret_basic')
-                    )
+                    (grant_types @> ARRAY['authorization_code']::TEXT[] AND
+                     (NOT require_pkce OR NOT (grant_types @> ARRAY['refresh_token']::TEXT[]) OR NOT (
+                        (client_type='public' AND token_endpoint_auth_method='none') OR
+                        (client_type='confidential' AND token_endpoint_auth_method='client_secret_basic')
+                     )))
+                    OR (grant_types @> ARRAY['client_credentials']::TEXT[] AND
+                        NOT (client_type='confidential' AND token_endpoint_auth_method='client_secret_basic'))
                   )
             )",
     )
@@ -201,7 +244,7 @@ async fn openid_configuration(
     if !protocol_issuance_ready(&state, &realm.id).await? {
         return Err(KernelError::not_found("OpenID Provider configuration"));
     }
-    let issuer = realm.issuer.trim_end_matches('/').to_owned();
+    let issuer = state.security().realm_issuer(&realm.slug);
 
     let mut scopes = scopes_supported(&state, &realm.id, true).await?;
     if !scopes.iter().any(|scope| scope == "openid") {
@@ -232,7 +275,7 @@ async fn openid_configuration(
 
 async fn active_realm(state: &AppState, slug: &str) -> Result<DiscoveryRealm, KernelError> {
     sqlx::query_as::<_, DiscoveryRealm>(
-        "SELECT id, issuer, config_revision, key_set_revision
+        "SELECT id, slug, config_revision, key_set_revision
          FROM realms WHERE slug = $1 AND status = 'active'",
     )
     .bind(slug)
