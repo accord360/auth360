@@ -829,8 +829,7 @@ mod tests {
             session,
             Some(json!({
                 "slug": slug,
-                "name": slug,
-                "issuer": format!("https://{slug}.example.test")
+                "name": slug
             })),
         )
         .await;

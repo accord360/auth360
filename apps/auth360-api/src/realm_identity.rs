@@ -1177,8 +1177,7 @@ mod tests {
                 Some(&session),
                 Some(json!({
                     "slug": slug,
-                    "name": slug,
-                    "issuer": format!("https://{slug}.example.test")
+                    "name": slug
                 })),
             )
             .await,
@@ -1327,8 +1326,7 @@ mod tests {
                 Some(session),
                 Some(json!({
                     "slug": "provisioned",
-                    "name": "Provisioned",
-                    "issuer": "https://provisioned.example.test"
+                    "name": "Provisioned"
                 })),
             )
             .await,

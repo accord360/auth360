@@ -1386,8 +1386,7 @@ mod tests {
                 &session,
                 Some(json!({
                     "slug": "production",
-                    "name": "Production",
-                    "issuer": "https://production.example.test"
+                    "name": "Production"
                 })),
             )
             .await,

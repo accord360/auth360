@@ -466,6 +466,49 @@ mod router_tests {
         .execute(&pool)
         .await
         .unwrap();
+        sqlx::query(
+            "INSERT INTO resource_servers(id, realm_id, name, audience)
+             VALUES('res_ready', 'rlm_ready', 'Ready API', 'https://api.example.test')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO scopes(id, realm_id, resource_server_id, name, description)
+             VALUES('scp_ready', 'rlm_ready', 'res_ready', 'api:read', 'Read access')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO oauth_clients(
+                id, realm_id, name, application_type, client_type,
+                token_endpoint_auth_method, grant_types, require_pkce
+             ) VALUES(
+                'cli_ready', 'rlm_ready', 'Ready machine', 'machine_to_machine', 'confidential',
+                'client_secret_basic', ARRAY['client_credentials'], FALSE
+             )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO client_credentials(id, realm_id, client_id, secret_verifier)
+             VALUES(
+                'crd_ready', 'rlm_ready', 'cli_ready',
+                decode('0000000000000000000000000000000000000000000000000000000000000000', 'hex')
+             )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO client_scope_mappings(id, realm_id, client_id, scope_id)
+             VALUES('csm_ready', 'rlm_ready', 'cli_ready', 'scp_ready')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let ready = identity_router(AppState::from_config(pool.clone(), config.clone()))
             .oneshot(Request::get("/ready").body(Body::empty()).unwrap())

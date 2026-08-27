@@ -1760,12 +1760,16 @@ async fn authenticate_client(
 ) -> Result<String, OAuthError> {
     let (client_id, client) =
         authenticate_realm_client(state, realm_id, headers, request.client_id.as_deref()).await?;
-    if !client.require_pkce
-        || !client
-            .grant_types
-            .iter()
-            .any(|grant| grant == &request.grant_type)
-    {
+    let grant_allowed = client
+        .grant_types
+        .iter()
+        .any(|grant| grant == &request.grant_type);
+    let grant_implemented = matches!(
+        request.grant_type.as_str(),
+        "authorization_code" | "refresh_token" | "client_credentials"
+    );
+    let pkce_satisfied = request.grant_type != "authorization_code" || client.require_pkce;
+    if (grant_implemented && !grant_allowed) || !pkce_satisfied {
         return Err(OAuthError::direct(
             "invalid_client",
             StatusCode::UNAUTHORIZED,
@@ -2778,8 +2782,7 @@ mod tests {
                 Some(session),
                 Some(json!({
                     "slug": realm_slug,
-                    "name": "OAuth Realm",
-                    "issuer": "https://oauth.example.test"
+                    "name": "OAuth Realm"
                 })),
             )
             .await,
@@ -2985,7 +2988,7 @@ mod tests {
         let client_id = "cli_machine_protocol";
         sqlx::query(
             "INSERT INTO oauth_clients(id,realm_id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce)
-             VALUES($1,$2,'Machine','machine_to_machine','confidential','client_secret_basic',ARRAY['client_credentials'],TRUE)",
+             VALUES($1,$2,'Machine','machine_to_machine','confidential','client_secret_basic',ARRAY['client_credentials'],FALSE)",
         )
         .bind(client_id)
         .bind(&fixture.realm_id)
@@ -3019,6 +3022,19 @@ mod tests {
             base64::engine::general_purpose::STANDARD.encode(format!("{client_id}:{secret}"))
         );
         let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+
+        let unsupported = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "password")],
+            Some(&basic),
+        )
+        .await;
+        let (status, body) = observable(unsupported).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let unsupported: Value = serde_json::from_slice(&body)
+            .unwrap_or_else(|error| panic!("invalid OAuth error body {body:?}: {error}"));
+        assert_eq!(unsupported["error"], "unsupported_grant_type");
 
         let omitted = send_form(
             &fixture.app,
@@ -3648,11 +3664,11 @@ mod tests {
             decode(send_json(&fixture.app, Method::GET, &uri, None, None).await).await;
         assert_eq!(
             ready["authorization_endpoint"],
-            "https://oauth.example.test/oauth/authorize"
+            "https://oauth.example.test/realms/oauth-realm/oauth/authorize"
         );
         assert_eq!(
             ready["token_endpoint"],
-            "https://oauth.example.test/oauth/token"
+            "https://oauth.example.test/realms/oauth-realm/oauth/token"
         );
         assert_eq!(ready["response_types_supported"], json!(["code"]));
         assert_eq!(
@@ -3672,11 +3688,11 @@ mod tests {
         );
         assert_eq!(
             ready["revocation_endpoint"],
-            "https://oauth.example.test/oauth/revoke"
+            "https://oauth.example.test/realms/oauth-realm/oauth/revoke"
         );
         assert_eq!(
             ready["introspection_endpoint"],
-            "https://oauth.example.test/oauth/introspect"
+            "https://oauth.example.test/realms/oauth-realm/oauth/introspect"
         );
 
         sqlx::query(
@@ -3735,19 +3751,25 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::OK);
         let document: Value = decode(response).await;
-        assert_eq!(document["issuer"], "https://oauth.example.test");
-        assert_eq!(document["jwks_uri"], "https://oauth.example.test/jwks.json");
+        assert_eq!(
+            document["issuer"],
+            "https://oauth.example.test/realms/oauth-realm"
+        );
+        assert_eq!(
+            document["jwks_uri"],
+            "https://oauth.example.test/realms/oauth-realm/jwks.json"
+        );
         assert_eq!(
             document["authorization_endpoint"],
-            "https://oauth.example.test/oauth/authorize"
+            "https://oauth.example.test/realms/oauth-realm/oauth/authorize"
         );
         assert_eq!(
             document["token_endpoint"],
-            "https://oauth.example.test/oauth/token"
+            "https://oauth.example.test/realms/oauth-realm/oauth/token"
         );
         assert_eq!(
             document["userinfo_endpoint"],
-            "https://oauth.example.test/oidc/userinfo"
+            "https://oauth.example.test/realms/oauth-realm/oidc/userinfo"
         );
         assert_eq!(
             document["scopes_supported"],
@@ -3760,7 +3782,7 @@ mod tests {
         );
         assert_eq!(
             document["end_session_endpoint"],
-            "https://oauth.example.test/oidc/logout"
+            "https://oauth.example.test/realms/oauth-realm/oidc/logout"
         );
     }
 
@@ -3974,7 +3996,10 @@ mod tests {
         let id_token = response["id_token"].as_str().expect("id_token present");
         let claims = decode_jwt_claims(id_token);
 
-        assert_eq!(claims["iss"], "https://oauth.example.test");
+        assert_eq!(
+            claims["iss"],
+            "https://oauth.example.test/realms/oauth-realm"
+        );
         assert_eq!(claims["sub"], fixture.realm_user_id);
         assert_eq!(claims["aud"], fixture.client_id);
         assert!(claims["exp"].as_i64().unwrap() > claims["iat"].as_i64().unwrap());
@@ -4121,7 +4146,7 @@ mod tests {
         let expired = sign_test_token(
             &fixture,
             json!({
-                "iss": "https://oauth.example.test",
+                "iss": "https://oauth.example.test/realms/oauth-realm",
                 "sub": fixture.realm_user_id,
                 "realm_id": fixture.realm_id,
                 "aud": [fixture.client_id.clone()],
@@ -4203,7 +4228,7 @@ mod tests {
         let hint_for_nobody = sign_test_token(
             &fixture,
             json!({
-                "iss": "https://oauth.example.test",
+                "iss": "https://oauth.example.test/realms/oauth-realm",
                 "sub": "rusr_nonexistent",
                 "aud": fixture.client_id,
                 "exp": now + 3_600,
@@ -4344,7 +4369,7 @@ mod tests {
         let expired = sign_test_token(
             &fixture,
             json!({
-                "iss": "https://oauth.example.test",
+                "iss": "https://oauth.example.test/realms/oauth-realm",
                 "sub": fixture.realm_user_id,
                 "realm_id": fixture.realm_id,
                 "aud": [fixture.client_id.clone()],

@@ -278,16 +278,85 @@ impl SecurityConfig {
     }
 
     fn validate(&self) -> Result<(), KernelError> {
-        if self.client_secret_key.is_none()
-            || self.account_credential_pepper.is_none()
-            || self.account_session_key.is_none()
-            || self.public_ui_origin.is_none()
-            || self.public_protocol_origin.is_none()
-            || self.communication_mode == CommunicationMode::Disabled
-        {
-            return Err(KernelError::configuration(
-                "deployment mode requires the verifier key, Account credential pepper, Account Session key, public UI origin, public protocol origin, and communication delivery",
-            ));
+        let required = [
+            (
+                "AUTH360_CLIENT_SECRET_KEY",
+                self.client_secret_key.is_some(),
+            ),
+            (
+                "AUTH360_ACCOUNT_CREDENTIAL_PEPPER",
+                self.account_credential_pepper.is_some(),
+            ),
+            (
+                "AUTH360_ACCOUNT_SESSION_KEY",
+                self.account_session_key.is_some(),
+            ),
+            (
+                "AUTH360_REALM_CREDENTIAL_PEPPER",
+                self.realm_credential_pepper.is_some(),
+            ),
+            (
+                "AUTH360_REALM_SESSION_KEY",
+                self.realm_session_key.is_some(),
+            ),
+            ("AUTH360_PUBLIC_UI_ORIGIN", self.public_ui_origin.is_some()),
+            (
+                "AUTH360_PUBLIC_PROTOCOL_ORIGIN",
+                self.public_protocol_origin.is_some(),
+            ),
+            (
+                "configured communication delivery",
+                self.communication_mode != CommunicationMode::Disabled,
+            ),
+        ];
+        let missing: Vec<_> = required
+            .into_iter()
+            .filter_map(|(name, present)| (!present).then_some(name))
+            .collect();
+        if !missing.is_empty() {
+            return Err(KernelError::configuration(format!(
+                "deployment mode is missing required configuration: {}",
+                missing.join(", ")
+            )));
+        }
+
+        let mut keys = vec![
+            (
+                "AUTH360_CLIENT_SECRET_KEY",
+                self.client_secret_key.as_ref().expect("checked above"),
+            ),
+            (
+                "AUTH360_ACCOUNT_CREDENTIAL_PEPPER",
+                self.account_credential_pepper
+                    .as_ref()
+                    .expect("checked above"),
+            ),
+            (
+                "AUTH360_ACCOUNT_SESSION_KEY",
+                self.account_session_key.as_ref().expect("checked above"),
+            ),
+            (
+                "AUTH360_REALM_CREDENTIAL_PEPPER",
+                self.realm_credential_pepper
+                    .as_ref()
+                    .expect("checked above"),
+            ),
+            (
+                "AUTH360_REALM_SESSION_KEY",
+                self.realm_session_key.as_ref().expect("checked above"),
+            ),
+        ];
+        if let Some(key) = &self.development_key_encryption_key {
+            keys.push(("AUTH360_DEV_KEY_ENCRYPTION_KEY", key));
+        }
+        for (index, (left_name, left)) in keys.iter().enumerate() {
+            for (right_name, right) in keys.iter().skip(index + 1) {
+                if left.expose_to_crypto() == right.expose_to_crypto() {
+                    return Err(KernelError::configuration(format!(
+                        "{left_name} and {right_name} must use distinct values"
+                    )));
+                }
+            }
         }
         match (self.deployment_mode, self.standalone_realm_slug.as_deref()) {
             (DeploymentMode::Standalone, Some(slug)) => validate_slug(slug)?,
@@ -649,7 +718,7 @@ mod tests {
     }
 
     #[test]
-    fn deployment_mode_requires_complete_management_identity_configuration() {
+    fn deployment_mode_requires_complete_distinct_security_configuration() {
         let mut config = SecurityConfig::for_tests("01234567890123456789012345678901");
         assert!(config.validate().is_ok());
 
@@ -660,6 +729,25 @@ mod tests {
         assert!(config.validate().is_err());
 
         config.account_credential_pepper = Some(SecretKey::for_tests(29));
+        config.realm_credential_pepper = None;
+        let error = config.validate().unwrap_err().to_string();
+        assert!(error.contains("AUTH360_REALM_CREDENTIAL_PEPPER"));
+        config.realm_credential_pepper = Some(SecretKey::for_tests(37));
+        config.realm_session_key = None;
+        let error = config.validate().unwrap_err().to_string();
+        assert!(error.contains("AUTH360_REALM_SESSION_KEY"));
+        config.realm_session_key = Some(SecretKey::for_tests(41));
+
+        config.realm_session_key = config.account_session_key.clone();
+        let error = config.validate().unwrap_err().to_string();
+        assert!(error.contains("must use distinct values"));
+        config.realm_session_key = Some(SecretKey::for_tests(41));
+
+        config.development_key_encryption_key = config.client_secret_key.clone();
+        let error = config.validate().unwrap_err().to_string();
+        assert!(error.contains("AUTH360_DEV_KEY_ENCRYPTION_KEY"));
+        config.development_key_encryption_key = Some(SecretKey::for_tests(11));
+
         config.public_ui_origin = Some(Url::parse("http://console.example/").unwrap());
         assert!(config.validate().is_err());
 

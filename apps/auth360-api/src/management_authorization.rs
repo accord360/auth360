@@ -864,8 +864,7 @@ mod tests {
                 &owner_session,
                 Some(json!({
                     "slug": "production",
-                    "name": "Production",
-                    "issuer": "https://production.example.test"
+                    "name": "Production"
                 })),
             )
             .await,
@@ -879,8 +878,7 @@ mod tests {
                 &owner_session,
                 Some(json!({
                     "slug": "staging",
-                    "name": "Staging",
-                    "issuer": "https://staging.example.test"
+                    "name": "Staging"
                 })),
             )
             .await,
@@ -1158,8 +1156,7 @@ mod tests {
                 &format!("/tenants/{tenant}/realms"),
                 &owner_session,
                 Some(json!({
-                    "slug": "staging", "name": "Staging",
-                    "issuer": "https://staging.example.test"
+                    "slug": "staging", "name": "Staging"
                 })),
             )
             .await,
@@ -1172,8 +1169,7 @@ mod tests {
                 &format!("/tenants/{tenant}/realms"),
                 &owner_session,
                 Some(json!({
-                    "slug": "production", "name": "Production",
-                    "issuer": "https://production.example.test"
+                    "slug": "production", "name": "Production"
                 })),
             )
             .await,
@@ -1354,8 +1350,7 @@ mod tests {
                 &format!("/tenants/{tenant}/realms"),
                 &owner_session,
                 Some(json!({
-                    "slug": "staging", "name": "Staging",
-                    "issuer": "https://staging.example.test"
+                    "slug": "staging", "name": "Staging"
                 })),
             )
             .await,
@@ -1367,8 +1362,7 @@ mod tests {
             &format!("/tenants/{tenant}/realms"),
             &owner_session,
             Some(json!({
-                "slug": "production", "name": "Production",
-                "issuer": "https://production.example.test"
+                "slug": "production", "name": "Production"
             })),
         )
         .await;

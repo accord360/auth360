@@ -231,10 +231,13 @@ pub fn validate_client_protocol(
             )));
         }
     }
-    if grant_types.windows(2).any(|pair| pair[0] == pair[1]) {
-        return Err(KernelError::validation(
-            "grant types must not contain duplicates",
-        ));
+    {
+        let mut seen = std::collections::HashSet::with_capacity(grant_types.len());
+        if !grant_types.iter().all(|grant| seen.insert(grant.as_str())) {
+            return Err(KernelError::validation(
+                "grant types must not contain duplicates",
+            ));
+        }
     }
     let has_code = grant_types
         .iter()
@@ -263,6 +266,11 @@ pub fn validate_client_protocol(
     if client_type == OAuthClientType::Confidential && auth_method == ClientAuthMethod::None {
         return Err(KernelError::validation(
             "confidential clients require client authentication",
+        ));
+    }
+    if auth_method == ClientAuthMethod::PrivateKeyJwt {
+        return Err(KernelError::validation(
+            "private_key_jwt authentication is not yet supported by the token endpoint",
         ));
     }
     if application_type == OAuthApplicationType::MachineToMachine
@@ -548,7 +556,21 @@ mod tests {
                 OAuthApplicationType::Native,
                 OAuthClientType::Public,
                 ClientAuthMethod::None,
-                &["authorization_code".into(), "authorization_code".into()],
+                &[
+                    "authorization_code".into(),
+                    "refresh_token".into(),
+                    "authorization_code".into(),
+                ],
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_client_protocol(
+                OAuthApplicationType::RegularWeb,
+                OAuthClientType::Confidential,
+                ClientAuthMethod::PrivateKeyJwt,
+                &["authorization_code".into(), "refresh_token".into()],
                 true,
             )
             .is_err()
