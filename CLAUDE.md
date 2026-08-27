@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Vendor-neutral instructions for coding agents already live in [`AGENTS.md`](AGENTS.md) — read it too. It indexes the repo's Agent Skills (`.agents/skills/*/SKILL.md`) and the OpenSpec spec-driven workflow; load the matching skill before feature work, schema/migration work, or pre-handoff validation, even though this session doesn't auto-discover them. This file adds the concrete commands and the architecture picture that spans multiple files.
 
+For questions about this codebase's architecture, file relationships, or "where does X live" style queries, use `/graphify` (or the `graphify` skill) to query the knowledge graph rather than re-deriving structure from scratch — especially once a `graphify-out/` directory exists in the repo.
+
 ## Commands
 
 Run from the repository root unless noted. All commands require a local PostgreSQL (`docker compose up -d postgres`) and `DATABASE_URL` set (see `apps/auth360-api/.env.example`).
