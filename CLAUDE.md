@@ -1,0 +1,64 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Vendor-neutral instructions for coding agents already live in [`AGENTS.md`](AGENTS.md) — read it too. It indexes the repo's Agent Skills (`.agents/skills/*/SKILL.md`) and the OpenSpec spec-driven workflow; load the matching skill before feature work, schema/migration work, or pre-handoff validation, even though this session doesn't auto-discover them. This file adds the concrete commands and the architecture picture that spans multiple files.
+
+## Commands
+
+Run from the repository root unless noted. All commands require a local PostgreSQL (`docker compose up -d postgres`) and `DATABASE_URL` set (see `apps/auth360-api/.env.example`).
+
+```sh
+# Run the API (applies pending migrations on startup)
+cargo run -p auth360-api
+
+# Run the Dioxus UI + SSR server (from apps/auth360-ui)
+cd apps/auth360-ui && dx serve --web --port 3000
+
+# Format, lint, test — exactly what CI runs, in order:
+cargo fmt --all --check
+cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings
+cargo test --locked --workspace --exclude auth360-ui
+cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
+cargo test --locked -p auth360-ui --no-default-features --features server
+cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
+
+# Single test (any crate)
+cargo test -p auth360-api some_test_name
+cargo test -p auth360-api some_test_name -- --exact --nocapture
+
+# Full suite against an ephemeral, containerized test database
+docker compose --profile test run --rm test
+```
+
+`auth360-ui` is always excluded from the plain workspace `test`/`clippy` commands and checked separately with explicit features — its `server` (native/SSR) and `web` (`wasm32-unknown-unknown`) builds have disjoint dependency and `cfg` surfaces, so a default-feature build would validate neither. API tests using `#[sqlx::test]` spin up an isolated database per test and need a Postgres role with `CREATEDB`.
+
+Load `.agents/skills/validate-fullstack-project/SKILL.md` before claiming a check passed; only report checks you actually ran.
+
+## Model selection
+
+Default to **Sonnet 5, medium effort** for normal work in this repo: OpenSpec tasks, adding a component/endpoint/tests, straightforward refactors. This covers roughly 80% of work here.
+
+Step up to **Sonnet 5, high effort** for complex bugs, cross-cutting implementation spanning multiple crates/planes, or anything needing deeper reasoning (~15% of work).
+
+Reserve **Opus 5, medium/high effort** for architecture-level issues, cases where Sonnet has repeatedly failed at the task, or very difficult refactors (~5% of work).
+
+Don't reach for a higher tier by default — start at Sonnet 5 medium and escalate only when the task's actual difficulty, or repeated failure, warrants it.
+
+## Architecture
+
+Three crates, one direction of dependency: `apps/auth360-ui` → `packages/shared` ← `apps/auth360-api`. The UI never depends on the API crate — the shared crate's serializable contracts (`ConsolePermission`, ID newtypes, `SecretInput`, OAuth error shapes) are the only compile-time coupling. Everything else — domain rules, SQLx queries, migrations — lives in the API; everything presentation-side plus a small backend-for-frontend (server functions that forward typed calls to the API without exposing server credentials) lives in the UI.
+
+**Two identity planes that never touch.** Management Users (global; `users`, `user_identifiers`, `user_credentials`, `user_sessions`) administer Tenants and Realms via an opaque session cookie from `POST /authenticate`. Realm Users (Realm-local; `realm_users`, `realm_user_*`) authenticate to one Realm's OAuth Clients via `POST /realm/{realm_id}/authenticate`. The same email in two Realms is two unrelated Realm Users. Neither plane's identity, session, or permission model is ever visible to the other — a management User has no application identity in a Realm it administers, and a Realm User has no management authority anywhere. Every Realm-owned table carries `realm_id`, filtered on every query, with composite FKs making cross-Realm references structurally impossible rather than merely checked.
+
+**Standalone vs. managed is a deployment-mode switch over one shared Realm core**, not two implementations. `AUTH360_DEPLOYMENT_MODE` (`standalone` | `managed`) is required at startup; missing/invalid/retired flags fail closed. Standalone = management login + exactly one preconfigured Realm; managed = management login + Tenants + multi-Realm shell. Both mount the same Realm application services (`realm_identity.rs`, `realm_groups.rs`, `realm_roles.rs`, `client_access.rs`) under different route prefixes (`/realm/*` vs `/tenants/{tenant_id}/realms/{realm_id}/*`), and the Dioxus UI mirrors this with self-contained feature modules under `apps/auth360-ui/src/features/realm/*` that take a resolved `RealmContext` rather than branching on mode themselves.
+
+**Authorization kernel.** Management authorization is resource-set scoped (`tenant_resource_sets.rs`): a role is always bound to exactly one resource set, which is either `exact` (one specific resource) or `all_of_kind` (every current and future resource of a kind in the Tenant); granting a custom role requires already holding every permission it carries, checked in-transaction against the caller's current authorization revision. Realm-plane authorization is the same shape one level down (`realm_roles.rs::resolve`, `client_access.rs::resolve`) — the same resolution function a console preview uses is the one issued tokens read from, so they can't disagree. Every mutation across both planes commits its audit event in the same transaction as the change (`plane_audit.rs`); attribution never crosses planes.
+
+**OAuth 2.1/OIDC is issued, not just registered.** `/oauth/authorize`, hosted login/consent, `/oauth/token`, revocation, and introspection are per-Realm and live, gated by protocol readiness (active Realm, usable signing key, a supported Client config) — discovery reports "not ready to issue" rather than advertising endpoints it can't serve (`discovery.rs`). PKCE (S256) is mandatory on every authorization request. Refresh tokens are opaque, rotate on use, and a replayed refresh revokes the whole token family.
+
+**API structure:** `AppState` (`lib.rs`) owns a cloneable `PgPool`; there's no repository layer — query functions live directly in the owning module. Most request/response contracts live locally in their handler module (e.g. `realm_identity::RealmUserSummary`) rather than in `shared`, which is reserved for genuinely cross-cutting transport types. Migrations are embedded in the binary (`apps/auth360-api/migrations/YYYYMMDDHHMMSS_description.sql`) and applied on startup; they are forward-only once shared — fix forward with a new migration, never edit or delete one that may have run.
+
+**Spec-driven changes:** behavioral/architectural work goes through OpenSpec (`openspec/specs` = accepted behavior, `openspec/changes` = in-flight proposals with `proposal.md`/`design.md`/`tasks.md`/spec deltas). Don't implement an active change whose planning artifacts are incomplete or unapproved; small fixes restoring already-specified behavior can proceed directly but still need tests. See `AGENTS.md` for the full propose → apply → sync → archive workflow and which skill to load at each step.
+
+Full depth on any of the above — the exact env var contract, readiness diagnostics, bootstrap semantics, the permission/role/resource-set model, CI checks, and deployment topology — lives in `docs/architecture.md`, `docs/development.md`, `docs/management-authorization.md`, `docs/deployment.md`, and `docs/ci-cd.md`.

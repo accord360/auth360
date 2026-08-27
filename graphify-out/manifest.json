@@ -1,0 +1,1976 @@
+{
+  "Cargo.toml": {
+    "mtime": 1787480923.6679654,
+    "seen": 1787854318.35996,
+    "ast_hash": "ffdbd5605748974bc8702cb3ac1cbef8",
+    "semantic_hash": "ffdbd5605748974bc8702cb3ac1cbef8"
+  },
+  "apps/auth360-api/Cargo.toml": {
+    "mtime": 1787480923.6686003,
+    "seen": 1787854318.3599622,
+    "ast_hash": "79688131ec51cf24821bffacf082a9e3",
+    "semantic_hash": "79688131ec51cf24821bffacf082a9e3"
+  },
+  "apps/auth360-api/migrations/20260807000001_create_todos.sql": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.359963,
+    "ast_hash": "2cf9884da0da41d345c82e87ba0a93d0",
+    "semantic_hash": "2cf9884da0da41d345c82e87ba0a93d0"
+  },
+  "apps/auth360-api/migrations/20260808000001_create_auth_kernel.sql": {
+    "mtime": 1786183336.3370626,
+    "seen": 1787854318.359963,
+    "ast_hash": "02e45c833201749e76c343bffdf27347",
+    "semantic_hash": "02e45c833201749e76c343bffdf27347"
+  },
+  "apps/auth360-api/migrations/20260808000002_add_admin_collection_indexes.sql": {
+    "mtime": 1786193796.7628806,
+    "seen": 1787854318.359964,
+    "ast_hash": "0010b7ed6dfef8a94edee2d6356e8523",
+    "semantic_hash": "0010b7ed6dfef8a94edee2d6356e8523"
+  },
+  "apps/auth360-api/migrations/20260809000001_establish_operator_access.sql": {
+    "mtime": 1786274936.081044,
+    "seen": 1787854318.359964,
+    "ast_hash": "cf6e8c54ff603b4482dc0878e1643e46",
+    "semantic_hash": "cf6e8c54ff603b4482dc0878e1643e46"
+  },
+  "apps/auth360-api/migrations/20260809000002_add_console_session_vault.sql": {
+    "mtime": 1786281370.6284468,
+    "seen": 1787854318.3599648,
+    "ast_hash": "d87fcfafcef3b32dde19397dd8b63a8b",
+    "semantic_hash": "d87fcfafcef3b32dde19397dd8b63a8b"
+  },
+  "apps/auth360-api/migrations/20260809000003_establish_principal_identity.sql": {
+    "mtime": 1786296111.7008486,
+    "seen": 1787854318.3599648,
+    "ast_hash": "b836c44f8e68968b35d374d81cd1beea",
+    "semantic_hash": "b836c44f8e68968b35d374d81cd1beea"
+  },
+  "apps/auth360-api/migrations/20260811000001_establish_user_authentication.sql": {
+    "mtime": 1786457539.5476813,
+    "seen": 1787854318.3599648,
+    "ast_hash": "2ad5b77585386a5a485f66ddab4148a9",
+    "semantic_hash": "2ad5b77585386a5a485f66ddab4148a9"
+  },
+  "apps/auth360-api/migrations/20260815000001_add_customer_onboarding_and_sharing.sql": {
+    "mtime": 1786776725.2676737,
+    "seen": 1787854318.359966,
+    "ast_hash": "250bd1e086177e21661b0163e1f56e79",
+    "semantic_hash": "250bd1e086177e21661b0163e1f56e79"
+  },
+  "apps/auth360-api/migrations/20260815000002_add_unified_workspace_identity.sql": {
+    "mtime": 1786786120.2660058,
+    "seen": 1787854318.359966,
+    "ast_hash": "f22d47fc71c42c8032c629226665f40d",
+    "semantic_hash": "f22d47fc71c42c8032c629226665f40d"
+  },
+  "apps/auth360-api/migrations/20260815000003_finalize_unified_identity_cutover.sql": {
+    "mtime": 1786805628.2060385,
+    "seen": 1787854318.359966,
+    "ast_hash": "e362a75115ce3ba7676438d19406d679",
+    "semantic_hash": "e362a75115ce3ba7676438d19406d679"
+  },
+  "apps/auth360-api/migrations/20260815000004_drop_realm_owned_human_identity.sql": {
+    "mtime": 1786814945.4076319,
+    "seen": 1787854318.359967,
+    "ast_hash": "9bf107289037c4193c8fedca0b1971e1",
+    "semantic_hash": "9bf107289037c4193c8fedca0b1971e1"
+  },
+  "apps/auth360-api/migrations/20260816000001_add_workspace_groups.sql": {
+    "mtime": 1786880104.1591487,
+    "seen": 1787854318.359967,
+    "ast_hash": "417c96076fd6a186f6b7a77a45118537",
+    "semantic_hash": "417c96076fd6a186f6b7a77a45118537"
+  },
+  "apps/auth360-api/migrations/20260816000002_drop_todo_scaffolding.sql": {
+    "mtime": 1786890188.311244,
+    "seen": 1787854318.359967,
+    "ast_hash": "ea5194d81b39960485641a0e427d611d",
+    "semantic_hash": "ea5194d81b39960485641a0e427d611d"
+  },
+  "apps/auth360-api/migrations/20260816000003_add_resource_sets.sql": {
+    "mtime": 1786891945.7861798,
+    "seen": 1787854318.359968,
+    "ast_hash": "dda7ecb4936ea0b969f5357f362ce4be",
+    "semantic_hash": "dda7ecb4936ea0b969f5357f362ce4be"
+  },
+  "apps/auth360-api/migrations/20260816000004_backfill_resource_sets.sql": {
+    "mtime": 1786893297.212006,
+    "seen": 1787854318.359968,
+    "ast_hash": "ef9dccd5bcee9d52cef9aeebc6f32b42",
+    "semantic_hash": "ef9dccd5bcee9d52cef9aeebc6f32b42"
+  },
+  "apps/auth360-api/migrations/20260816000005_drop_single_target_columns.sql": {
+    "mtime": 1786894306.6520877,
+    "seen": 1787854318.359968,
+    "ast_hash": "3df99c147c5bcad3965430bb548c7336",
+    "semantic_hash": "3df99c147c5bcad3965430bb548c7336"
+  },
+  "apps/auth360-api/migrations/20260817000001_expand_management_identity.sql": {
+    "mtime": 1787480923.6692133,
+    "seen": 1787854318.3599691,
+    "ast_hash": "07acfce0fc4aea8e826398175d9aa688",
+    "semantic_hash": "07acfce0fc4aea8e826398175d9aa688"
+  },
+  "apps/auth360-api/migrations/20260817000002_expand_realm_identity.sql": {
+    "mtime": 1787480923.6695077,
+    "seen": 1787854318.3599691,
+    "ast_hash": "e3af14124e87299750c8efc5599e8393",
+    "semantic_hash": "e3af14124e87299750c8efc5599e8393"
+  },
+  "apps/auth360-api/migrations/20260817000003_expand_oauth_protocol.sql": {
+    "mtime": 1787480923.6697593,
+    "seen": 1787854318.3599691,
+    "ast_hash": "499dbbee2e2ad556ba9c57e08144e316",
+    "semantic_hash": "499dbbee2e2ad556ba9c57e08144e316"
+  },
+  "apps/auth360-api/migrations/20260817000004_expand_migration_control.sql": {
+    "mtime": 1787480923.6700268,
+    "seen": 1787854318.35997,
+    "ast_hash": "96d2fe6256b559c90c6c704567f4f0c0",
+    "semantic_hash": "96d2fe6256b559c90c6c704567f4f0c0"
+  },
+  "apps/auth360-api/migrations/20260817000005_backfill_identity_planes.sql": {
+    "mtime": 1787480923.6703718,
+    "seen": 1787854318.35997,
+    "ast_hash": "23169a53c5bfb399d3bd2b737e7a292c",
+    "semantic_hash": "23169a53c5bfb399d3bd2b737e7a292c"
+  },
+  "apps/auth360-api/migrations/20260817000006_cutover_identity_planes.sql": {
+    "mtime": 1787480923.670655,
+    "seen": 1787854318.35997,
+    "ast_hash": "438430beb44241c1505132240886e40c",
+    "semantic_hash": "438430beb44241c1505132240886e40c"
+  },
+  "apps/auth360-api/migrations/20260817000007_prepare_realm_configuration_cutover.sql": {
+    "mtime": 1787480923.6710958,
+    "seen": 1787854318.359971,
+    "ast_hash": "60e69454d2dcb9e800a4b6583c8d9fe4",
+    "semantic_hash": "60e69454d2dcb9e800a4b6583c8d9fe4"
+  },
+  "apps/auth360-api/migrations/20260817000008_cleanup_identity_planes.sql": {
+    "mtime": 1787480923.6713343,
+    "seen": 1787854318.359971,
+    "ast_hash": "fc7ba7fd8cfe10fdc580ead6ea981fbd",
+    "semantic_hash": "fc7ba7fd8cfe10fdc580ead6ea981fbd"
+  },
+  "apps/auth360-api/migrations/20260822000001_add_refresh_token_revocation.sql": {
+    "mtime": 1787480923.6715758,
+    "seen": 1787854318.359971,
+    "ast_hash": "c6d829cfc9b6f39ce4eb705b32bc9060",
+    "semantic_hash": "c6d829cfc9b6f39ce4eb705b32bc9060"
+  },
+  "apps/auth360-api/migrations/20260823000001_add_realm_oauth_onboarding.sql": {
+    "mtime": 1787485416.7734435,
+    "seen": 1787854318.359972,
+    "ast_hash": "f9545f89299002bf97662a9036f6041d",
+    "semantic_hash": "f9545f89299002bf97662a9036f6041d"
+  },
+  "apps/auth360-api/src/audit.rs": {
+    "mtime": 1786805219.5492454,
+    "seen": 1787854318.359972,
+    "ast_hash": "e933ed4d4f3f170df4d644e70e3ee777",
+    "semantic_hash": "e933ed4d4f3f170df4d644e70e3ee777"
+  },
+  "apps/auth360-api/src/auth_mechanics/credential.rs": {
+    "mtime": 1787480923.6718056,
+    "seen": 1787854318.359972,
+    "ast_hash": "ae0ab56ce44d8b51aca27a391a21a2c4",
+    "semantic_hash": "ae0ab56ce44d8b51aca27a391a21a2c4"
+  },
+  "apps/auth360-api/src/auth_mechanics/identifier.rs": {
+    "mtime": 1787480923.6720686,
+    "seen": 1787854318.3599732,
+    "ast_hash": "5c848453ece951628e2926806ac46b46",
+    "semantic_hash": "5c848453ece951628e2926806ac46b46"
+  },
+  "apps/auth360-api/src/auth_mechanics/mod.rs": {
+    "mtime": 1787480923.6726677,
+    "seen": 1787854318.3599732,
+    "ast_hash": "5d25a41a85c94066ce852ded55989cbb",
+    "semantic_hash": "5d25a41a85c94066ce852ded55989cbb"
+  },
+  "apps/auth360-api/src/auth_mechanics/session_policy.rs": {
+    "mtime": 1787480923.672987,
+    "seen": 1787854318.3599732,
+    "ast_hash": "4c16ec81ce80dcbb72fa26615d53517b",
+    "semantic_hash": "4c16ec81ce80dcbb72fa26615d53517b"
+  },
+  "apps/auth360-api/src/auth_mechanics/throttle.rs": {
+    "mtime": 1787480923.6731668,
+    "seen": 1787854318.3599732,
+    "ast_hash": "ae429b84b3975b1b94ece1a9a0fcdbb9",
+    "semantic_hash": "ae429b84b3975b1b94ece1a9a0fcdbb9"
+  },
+  "apps/auth360-api/src/auth_mechanics/verifier.rs": {
+    "mtime": 1787480923.673408,
+    "seen": 1787854318.359974,
+    "ast_hash": "492891b4783cb274c5325024c9af1eb8",
+    "semantic_hash": "492891b4783cb274c5325024c9af1eb8"
+  },
+  "apps/auth360-api/src/bin/seed_hello_oauth.rs": {
+    "mtime": 1787480923.6737227,
+    "seen": 1787854318.359974,
+    "ast_hash": "f2b5b2ef2558412898b1ea8ca1477cc6",
+    "semantic_hash": "f2b5b2ef2558412898b1ea8ca1477cc6"
+  },
+  "apps/auth360-api/src/bin/seed_signing_key.rs": {
+    "mtime": 1787480923.6739147,
+    "seen": 1787854318.359974,
+    "ast_hash": "89aad95ec908b680e9acb1d218ad8e54",
+    "semantic_hash": "89aad95ec908b680e9acb1d218ad8e54"
+  },
+  "apps/auth360-api/src/bootstrap.rs": {
+    "mtime": 1787480923.6742766,
+    "seen": 1787854318.3599749,
+    "ast_hash": "123f176240c8480458f7685dd6e4d7f2",
+    "semantic_hash": "123f176240c8480458f7685dd6e4d7f2"
+  },
+  "apps/auth360-api/src/client_access.rs": {
+    "mtime": 1787822765.8103797,
+    "seen": 1787854318.3599749,
+    "ast_hash": "868e6c1b8e6c18f5e0386289ac0dbca7",
+    "semantic_hash": "868e6c1b8e6c18f5e0386289ac0dbca7"
+  },
+  "apps/auth360-api/src/communication.rs": {
+    "mtime": 1787480923.675357,
+    "seen": 1787854318.3599749,
+    "ast_hash": "c7a6b7e47dbb2ca2b9515bbb100e720b",
+    "semantic_hash": "c7a6b7e47dbb2ca2b9515bbb100e720b"
+  },
+  "apps/auth360-api/src/config.rs": {
+    "mtime": 1787823282.8978045,
+    "seen": 1787854318.359976,
+    "ast_hash": "418b1488d2dbf2744e4a697f76e11cc7",
+    "semantic_hash": "418b1488d2dbf2744e4a697f76e11cc7"
+  },
+  "apps/auth360-api/src/context.rs": {
+    "mtime": 1787480923.6759126,
+    "seen": 1787854318.359976,
+    "ast_hash": "934af764bab2cfe0a4aeade69c4cd95d",
+    "semantic_hash": "934af764bab2cfe0a4aeade69c4cd95d"
+  },
+  "apps/auth360-api/src/cutover_parity_tests.rs": {
+    "mtime": 1787480923.6762257,
+    "seen": 1787854318.359976,
+    "ast_hash": "8f44033130379d9a3d9de5198da08d7e",
+    "semantic_hash": "8f44033130379d9a3d9de5198da08d7e"
+  },
+  "apps/auth360-api/src/discovery.rs": {
+    "mtime": 1787511174.9200363,
+    "seen": 1787854318.359977,
+    "ast_hash": "faa7e4aa8219a289707ef1ef32b242d6",
+    "semantic_hash": "faa7e4aa8219a289707ef1ef32b242d6"
+  },
+  "apps/auth360-api/src/domain.rs": {
+    "mtime": 1787822548.490341,
+    "seen": 1787854318.359977,
+    "ast_hash": "24a35265c8c896afcb65d8c055b4ebea",
+    "semantic_hash": "24a35265c8c896afcb65d8c055b4ebea"
+  },
+  "apps/auth360-api/src/error.rs": {
+    "mtime": 1786804940.1552694,
+    "seen": 1787854318.359978,
+    "ast_hash": "e9bb3edf5200d4744dbd92c11bdca16c",
+    "semantic_hash": "e9bb3edf5200d4744dbd92c11bdca16c"
+  },
+  "apps/auth360-api/src/lib.rs": {
+    "mtime": 1787822990.7764533,
+    "seen": 1787854318.359978,
+    "ast_hash": "898b15dcfcbe42a003b4506b31cf0631",
+    "semantic_hash": "898b15dcfcbe42a003b4506b31cf0631"
+  },
+  "apps/auth360-api/src/main.rs": {
+    "mtime": 1787480923.6773303,
+    "seen": 1787854318.359978,
+    "ast_hash": "aa226cbc86c935ddef3d5b41739aa351",
+    "semantic_hash": "aa226cbc86c935ddef3d5b41739aa351"
+  },
+  "apps/auth360-api/src/management_authorization.rs": {
+    "mtime": 1787822766.1306226,
+    "seen": 1787854318.359978,
+    "ast_hash": "bfa694dedc2faa7f261a42cd0f066bd3",
+    "semantic_hash": "bfa694dedc2faa7f261a42cd0f066bd3"
+  },
+  "apps/auth360-api/src/management_identity.rs": {
+    "mtime": 1787480923.6778958,
+    "seen": 1787854318.359979,
+    "ast_hash": "e14a739b50c752be894dae498c42cb3b",
+    "semantic_hash": "e14a739b50c752be894dae498c42cb3b"
+  },
+  "apps/auth360-api/src/management_plane_tests.rs": {
+    "mtime": 1787480923.6783268,
+    "seen": 1787854318.359979,
+    "ast_hash": "39884cb175e23b59babc43f59d3dd009",
+    "semantic_hash": "39884cb175e23b59babc43f59d3dd009"
+  },
+  "apps/auth360-api/src/migration_tests.rs": {
+    "mtime": 1787485702.9961004,
+    "seen": 1787854318.359979,
+    "ast_hash": "49f8238f8a21452377e6a1621ebff308",
+    "semantic_hash": "49f8238f8a21452377e6a1621ebff308"
+  },
+  "apps/auth360-api/src/oauth.rs": {
+    "mtime": 1787822782.9048104,
+    "seen": 1787854318.35998,
+    "ast_hash": "4532f9e7a84051ed213af2612e7568bc",
+    "semantic_hash": "4532f9e7a84051ed213af2612e7568bc"
+  },
+  "apps/auth360-api/src/password.rs": {
+    "mtime": 1786814354.2377648,
+    "seen": 1787854318.35998,
+    "ast_hash": "e59cd328707c85dcffafaf14d9855f10",
+    "semantic_hash": "e59cd328707c85dcffafaf14d9855f10"
+  },
+  "apps/auth360-api/src/plane_audit.rs": {
+    "mtime": 1787480923.679628,
+    "seen": 1787854318.35998,
+    "ast_hash": "ba699e7b16b1d475978c2db02f152906",
+    "semantic_hash": "ba699e7b16b1d475978c2db02f152906"
+  },
+  "apps/auth360-api/src/realm_authentication.rs": {
+    "mtime": 1787822765.8983164,
+    "seen": 1787854318.359981,
+    "ast_hash": "aff01ef0717dd2017a4f114ebf6e033e",
+    "semantic_hash": "aff01ef0717dd2017a4f114ebf6e033e"
+  },
+  "apps/auth360-api/src/realm_groups.rs": {
+    "mtime": 1787822765.6800082,
+    "seen": 1787854318.359981,
+    "ast_hash": "f20a198a51d077919c9ce1290388caa5",
+    "semantic_hash": "f20a198a51d077919c9ce1290388caa5"
+  },
+  "apps/auth360-api/src/realm_identity.rs": {
+    "mtime": 1787822765.9419394,
+    "seen": 1787854318.359981,
+    "ast_hash": "82cfa108022570e027c349aa67a84260",
+    "semantic_hash": "82cfa108022570e027c349aa67a84260"
+  },
+  "apps/auth360-api/src/realm_oauth_admin.rs": {
+    "mtime": 1787822765.854264,
+    "seen": 1787854318.359982,
+    "ast_hash": "7c82aa93ea07031e3099a755f43a6885",
+    "semantic_hash": "7c82aa93ea07031e3099a755f43a6885"
+  },
+  "apps/auth360-api/src/realm_plane_tests.rs": {
+    "mtime": 1787822765.9849584,
+    "seen": 1787854318.359982,
+    "ast_hash": "a8cc92be700cd2530cc97a7624c8a143",
+    "semantic_hash": "a8cc92be700cd2530cc97a7624c8a143"
+  },
+  "apps/auth360-api/src/realm_roles.rs": {
+    "mtime": 1787822765.7665484,
+    "seen": 1787854318.359982,
+    "ast_hash": "6f30d279e72a8584d15bbaa6580fb0d9",
+    "semantic_hash": "6f30d279e72a8584d15bbaa6580fb0d9"
+  },
+  "apps/auth360-api/src/signing.rs": {
+    "mtime": 1787480923.6815822,
+    "seen": 1787854318.3599832,
+    "ast_hash": "57369bf92415e629ff2989030031d2e3",
+    "semantic_hash": "57369bf92415e629ff2989030031d2e3"
+  },
+  "apps/auth360-api/src/tenant_directory.rs": {
+    "mtime": 1787480923.6818416,
+    "seen": 1787854318.3599832,
+    "ast_hash": "d4f0289bf5008b415fa143f2dbb220e4",
+    "semantic_hash": "d4f0289bf5008b415fa143f2dbb220e4"
+  },
+  "apps/auth360-api/src/tenant_groups.rs": {
+    "mtime": 1787480923.682099,
+    "seen": 1787854318.3599832,
+    "ast_hash": "bda191037f498fcf39308d53b60af4bd",
+    "semantic_hash": "bda191037f498fcf39308d53b60af4bd"
+  },
+  "apps/auth360-api/src/tenant_onboarding.rs": {
+    "mtime": 1787480923.682353,
+    "seen": 1787854318.3599842,
+    "ast_hash": "aa9eca1ae28888ce697f4b06ec271b1e",
+    "semantic_hash": "aa9eca1ae28888ce697f4b06ec271b1e"
+  },
+  "apps/auth360-api/src/tenant_realms.rs": {
+    "mtime": 1787511396.0350957,
+    "seen": 1787854318.3599842,
+    "ast_hash": "ee3ab669cd21673ff0d2ee20a5669622",
+    "semantic_hash": "ee3ab669cd21673ff0d2ee20a5669622"
+  },
+  "apps/auth360-api/src/tenant_resource_sets.rs": {
+    "mtime": 1787822765.7231698,
+    "seen": 1787854318.3599842,
+    "ast_hash": "f92babee8e4948a66a2ba804a28cb15a",
+    "semantic_hash": "f92babee8e4948a66a2ba804a28cb15a"
+  },
+  "apps/auth360-api/src/tenant_roles.rs": {
+    "mtime": 1787822766.0812473,
+    "seen": 1787854318.3599842,
+    "ast_hash": "3132b5564b96ff69c76edaf2d6364250",
+    "semantic_hash": "3132b5564b96ff69c76edaf2d6364250"
+  },
+  "apps/auth360-api/tests/fixtures/unified_identity_legacy.sql": {
+    "mtime": 1786784103.9644663,
+    "seen": 1787854318.3599849,
+    "ast_hash": "f6a933013b1a91299bcaf808a4397908",
+    "semantic_hash": "f6a933013b1a91299bcaf808a4397908"
+  },
+  "apps/auth360-api/tests/identity_plane_backfill.rs": {
+    "mtime": 1787480923.6834505,
+    "seen": 1787854318.3599849,
+    "ast_hash": "0b1cc15b5cc0e9d60f4013e01d4e48d7",
+    "semantic_hash": "0b1cc15b5cc0e9d60f4013e01d4e48d7"
+  },
+  "apps/auth360-api/tests/identity_plane_schema.rs": {
+    "mtime": 1787480923.6836843,
+    "seen": 1787854318.3599849,
+    "ast_hash": "8fb4cc0c85066e4d52b41707e863b18a",
+    "semantic_hash": "8fb4cc0c85066e4d52b41707e863b18a"
+  },
+  "apps/auth360-api/tests/resource_set_migration.rs": {
+    "mtime": 1787480923.6840277,
+    "seen": 1787854318.3599858,
+    "ast_hash": "d6996811820b8a28a8944649dbbac29d",
+    "semantic_hash": "d6996811820b8a28a8944649dbbac29d"
+  },
+  "apps/auth360-api/tests/resource_set_parity.rs": {
+    "mtime": 1786893334.3263767,
+    "seen": 1787854318.3599858,
+    "ast_hash": "965581308266fa3737f3976924fe44a5",
+    "semantic_hash": "965581308266fa3737f3976924fe44a5"
+  },
+  "apps/auth360-api/tests/todo_scaffolding_removed.rs": {
+    "mtime": 1786890197.7136748,
+    "seen": 1787854318.3599858,
+    "ast_hash": "aa343b076fea274d0a38c69c456d39e1",
+    "semantic_hash": "aa343b076fea274d0a38c69c456d39e1"
+  },
+  "apps/auth360-api/tests/unified_identity_legacy_fixture.rs": {
+    "mtime": 1787480923.6843367,
+    "seen": 1787854318.359987,
+    "ast_hash": "de70507d12073cd0d7eb8c8d91a31e16",
+    "semantic_hash": "de70507d12073cd0d7eb8c8d91a31e16"
+  },
+  "apps/auth360-api/tests/workspace_groups_schema.rs": {
+    "mtime": 1787480923.6848388,
+    "seen": 1787854318.359987,
+    "ast_hash": "8227fba2765e12cb4d80afb0a494370d",
+    "semantic_hash": "8227fba2765e12cb4d80afb0a494370d"
+  },
+  "apps/auth360-ui/Cargo.toml": {
+    "mtime": 1786282745.4525802,
+    "seen": 1787854318.359987,
+    "ast_hash": "8f6458664b1c88ca87f903614585ec36",
+    "semantic_hash": "8f6458664b1c88ca87f903614585ec36"
+  },
+  "apps/auth360-ui/src/api/backend.rs": {
+    "mtime": 1787480923.6860297,
+    "seen": 1787854318.359988,
+    "ast_hash": "420943496e208cfaf29bfa92a8114c92",
+    "semantic_hash": "420943496e208cfaf29bfa92a8114c92"
+  },
+  "apps/auth360-ui/src/api/identity.rs": {
+    "mtime": 1787511223.4917142,
+    "seen": 1787854318.359988,
+    "ast_hash": "3b86873e44c794aac75716b0c4a98c38",
+    "semantic_hash": "3b86873e44c794aac75716b0c4a98c38"
+  },
+  "apps/auth360-ui/src/api/mod.rs": {
+    "mtime": 1787480923.686797,
+    "seen": 1787854318.359988,
+    "ast_hash": "1e532279aa2f38afcd7b02c459432d21",
+    "semantic_hash": "1e532279aa2f38afcd7b02c459432d21"
+  },
+  "apps/auth360-ui/src/auth/mod.rs": {
+    "mtime": 1786803368.6333532,
+    "seen": 1787854318.359989,
+    "ast_hash": "87511bf7435076b728ce9a319ed0587b",
+    "semantic_hash": "87511bf7435076b728ce9a319ed0587b"
+  },
+  "apps/auth360-ui/src/auth/server.rs": {
+    "mtime": 1787480923.6871772,
+    "seen": 1787854318.359989,
+    "ast_hash": "103743967bd902e9c29188d5476e066c",
+    "semantic_hash": "103743967bd902e9c29188d5476e066c"
+  },
+  "apps/auth360-ui/src/components/alert_dialog/component.rs": {
+    "mtime": 1783339986.3603911,
+    "seen": 1787854318.359989,
+    "ast_hash": "56e708907057a77b638edbfe85d80bca",
+    "semantic_hash": "56e708907057a77b638edbfe85d80bca"
+  },
+  "apps/auth360-ui/src/components/alert_dialog/mod.rs": {
+    "mtime": 1786194186.8680186,
+    "seen": 1787854318.3599901,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/authority/mod.rs": {
+    "mtime": 1786191671.4835455,
+    "seen": 1787854318.3599901,
+    "ast_hash": "47fd5d0e76e97e295a769f4d3ab087fd",
+    "semantic_hash": "47fd5d0e76e97e295a769f4d3ab087fd"
+  },
+  "apps/auth360-ui/src/components/badge/component.rs": {
+    "mtime": 1783339986.3637266,
+    "seen": 1787854318.3599901,
+    "ast_hash": "beda56988b52fec3ccc03c32c9bd1673",
+    "semantic_hash": "beda56988b52fec3ccc03c32c9bd1673"
+  },
+  "apps/auth360-ui/src/components/badge/mod.rs": {
+    "mtime": 1786194186.8681974,
+    "seen": 1787854318.359991,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/button/component.rs": {
+    "mtime": 1783339986.3649127,
+    "seen": 1787854318.359991,
+    "ast_hash": "5daa65d4923a79c488cd35b76416145c",
+    "semantic_hash": "5daa65d4923a79c488cd35b76416145c"
+  },
+  "apps/auth360-ui/src/components/button/mod.rs": {
+    "mtime": 1786194186.8685005,
+    "seen": 1787854318.359992,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/compositions/mod.rs": {
+    "mtime": 1787480923.689074,
+    "seen": 1787854318.359992,
+    "ast_hash": "4490311d0faa0410b4c0ca4a9c07a98c",
+    "semantic_hash": "4490311d0faa0410b4c0ca4a9c07a98c"
+  },
+  "apps/auth360-ui/src/components/dialog/component.rs": {
+    "mtime": 1783339986.375435,
+    "seen": 1787854318.359992,
+    "ast_hash": "638d5118179f2dc6c868fc28deed325e",
+    "semantic_hash": "638d5118179f2dc6c868fc28deed325e"
+  },
+  "apps/auth360-ui/src/components/dialog/mod.rs": {
+    "mtime": 1786194186.8688314,
+    "seen": 1787854318.359993,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/input/component.rs": {
+    "mtime": 1786780621.031904,
+    "seen": 1787854318.359993,
+    "ast_hash": "afc132c6813970c4b5afe2044b658adc",
+    "semantic_hash": "afc132c6813970c4b5afe2044b658adc"
+  },
+  "apps/auth360-ui/src/components/input/mod.rs": {
+    "mtime": 1786194186.8689556,
+    "seen": 1787854318.359993,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/label/component.rs": {
+    "mtime": 1783339986.3813977,
+    "seen": 1787854318.3599942,
+    "ast_hash": "ccea8b56ca397ac289c689f5cdb4fc7b",
+    "semantic_hash": "ccea8b56ca397ac289c689f5cdb4fc7b"
+  },
+  "apps/auth360-ui/src/components/label/mod.rs": {
+    "mtime": 1786194186.8690128,
+    "seen": 1787854318.3599942,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/mod.rs": {
+    "mtime": 1787480923.689688,
+    "seen": 1787854318.3599942,
+    "ast_hash": "a722bf6b91f2b295a066762e396dafeb",
+    "semantic_hash": "a722bf6b91f2b295a066762e396dafeb"
+  },
+  "apps/auth360-ui/src/components/pagination/component.rs": {
+    "mtime": 1783339986.3852057,
+    "seen": 1787854318.359995,
+    "ast_hash": "5a335734d398bc51ef51e142e5b3c5e4",
+    "semantic_hash": "5a335734d398bc51ef51e142e5b3c5e4"
+  },
+  "apps/auth360-ui/src/components/pagination/mod.rs": {
+    "mtime": 1783339986.3853889,
+    "seen": 1787854318.359995,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/select/component.rs": {
+    "mtime": 1786194186.8696125,
+    "seen": 1787854318.359995,
+    "ast_hash": "d8c10d86b03b311415ae3b88dfc08845",
+    "semantic_hash": "d8c10d86b03b311415ae3b88dfc08845"
+  },
+  "apps/auth360-ui/src/components/select/mod.rs": {
+    "mtime": 1786194186.8696618,
+    "seen": 1787854318.3599958,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/skeleton/component.rs": {
+    "mtime": 1783339986.3943195,
+    "seen": 1787854318.3599958,
+    "ast_hash": "bb7e23f294313cf17024eebd2c665b17",
+    "semantic_hash": "bb7e23f294313cf17024eebd2c665b17"
+  },
+  "apps/auth360-ui/src/components/skeleton/mod.rs": {
+    "mtime": 1786194186.869734,
+    "seen": 1787854318.3599958,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/tabs/component.rs": {
+    "mtime": 1783339986.3969398,
+    "seen": 1787854318.3599958,
+    "ast_hash": "1fdf4ede0206c8a30e06f7028f9b871f",
+    "semantic_hash": "1fdf4ede0206c8a30e06f7028f9b871f"
+  },
+  "apps/auth360-ui/src/components/tabs/mod.rs": {
+    "mtime": 1786194186.869998,
+    "seen": 1787854318.359997,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/toast/component.rs": {
+    "mtime": 1786194186.8703473,
+    "seen": 1787854318.359997,
+    "ast_hash": "e1ed4dfa4f2bacabfa5c92d992f8a3ce",
+    "semantic_hash": "e1ed4dfa4f2bacabfa5c92d992f8a3ce"
+  },
+  "apps/auth360-ui/src/components/toast/mod.rs": {
+    "mtime": 1786194186.8703978,
+    "seen": 1787854318.359997,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/components/tooltip/component.rs": {
+    "mtime": 1783339986.402614,
+    "seen": 1787854318.359998,
+    "ast_hash": "618c63c166c72043e7daa42af9af9d86",
+    "semantic_hash": "618c63c166c72043e7daa42af9af9d86"
+  },
+  "apps/auth360-ui/src/components/tooltip/mod.rs": {
+    "mtime": 1786194186.870557,
+    "seen": 1787854318.359998,
+    "ast_hash": "c815455f33180db73eb8b8567f159848",
+    "semantic_hash": "c815455f33180db73eb8b8567f159848"
+  },
+  "apps/auth360-ui/src/copy.rs": {
+    "mtime": 1787480923.6899295,
+    "seen": 1787854318.359998,
+    "ast_hash": "74915bd2e10a085c3d08d197194fe933",
+    "semantic_hash": "74915bd2e10a085c3d08d197194fe933"
+  },
+  "apps/auth360-ui/src/features/identity_console.rs": {
+    "mtime": 1787511223.5458183,
+    "seen": 1787854318.359999,
+    "ast_hash": "0b65e4ce9f4f86fd19b6dcca29230452",
+    "semantic_hash": "0b65e4ce9f4f86fd19b6dcca29230452"
+  },
+  "apps/auth360-ui/src/features/management/groups.rs": {
+    "mtime": 1787480923.6906662,
+    "seen": 1787854318.359999,
+    "ast_hash": "54351bafe7b2d240db2e3c48dea85fdb",
+    "semantic_hash": "54351bafe7b2d240db2e3c48dea85fdb"
+  },
+  "apps/auth360-ui/src/features/management/mod.rs": {
+    "mtime": 1787480923.6909287,
+    "seen": 1787854318.359999,
+    "ast_hash": "16c2565ee6d5e80c54b9e9bf90eb30af",
+    "semantic_hash": "16c2565ee6d5e80c54b9e9bf90eb30af"
+  },
+  "apps/auth360-ui/src/features/management/resource_sets.rs": {
+    "mtime": 1787480923.6911533,
+    "seen": 1787854318.36,
+    "ast_hash": "c7540ad0bec0e948d436cadaa267f41e",
+    "semantic_hash": "c7540ad0bec0e948d436cadaa267f41e"
+  },
+  "apps/auth360-ui/src/features/management/users.rs": {
+    "mtime": 1787480923.6913602,
+    "seen": 1787854318.36,
+    "ast_hash": "c3b02e61b96659d8131bb424c468d414",
+    "semantic_hash": "c3b02e61b96659d8131bb424c468d414"
+  },
+  "apps/auth360-ui/src/features/mod.rs": {
+    "mtime": 1787480923.6916478,
+    "seen": 1787854318.36,
+    "ast_hash": "fdc2e6705a4441d52b5801a3d2d9e1c5",
+    "semantic_hash": "fdc2e6705a4441d52b5801a3d2d9e1c5"
+  },
+  "apps/auth360-ui/src/features/realm/client_access.rs": {
+    "mtime": 1787480923.691958,
+    "seen": 1787854318.360001,
+    "ast_hash": "f0ad01e790051e997d9ff621cd354a3a",
+    "semantic_hash": "f0ad01e790051e997d9ff621cd354a3a"
+  },
+  "apps/auth360-ui/src/features/realm/groups.rs": {
+    "mtime": 1787480923.6922526,
+    "seen": 1787854318.360001,
+    "ast_hash": "7f6a8a9abe0c3b49b926b6b27060fcc2",
+    "semantic_hash": "7f6a8a9abe0c3b49b926b6b27060fcc2"
+  },
+  "apps/auth360-ui/src/features/realm/mod.rs": {
+    "mtime": 1787480923.6925802,
+    "seen": 1787854318.360001,
+    "ast_hash": "4849deaa16acdf9ebb98d210707602a7",
+    "semantic_hash": "4849deaa16acdf9ebb98d210707602a7"
+  },
+  "apps/auth360-ui/src/features/realm/overview.rs": {
+    "mtime": 1787511547.4058144,
+    "seen": 1787854318.360002,
+    "ast_hash": "3a27cd190afe90916ac041c2b11be1c4",
+    "semantic_hash": "3a27cd190afe90916ac041c2b11be1c4"
+  },
+  "apps/auth360-ui/src/features/realm/roles.rs": {
+    "mtime": 1787480923.6931357,
+    "seen": 1787854318.360002,
+    "ast_hash": "4940d1f556338312529e16e776bb4d71",
+    "semantic_hash": "4940d1f556338312529e16e776bb4d71"
+  },
+  "apps/auth360-ui/src/features/realm/users.rs": {
+    "mtime": 1787480923.6935384,
+    "seen": 1787854318.360002,
+    "ast_hash": "1f1ad2a534c62a30ae4c198cd0905ea9",
+    "semantic_hash": "1f1ad2a534c62a30ae4c198cd0905ea9"
+  },
+  "apps/auth360-ui/src/form_values.rs": {
+    "mtime": 1787511231.4747837,
+    "seen": 1787854318.360003,
+    "ast_hash": "0aef2a37260b61fc591367047385a1b4",
+    "semantic_hash": "0aef2a37260b61fc591367047385a1b4"
+  },
+  "apps/auth360-ui/src/main.rs": {
+    "mtime": 1787480923.6939821,
+    "seen": 1787854318.360003,
+    "ast_hash": "4e9f3cfdd3491e9f0d6f199669ce1e83",
+    "semantic_hash": "4e9f3cfdd3491e9f0d6f199669ce1e83"
+  },
+  "apps/auth360-ui/src/routes.rs": {
+    "mtime": 1787484499.1109924,
+    "seen": 1787854318.360003,
+    "ast_hash": "ee63f2656e2564e5ea465000ef38dbc4",
+    "semantic_hash": "ee63f2656e2564e5ea465000ef38dbc4"
+  },
+  "apps/auth360-ui/src/state/mod.rs": {
+    "mtime": 1787480923.69457,
+    "seen": 1787854318.3600042,
+    "ast_hash": "b77acd319f0acda16be50eed61e11293",
+    "semantic_hash": "b77acd319f0acda16be50eed61e11293"
+  },
+  "apps/examples/basic-example/Cargo.toml": {
+    "mtime": 1787480923.6953125,
+    "seen": 1787854318.3600042,
+    "ast_hash": "2d00dd063c143ea8207395b63d2843c0",
+    "semantic_hash": "2d00dd063c143ea8207395b63d2843c0"
+  },
+  "apps/examples/basic-example/src/main.rs": {
+    "mtime": 1787480923.6960154,
+    "seen": 1787854318.3600042,
+    "ast_hash": "d5df16a44fde65bb16ddfdc2b1dec890",
+    "semantic_hash": "d5df16a44fde65bb16ddfdc2b1dec890"
+  },
+  "packages/shared/Cargo.toml": {
+    "mtime": 1786890170.698988,
+    "seen": 1787854318.3600051,
+    "ast_hash": "7e6556a7153faa481a5c4510aac475c2",
+    "semantic_hash": "7e6556a7153faa481a5c4510aac475c2"
+  },
+  "packages/shared/src/deployment.rs": {
+    "mtime": 1787480923.7192729,
+    "seen": 1787854318.3600051,
+    "ast_hash": "edc23a2faaa6063c1a983a01fc40f443",
+    "semantic_hash": "edc23a2faaa6063c1a983a01fc40f443"
+  },
+  "packages/shared/src/ids.rs": {
+    "mtime": 1787480923.7195287,
+    "seen": 1787854318.3600051,
+    "ast_hash": "93701be956d2dae4e13deac091355797",
+    "semantic_hash": "93701be956d2dae4e13deac091355797"
+  },
+  "packages/shared/src/lib.rs": {
+    "mtime": 1787486647.1403263,
+    "seen": 1787854318.3600051,
+    "ast_hash": "0f4599a930b23979139d1c1a7892a43d",
+    "semantic_hash": "0f4599a930b23979139d1c1a7892a43d"
+  },
+  "packages/shared/src/management.rs": {
+    "mtime": 1787480923.7203653,
+    "seen": 1787854318.3600059,
+    "ast_hash": "c7bc08d72c23feb5724f5ad9b5f94254",
+    "semantic_hash": "c7bc08d72c23feb5724f5ad9b5f94254"
+  },
+  "packages/shared/src/oauth.rs": {
+    "mtime": 1787480923.7205908,
+    "seen": 1787854318.3600059,
+    "ast_hash": "73ddb9e35ae4fbd887a1f30231ef1cb4",
+    "semantic_hash": "73ddb9e35ae4fbd887a1f30231ef1cb4"
+  },
+  "packages/shared/src/realm.rs": {
+    "mtime": 1787480923.7208586,
+    "seen": 1787854318.3600059,
+    "ast_hash": "5210e33180eb938cb039348ce9003a3c",
+    "semantic_hash": "5210e33180eb938cb039348ce9003a3c"
+  },
+  "packages/shared/src/tenant.rs": {
+    "mtime": 1787480923.7210224,
+    "seen": 1787854318.3600068,
+    "ast_hash": "4ed7ef30023c8b455fc5d90a28173fe1",
+    "semantic_hash": "4ed7ef30023c8b455fc5d90a28173fe1"
+  },
+  "scripts/identity-plane-journeys.sh": {
+    "mtime": 1787511647.4974742,
+    "seen": 1787854318.3600068,
+    "ast_hash": "2a65d777d371ac298ac28a989e5d75fa",
+    "semantic_hash": "2a65d777d371ac298ac28a989e5d75fa"
+  },
+  "scripts/identity-plane-security-checks.sh": {
+    "mtime": 1787480923.7215538,
+    "seen": 1787854318.3600068,
+    "ast_hash": "feb34d09bbf358e5423d969b4327cf35",
+    "semantic_hash": "feb34d09bbf358e5423d969b4327cf35"
+  },
+  "scripts/principal-identity-browser-e2e.mjs": {
+    "mtime": 1786435744.6578116,
+    "seen": 1787854318.360008,
+    "ast_hash": "0c1f5e047b695388368beac3c2e14e60",
+    "semantic_hash": "0c1f5e047b695388368beac3c2e14e60"
+  },
+  ".agents/skills/evolve-database-schema/SKILL.md": {
+    "mtime": 1786182344.618407,
+    "seen": 1787854318.360008,
+    "ast_hash": "ccadb0a2cb93999d6681048d6445662a",
+    "semantic_hash": "ccadb0a2cb93999d6681048d6445662a"
+  },
+  ".agents/skills/implement-fullstack-feature/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.360008,
+    "ast_hash": "bdf5b40fc15c0c506ddaf5187209db8a",
+    "semantic_hash": "bdf5b40fc15c0c506ddaf5187209db8a"
+  },
+  ".agents/skills/openspec-apply-change/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.360009,
+    "ast_hash": "c013c31f5c950fef093254da6d84a8de",
+    "semantic_hash": "c013c31f5c950fef093254da6d84a8de"
+  },
+  ".agents/skills/openspec-archive-change/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.360009,
+    "ast_hash": "f82f00bf56e1d7dec88236b1791c9e89",
+    "semantic_hash": "f82f00bf56e1d7dec88236b1791c9e89"
+  },
+  ".agents/skills/openspec-explore/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.36001,
+    "ast_hash": "e9716321434df0a4fbfe064ea96cd63c",
+    "semantic_hash": "e9716321434df0a4fbfe064ea96cd63c"
+  },
+  ".agents/skills/openspec-propose/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.36001,
+    "ast_hash": "bf2227c5a5016e0820c01de484f0940f",
+    "semantic_hash": "bf2227c5a5016e0820c01de484f0940f"
+  },
+  ".agents/skills/openspec-sync-specs/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.36001,
+    "ast_hash": "9b809748da2fbdc6b3df3120fcf55348",
+    "semantic_hash": "9b809748da2fbdc6b3df3120fcf55348"
+  },
+  ".agents/skills/openspec-update-change/SKILL.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.360011,
+    "ast_hash": "405bce3db68075deb14f63423568888b",
+    "semantic_hash": "405bce3db68075deb14f63423568888b"
+  },
+  ".agents/skills/validate-fullstack-project/SKILL.md": {
+    "mtime": 1786182344.636917,
+    "seen": 1787854318.360011,
+    "ast_hash": "22299f6d6e28f72dbcb4281e34843a8b",
+    "semantic_hash": "22299f6d6e28f72dbcb4281e34843a8b"
+  },
+  ".github/dependabot.yml": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.360011,
+    "ast_hash": "733bd47eab1dd56ad0c806628b229e9f",
+    "semantic_hash": "733bd47eab1dd56ad0c806628b229e9f"
+  },
+  ".github/workflows/cd.yml": {
+    "mtime": 1786182344.6279852,
+    "seen": 1787854318.360011,
+    "ast_hash": "bbd62f77203dce6350fb61606acbdb1c",
+    "semantic_hash": "bbd62f77203dce6350fb61606acbdb1c"
+  },
+  ".github/workflows/ci.yml": {
+    "mtime": 1786206046.4151776,
+    "seen": 1787854318.360012,
+    "ast_hash": "6682fd08408405092eb328f79969f1a2",
+    "semantic_hash": "6682fd08408405092eb328f79969f1a2"
+  },
+  "AGENTS.md": {
+    "mtime": 1786182344.6222312,
+    "seen": 1787854318.360012,
+    "ast_hash": "6ab2123de6fefb8024e2110f9129a21c",
+    "semantic_hash": "6ab2123de6fefb8024e2110f9129a21c"
+  },
+  "README.md": {
+    "mtime": 1786950892.7829142,
+    "seen": 1787854318.360013,
+    "ast_hash": "41631fa9ff5576c2fb2437fa2b0a609c",
+    "semantic_hash": "41631fa9ff5576c2fb2437fa2b0a609c"
+  },
+  "apps/examples/basic-example/README.md": {
+    "mtime": 1787484644.4448848,
+    "seen": 1787854318.360013,
+    "ast_hash": "33849736595285d7833dd4ef2ef3e306",
+    "semantic_hash": "33849736595285d7833dd4ef2ef3e306"
+  },
+  "docker-compose.yml": {
+    "mtime": 1787511204.538443,
+    "seen": 1787854318.360013,
+    "ast_hash": "a45f6fcf227931179c09992d57888c08",
+    "semantic_hash": "a45f6fcf227931179c09992d57888c08"
+  },
+  "docs/admin-console.md": {
+    "mtime": 1787484644.4975631,
+    "seen": 1787854318.360013,
+    "ast_hash": "ff7e057a8c22e406574e6387bc516aa6",
+    "semantic_hash": "ff7e057a8c22e406574e6387bc516aa6"
+  },
+  "docs/architecture.md": {
+    "mtime": 1787480923.6970332,
+    "seen": 1787854318.360014,
+    "ast_hash": "7ddadd4fd81c1d6a8debf83f292a9910",
+    "semantic_hash": "7ddadd4fd81c1d6a8debf83f292a9910"
+  },
+  "docs/ci-cd.md": {
+    "mtime": 1786181854.0,
+    "seen": 1787854318.360014,
+    "ast_hash": "bdc334fb51857064db2053ebd093d095",
+    "semantic_hash": "bdc334fb51857064db2053ebd093d095"
+  },
+  "docs/customer-onboarding.md": {
+    "mtime": 1787480923.6972444,
+    "seen": 1787854318.360014,
+    "ast_hash": "819e0939ab9507ed646548c9823c2301",
+    "semantic_hash": "819e0939ab9507ed646548c9823c2301"
+  },
+  "docs/deployment.md": {
+    "mtime": 1787511308.9677796,
+    "seen": 1787854318.3600152,
+    "ast_hash": "76a9568a016f1a22ddb5767556056100",
+    "semantic_hash": "76a9568a016f1a22ddb5767556056100"
+  },
+  "docs/development.md": {
+    "mtime": 1787480923.6977503,
+    "seen": 1787854318.3600152,
+    "ast_hash": "6160056835b19468d9c4bc3403359968",
+    "semantic_hash": "6160056835b19468d9c4bc3403359968"
+  },
+  "docs/identity-plane-migration.md": {
+    "mtime": 1787480923.6980264,
+    "seen": 1787854318.3600152,
+    "ast_hash": "3f154b29fefcce05b32115e9173a5673",
+    "semantic_hash": "3f154b29fefcce05b32115e9173a5673"
+  },
+  "docs/management-authorization.md": {
+    "mtime": 1787480923.6982927,
+    "seen": 1787854318.3600159,
+    "ast_hash": "9a72d1d5527d179b48ce5689266e1093",
+    "semantic_hash": "9a72d1d5527d179b48ce5689266e1093"
+  },
+  "docs/runbooks/development-key-rotation.md": {
+    "mtime": 1787480923.6986327,
+    "seen": 1787854318.3600159,
+    "ast_hash": "27c83099599a2159b3e5b0950c63bdfa",
+    "semantic_hash": "27c83099599a2159b3e5b0950c63bdfa"
+  },
+  "docs/standards.md": {
+    "mtime": 1786185309.2728207,
+    "seen": 1787854318.3600159,
+    "ast_hash": "32efb488c72a4904ef647fa2feeec059",
+    "semantic_hash": "32efb488c72a4904ef647fa2feeec059"
+  },
+  "docs/template-guide.md": {
+    "mtime": 1786950892.7843595,
+    "seen": 1787854318.3600168,
+    "ast_hash": "8c3156cdaf457c90e46467c25bfd01a4",
+    "semantic_hash": "8c3156cdaf457c90e46467c25bfd01a4"
+  },
+  "docs/threat-model.md": {
+    "mtime": 1787480923.6988604,
+    "seen": 1787854318.3600168,
+    "ast_hash": "c2c239e2620a138eac668ca08a7c19d1",
+    "semantic_hash": "c2c239e2620a138eac668ca08a7c19d1"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/design.md": {
+    "mtime": 1786182882.3070228,
+    "seen": 1787854318.3600168,
+    "ast_hash": "aebd5bc15e973a029130e9d73bee13ff",
+    "semantic_hash": "aebd5bc15e973a029130e9d73bee13ff"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/proposal.md": {
+    "mtime": 1786182821.7245452,
+    "seen": 1787854318.360018,
+    "ast_hash": "52f73c7733639e01517d5397f0b9788d",
+    "semantic_hash": "52f73c7733639e01517d5397f0b9788d"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/specs/authorization-server-discovery/spec.md": {
+    "mtime": 1786187069.516873,
+    "seen": 1787854318.360018,
+    "ast_hash": "e3c7ca8aba111487ccc2c04ecb13a81e",
+    "semantic_hash": "e3c7ca8aba111487ccc2c04ecb13a81e"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/specs/oauth-client-management/spec.md": {
+    "mtime": 1786187069.5540688,
+    "seen": 1787854318.360018,
+    "ast_hash": "ec29fe384dc160f55d132950ecca1fed",
+    "semantic_hash": "ec29fe384dc160f55d132950ecca1fed"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/specs/realm-management/spec.md": {
+    "mtime": 1786187069.5903773,
+    "seen": 1787854318.360019,
+    "ast_hash": "29814ca6d57548372e37b1ce6b7b48b9",
+    "semantic_hash": "29814ca6d57548372e37b1ce6b7b48b9"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/specs/resource-scope-management/spec.md": {
+    "mtime": 1786187069.6269448,
+    "seen": 1787854318.36002,
+    "ast_hash": "cd570f9600666d4e5b85b85de19365b5",
+    "semantic_hash": "cd570f9600666d4e5b85b85de19365b5"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/specs/security-audit/spec.md": {
+    "mtime": 1786187069.6629052,
+    "seen": 1787854318.36002,
+    "ast_hash": "560e65b1832699c744a9252cf3464a34",
+    "semantic_hash": "560e65b1832699c744a9252cf3464a34"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/specs/signing-key-management/spec.md": {
+    "mtime": 1786187069.6997967,
+    "seen": 1787854318.36002,
+    "ast_hash": "2c77cb9c541ddc719b87daf73b67fe85",
+    "semantic_hash": "2c77cb9c541ddc719b87daf73b67fe85"
+  },
+  "openspec/changes/archive/2026-08-09-establish-auth-kernel/tasks.md": {
+    "mtime": 1786185848.5633552,
+    "seen": 1787854318.3600209,
+    "ast_hash": "7d0d1ff1dd6bd0882309951707e7ded9",
+    "semantic_hash": "7d0d1ff1dd6bd0882309951707e7ded9"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/design.md": {
+    "mtime": 1786254522.5041285,
+    "seen": 1787854318.3600209,
+    "ast_hash": "6f14143ee55814745ecaefef96f63f61",
+    "semantic_hash": "6f14143ee55814745ecaefef96f63f61"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/proposal.md": {
+    "mtime": 1786254269.5476906,
+    "seen": 1787854318.3600209,
+    "ast_hash": "f0857eb977fe37aab8e1e5f4155ff1f8",
+    "semantic_hash": "f0857eb977fe37aab8e1e5f4155ff1f8"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/specs/authorization-server-discovery/spec.md": {
+    "mtime": 1786254540.5062854,
+    "seen": 1787854318.360022,
+    "ast_hash": "d354b7923cab31e787919af7239f1d97",
+    "semantic_hash": "d354b7923cab31e787919af7239f1d97"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/specs/management-authorization/spec.md": {
+    "mtime": 1786254385.5086617,
+    "seen": 1787854318.360022,
+    "ast_hash": "5711d8d147ef55c568025ce3cc6d6cd9",
+    "semantic_hash": "5711d8d147ef55c568025ce3cc6d6cd9"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/specs/oauth-authorization-code/spec.md": {
+    "mtime": 1786254522.4658082,
+    "seen": 1787854318.360022,
+    "ast_hash": "3d49fef54eef3c8e22114fda879ee6bd",
+    "semantic_hash": "3d49fef54eef3c8e22114fda879ee6bd"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/specs/operator-identity/spec.md": {
+    "mtime": 1786254385.380765,
+    "seen": 1787854318.360023,
+    "ast_hash": "5449a5020c815a7554f9826191bc500e",
+    "semantic_hash": "5449a5020c815a7554f9826191bc500e"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/specs/realm-management/spec.md": {
+    "mtime": 1786254385.57132,
+    "seen": 1787854318.360023,
+    "ast_hash": "fe47e98c07f0203f3a0c26818eaf281d",
+    "semantic_hash": "fe47e98c07f0203f3a0c26818eaf281d"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/specs/security-audit/spec.md": {
+    "mtime": 1786254540.5434487,
+    "seen": 1787854318.360023,
+    "ast_hash": "4dd7403da35003e791d223f93d7b44f4",
+    "semantic_hash": "4dd7403da35003e791d223f93d7b44f4"
+  },
+  "openspec/changes/archive/2026-08-09-establish-operator-access/tasks.md": {
+    "mtime": 1786278104.7967796,
+    "seen": 1787854318.360024,
+    "ast_hash": "c04725b70e124239b1f63bd69fc4826f",
+    "semantic_hash": "c04725b70e124239b1f63bd69fc4826f"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/.openspec.yaml": {
+    "mtime": 1786293475.941787,
+    "seen": 1787854318.360024,
+    "ast_hash": "fab4bb9ff82822d22e0c3356cfed8e90",
+    "semantic_hash": "fab4bb9ff82822d22e0c3356cfed8e90"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/design.md": {
+    "mtime": 1786295627.607234,
+    "seen": 1787854318.360024,
+    "ast_hash": "05aa06bd221bf6ff20809362a1d90947",
+    "semantic_hash": "05aa06bd221bf6ff20809362a1d90947"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/proposal.md": {
+    "mtime": 1786293521.984146,
+    "seen": 1787854318.3600252,
+    "ast_hash": "f3469a76cfacf1cc161e06fae59c168e",
+    "semantic_hash": "f3469a76cfacf1cc161e06fae59c168e"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/specs/admin-console-users/spec.md": {
+    "mtime": 1786293804.8172193,
+    "seen": 1787854318.3600252,
+    "ast_hash": "1f1787b644d61aae78a6ac963cb2f78e",
+    "semantic_hash": "1f1787b644d61aae78a6ac963cb2f78e"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/specs/human-user-lifecycle/spec.md": {
+    "mtime": 1786293633.9907713,
+    "seen": 1787854318.3600252,
+    "ast_hash": "d321e4dee04ff8d2b0acb503f1615a0d",
+    "semantic_hash": "d321e4dee04ff8d2b0acb503f1615a0d"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/specs/principal-identity-core/spec.md": {
+    "mtime": 1786293582.1047156,
+    "seen": 1787854318.3600261,
+    "ast_hash": "2d085a37da7fb7781e7e7479972e0eab",
+    "semantic_hash": "2d085a37da7fb7781e7e7479972e0eab"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/specs/user-password-credentials/spec.md": {
+    "mtime": 1786295627.6427186,
+    "seen": 1787854318.3600261,
+    "ast_hash": "d2065ba07207e4dfbf8e70b953b86819",
+    "semantic_hash": "d2065ba07207e4dfbf8e70b953b86819"
+  },
+  "openspec/changes/archive/2026-08-11-establish-principal-identity/tasks.md": {
+    "mtime": 1786436725.3403642,
+    "seen": 1787854318.3600261,
+    "ast_hash": "3adb75fd4be6883756598e136b8fccef",
+    "semantic_hash": "3adb75fd4be6883756598e136b8fccef"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/.openspec.yaml": {
+    "mtime": 1786878994.9483032,
+    "seen": 1787854318.3600268,
+    "ast_hash": "5d3ffc0eb72a7abf828a315792aba2de",
+    "semantic_hash": "5d3ffc0eb72a7abf828a315792aba2de"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/design.md": {
+    "mtime": 1786879061.0405953,
+    "seen": 1787854318.3600268,
+    "ast_hash": "c3e803d19166bceb96f6d5233201bb16",
+    "semantic_hash": "c3e803d19166bceb96f6d5233201bb16"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/proposal.md": {
+    "mtime": 1786879018.2707915,
+    "seen": 1787854318.3600268,
+    "ast_hash": "17cfa9fa6a3021444f9bf80866aa214c",
+    "semantic_hash": "17cfa9fa6a3021444f9bf80866aa214c"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/specs/admin-console-users/spec.md": {
+    "mtime": 1786890044.3105626,
+    "seen": 1787854318.3600278,
+    "ast_hash": "0f6bc644ba8e64b1edb80aa50628826f",
+    "semantic_hash": "0f6bc644ba8e64b1edb80aa50628826f"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/specs/client-user-assignment/spec.md": {
+    "mtime": 1786879304.2160885,
+    "seen": 1787854318.3600278,
+    "ast_hash": "e57dd9c5f7757740fc66a3fba156cdb3",
+    "semantic_hash": "e57dd9c5f7757740fc66a3fba156cdb3"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/specs/workspace-group-directory/spec.md": {
+    "mtime": 1786885778.584267,
+    "seen": 1787854318.3600278,
+    "ast_hash": "869db68e65d6fb77393cf7753af6c4fe",
+    "semantic_hash": "869db68e65d6fb77393cf7753af6c4fe"
+  },
+  "openspec/changes/archive/2026-08-16-add-workspace-groups/tasks.md": {
+    "mtime": 1786889991.4289129,
+    "seen": 1787854318.360029,
+    "ast_hash": "ad4418a1b470ef33a5e37831769c6f1a",
+    "semantic_hash": "ad4418a1b470ef33a5e37831769c6f1a"
+  },
+  "openspec/changes/archive/2026-08-16-retire-todo-scaffolding/.openspec.yaml": {
+    "mtime": 1786890378.2888794,
+    "seen": 1787854318.360029,
+    "ast_hash": "dd080bf62dd72f08673aa86379213788",
+    "semantic_hash": "dd080bf62dd72f08673aa86379213788"
+  },
+  "openspec/changes/archive/2026-08-16-retire-todo-scaffolding/proposal.md": {
+    "mtime": 1786868801.6549246,
+    "seen": 1787854318.360029,
+    "ast_hash": "0058d6082bd58b929e129f5bdb1efdda",
+    "semantic_hash": "0058d6082bd58b929e129f5bdb1efdda"
+  },
+  "openspec/changes/archive/2026-08-16-retire-todo-scaffolding/specs/todo-management/spec.md": {
+    "mtime": 1786868811.6304734,
+    "seen": 1787854318.360029,
+    "ast_hash": "cbbae70d94715768bce00e5a1797c04b",
+    "semantic_hash": "cbbae70d94715768bce00e5a1797c04b"
+  },
+  "openspec/changes/archive/2026-08-16-retire-todo-scaffolding/tasks.md": {
+    "mtime": 1786890389.7132466,
+    "seen": 1787854318.36003,
+    "ast_hash": "2f4f7ccfcf7a9eee023e02d6f983dbe7",
+    "semantic_hash": "2f4f7ccfcf7a9eee023e02d6f983dbe7"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/design.md": {
+    "mtime": 1786862135.0567977,
+    "seen": 1787854318.36003,
+    "ast_hash": "6edc468fa9a8b40260413e2bf9ee5e26",
+    "semantic_hash": "6edc468fa9a8b40260413e2bf9ee5e26"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/proposal.md": {
+    "mtime": 1786862135.0479372,
+    "seen": 1787854318.36003,
+    "ast_hash": "c2d9e182b683b688154386f604ddaae9",
+    "semantic_hash": "c2d9e182b683b688154386f604ddaae9"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/admin-console-users/spec.md": {
+    "mtime": 1786804745.992959,
+    "seen": 1787854318.360031,
+    "ast_hash": "e3c6f05083e6c2f62d5d9242a24841eb",
+    "semantic_hash": "e3c6f05083e6c2f62d5d9242a24841eb"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/client-user-assignment/spec.md": {
+    "mtime": 1786862135.051802,
+    "seen": 1787854318.360031,
+    "ast_hash": "1c110b8b62ea76d310e1a64f5d7e2e9c",
+    "semantic_hash": "1c110b8b62ea76d310e1a64f5d7e2e9c"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/customer-account-onboarding/spec.md": {
+    "mtime": 1786870662.5813808,
+    "seen": 1787854318.360031,
+    "ast_hash": "8a7704fb3e21eba4ceb7cd25c9f4a76e",
+    "semantic_hash": "8a7704fb3e21eba4ceb7cd25c9f4a76e"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/human-user-lifecycle/spec.md": {
+    "mtime": 1786783414.4132104,
+    "seen": 1787854318.360032,
+    "ast_hash": "11a3451997409ba8da71b9e54f25840d",
+    "semantic_hash": "11a3451997409ba8da71b9e54f25840d"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/management-authorization/spec.md": {
+    "mtime": 1786783414.5869522,
+    "seen": 1787854318.360032,
+    "ast_hash": "a78d9952f3918e6fa92d68c820fbc812",
+    "semantic_hash": "a78d9952f3918e6fa92d68c820fbc812"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/oauth-authorization-code/spec.md": {
+    "mtime": 1786783414.7591739,
+    "seen": 1787854318.360032,
+    "ast_hash": "e307509d5ac56c63274019534693afae",
+    "semantic_hash": "e307509d5ac56c63274019534693afae"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/oauth-client-management/spec.md": {
+    "mtime": 1787380216.9618242,
+    "seen": 1787854318.360033,
+    "ast_hash": "c669bbfb08647b27741821af6a33a404",
+    "semantic_hash": "c669bbfb08647b27741821af6a33a404"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/operator-identity/spec.md": {
+    "mtime": 1786783414.2984912,
+    "seen": 1787854318.360033,
+    "ast_hash": "dcecb714467a1c420c683bb8acbf3478",
+    "semantic_hash": "dcecb714467a1c420c683bb8acbf3478"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/principal-identity-core/spec.md": {
+    "mtime": 1786783414.3553147,
+    "seen": 1787854318.360033,
+    "ast_hash": "01b2c9aaf383e7ffbc9ca8087577018d",
+    "semantic_hash": "01b2c9aaf383e7ffbc9ca8087577018d"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/realm-management/spec.md": {
+    "mtime": 1786783414.6435652,
+    "seen": 1787854318.360034,
+    "ast_hash": "54bc5e5549cc041fa88964c4c9b621a0",
+    "semantic_hash": "54bc5e5549cc041fa88964c4c9b621a0"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/security-audit/spec.md": {
+    "mtime": 1786783414.8175082,
+    "seen": 1787854318.360034,
+    "ast_hash": "986bfdf4ff0954291b9efe15810070f0",
+    "semantic_hash": "986bfdf4ff0954291b9efe15810070f0"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/user-password-credentials/spec.md": {
+    "mtime": 1786783414.474019,
+    "seen": 1787854318.360034,
+    "ast_hash": "1565e7042551b4528062e02a42d097b9",
+    "semantic_hash": "1565e7042551b4528062e02a42d097b9"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/specs/workspace-user-directory/spec.md": {
+    "mtime": 1786783414.1262906,
+    "seen": 1787854318.3600352,
+    "ast_hash": "5a266369ff610bdde2933e6ba28d4640",
+    "semantic_hash": "5a266369ff610bdde2933e6ba28d4640"
+  },
+  "openspec/changes/archive/2026-08-16-unify-workspace-users-and-app-assignments/tasks.md": {
+    "mtime": 1786877245.4280238,
+    "seen": 1787854318.3600352,
+    "ast_hash": "2fd1a103a2fe1d8727aa18d049463457",
+    "semantic_hash": "2fd1a103a2fe1d8727aa18d049463457"
+  },
+  "openspec/changes/archive/2026-08-17-add-resource-set-authorization/design.md": {
+    "mtime": 1786892024.4954445,
+    "seen": 1787854318.3600352,
+    "ast_hash": "0abea63b6a07c948802a7b48b938c4ee",
+    "semantic_hash": "0abea63b6a07c948802a7b48b938c4ee"
+  },
+  "openspec/changes/archive/2026-08-17-add-resource-set-authorization/proposal.md": {
+    "mtime": 1786890742.4488416,
+    "seen": 1787854318.3600361,
+    "ast_hash": "5b3a1e7908fb7b7ba06360914ef6303a",
+    "semantic_hash": "5b3a1e7908fb7b7ba06360914ef6303a"
+  },
+  "openspec/changes/archive/2026-08-17-add-resource-set-authorization/specs/admin-console-users/spec.md": {
+    "mtime": 1786879326.4139001,
+    "seen": 1787854318.3600361,
+    "ast_hash": "0adc9067e8896e669db31761eabed328",
+    "semantic_hash": "0adc9067e8896e669db31761eabed328"
+  },
+  "openspec/changes/archive/2026-08-17-add-resource-set-authorization/specs/management-authorization/spec.md": {
+    "mtime": 1786878994.9431362,
+    "seen": 1787854318.3600361,
+    "ast_hash": "776ce37d9bd713dfa1cb09d6eb8afaca",
+    "semantic_hash": "776ce37d9bd713dfa1cb09d6eb8afaca"
+  },
+  "openspec/changes/archive/2026-08-17-add-resource-set-authorization/specs/resource-set-authorization/spec.md": {
+    "mtime": 1786891799.6357195,
+    "seen": 1787854318.360037,
+    "ast_hash": "ac00e5884795b3810073e07fc6a0bbc2",
+    "semantic_hash": "ac00e5884795b3810073e07fc6a0bbc2"
+  },
+  "openspec/changes/archive/2026-08-17-add-resource-set-authorization/tasks.md": {
+    "mtime": 1786907070.627295,
+    "seen": 1787854318.360037,
+    "ast_hash": "24c49f54927b880babd4b2100e56ea0a",
+    "semantic_hash": "24c49f54927b880babd4b2100e56ea0a"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth-hello-resource-server/.openspec.yaml": {
+    "mtime": 1787480923.6990383,
+    "seen": 1787854318.360037,
+    "ast_hash": "de1b9ef35b3f9fcc27ee821697751771",
+    "semantic_hash": "de1b9ef35b3f9fcc27ee821697751771"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth-hello-resource-server/design.md": {
+    "mtime": 1787480923.699304,
+    "seen": 1787854318.3600378,
+    "ast_hash": "5f6469d6b4f7a70f4b66cb958edab0be",
+    "semantic_hash": "5f6469d6b4f7a70f4b66cb958edab0be"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth-hello-resource-server/proposal.md": {
+    "mtime": 1787480923.699472,
+    "seen": 1787854318.3600378,
+    "ast_hash": "6fa9f026b5679e8abbb15a2bcc38df1d",
+    "semantic_hash": "6fa9f026b5679e8abbb15a2bcc38df1d"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth-hello-resource-server/specs/oauth-resource-server-example/spec.md": {
+    "mtime": 1787480923.6998048,
+    "seen": 1787854318.3600378,
+    "ast_hash": "e2028b2776f0c50d4a2af100676e2097",
+    "semantic_hash": "e2028b2776f0c50d4a2af100676e2097"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth-hello-resource-server/tasks.md": {
+    "mtime": 1787480923.7002828,
+    "seen": 1787854318.360039,
+    "ast_hash": "69c0917d83280a47836f2571074299d4",
+    "semantic_hash": "69c0917d83280a47836f2571074299d4"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/.openspec.yaml": {
+    "mtime": 1787480923.7005863,
+    "seen": 1787854318.360039,
+    "ast_hash": "310e1a35196efd449409da49c0fa57c7",
+    "semantic_hash": "310e1a35196efd449409da49c0fa57c7"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/README.md": {
+    "mtime": 1787480923.701733,
+    "seen": 1787854318.360039,
+    "ast_hash": "2a02f1c6d7296ce84fbacefd4c754e7d",
+    "semantic_hash": "2a02f1c6d7296ce84fbacefd4c754e7d"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/design.md": {
+    "mtime": 1787480923.7025423,
+    "seen": 1787854318.36004,
+    "ast_hash": "a66fbb04a64b3a9fb8afcf513370fd57",
+    "semantic_hash": "a66fbb04a64b3a9fb8afcf513370fd57"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/proposal.md": {
+    "mtime": 1787480923.702728,
+    "seen": 1787854318.36004,
+    "ast_hash": "aabbdf5af0f212a24976fe0d7e216a15",
+    "semantic_hash": "aabbdf5af0f212a24976fe0d7e216a15"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/specs/authorization-server-discovery/spec.md": {
+    "mtime": 1787480923.7029617,
+    "seen": 1787854318.36004,
+    "ast_hash": "b31c357dd35d502e4add6a013a469aa0",
+    "semantic_hash": "b31c357dd35d502e4add6a013a469aa0"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/specs/oauth-token-introspection/spec.md": {
+    "mtime": 1787480923.7033408,
+    "seen": 1787854318.360041,
+    "ast_hash": "e17fab4356b284354f0b990b95185647",
+    "semantic_hash": "e17fab4356b284354f0b990b95185647"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/specs/oauth-token-revocation/spec.md": {
+    "mtime": 1787480923.7035215,
+    "seen": 1787854318.360041,
+    "ast_hash": "7759dc9592fcb79264273dfe88de924b",
+    "semantic_hash": "7759dc9592fcb79264273dfe88de924b"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/specs/oidc-session-management/spec.md": {
+    "mtime": 1787480923.7037067,
+    "seen": 1787854318.360041,
+    "ast_hash": "cb8d1fd2b793df0db0280770c7f3a212",
+    "semantic_hash": "cb8d1fd2b793df0db0280770c7f3a212"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/specs/openid-connect-discovery/spec.md": {
+    "mtime": 1787480923.7039645,
+    "seen": 1787854318.360042,
+    "ast_hash": "1fdbe94f17eb6846176121ae9f5bcda0",
+    "semantic_hash": "1fdbe94f17eb6846176121ae9f5bcda0"
+  },
+  "openspec/changes/archive/2026-08-22-add-oauth21-oidc-discovery/tasks.md": {
+    "mtime": 1787480923.7042677,
+    "seen": 1787854318.360042,
+    "ast_hash": "caa1e1472ca6cc7a1e5b736a0ff142c5",
+    "semantic_hash": "caa1e1472ca6cc7a1e5b736a0ff142c5"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/.openspec.yaml": {
+    "mtime": 1787480923.70466,
+    "seen": 1787854318.360042,
+    "ast_hash": "58f06577e7d274d5b858b92a29899d1e",
+    "semantic_hash": "58f06577e7d274d5b858b92a29899d1e"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/design.md": {
+    "mtime": 1787480923.704944,
+    "seen": 1787854318.360043,
+    "ast_hash": "bf59e6727b048729ea624325b3840c07",
+    "semantic_hash": "bf59e6727b048729ea624325b3840c07"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/proposal.md": {
+    "mtime": 1787480923.70511,
+    "seen": 1787854318.360043,
+    "ast_hash": "72fd24116b80e9dd0966238bd92a1e8c",
+    "semantic_hash": "72fd24116b80e9dd0966238bd92a1e8c"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/application-visual-consistency/spec.md": {
+    "mtime": 1787480923.7053382,
+    "seen": 1787854318.360043,
+    "ast_hash": "f592c912b5532df05f7b94b36f98b0ad",
+    "semantic_hash": "f592c912b5532df05f7b94b36f98b0ad"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/management-console-usability/spec.md": {
+    "mtime": 1787480923.7055998,
+    "seen": 1787854318.360044,
+    "ast_hash": "08c15ee0bb7d900f0835ccf4a28c06ff",
+    "semantic_hash": "08c15ee0bb7d900f0835ccf4a28c06ff"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/realm-application-authorization/spec.md": {
+    "mtime": 1787480923.70581,
+    "seen": 1787854318.360044,
+    "ast_hash": "81205428c0355a60adb7726b7aa651cc",
+    "semantic_hash": "81205428c0355a60adb7726b7aa651cc"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/realm-group-directory/spec.md": {
+    "mtime": 1787480923.7062225,
+    "seen": 1787854318.360044,
+    "ast_hash": "0ba6beb9c9f117e38e112491f86595d1",
+    "semantic_hash": "0ba6beb9c9f117e38e112491f86595d1"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/realm-management/spec.md": {
+    "mtime": 1787480923.7063787,
+    "seen": 1787854318.360045,
+    "ast_hash": "ddc3218d1715f512898900253b138a90",
+    "semantic_hash": "ddc3218d1715f512898900253b138a90"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/resource-set-authorization/spec.md": {
+    "mtime": 1787480923.7067723,
+    "seen": 1787854318.360045,
+    "ast_hash": "0cbeb5170ad8f7119b388753618198f5",
+    "semantic_hash": "0cbeb5170ad8f7119b388753618198f5"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/specs/tenant-management/spec.md": {
+    "mtime": 1787480923.7069414,
+    "seen": 1787854318.360045,
+    "ast_hash": "91fcbe2c67a10270f94d94e7f7f7de6c",
+    "semantic_hash": "91fcbe2c67a10270f94d94e7f7f7de6c"
+  },
+  "openspec/changes/archive/2026-08-23-improve-management-console-administration/tasks.md": {
+    "mtime": 1787480923.707072,
+    "seen": 1787854318.3600461,
+    "ast_hash": "b2c8ccd27b017ac052b84278a8453868",
+    "semantic_hash": "b2c8ccd27b017ac052b84278a8453868"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/.openspec.yaml": {
+    "mtime": 1787480923.7072961,
+    "seen": 1787854318.3600461,
+    "ast_hash": "4fa8f5559e4f6b439bb0c41ec7dacebc",
+    "semantic_hash": "4fa8f5559e4f6b439bb0c41ec7dacebc"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/design.md": {
+    "mtime": 1787480923.7075558,
+    "seen": 1787854318.3600461,
+    "ast_hash": "91e7d5cbd58e05b50079a433011f5272",
+    "semantic_hash": "91e7d5cbd58e05b50079a433011f5272"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/proposal.md": {
+    "mtime": 1787480923.707775,
+    "seen": 1787854318.360047,
+    "ast_hash": "b7de03d27fd7920ad0ce6b318c7c37d0",
+    "semantic_hash": "b7de03d27fd7920ad0ce6b318c7c37d0"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/admin-console-users/spec.md": {
+    "mtime": 1787480923.7080698,
+    "seen": 1787854318.360047,
+    "ast_hash": "6432b6a9a1ad17af2741df32aa8b3b3a",
+    "semantic_hash": "6432b6a9a1ad17af2741df32aa8b3b3a"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/authorization-server-discovery/spec.md": {
+    "mtime": 1787480923.708611,
+    "seen": 1787854318.360047,
+    "ast_hash": "2c0a2973cb1db3d52966edd33df740af",
+    "semantic_hash": "2c0a2973cb1db3d52966edd33df740af"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/client-user-assignment/spec.md": {
+    "mtime": 1787480923.708789,
+    "seen": 1787854318.360048,
+    "ast_hash": "76730b25628c9f01f9a6dfd2841179f2",
+    "semantic_hash": "76730b25628c9f01f9a6dfd2841179f2"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/customer-account-onboarding/spec.md": {
+    "mtime": 1787480923.7089515,
+    "seen": 1787854318.360048,
+    "ast_hash": "3d9c55da6f348f1b323a09933d11315e",
+    "semantic_hash": "3d9c55da6f348f1b323a09933d11315e"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/first-admin-bootstrap/spec.md": {
+    "mtime": 1787480923.709113,
+    "seen": 1787854318.360048,
+    "ast_hash": "bc327a7b0a12dfe4dcf3c7777871e88f",
+    "semantic_hash": "bc327a7b0a12dfe4dcf3c7777871e88f"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/hosted-login-consent/spec.md": {
+    "mtime": 1787480923.7092712,
+    "seen": 1787854318.360049,
+    "ast_hash": "76fed947a0dd7cdd9d3f1f5a1d1f2a3f",
+    "semantic_hash": "76fed947a0dd7cdd9d3f1f5a1d1f2a3f"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/management-authorization/spec.md": {
+    "mtime": 1787480923.7094498,
+    "seen": 1787854318.360049,
+    "ast_hash": "d9ca2f21f08b7e1c4412002d802eb4e5",
+    "semantic_hash": "d9ca2f21f08b7e1c4412002d802eb4e5"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/management-user-directory/spec.md": {
+    "mtime": 1787480923.709865,
+    "seen": 1787854318.360049,
+    "ast_hash": "61ab4ef94cedfce3877337c27fc3c83b",
+    "semantic_hash": "61ab4ef94cedfce3877337c27fc3c83b"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/oauth-authorization-code/spec.md": {
+    "mtime": 1787480923.7100534,
+    "seen": 1787854318.36005,
+    "ast_hash": "56dc6d63d6df24f16d406b6acb959411",
+    "semantic_hash": "56dc6d63d6df24f16d406b6acb959411"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/principal-identity-core/spec.md": {
+    "mtime": 1787480923.7102244,
+    "seen": 1787854318.36005,
+    "ast_hash": "c8f3a56d1f0e57e7972e9725a26b2f5c",
+    "semantic_hash": "c8f3a56d1f0e57e7972e9725a26b2f5c"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/realm-application-authorization/spec.md": {
+    "mtime": 1787480923.7104838,
+    "seen": 1787854318.36005,
+    "ast_hash": "7174b6b9a9686a1290d6cb551c24e6cb",
+    "semantic_hash": "7174b6b9a9686a1290d6cb551c24e6cb"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/realm-group-directory/spec.md": {
+    "mtime": 1787480923.7107499,
+    "seen": 1787854318.360051,
+    "ast_hash": "c02d4d6fdd13ff6eee66aa346e5c0964",
+    "semantic_hash": "c02d4d6fdd13ff6eee66aa346e5c0964"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/realm-management/spec.md": {
+    "mtime": 1787480923.711072,
+    "seen": 1787854318.360051,
+    "ast_hash": "b68f04b600c06f99d63b6cc65b840faa",
+    "semantic_hash": "b68f04b600c06f99d63b6cc65b840faa"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/realm-user-directory/spec.md": {
+    "mtime": 1787480923.7112193,
+    "seen": 1787854318.360051,
+    "ast_hash": "276fad9e07ee91e29f9e5388cb19c26a",
+    "semantic_hash": "276fad9e07ee91e29f9e5388cb19c26a"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/resource-set-authorization/spec.md": {
+    "mtime": 1787480923.7113702,
+    "seen": 1787854318.3600519,
+    "ast_hash": "7f164b796e21887ac085086325c153ff",
+    "semantic_hash": "7f164b796e21887ac085086325c153ff"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/security-audit/spec.md": {
+    "mtime": 1787480923.711518,
+    "seen": 1787854318.3600519,
+    "ast_hash": "71ecc66a002935702cd60c72b03da4b0",
+    "semantic_hash": "71ecc66a002935702cd60c72b03da4b0"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/service-health/spec.md": {
+    "mtime": 1787480923.7117047,
+    "seen": 1787854318.3600519,
+    "ast_hash": "a358822d6e1544c01a628bffa0db81bf",
+    "semantic_hash": "a358822d6e1544c01a628bffa0db81bf"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/standalone-idp-deployment/spec.md": {
+    "mtime": 1787480923.7119668,
+    "seen": 1787854318.360053,
+    "ast_hash": "d317df5b86e8e277792ea5e3b2febf89",
+    "semantic_hash": "d317df5b86e8e277792ea5e3b2febf89"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/tenant-management/spec.md": {
+    "mtime": 1787480923.7121515,
+    "seen": 1787854318.360053,
+    "ast_hash": "bad6e038d37760a6bd72ee21b5da35f4",
+    "semantic_hash": "bad6e038d37760a6bd72ee21b5da35f4"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/workspace-group-directory/spec.md": {
+    "mtime": 1787480923.7123907,
+    "seen": 1787854318.360053,
+    "ast_hash": "02d99309d175dfa5ed6bf62a41b2c4ea",
+    "semantic_hash": "02d99309d175dfa5ed6bf62a41b2c4ea"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/specs/workspace-user-directory/spec.md": {
+    "mtime": 1787480923.71259,
+    "seen": 1787854318.360054,
+    "ast_hash": "f4c46a72e3918689a792bbbdc8df69f1",
+    "semantic_hash": "f4c46a72e3918689a792bbbdc8df69f1"
+  },
+  "openspec/changes/archive/2026-08-23-separate-management-and-realm-identities/tasks.md": {
+    "mtime": 1787480923.7130458,
+    "seen": 1787854318.360054,
+    "ast_hash": "4f1732564fffc4f882e62a87e29c54c0",
+    "semantic_hash": "4f1732564fffc4f882e62a87e29c54c0"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/.openspec.yaml": {
+    "mtime": 1787852541.1389961,
+    "seen": 1787854318.360054,
+    "ast_hash": "f97fd577ea4d8cb30b12050ab2b411e5",
+    "semantic_hash": "f97fd577ea4d8cb30b12050ab2b411e5"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/design.md": {
+    "mtime": 1787852591.0068977,
+    "seen": 1787854318.360055,
+    "ast_hash": "787bd67143780d93a4614e9e9592a435",
+    "semantic_hash": "787bd67143780d93a4614e9e9592a435"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/proposal.md": {
+    "mtime": 1787852556.3588402,
+    "seen": 1787854318.360055,
+    "ast_hash": "9b0f49013b38c592c6f722f48abe2dbf",
+    "semantic_hash": "9b0f49013b38c592c6f722f48abe2dbf"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/specs/authorization-server-discovery/spec.md": {
+    "mtime": 1787852639.724966,
+    "seen": 1787854318.360055,
+    "ast_hash": "f6d6fa5325d72e6dc4444136710a48ed",
+    "semantic_hash": "f6d6fa5325d72e6dc4444136710a48ed"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/specs/oauth-authorization-code/spec.md": {
+    "mtime": 1787852624.4958332,
+    "seen": 1787854318.3600562,
+    "ast_hash": "3b512c8f4ef6373dfc9b3e4bc3034c64",
+    "semantic_hash": "3b512c8f4ef6373dfc9b3e4bc3034c64"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/specs/oauth-client-management/spec.md": {
+    "mtime": 1787852633.1509185,
+    "seen": 1787854318.3600562,
+    "ast_hash": "569acc650d9a8bc28a3f080444b58553",
+    "semantic_hash": "569acc650d9a8bc28a3f080444b58553"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/specs/realm-management/spec.md": {
+    "mtime": 1787852644.1568327,
+    "seen": 1787854318.3600562,
+    "ast_hash": "d7f3f7650b99e7d9d0443b3bb43371a2",
+    "semantic_hash": "d7f3f7650b99e7d9d0443b3bb43371a2"
+  },
+  "openspec/changes/fix-realm-oauth-onboarding-defects/tasks.md": {
+    "mtime": 1787852616.014595,
+    "seen": 1787854318.360057,
+    "ast_hash": "3a30a95b10f190ad3be06a56da603b7f",
+    "semantic_hash": "3a30a95b10f190ad3be06a56da603b7f"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/.openspec.yaml": {
+    "mtime": 1787481390.5961077,
+    "seen": 1787854318.360057,
+    "ast_hash": "58f06577e7d274d5b858b92a29899d1e",
+    "semantic_hash": "58f06577e7d274d5b858b92a29899d1e"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/design.md": {
+    "mtime": 1787487950.9841754,
+    "seen": 1787854318.360057,
+    "ast_hash": "fb1ce1b62ed2cf5c191bb7084c31b3f2",
+    "semantic_hash": "fb1ce1b62ed2cf5c191bb7084c31b3f2"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/proposal.md": {
+    "mtime": 1787487941.6306472,
+    "seen": 1787854318.360058,
+    "ast_hash": "cd1c1da6cd1b2934848a600b9c66933d",
+    "semantic_hash": "cd1c1da6cd1b2934848a600b9c66933d"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/specs/oauth-client-credentials/spec.md": {
+    "mtime": 1787481669.4453442,
+    "seen": 1787854318.360058,
+    "ast_hash": "483235286651fd4d45ded393747009ec",
+    "semantic_hash": "483235286651fd4d45ded393747009ec"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/specs/oauth-client-management/spec.md": {
+    "mtime": 1787481559.4919114,
+    "seen": 1787854318.360058,
+    "ast_hash": "8767d2982ace93a0bbddc6f2f347230c",
+    "semantic_hash": "8767d2982ace93a0bbddc6f2f347230c"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/specs/realm-management/spec.md": {
+    "mtime": 1787481559.563338,
+    "seen": 1787854318.3600588,
+    "ast_hash": "84c88cadd350f5f1d1a1fe8add6017db",
+    "semantic_hash": "84c88cadd350f5f1d1a1fe8add6017db"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/specs/realm-oauth-onboarding/spec.md": {
+    "mtime": 1787852652.964965,
+    "seen": 1787854318.3600588,
+    "ast_hash": "c10f03518a7f957ab2d1c6a78bde154c",
+    "semantic_hash": "c10f03518a7f957ab2d1c6a78bde154c"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/specs/realm-user-directory/spec.md": {
+    "mtime": 1787852663.0002584,
+    "seen": 1787854318.3600588,
+    "ast_hash": "9a08db58e8914e152e426e9965569e53",
+    "semantic_hash": "9a08db58e8914e152e426e9965569e53"
+  },
+  "openspec/changes/improve-realm-oauth-onboarding/tasks.md": {
+    "mtime": 1787511678.9630446,
+    "seen": 1787854318.36006,
+    "ast_hash": "18d411ce1773c05c06765580bb3d100c",
+    "semantic_hash": "18d411ce1773c05c06765580bb3d100c"
+  },
+  "openspec/config.yaml": {
+    "mtime": 1786182344.622784,
+    "seen": 1787854318.36006,
+    "ast_hash": "da146edc6413e53e79f0c6deac8114e3",
+    "semantic_hash": "da146edc6413e53e79f0c6deac8114e3"
+  },
+  "openspec/specs/admin-console-users/spec.md": {
+    "mtime": 1787480923.7133298,
+    "seen": 1787854318.36006,
+    "ast_hash": "995d5b04b035f1f4740582a8da30556c",
+    "semantic_hash": "995d5b04b035f1f4740582a8da30556c"
+  },
+  "openspec/specs/application-visual-consistency/spec.md": {
+    "mtime": 1787480923.713584,
+    "seen": 1787854318.360061,
+    "ast_hash": "7ab01498166d6d91ea5e7d38403cff4c",
+    "semantic_hash": "7ab01498166d6d91ea5e7d38403cff4c"
+  },
+  "openspec/specs/authorization-server-discovery/spec.md": {
+    "mtime": 1787480923.713787,
+    "seen": 1787854318.360061,
+    "ast_hash": "46ee18975beca1d2d0356056832c9dbb",
+    "semantic_hash": "46ee18975beca1d2d0356056832c9dbb"
+  },
+  "openspec/specs/client-user-assignment/spec.md": {
+    "mtime": 1787480923.7139823,
+    "seen": 1787854318.360061,
+    "ast_hash": "2c81cfe11ee74f2cc5f160698343f76f",
+    "semantic_hash": "2c81cfe11ee74f2cc5f160698343f76f"
+  },
+  "openspec/specs/customer-account-onboarding/spec.md": {
+    "mtime": 1787480923.7143388,
+    "seen": 1787854318.360062,
+    "ast_hash": "791d1bd3129f07e38c658ac4b6208b17",
+    "semantic_hash": "791d1bd3129f07e38c658ac4b6208b17"
+  },
+  "openspec/specs/first-admin-bootstrap/spec.md": {
+    "mtime": 1787480923.714523,
+    "seen": 1787854318.360062,
+    "ast_hash": "c56c70a6c2c399e84490df7cabd36054",
+    "semantic_hash": "c56c70a6c2c399e84490df7cabd36054"
+  },
+  "openspec/specs/hosted-login-consent/spec.md": {
+    "mtime": 1787480923.714658,
+    "seen": 1787854318.360062,
+    "ast_hash": "5e136db3afcfc6635e2b1020e89405ba",
+    "semantic_hash": "5e136db3afcfc6635e2b1020e89405ba"
+  },
+  "openspec/specs/management-authorization/spec.md": {
+    "mtime": 1787480923.714844,
+    "seen": 1787854318.360063,
+    "ast_hash": "558b718729c3dcfa6dc01c2ab6997cfa",
+    "semantic_hash": "558b718729c3dcfa6dc01c2ab6997cfa"
+  },
+  "openspec/specs/management-console-usability/spec.md": {
+    "mtime": 1787480923.715121,
+    "seen": 1787854318.360063,
+    "ast_hash": "9e27d00283914c443a3632ed1c227e68",
+    "semantic_hash": "9e27d00283914c443a3632ed1c227e68"
+  },
+  "openspec/specs/management-user-directory/spec.md": {
+    "mtime": 1787480923.7152803,
+    "seen": 1787854318.360063,
+    "ast_hash": "fe4ac2763be108108fb57687eddb28cd",
+    "semantic_hash": "fe4ac2763be108108fb57687eddb28cd"
+  },
+  "openspec/specs/oauth-authorization-code/spec.md": {
+    "mtime": 1787480923.7154553,
+    "seen": 1787854318.360064,
+    "ast_hash": "4a63948765dd2b1435286fdd67747aea",
+    "semantic_hash": "4a63948765dd2b1435286fdd67747aea"
+  },
+  "openspec/specs/oauth-client-management/spec.md": {
+    "mtime": 1786877348.992746,
+    "seen": 1787854318.360064,
+    "ast_hash": "5966606e9fd8d98fcfe3b47efa35f5b5",
+    "semantic_hash": "5966606e9fd8d98fcfe3b47efa35f5b5"
+  },
+  "openspec/specs/oauth-resource-server-example/spec.md": {
+    "mtime": 1787480923.715703,
+    "seen": 1787854318.360064,
+    "ast_hash": "140e5a2f932d708363ca725ac98860b8",
+    "semantic_hash": "140e5a2f932d708363ca725ac98860b8"
+  },
+  "openspec/specs/oauth-token-introspection/spec.md": {
+    "mtime": 1787480923.7159498,
+    "seen": 1787854318.360065,
+    "ast_hash": "0a0b729a41cc3d723532c78de865626b",
+    "semantic_hash": "0a0b729a41cc3d723532c78de865626b"
+  },
+  "openspec/specs/oauth-token-revocation/spec.md": {
+    "mtime": 1787480923.716203,
+    "seen": 1787854318.360065,
+    "ast_hash": "638d54af1b1a0f6a98f186e466aab0c3",
+    "semantic_hash": "638d54af1b1a0f6a98f186e466aab0c3"
+  },
+  "openspec/specs/oidc-session-management/spec.md": {
+    "mtime": 1787480923.716433,
+    "seen": 1787854318.360065,
+    "ast_hash": "3e7c10d9935017752e6fd3799d94a403",
+    "semantic_hash": "3e7c10d9935017752e6fd3799d94a403"
+  },
+  "openspec/specs/openid-connect-discovery/spec.md": {
+    "mtime": 1787480923.7170973,
+    "seen": 1787854318.360066,
+    "ast_hash": "8b975535fe980f869e0bed88464b83b1",
+    "semantic_hash": "8b975535fe980f869e0bed88464b83b1"
+  },
+  "openspec/specs/realm-application-authorization/spec.md": {
+    "mtime": 1787480923.717363,
+    "seen": 1787854318.360066,
+    "ast_hash": "15b3e5692f595e1d7833be7d858d03b5",
+    "semantic_hash": "15b3e5692f595e1d7833be7d858d03b5"
+  },
+  "openspec/specs/realm-group-directory/spec.md": {
+    "mtime": 1787480923.7175758,
+    "seen": 1787854318.360066,
+    "ast_hash": "2b8d4853606c28f955a5e5f73c46a25e",
+    "semantic_hash": "2b8d4853606c28f955a5e5f73c46a25e"
+  },
+  "openspec/specs/realm-management/spec.md": {
+    "mtime": 1787480923.717767,
+    "seen": 1787854318.3600671,
+    "ast_hash": "fa8246137201e412e10b304fbac67f49",
+    "semantic_hash": "fa8246137201e412e10b304fbac67f49"
+  },
+  "openspec/specs/realm-user-directory/spec.md": {
+    "mtime": 1787480923.7180321,
+    "seen": 1787854318.3600671,
+    "ast_hash": "d84ed63b7dc37e7dbba4875f5af348cc",
+    "semantic_hash": "d84ed63b7dc37e7dbba4875f5af348cc"
+  },
+  "openspec/specs/resource-scope-management/spec.md": {
+    "mtime": 1786197501.397365,
+    "seen": 1787854318.3600671,
+    "ast_hash": "a4c53f1749ffa6f06a3421e543cb68ac",
+    "semantic_hash": "a4c53f1749ffa6f06a3421e543cb68ac"
+  },
+  "openspec/specs/resource-set-authorization/spec.md": {
+    "mtime": 1787480923.7183244,
+    "seen": 1787854318.360068,
+    "ast_hash": "fe733dfa568b2b334973a618ed79f17c",
+    "semantic_hash": "fe733dfa568b2b334973a618ed79f17c"
+  },
+  "openspec/specs/security-audit/spec.md": {
+    "mtime": 1787480923.718497,
+    "seen": 1787854318.360068,
+    "ast_hash": "dc1f4f70f2bb91cae87dfb6d845bdf92",
+    "semantic_hash": "dc1f4f70f2bb91cae87dfb6d845bdf92"
+  },
+  "openspec/specs/service-health/spec.md": {
+    "mtime": 1787480923.718656,
+    "seen": 1787854318.360068,
+    "ast_hash": "cbe9dceb7499b94a2ebcd35921a61d8f",
+    "semantic_hash": "cbe9dceb7499b94a2ebcd35921a61d8f"
+  },
+  "openspec/specs/signing-key-management/spec.md": {
+    "mtime": 1786197501.4700387,
+    "seen": 1787854318.360069,
+    "ast_hash": "aed39e1083bcfef292497ecd884764b2",
+    "semantic_hash": "aed39e1083bcfef292497ecd884764b2"
+  },
+  "openspec/specs/standalone-idp-deployment/spec.md": {
+    "mtime": 1787480923.7188413,
+    "seen": 1787854318.360069,
+    "ast_hash": "eb913073d1b43665d9b77b276fb51230",
+    "semantic_hash": "eb913073d1b43665d9b77b276fb51230"
+  },
+  "openspec/specs/tenant-management/spec.md": {
+    "mtime": 1787480923.7190301,
+    "seen": 1787854318.360069,
+    "ast_hash": "b97dc047f02511412528da79159b5ad0",
+    "semantic_hash": "b97dc047f02511412528da79159b5ad0"
+  },
+  "apps/auth360-ui/assets/lock.png": {
+    "mtime": 1786772441.20452,
+    "seen": 1787854318.36007,
+    "ast_hash": "d91fb823167b4ff43b2112fbb099f49c",
+    "semantic_hash": "d91fb823167b4ff43b2112fbb099f49c"
+  },
+  "apps/auth360-ui/assets/web/android-chrome-192x192.png": {
+    "mtime": 1786772574.0129828,
+    "seen": 1787854318.36007,
+    "ast_hash": "916b472cc18671de1ede084964582955",
+    "semantic_hash": "916b472cc18671de1ede084964582955"
+  },
+  "apps/auth360-ui/assets/web/android-chrome-512x512.png": {
+    "mtime": 1786772574.0139346,
+    "seen": 1787854318.36007,
+    "ast_hash": "19aa46306eae5b8302245da697195ed2",
+    "semantic_hash": "19aa46306eae5b8302245da697195ed2"
+  },
+  "apps/auth360-ui/assets/web/apple-touch-icon.png": {
+    "mtime": 1786772574.010881,
+    "seen": 1787854318.360071,
+    "ast_hash": "f05070881bbdd71e4e06c193c4141230",
+    "semantic_hash": "f05070881bbdd71e4e06c193c4141230"
+  },
+  "apps/auth360-ui/assets/web/favicon-16x16.png": {
+    "mtime": 1786772574.0118103,
+    "seen": 1787854318.360071,
+    "ast_hash": "758607ead37ba40b5b513f079e6580d2",
+    "semantic_hash": "758607ead37ba40b5b513f079e6580d2"
+  },
+  "apps/auth360-ui/assets/web/favicon-32x32.png": {
+    "mtime": 1786772574.0114408,
+    "seen": 1787854318.360071,
+    "ast_hash": "d5f8bb8c5ae8dc47aa369dcdd661d5b9",
+    "semantic_hash": "d5f8bb8c5ae8dc47aa369dcdd661d5b9"
+  }
+}

@@ -23,6 +23,10 @@ The Realm overview SHALL show copyable Realm identity and lifecycle data plus th
 - **WHEN** a protocol capability is not enabled or ready for the Realm
 - **THEN** the overview marks that endpoint unavailable and does not advertise a URL that claims unsupported behavior
 
+#### Scenario: Discovery link matches the published route
+- **WHEN** the overview advertises the OAuth discovery endpoint URL
+- **THEN** that URL resolves to the same path the discovery document is actually published at, rather than a derived path that diverges from the registered route
+
 ### Requirement: Show server-authoritative onboarding readiness
 The Realm overview SHALL show a guided checklist for an active signing key, a resource-server audience and scope, an OAuth Client, Client-to-scope permission, Client-specific callback configuration when required, and a usable test identity when the selected flow is interactive. Completion SHALL be calculated from live Realm-scoped state and each incomplete item SHALL link to or embed its permitted action.
 
@@ -35,8 +39,12 @@ The Realm overview SHALL show a guided checklist for an active signing key, a re
 - **THEN** the checklist marks the interactive quick start ready and offers the authorization-code test flow
 
 #### Scenario: Machine Client is ready
-- **WHEN** an active machine Client has a usable credential, an allowed scope, and an active signing key
+- **WHEN** an active machine Client has a usable, unexpired credential, an allowed scope, and an active signing key
 - **THEN** the checklist marks the machine quick start ready without requiring a Realm User or callback URI
+
+#### Scenario: Machine Client's only credential has expired
+- **WHEN** an active machine Client's only credential is active and unrevoked but past its expiry
+- **THEN** the checklist does not mark the machine quick start ready, matching the same expiry rule the token endpoint enforces
 
 #### Scenario: Administrator cannot perform a setup action
 - **WHEN** the caller can read the Realm but lacks permission for an incomplete checklist action

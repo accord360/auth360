@@ -23,6 +23,10 @@ An authorized administrator SHALL be able to select themselves or another manage
 - **WHEN** provisioning references a management User not visible in the Realm's owning Tenant
 - **THEN** Auth360 returns a non-disclosing not-found response and changes no identity
 
+#### Scenario: Provisioning is reachable in standalone mode
+- **WHEN** an authorized administrator of a standalone deployment opens the Realm's Users setup step
+- **THEN** the console offers the same self- or other-administrator provisioning action available in managed mode, without requiring an already-known Realm User identifier to reach it
+
 ### Requirement: Activate the provisioned Realm credential by email
 The activation link SHALL be single-use, time-bounded, Realm-bound, and delivered through the configured communication sink. Completing it SHALL establish an independent Realm credential and activate only the provisioned Realm User.
 
@@ -41,4 +45,8 @@ The activation link SHALL be single-use, time-bounded, Realm-bound, and delivere
 #### Scenario: Activation is issued outside local development
 - **WHEN** the environment is not local
 - **THEN** Auth360 uses the configured communication provider and never falls back to logging the activation URL
+
+#### Scenario: Activation delivery fails after the Realm User is created
+- **WHEN** provisioning has already created the claim-required Realm User and the subsequent activation-link delivery fails
+- **THEN** Auth360 reports the created identity with its delivery outcome instead of a request failure, and permits an authorized administrator to resend the activation link to the same Realm User without hitting a duplicate-identity conflict
 
