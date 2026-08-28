@@ -49,6 +49,11 @@ fn ManagementShell() -> Element {
     let route = use_route::<Route>();
     let active_tenant_id = route_tenant_id(&route).map(str::to_owned);
     let breadcrumbs = managed_breadcrumbs(&route);
+    // Shared with `TenantPage`'s Realm-creation form so a newly created Realm shows up in the
+    // sidebar's Realm selector immediately: bumping this signal is a reactive dependency read by
+    // `TenantRealmNavigation`'s Realm-list fetch, so both consumers observe the same refresh
+    // without merging their independent `list_tenant_realms` fetches into one resource.
+    use_context_provider(|| Signal::new(0u32));
     rsx! {
         div { class: "app-shell",
             aside { class: "app-sidebar",
@@ -318,7 +323,14 @@ fn TenantManagementNavigation(tenant_id: String) -> Element {
 #[component]
 fn TenantRealmNavigation(tenant_id: String) -> Element {
     let realm_tenant_id = tenant_id.clone();
-    let realms = use_server_future(move || list_tenant_realms(realm_tenant_id.clone()))?;
+    let realm_directory_epoch = use_context::<Signal<u32>>();
+    let realms = use_server_future(move || {
+        let tenant_id = realm_tenant_id.clone();
+        async move {
+            let _ = realm_directory_epoch();
+            list_tenant_realms(tenant_id).await
+        }
+    })?;
     let permissions_tenant_id = tenant_id.clone();
     let permissions = use_resource(move || {
         let tenant_id = permissions_tenant_id.clone();
@@ -640,6 +652,7 @@ pub fn TenantPage(tenant_id: String) -> Element {
     let create_tenant_id = tenant_id.clone();
     let context = use_server_future(move || tenant_context(context_id.clone()))?;
     let mut realms = use_server_future(move || list_tenant_realms(realms_id.clone()))?;
+    let mut realm_directory_epoch = use_context::<Signal<u32>>();
     let mut creating_realm = use_signal(|| false);
     let mut realm_name = use_signal(String::new);
     let mut realm_slug = use_signal(String::new);
@@ -717,6 +730,7 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                     slug_overridden.set(false);
                                     creating_realm.set(false);
                                     realms.restart();
+                                    realm_directory_epoch.with_mut(|epoch| *epoch += 1);
                                 }
                                 Err(error) => realm_error.set(Some(crate::state::safe_error_message(&error))),
                             }
@@ -1061,6 +1075,43 @@ mod tests {
         // Users, Groups, and Roles remain unconditionally offered — only Resource Servers and
         // OAuth Clients are display-gated behind a permission check.
         assert_eq!(items.matches("if can_read_").count(), 2);
+    }
+
+    /// `management-console-usability` spec, "Keep navigation resource state stable": creating a
+    /// Realm from the Tenant Overview page must be reflected in the sidebar's Realm selector
+    /// without a manual reload. `ManagementShell` provides a shared epoch signal; the sidebar's
+    /// Realm fetch reads it as a reactive dependency, and the creation form bumps it after
+    /// `create_tenant_realm` succeeds.
+    #[test]
+    fn creating_a_realm_invalidates_the_shared_realm_directory_signal_the_sidebar_reads() {
+        let shell = SOURCE
+            .split("fn ManagementShell")
+            .nth(1)
+            .and_then(|source| source.split("fn TenantPicker").next())
+            .expect("management shell exists");
+        assert!(shell.contains("use_context_provider(|| Signal::new(0u32))"));
+
+        let navigation = tenant_realm_navigation_source();
+        assert!(navigation.contains("use_context::<Signal<u32>>()"));
+        assert!(navigation.contains("realm_directory_epoch()"));
+        // The epoch must be read before `list_tenant_realms` is awaited, or Dioxus never tracks
+        // it as a dependency of the resource.
+        let epoch_read = navigation.find("realm_directory_epoch()").unwrap();
+        let realm_fetch = navigation.find("list_tenant_realms(tenant_id)").unwrap();
+        assert!(epoch_read < realm_fetch);
+
+        let tenant_page = SOURCE
+            .split("pub fn TenantPage")
+            .nth(1)
+            .and_then(|source| source.split("pub(crate) fn DirectoryRows").next())
+            .expect("tenant overview exists");
+        assert!(tenant_page.contains("use_context::<Signal<u32>>()"));
+        // The epoch bump must follow the local `realms.restart()` inside the same success branch.
+        let restart = tenant_page.find("realms.restart()").unwrap();
+        let epoch_bump = tenant_page
+            .find("realm_directory_epoch.with_mut(|epoch| *epoch += 1)")
+            .unwrap();
+        assert!(restart < epoch_bump);
     }
 
     #[test]

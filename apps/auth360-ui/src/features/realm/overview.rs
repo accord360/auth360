@@ -101,7 +101,7 @@ fn RealmOnboardingView(
     let mut test_user_delivery = use_signal(|| None::<RealmUserDeliveryStatus>);
     let provision_context = context.clone();
     let resend_context = context.clone();
-    let can_manage_security = can(&context, "realm:manage");
+    let can_manage_security = can(&context, "realm:write");
     let mut security_editor_open = use_signal(|| false);
     let mut sec_access = use_signal(|| data.realm.security.access_token_ttl_seconds);
     let mut sec_refresh = use_signal(|| data.realm.security.refresh_token_ttl_seconds);
@@ -633,7 +633,7 @@ fn RealmClientDetailView(
             .unwrap_or_default()
     });
 
-    let can_manage = can(&context, "realm:manage");
+    let can_manage = can(&context, "realm:write");
     let client_id = client.id.clone();
     let active_credential_count = creds()
         .iter()
@@ -1624,7 +1624,7 @@ mod tests {
             )],
             0,
         );
-        let html = render(managed_context(vec!["realm:manage", "keys:rotate"]), data);
+        let html = render(managed_context(vec!["realm:write", "keys:rotate"]), data);
         assert!(html.contains("Action needed"));
         assert!(html.contains("Generate signing key"));
         assert!(html.contains("Unavailable until the Realm is ready"));
@@ -1638,7 +1638,7 @@ mod tests {
     #[test]
     fn client_creation_offers_all_four_application_presets_as_selectable_cards() {
         let data = summary(vec![], 0);
-        let html = render_clients(managed_context(vec!["realm:manage"]), data);
+        let html = render_clients(managed_context(vec!["realm:write"]), data);
         for title in [
             "Native app",
             "Single-page web app",
@@ -1657,7 +1657,7 @@ mod tests {
     #[test]
     fn no_client_or_secret_created_yet_renders_no_creation_notice() {
         let data = summary(vec![], 0);
-        let html = render_clients(managed_context(vec!["realm:manage"]), data);
+        let html = render_clients(managed_context(vec!["realm:write"]), data);
         assert!(!html.contains("Created \""));
         assert!(!html.contains("Create one-time client secret"));
         assert!(!html.contains("Copy this client secret now"));
@@ -1672,7 +1672,7 @@ mod tests {
             ],
             1,
         );
-        let html = render(managed_context(vec!["realm:manage"]), data);
+        let html = render(managed_context(vec!["realm:write"]), data);
         assert!(html.contains("Ready"));
         assert!(html.contains("Action needed"));
         // A key already exists, so the signing-key activation panel must not be offered again.
@@ -1689,7 +1689,7 @@ mod tests {
             )],
             1,
         );
-        let html = render(managed_context(vec!["realm:manage"]), data);
+        let html = render(managed_context(vec!["realm:write"]), data);
         assert!(html.contains("Interactive sign-in"));
         assert!(html.contains("Ready"));
     }
@@ -1703,7 +1703,7 @@ mod tests {
             ],
             1,
         );
-        let html = render(managed_context(vec!["realm:manage"]), data);
+        let html = render(managed_context(vec!["realm:write"]), data);
         assert!(html.contains("Machine-to-machine access"));
         assert!(html.contains("Not required"));
     }
@@ -1755,7 +1755,7 @@ mod tests {
                 0,
             )],
         );
-        let html = render_clients(managed_context(vec!["realm:manage"]), data);
+        let html = render_clients(managed_context(vec!["realm:write"]), data);
         assert!(html.contains("OAuth applications"));
         assert!(html.contains("Mobile app"));
         assert!(html.contains("Native app"));
@@ -1852,7 +1852,7 @@ mod tests {
     #[test]
     fn no_oauth_applications_panel_renders_for_an_empty_client_list() {
         let data = summary(vec![], 0);
-        let html = render_clients(managed_context(vec!["realm:manage"]), data);
+        let html = render_clients(managed_context(vec!["realm:write"]), data);
         assert!(!html.contains("OAuth applications"));
     }
 
@@ -1898,7 +1898,7 @@ mod tests {
             vec![item("test_user", RealmOnboardingState::Incomplete, None)],
             1,
         );
-        let html = render(managed_context(vec!["realm:manage"]), data);
+        let html = render(managed_context(vec!["realm:write"]), data);
         assert!(!html.contains("Provision test Realm User"));
         assert!(!html.contains("Select a management user"));
     }

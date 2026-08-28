@@ -229,8 +229,8 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .directory-section-heading h2, .directory-section-heading p { margin: 0; }
 .directory-section-heading h2 { font-size: 1.05rem; }
 .directory-section-heading p { margin-top: .25rem; color: var(--text-muted); font-size: .8rem; }
-.tenant-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: 1rem; }
-.tenant-card { display: grid; min-height: 15.5rem; align-content: start; gap: .8rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
+.tenant-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr)); gap: var(--space-4); }
+.tenant-card { display: grid; min-height: 15.5rem; align-content: start; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); }
 .tenant-card:hover { border-color: var(--accent); }
 .tenant-card.is-selected { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); background: linear-gradient(140deg, color-mix(in srgb, var(--accent-soft) 72%, var(--surface)), var(--surface)); }
 .tenant-card-topline { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
@@ -240,9 +240,9 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .tenant-card-detail { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: auto; padding-top: .9rem; border-top: 1px solid var(--border); color: var(--text-muted); font-size: .75rem; }
 .tenant-card-detail strong { color: var(--text); font-size: .82rem; text-transform: capitalize; }
 .tenant-card > .button { width: 100%; margin-top: .25rem; }
-.empty-directory { width: min(100%, 42rem); padding: 1.5rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
-.preset-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
-.preset-card { display: grid; gap: .4rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
+.empty-directory { width: min(100%, 42rem); padding: var(--space-5); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
+.preset-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
+.preset-card { display: grid; gap: .4rem; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
 .preset-card:hover { border-color: var(--accent); }
 .preset-card.is-selected { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); background: linear-gradient(140deg, color-mix(in srgb, var(--accent-soft) 72%, var(--surface)), var(--surface)); }
 .preset-card input[type="radio"] { justify-self: start; }
@@ -252,13 +252,13 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .empty-directory p { margin-top: .5rem; color: var(--text-muted); line-height: 1.5; }
 .button-primary { border-color: var(--accent); color: light-dark(#ffffff, #0b1d12); background: var(--accent); }
 .button-primary:hover { border-color: var(--accent-strong); background: var(--accent-strong); }
-.action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .8rem; margin: 1.2rem 0; }
-.action-card { display: grid; gap: .45rem; min-height: 8.5rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none; transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
+.action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--space-4); margin: 1.2rem 0; }
+.action-card { display: grid; gap: .45rem; min-height: 8.5rem; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); text-decoration: none; transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease; }
 .action-card:hover { border-color: var(--accent); box-shadow: var(--shadow); transform: translateY(-2px); }
 .action-card strong { display: block; min-height: 2.55em; font-size: .9rem; line-height: 1.35; }
 .action-card span { align-self: start; color: var(--text-muted); font-size: .76rem; line-height: 1.45; }
-.realm-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: .8rem; padding: 1rem; }
-.realm-card { display: grid; gap: .8rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); color: var(--text); text-decoration: none; }
+.realm-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: var(--space-4); padding: var(--space-4); }
+.realm-card { display: grid; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-raised); color: var(--text); text-decoration: none; }
 .realm-card:hover { border-color: var(--accent); box-shadow: var(--shadow); }
 .realm-card-head, .realm-card-meta { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .realm-card h3 { margin: 0; font-size: 1rem; }
@@ -285,8 +285,8 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding: var(--space-4) 1.1rem; border-bottom: 1px solid var(--color-border); }
 .panel-title { margin: 0; font-size: .94rem; }
 .panel-body { padding: 1.1rem; }
-.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .8rem; margin-bottom: 1.2rem; }
-.metric { padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--space-4); margin-bottom: 1.2rem; }
+.metric { padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .metric-label { color: var(--text-muted); font-size: .72rem; font-weight: 700; text-transform: uppercase; }
 .metric-value { margin-top: .35rem; font-size: 1.45rem; font-weight: 760; }
 
