@@ -194,6 +194,20 @@ issued token. It needs the API started with `AUTH360_SIGNING_BACKEND=local_dev`
 (see `apps/auth360-api/.env.example`) so it can activate a real signing key
 through the same console endpoint an administrator uses.
 
+`scripts/principal-identity-browser-e2e.mjs` drives a real browser over the
+Chrome DevTools Protocol (no headless test harness) to verify the console's
+actual rendered UI, not just its API responses: a realm-administrator user
+journey, an auditor's read-only access plus denial of a crafted mutation
+request, a security-administrator's credential-only scope, cross-Realm
+non-disclosure, and — by inspecting rendered HTML, browser storage, cookies,
+console logs, and captured network response bodies — that no session
+verifier, password, or credential ever reaches the browser. Point it at a
+Chrome instance with remote debugging enabled (`AUTH360_E2E_CDP_URL`,
+default `http://127.0.0.1:9223`) and the console under test
+(`AUTH360_E2E_BASE_URL`, default `http://localhost:3000`), and set
+`E2E_REALM_ID`, `E2E_OTHER_REALM_ID`, and `E2E_OPERATOR_PASSWORD` (see the
+script's `required()` calls for the full list).
+
 ## Mobile and desktop
 
 The UI crate supports `web`, `desktop`, `mobile`, and `server` features. Dioxus

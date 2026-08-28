@@ -185,8 +185,14 @@ the checklist or the Realm User's own detail page.
 
 ## Known gaps
 
-- Signing-key activation remains deployment/backend-admin operated; the quick
-  start reports its status and never generates a key as a side effect.
+- Signing-key activation is a real, permission-gated console action (the
+  Realm Overview readiness checklist's "Generate signing key" button, calling
+  `rotate_onboarding_signing_key`/`rotate_standalone_onboarding_signing_key`
+  → `POST {realm-prefix}/signing-keys`) — but it only works when the API is
+  configured with the `local_dev` `KeyBackend`
+  (`AUTH360_SIGNING_BACKEND=local_dev`), refused outside `ENVIRONMENT=local`.
+  There is no production-grade (KMS/Vault/HSM) `KeyBackend` yet — see
+  [`deployment.md`](deployment.md#secret-generation-and-rotation).
 - No "Attributed activity" / audit panel reads real data yet; `plane_audit.rs`
   is write-only, so these render a documented placeholder.
 - No session listing or revocation UI exists for Realm Users — the backend
@@ -197,7 +203,7 @@ the checklist or the Realm User's own detail page.
   deployment mode and the permissions returned with the selected Tenant or
   standalone Realm context, not from a separate capability manifest.
 
-## Component tiers
+## Styling and component tiers
 
 - Official Dioxus Components provide accessible interaction primitives:
   button, badge, input, label, select, dialog, alert dialog, skeleton,
@@ -206,6 +212,16 @@ the checklist or the Realm User's own detail page.
   status, loading, empty, error, unavailable, copy/raw-data, and
   security-confirmation presentation, reused by both shells and all Realm
   screens.
+- Every screen's visual styling follows a three-layer split — Tailwind
+  utility classes inline in `rsx!`, a semantic CSS-variable theme
+  (`assets/main.css`) for reused or pseudo-selector-driven rules, and
+  `css_module` component CSS for the shared wrapper components themselves —
+  documented in full in `CLAUDE.md`'s "UI styling" section, with
+  `realm/overview.rs` as the worked reference.
+- A `[data-theme="light"|"dark"]` toggle (`ThemeToggle` in
+  `components/compositions/mod.rs`), `localStorage`-backed and falling back
+  to `prefers-color-scheme` when unset, drives light/dark mode across both
+  shells.
 
 ## Server configuration
 

@@ -134,19 +134,30 @@ production key custody and is rejected outside local environments; management
 and Realm session authentication use opaque handles and do not depend on the
 signing backend at all.
 
+`realm_oauth_admin.rs` is the Realm-scoped OAuth administration surface — it
+creates and manages Clients, resource servers, scopes, redirect URIs,
+Client credentials, and signing-key activation, mounted under both the
+managed (`/tenants/{tenant_id}/realms/{realm_id}/...`) and standalone
+(`/realm/{realm_id}/...`) prefixes with the identical handlers. Every route
+is gated by the matching Realm permission — `ConsolePermission::ClientManage`
+/ `ClientRead`, `ResourceManage` / `ResourceRead`, and `KeysRotate` — checked
+through the same `require_realm_authority` path every other Realm mutation
+uses, so nothing here bypasses the authorization kernel described above. A
+Client secret is disclosed exactly once at creation and never again — the
+credential list and revoke routes both operate on credential metadata only.
+
 Two things are worth naming explicitly so they are not mistaken for gaps in
 this document rather than gaps in the product:
 
-- **No management route creates a Client, resource server, scope, or signing
-  key.** The only surface that ever did this (`control.rs`) was deleted at
-  cutover; it was already unreachable in production before deletion. Until a
-  new-plane creation surface exists, that administrative action is not
-  covered by any authorization check described here because it has no route
-  to reach.
 - **No admin API reads audit history**, and **no admin route lists or
   revokes individual Realm User sessions** (an administrator can only disable
   the Realm User outright, which revokes all of them at once). See
   `management-authorization.md`'s "Known gaps" for the full list.
+- **No production-grade signing-key custody exists yet.** `rotate_signing_key`
+  activates a key through the configured `KeyBackend`, but the only
+  implementation today is `local_dev`, which is refused outside
+  `ENVIRONMENT=local` — see [`deployment.md`](deployment.md#secret-generation-and-rotation)
+  for the KMS/Vault/HSM gap.
 
 Database growth from expired session, signup-verification, invitation, and
 recovery-token rows until operational cleanup is added remains a residual

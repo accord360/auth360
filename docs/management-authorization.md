@@ -180,7 +180,7 @@ mapped to a User who already has an active mapping to that Tenant.
 Granting or editing a mapping requires the acting User to already hold, over
 the resource set's own current resolution, every permission the mapping would
 confer (`require_grantable_over_set`) — checked **per resource, not per
-Tenant**: holding `realm:manage` over Staging does not entitle you to grant it
+Tenant**: holding `realm:write` over Staging does not entitle you to grant it
 over a set covering Production. A set that widens with new resources demands
 Tenant-wide authority, because tomorrow it covers resources that do not exist
 today.
@@ -215,7 +215,7 @@ Four properties hold across the whole check:
   (`require_tenant_mapping` is the non-disclosure gate every check starts
   from).
 - **Targeting and permission are checked in one statement**, so
-  `realm:manage` over "Staging only" can never resolve as authority over
+  `realm:write` over "Staging only" can never resolve as authority over
   Production.
 - **Revocation is immediate.** Nothing is cached in the credential or the
   session; the query reads current rows every time.
@@ -239,6 +239,9 @@ the equivalent Realm-authority check described in `architecture.md`).
 | Client access (direct + Group) | `/tenants/{id}/realms/{r}/clients/{c}/access/...` and the standalone `/realm/{r}/clients/{c}/access/...` mirror | `client_access.rs` |
 | Realm application roles | `/tenants/{id}/realms/{r}/roles/...`, `/permissions`, `/effective-authority`, and the standalone `/realm/{r}/...` mirror | `realm_roles.rs` |
 | Realm User/Group directory | `/tenants/{id}/realms/{r}/users`, `/groups`, and the standalone `/realm/{r}/...` mirror | `realm_identity.rs`, `realm_groups.rs` |
+| Realm OAuth administration | `/tenants/{id}/realms/{r}/oauth-clients` (create/list/update, redirect URIs, credentials), `.../resources` (create/list/update/delete, scopes), `.../signing-keys` (rotate), `.../security` (update), and the standalone `/realm/{r}/...` mirror | `realm_oauth_admin.rs` |
+| OAuth protocol (issued, not management-gated — a Realm's own Users/Clients) | `/realms/{slug}/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/oauth/introspect`, `/oidc/userinfo`, `/oidc/logout`, `/oauth/interaction/{handle}` (+ `/login`, `/consent`) | `oauth.rs` |
+| Discovery | `/.well-known/oauth-authorization-server/realms/{slug}`, `/realms/{slug}/jwks.json`, `/realms/{slug}/.well-known/openid-configuration` | `discovery.rs` |
 
 Every managed route under `/tenants/{tenant_id}/...` and every standalone
 route under `/realm/...` calls the same Realm application services with a
@@ -332,12 +335,13 @@ are issued — see the change's non-goals).
 
 ## Known gaps
 
-- **No management route creates a Client, resource server, scope, or signing
-  key.** The legacy `control.rs` path that did this was deleted at cutover
-  (12.7) rather than replaced; it was already unreachable in production. The
-  reusable validation (`domain.rs`) and the `KeyBackend` signing abstraction
-  (`signing.rs`) are kept for a future change to build a new-plane creation
-  surface on.
+- **No production-grade signing-key backend exists.** `realm_oauth_admin.rs`
+  does create Clients, resource servers, scopes, and signing keys through
+  real, permission-gated management routes (see "Endpoint surface" above),
+  but signing-key generation only works through the `local_dev` `KeyBackend`
+  (`signing.rs`), which the API refuses outside `ENVIRONMENT=local`. A
+  KMS/Vault/HSM-backed `KeyBackend` is a documented gap for a future change —
+  see [`deployment.md`](deployment.md#secret-generation-and-rotation).
 - **No admin API reads audit history.** `plane_audit.rs` is write-only; the
   console's "Attributed activity" panels render a documented placeholder
   until a read API exists.

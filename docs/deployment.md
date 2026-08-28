@@ -66,10 +66,18 @@ standalone deployment today:
    ```
    The slug must match `AUTH360_STANDALONE_REALM_SLUG`, and `/ready` requires
    this to be the deployment's **only** active Realm.
-2. Give it a signing key. There is also no admin route for this yet
-   (`signing.rs`'s `KeyBackend` abstraction is real and tested, but
-   unreachable from production — task 10.2's documented gap). Use the
-   temporary local/E2E helper instead:
+2. Give it a signing key. Once an administrator can sign in (step 3 below),
+   the console's "Generate signing key" action
+   (`POST {realm-prefix}/signing-keys` — `realm_oauth_admin.rs::rotate_signing_key`,
+   gated by `ConsolePermission::KeysRotate`) generates and activates one
+   through the configured `KeyBackend`. The only `KeyBackend` implementation
+   today is `signing.rs`'s `LocalDevelopmentKeyBackend`
+   (`AUTH360_SIGNING_BACKEND=local_dev`), which is refused outside
+   `ENVIRONMENT=local` — there is no KMS/Vault-backed implementation yet, so
+   this remains a local/development-only path regardless of which surface
+   drives it. For headless or scripted setup (no interactive console
+   session), seed a key directly with the same one-off helper the E2E
+   scripts use instead:
    ```sh
    AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
      DATABASE_URL=<url> cargo run -p auth360-api --bin seed_signing_key -- rlm_standalone
@@ -201,14 +209,17 @@ All API replicas sharing one database must use identical values for every
 key above, or a session/verifier issued by one replica will not resolve on
 another. Rolling restarts with unchanged keys preserve established sessions.
 
-**Signing-key rotation has no admin route today.** Unlike the retired
-control-plane model, there is currently no authenticated endpoint to stage,
-activate, or retire a Realm's ES256 signing key — see "Standalone" above and
+**Signing-key rotation has no production-grade backend today.** The console's
+"Generate signing key" action (`POST {realm-prefix}/signing-keys`, gated by
+`ConsolePermission::KeysRotate`) retires the current active key with a
+24-hour verification grace period and activates a new one through the
+configured `KeyBackend` — a real rotation path, not just initial seeding. But
+the only `KeyBackend` implementation is `local_dev`, which is explicitly
+forbidden outside `ENVIRONMENT=local`; a production deployment needs a
+KMS/Vault/HSM-backed `KeyBackend`, which is a documented gap for a future
+change. See "Standalone" above and
 [`runbooks/development-key-rotation.md`](runbooks/development-key-rotation.md)
-for the current, local-only workaround. `local_dev` key custody is
-explicitly forbidden outside `local`; a production deployment needs a
-KMS/Vault/HSM-backed `KeyBackend` and an admin surface to drive it, both of
-which are a documented gap for a future change.
+for the current, local-only workaround.
 
 ## Production notes
 

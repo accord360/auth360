@@ -7,16 +7,31 @@ signs every issued access token with a Realm's active key, so a Realm with no
 active key cannot issue (`discovery::protocol_issuance_ready` reports it not
 ready — see [`architecture.md`](../architecture.md)).
 
-## Current gap: no admin route
+## Current gap: no production-grade backend
 
-There is currently **no authenticated endpoint** to stage, activate, or
-retire a Realm's signing key. The legacy `control.rs` handlers that did this
-were deleted at cutover (task 12.7) without replacement — a documented gap
-for a future change. The `KeyBackend` trait and `LocalDevelopmentKeyBackend`
-are kept, tested, and reachable only from `#[cfg(test)]` fixtures and the
-one-off `apps/auth360-api/src/bin/seed_signing_key.rs` binary.
+The console has a real, authenticated rotation route —
+`POST {realm-prefix}/signing-keys` (`realm_oauth_admin.rs::rotate_signing_key`,
+gated by `ConsolePermission::KeysRotate`, reachable from the Realm Overview
+page's "Generate signing key" action). It retires the Realm's current active
+key (`status='retiring'`, `verify_until` set 24 hours out so in-flight token
+verification keeps working) and activates a freshly generated one through the
+configured `KeyBackend`, in one transaction. What's still missing is a
+**production-grade `KeyBackend` implementation**: the only one wired up today
+is `signing.rs`'s `LocalDevelopmentKeyBackend`
+(`AUTH360_SIGNING_BACKEND=local_dev`), which the API refuses to start with
+outside `ENVIRONMENT=local`. A KMS/Vault/HSM-backed `KeyBackend` is a
+documented gap for a future change — until one exists, this whole rotation
+path (route included) only runs in local/development environments.
 
 ## Seeding a key for local/E2E testing
+
+For an interactive session, sign in as an administrator with
+`ConsolePermission::KeysRotate` and use the console's "Generate signing key"
+action — it calls the real rotation route above and needs nothing extra
+beyond `AUTH360_SIGNING_BACKEND=local_dev` being configured.
+
+For headless or scripted setup (no interactive console session, e.g. before
+any administrator can sign in), seed a key directly instead:
 
 ```sh
 AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
@@ -24,20 +39,10 @@ AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
 ```
 
 This inserts one `active` ES256 key for the named Realm (see the binary's own
-module doc). It is explicitly **not for production use** — it exists only to
-unblock manual and end-to-end testing of a Realm created through the
-console, since no admin API can do this yet. Delete it once a real
-signing-key management surface exists.
-
-There is no rotation path either: to replace a key today you must insert a
-new `active` `signing_keys` row and mark the previous one `retired` directly
-in SQL (see `oauth.rs`'s test fixtures for the exact shape — `status`,
-`public_jwk`, `encrypted_private_key`, `encryption_nonce`, `backend_ref`,
-`not_before`). Retiring a key without an active replacement makes the Realm
-stop issuing immediately; requests already in flight that need to verify a
-signature made under the retired key still succeed within its stored
-validity, since JWKS continues to publish retired-but-not-expired public
-keys.
+module doc). It is explicitly **not for production use** — it exists to
+unblock a Realm before an administrator exists to reach the console route,
+and for scripted E2E setup. Prefer the console action once an administrator
+can sign in.
 
 If the development encryption key (`AUTH360_DEV_KEY_ENCRYPTION_KEY`) is
 lost, every key encrypted under it is unrecoverable. Seed a new key after
