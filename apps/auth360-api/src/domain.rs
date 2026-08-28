@@ -340,9 +340,14 @@ pub fn validate_redirect_uri(value: &str) -> Result<Url, KernelError> {
 pub fn validate_audience(value: &str) -> Result<(), KernelError> {
     let url = Url::parse(value)
         .map_err(|_| KernelError::validation("audience must be an absolute URL"))?;
-    if url.scheme() != "https" || url.fragment().is_some() || url.username() != "" {
+    if url.fragment().is_some() || url.username() != "" {
         return Err(KernelError::validation(
             "audience must be an HTTPS URL without userinfo or fragment",
+        ));
+    }
+    if url.scheme() != "https" && !(url.scheme() == "http" && is_loopback(&url)) {
+        return Err(KernelError::validation(
+            "audience must use HTTPS except for exact loopback development URIs",
         ));
     }
     Ok(())
@@ -399,8 +404,9 @@ mod tests {
     };
 
     use super::{
-        client_preset, normalize_email, validate_client, validate_client_protocol,
-        validate_client_update, validate_redirect_uri, validate_security_config,
+        client_preset, normalize_email, validate_audience, validate_client,
+        validate_client_protocol, validate_client_update, validate_redirect_uri,
+        validate_security_config,
     };
 
     #[test]
@@ -408,6 +414,18 @@ mod tests {
         assert!(validate_redirect_uri("https://app.example/callback").is_ok());
         assert!(validate_redirect_uri("https://*.example/callback").is_err());
         assert!(validate_redirect_uri("https://app.example/callback#fragment").is_err());
+    }
+
+    #[test]
+    fn audience_allows_https_and_exact_loopback_but_rejects_everything_else() {
+        assert!(validate_audience("https://api.example/").is_ok());
+        assert!(validate_audience("http://localhost:9000").is_ok());
+        assert!(validate_audience("http://127.0.0.1:9000").is_ok());
+        assert!(validate_audience("http://[::1]:9000").is_ok());
+        assert!(validate_audience("http://api.example/").is_err());
+        assert!(validate_audience("https://user@api.example/").is_err());
+        assert!(validate_audience("https://api.example/#fragment").is_err());
+        assert!(validate_audience("not a url").is_err());
     }
 
     #[test]
