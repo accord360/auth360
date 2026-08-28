@@ -9,6 +9,9 @@
 # Tailwind CLI toolchain (Node) - only the generated assets/tailwind.css is committed
 **/node_modules/
 
+# Claude Code runtime lock file
+**/.claude/scheduled_tasks.lock
+
 # Local configuration and secrets (examples stay tracked)
 .env
 .env.*
@@ -34,4 +37,3 @@ lcov.info
 *.log
 *.tmp
 *.bak
-
