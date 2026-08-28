@@ -2,9 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Vendor-neutral instructions for coding agents already live in [`AGENTS.md`](AGENTS.md) — read it too. It indexes the repo's Agent Skills (`.agents/skills/*/SKILL.md`) and the OpenSpec spec-driven workflow; load the matching skill before feature work, schema/migration work, or pre-handoff validation, even though this session doesn't auto-discover them. This file adds the concrete commands and the architecture picture that spans multiple files.
-
-For questions about this codebase's architecture, file relationships, or "where does X live" style queries, use `/graphify` (or the `graphify` skill) to query the knowledge graph rather than re-deriving structure from scratch — especially once a `graphify-out/` directory exists in the repo.
+The repo's Agent Skills (`.claude/skills/*/SKILL.md`) cover the OpenSpec spec-driven workflow plus feature work, schema/migration work, and pre-handoff validation — load the matching skill for the task at hand. This file adds the concrete commands and the architecture picture that spans multiple files.
 
 ## Commands
 
@@ -35,7 +33,7 @@ docker compose --profile test run --rm test
 
 `auth360-ui` is always excluded from the plain workspace `test`/`clippy` commands and checked separately with explicit features — its `server` (native/SSR) and `web` (`wasm32-unknown-unknown`) builds have disjoint dependency and `cfg` surfaces, so a default-feature build would validate neither. API tests using `#[sqlx::test]` spin up an isolated database per test and need a Postgres role with `CREATEDB`.
 
-Load `.agents/skills/validate-fullstack-project/SKILL.md` before claiming a check passed; only report checks you actually ran.
+Load `.claude/skills/validate-fullstack-project/SKILL.md` before claiming a check passed; only report checks you actually ran.
 
 ## Model selection
 
@@ -61,6 +59,20 @@ Three crates, one direction of dependency: `apps/auth360-ui` → `packages/share
 
 **API structure:** `AppState` (`lib.rs`) owns a cloneable `PgPool`; there's no repository layer — query functions live directly in the owning module. Most request/response contracts live locally in their handler module (e.g. `realm_identity::RealmUserSummary`) rather than in `shared`, which is reserved for genuinely cross-cutting transport types. Migrations are embedded in the binary (`apps/auth360-api/migrations/YYYYMMDDHHMMSS_description.sql`) and applied on startup; they are forward-only once shared — fix forward with a new migration, never edit or delete one that may have run.
 
-**Spec-driven changes:** behavioral/architectural work goes through OpenSpec (`openspec/specs` = accepted behavior, `openspec/changes` = in-flight proposals with `proposal.md`/`design.md`/`tasks.md`/spec deltas). Don't implement an active change whose planning artifacts are incomplete or unapproved; small fixes restoring already-specified behavior can proceed directly but still need tests. Use the `openspec` CLI to inspect state directly instead of re-deriving it: `openspec list` / `openspec list --specs` to see active changes and specs, `openspec show <item-name>` to read one, `openspec status <change>` for per-artifact completion, `openspec validate <change>` before implementation and again before archiving, and `openspec archive <change-name>` to fold an accepted delta into `openspec/specs`. See `AGENTS.md` for the full propose → apply → sync → archive workflow and which skill (`openspec-propose`, `openspec-apply-change`, `openspec-update-change`, `openspec-sync-specs`, `openspec-archive-change`) to load at each step.
+**Spec-driven changes:** behavioral/architectural work goes through OpenSpec (`openspec/specs` = accepted behavior, `openspec/changes` = in-flight proposals with `proposal.md`/`design.md`/`tasks.md`/spec deltas). Don't implement an active change whose planning artifacts are incomplete or unapproved; small fixes restoring already-specified behavior can proceed directly but still need tests. Use the `openspec` CLI to inspect state directly instead of re-deriving it: `openspec list` / `openspec list --specs` to see active changes and specs, `openspec show <item-name>` to read one, `openspec status <change>` for per-artifact completion, `openspec validate <change>` before implementation and again before archiving, and `openspec archive <change-name>` to fold an accepted delta into `openspec/specs`. Use the propose → apply → sync → archive workflow, loading the matching skill (`openspec-propose`, `openspec-apply-change`, `openspec-update-change`, `openspec-sync-specs`, `openspec-archive-change`) at each step.
 
 Full depth on any of the above — the exact env var contract, readiness diagnostics, bootstrap semantics, the permission/role/resource-set model, CI checks, and deployment topology — lives in `docs/architecture.md`, `docs/development.md`, `docs/management-authorization.md`, `docs/deployment.md`, and `docs/ci-cd.md`.
+
+## UI styling (apps/auth360-ui)
+
+Every screen under `src/features/**/*.rs` and `src/components/compositions/*` follows one three-layer styling split — new screens must start here, not with a fresh hand-rolled CSS class:
+
+1. **Tailwind utility classes** (inline in `rsx!` `class:` strings) for layout, spacing, typography, and simple state/responsive variants — anything context-free that doesn't need a design-system-level name. Arbitrary-value utilities (`text-[0.94rem]`, `gap-[0.38rem]`) are normal here; Tailwind's theme (`apps/auth360-ui/input.css`'s `@theme` block) maps its color scale onto the existing semantic CSS variables in `assets/main.css`, so `bg-surface`, `text-text-muted`, `text-accent-strong`, etc. resolve through the same tokens `main.css` and the vendored `dx-components-theme.css` already use — never introduce a second color literal or a competing scale.
+2. **Semantic CSS-variable theme** (`assets/main.css` `:root` tokens) for any value a screen should reference by meaning rather than by number, and for the handful of genuinely reused, bespoke, or `:hover`/`:has()`/pseudo-selector-driven classes Tailwind utilities can't express cleanly in a `class:` string (e.g. `.data-table`, `.console-hero`, the `.tenant-card`/`.action-card` family) — these stay named classes, not inlined.
+3. **`css_module` component CSS** (`src/components/*/style.css`) for the shared `Button`/`Input`/`Select`/etc. wrapper components themselves.
+
+**Component/icon reuse:** use the shared wrappers under `src/components/*` (`Button` with its `ButtonVariant`, `Input`, etc.) instead of raw `button`/`input` HTML elements, and `dioxus-icons` instead of inline SVG. Two elements are a deliberate, documented exception, not a precedent to extend: native `select` (the shared `Select` wrapper is a custom listbox with an incompatible `Option<T>`-controlled model — converting needs a real per-form redesign with live interaction testing) and bare checkbox/radio `input`s (no `Checkbox` wrapper exists yet). `src/migration_guards.rs` enforces this repo-wide as a `#[cfg(test)]` source scan — a raw `button {}` or `input { class: "text-input" }` anywhere in `src/features/**/*.rs` or `src/components/compositions/*` fails the build unless it's a documented, counted exception in that file's `RAW_CONTROL_BUDGETS` entry.
+
+**Theme toggle:** an explicit `html[data-theme="light"|"dark"]` attribute, `localStorage`-backed (`ThemeToggle`/`ThemeBootstrapScript` in `src/components/compositions/mod.rs`), falling back to `prefers-color-scheme` when unset. Never gate a color behind anything but the existing `light-dark()` tokens in `main.css`.
+
+`src/features/realm/overview.rs` is the worked reference for all of the above — read it before styling a new screen.
