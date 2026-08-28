@@ -1,5 +1,6 @@
 use dioxus::prelude::*;
 use dioxus_icons::lucide::{Eye, EyeOff};
+use dioxus_primitives::{dioxus_attributes::attributes, merge_attributes};
 #[css_module("/src/components/input/style.css")]
 struct Styles;
 
@@ -29,9 +30,18 @@ pub fn Input(
     attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
+    // A caller's `class` must be *merged* with the component's own, not spread over it. Setting
+    // `class:` here and then spreading `..attributes` lets any caller-supplied class replace
+    // `dx_input` outright, silently stripping the border, background, focus ring and placeholder
+    // colour — the input keeps working but stops looking like an input. `Button` already merges;
+    // this did not, so every call site passing `class` rendered an unstyled field.
+    let base = attributes!(input {
+        class: Styles::dx_input,
+    });
+    let merged = merge_attributes(vec![base, attributes]);
+
     rsx! {
         input {
-            class: Styles::dx_input,
             oninput: move |e| _ = oninput.map(|callback| callback(e)),
             onchange: move |e| _ = onchange.map(|callback| callback(e)),
             oninvalid: move |e| _ = oninvalid.map(|callback| callback(e)),
@@ -51,7 +61,7 @@ pub fn Input(
             oncopy: move |e| _ = oncopy.map(|callback| callback(e)),
             oncut: move |e| _ = oncut.map(|callback| callback(e)),
             onpaste: move |e| _ = onpaste.map(|callback| callback(e)),
-            ..attributes,
+            ..merged,
             {children}
         }
     }
@@ -71,13 +81,20 @@ pub fn PasswordInput(
         "Show password"
     };
 
+    // Same merge as `Input` above, and on the same shared `dx_input` style rather than the legacy
+    // `text-input` class, so the password field matches every other field in a form.
+    let base = attributes!(input {
+        class: Styles::dx_input,
+    });
+    let merged = merge_attributes(vec![base, attributes]);
+
     rsx! {
         div { class: "password-input-control",
             input {
-                class: "text-input password-input",
+                class: "password-input",
                 r#type: if visible() { "text" } else { "password" },
                 oninput: move |event| oninput.call(event),
-                ..attributes
+                ..merged
             }
             button {
                 class: "password-visibility-toggle",

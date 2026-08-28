@@ -362,6 +362,17 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .tenant-card-detail { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: auto; padding-top: .9rem; border-top: 1px solid var(--border); color: var(--text-muted); font-size: .75rem; }
 .tenant-card-detail strong { color: var(--text); font-size: .82rem; text-transform: capitalize; }
 .tenant-card > .button { width: 100%; margin-top: .25rem; }
+/* Realm onboarding checklist. These class names were used by
+   `features/realm/overview.rs` but had no rules at all, so each item's title and its state badge
+   ran together as inline text ("Signing keyAction needed") with no spacing between items. */
+.onboarding-checklist { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.onboarding-checklist-item { display: grid; gap: .3rem; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); }
+.onboarding-checklist-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.onboarding-checklist-heading strong { font-size: .92rem; }
+.onboarding-checklist-item > p { margin: 0; color: var(--text-muted); font-size: .84rem; line-height: 1.55; }
+.onboarding-test-user { display: grid; gap: .5rem; justify-items: start; margin-top: .35rem; padding-top: .75rem; border-top: 1px solid var(--border); }
+.onboarding-test-user p { margin: 0; }
+
 .empty-directory { width: min(100%, 42rem); padding: var(--space-5); border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
 .preset-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
 .preset-card { display: grid; gap: .4rem; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }

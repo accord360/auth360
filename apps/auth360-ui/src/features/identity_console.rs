@@ -329,10 +329,13 @@ fn TenantRealmNavigation(tenant_id: String) -> Element {
     let realm_directory_epoch = use_context::<Signal<u32>>();
     let realms = use_server_future(move || {
         let tenant_id = realm_tenant_id.clone();
-        async move {
-            let _ = realm_directory_epoch();
-            list_tenant_realms(tenant_id).await
-        }
+        // Read the epoch SYNCHRONOUSLY here, not inside the `async move` block below.
+        // `use_server_future` tracks the signals read while it *builds* the future; a read that
+        // happens when the future is later polled is never registered as a dependency, so
+        // bumping the epoch would not refetch and the sidebar would keep showing "No Realms yet."
+        // after a Realm was created — which is exactly what shipped.
+        let _epoch = realm_directory_epoch();
+        async move { list_tenant_realms(tenant_id).await }
     })?;
     let permissions_tenant_id = tenant_id.clone();
     let permissions = use_resource(move || {
@@ -1098,9 +1101,23 @@ mod tests {
         let navigation = tenant_realm_navigation_source();
         assert!(navigation.contains("use_context::<Signal<u32>>()"));
         assert!(navigation.contains("realm_directory_epoch()"));
-        // The epoch must be read before `list_tenant_realms` is awaited, or Dioxus never tracks
-        // it as a dependency of the resource.
+        // The epoch must be read synchronously while the future is BUILT, i.e. before the
+        // `async move` block — not inside it. `use_server_future` only tracks signals read during
+        // construction; a read inside the async body is never registered, so the sidebar silently
+        // stops refreshing after a Realm is created.
+        //
+        // Asserting merely that the read precedes `list_tenant_realms` is not enough: that held
+        // true while the read sat inside the async block and the refresh was broken in the
+        // running app.
         let epoch_read = navigation.find("realm_directory_epoch()").unwrap();
+        let async_block = navigation
+            .find("async move {")
+            .expect("the realm fetch is built as an async block");
+        assert!(
+            epoch_read < async_block,
+            "the epoch must be read before the `async move` block, or it is not a tracked \
+             dependency and creating a Realm never refreshes the sidebar"
+        );
         let realm_fetch = navigation.find("list_tenant_realms(tenant_id)").unwrap();
         assert!(epoch_read < realm_fetch);
 

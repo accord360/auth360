@@ -136,6 +136,71 @@ mod tests {
             .map_or(0, |budget| budget.expected_raw_buttons)
     }
 
+    /// A bespoke, named class used by a screen must actually be defined in `assets/main.css`.
+    ///
+    /// The Realm onboarding checklist referenced `.onboarding-checklist`,
+    /// `.onboarding-checklist-item`, `.onboarding-checklist-heading` and `.onboarding-test-user`,
+    /// none of which had a single rule. Each item's title and state badge therefore ran together
+    /// as inline text and the items had no separation, on a page nothing tested visually.
+    ///
+    /// Only the `onboarding-*` family is checked: Tailwind utilities come from the generated
+    /// stylesheet, and enumerating every bespoke class in the app is a bigger net than this guard
+    /// needs to be useful.
+    #[test]
+    fn bespoke_onboarding_classes_are_defined_in_the_stylesheet() {
+        const MAIN_CSS: &str = include_str!("../assets/main.css");
+        let mut used = std::collections::BTreeSet::new();
+        let mut files = Vec::new();
+        every_rust_file(&crate_src_dir().join("features"), &mut files);
+        for path in files {
+            let contents = fs::read_to_string(&path).expect("source file is valid UTF-8");
+            for (index, _) in contents.match_indices("onboarding-") {
+                let tail = &contents[index..];
+                let end = tail
+                    .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                    .unwrap_or(tail.len());
+                used.insert(tail[..end].trim_end_matches('-').to_owned());
+            }
+        }
+        let undefined: Vec<_> = used
+            .iter()
+            .filter(|class| !MAIN_CSS.contains(&format!(".{class}")))
+            .collect();
+        assert!(
+            undefined.is_empty(),
+            "these classes are used by a screen but defined nowhere in main.css, so they render \
+             with no styling at all: {undefined:?}"
+        );
+    }
+
+    /// A shared wrapper must MERGE a caller's attributes with its own, never let them be spread
+    /// over its own `class`.
+    ///
+    /// `Input` set `class: Styles::dx_input` and then spread `..attributes`, so any caller passing
+    /// `class` replaced the component's class outright. The field kept working but lost its border,
+    /// background, focus ring and placeholder colour — 20 call sites across 9 screens were
+    /// rendering unstyled inputs, and nothing failed. Every wrapper that accepts `attributes` must
+    /// route them through `merge_attributes`.
+    #[test]
+    fn shared_wrappers_merge_caller_attributes_instead_of_overriding() {
+        for (component, source) in [
+            ("button", include_str!("components/button/component.rs")),
+            ("input", include_str!("components/input/component.rs")),
+            ("select", include_str!("components/select/component.rs")),
+        ] {
+            assert!(
+                source.contains("merge_attributes"),
+                "the shared `{component}` wrapper must merge caller attributes with its own"
+            );
+            assert!(
+                !source.contains("..attributes,"),
+                "the shared `{component}` wrapper must spread the MERGED attributes, not the raw \
+                 caller ones - spreading raw attributes lets a caller's `class` replace the \
+                 component's own and silently strip its styling"
+            );
+        }
+    }
+
     #[test]
     fn migrated_screens_no_longer_use_raw_form_controls() {
         let mut files = Vec::new();
