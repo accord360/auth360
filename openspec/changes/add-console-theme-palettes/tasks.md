@@ -34,6 +34,8 @@
 - [x] 6.1 Replace the `/console` stub in `src/routes.rs` with a dashboard component showing the signed-in identity, deployment mode, reachable Tenants, and direct entry points, composed from existing server functions without adding an API endpoint; verify against the `management-console-usability` scenarios.
 - [x] 6.2 Render loading and failure through the shared `LoadingTable` and `ErrorState` compositions, including a request identifier when available; verify by forcing a failing and a slow response.
 - [ ] 6.3 Handle the standalone-mode and no-reachable-Tenants cases per their scenarios; verify standalone renders no Tenant selection and the empty case offers the resolving action.
+      - Standalone VERIFIED live: temporarily ran the UI with `AUTH360_UI_ACCESS_MODE=standalone` against a real Realm. The page showed the standalone kicker, four Realm entry cards, no Tenant dropdown, and no Tenant sections; the original `.env` was restored byte-for-byte afterwards. 
+      - No-reachable-Tenants NOT verified: management signup always creates a Tenant for the new owner, so a User with zero memberships cannot be produced through the product's own flows without editing the database directly. The branch and its copy are covered by unit tests only.
 - [ ] 6.4 Verify the dashboard against the shared-component and spacing-scale requirements at desktop and a supported narrow width, in both modes and all four palettes.
       - Confirmed live at desktop width in Indigo/dark and Amber/light. Mobile rendering NOT observed: the window will not shrink below ~1600px in this environment and the app sends `frame-ancestors 'none'`, so an iframe probe is refused. The `<=68rem` and `<=42rem` rules were verified present in the live CSSOM instead.
 
