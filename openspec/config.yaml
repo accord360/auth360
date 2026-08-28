@@ -8,7 +8,7 @@ context: |
   and small domain value types. The UI never depends on the API crate.
   Preserve separate Dioxus server and wasm32 web builds. Use forward-only SQL
   migrations after a migration has reached a shared environment. Cargo.lock is
-  committed and CI treats warnings as errors. Read AGENTS.md and
+  committed and CI treats warnings as errors. Read CLAUDE.md and
   docs/architecture.md for the complete project rules.
 
 rules:
@@ -32,7 +32,7 @@ rules:
 operations:
   apply:
     guidance:
-      - Load the matching project skill under .agents/skills before implementation.
+      - Load the matching project skill under .claude/skills before implementation.
       - Implement only approved scope and update each task checkbox after validation.
   archive:
     guidance:

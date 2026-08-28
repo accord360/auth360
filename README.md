@@ -98,17 +98,15 @@ cargo clippy --locked -p auth360-ui --no-default-features --features web --targe
 
 ## AI coding agents
 
-The repository includes vendor-neutral instructions in [`AGENTS.md`](AGENTS.md)
-and portable [Agent Skills](https://agentskills.io) under `.agents/skills/`.
-Agents that support these open conventions discover them automatically. Other
-agents can read `AGENTS.md`, which indexes each skill and explains when to load
-it.
+The repository is developed with [Claude Code](https://claude.ai/code).
+Instructions live in [`CLAUDE.md`](CLAUDE.md), and its Agent Skills live under
+`.claude/skills/`, both discovered automatically.
 
 ### Spec-driven development with OpenSpec
 
 The template is initialized with the OpenSpec `spec-driven` schema, project
-context, baseline capability specs, and vendor-neutral workflow skills. OpenSpec
-requires Node.js 20.19 or newer:
+context, baseline capability specs, and Claude Code workflow skills under
+`.claude/skills/`. OpenSpec requires Node.js 20.19 or newer:
 
 ```sh
 npm install -g @fission-ai/openspec@latest

@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The repo's Agent Skills (`.claude/skills/*/SKILL.md`) cover the OpenSpec spec-driven workflow plus feature work, schema/migration work, and pre-handoff validation — load the matching skill for the task at hand. This file adds the concrete commands and the architecture picture that spans multiple files.
 
+For questions about this codebase's architecture, file relationships, or "where does X live" style queries, use the [Understand Anything](https://github.com/Egonex-AI/Understand-Anything) plugin instead of re-deriving structure from scratch: `/understand` builds/refreshes the knowledge graph at `.ua/knowledge-graph.json` (run it first if that file is missing or stale), `/understand-chat` and `/understand-explain` query it, `/understand-diff` explains what a change actually touches, and `/understand-dashboard` opens the interactive visualization. If the plugin isn't installed in the current session, install it with `/plugin marketplace add Egonex-AI/Understand-Anything` then `/plugin install understand-anything@understand-anything`.
+
 ## Commands
 
 Run from the repository root unless noted. All commands require a local PostgreSQL (`docker compose up -d postgres`) and `DATABASE_URL` set (see `apps/auth360-api/.env.example`).
