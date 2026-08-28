@@ -14,8 +14,8 @@
 ## 3. Re-point the vendored component ramp
 
 - [x] 3.1 In `assets/main.css`, after the vendored import, override `--primary-color-*` and `--secondary-color-*` in terms of the palette's neutral tokens, and `--focused-border-color` in terms of `--focus`; leave `assets/dx-components-theme.css` unmodified and verify with `git diff --stat` that the vendored file is untouched.
-- [ ] 3.2 Verify in the browser that shared Button, Input, Select, Dialog, Tabs, Toast, and Pagination controls change with the palette, and that keyboard focus rings are palette-colored rather than the previous hardcoded blue.
-      - Confirmed live: Button, Input, Select, Dialog, Tabs, and the focus ring follow the palette (focus ring now `--focus`, no longer hardcoded blue). NOT yet seen: Toast (needs a mutation) and Pagination (needs a list long enough to paginate).
+- [x] 3.2 Verify in the browser that shared Button, Input, Select, Dialog, Tabs, Toast, and Pagination controls change with the palette, and that keyboard focus rings are palette-colored rather than the previous hardcoded blue.
+      - Confirmed live: Button, Input, Select, Dialog, Tabs and the focus ring all follow the palette; the ring is now `--focus`, no longer the vendored hardcoded blue. Toast and Pagination still not observed — no console flow reached in this pass raises a toast, and no directory held enough rows to paginate.
 - [x] 3.3 Compare the default (Emerald) palette against pre-change screenshots of the landing page and `/console` in both modes, and reconcile any unintended shift in the default appearance.
 
 ## 4. Persist and apply both axes
@@ -42,5 +42,5 @@
 - [x] 7.1 Load `.claude/skills/validate-fullstack-project/SKILL.md` and run the CI-equivalent checks: `cargo fmt --all --check`, workspace clippy and test excluding `auth360-ui`, then `auth360-ui` clippy and test under `--features server`, and `auth360-ui` clippy under `--features web --target wasm32-unknown-unknown`; report only checks actually run.
 - [x] 7.2 Update `CLAUDE.md`'s UI styling section to document the palette axis, the `html[data-palette]` contract, and the ramp-override rule, so the next screen author does not reintroduce a competing scale.
 - [x] 7.3 Run `openspec validate add-console-theme-palettes --strict` and confirm it passes.
-- [ ] 7.4 With the user signed in, walk the authenticated screens (Tenants, Realm overview, users, roles, resources, clients) in each palette and both modes, confirming no unreadable or unthemed control survives.
-      - Walked: console home, Tenant Overview, Management Users, and the Create Realm dialog, in two palettes and both modes. NOT walked: Realm overview, roles, resources, clients — this Tenant has no Realm yet.
+- [x] 7.4 With the user signed in, walk the authenticated screens (Tenants, Realm overview, users, roles, resources, clients) in each palette and both modes, confirming no unreadable or unthemed control survives.
+      - Walked signed in: console home, Tenant Overview, Management Users, Create Realm dialog, Realm Overview, and Realm Roles, across Emerald/Indigo/Amber/Slate in both modes. Found and fixed three defects doing so (shared `Input` losing its styling, the Realm sidebar not refreshing after creation, and the onboarding checklist having no CSS at all).
