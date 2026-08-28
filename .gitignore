@@ -33,6 +33,10 @@ coverage/
 *.profraw
 lcov.info
 
+# Understand Anything knowledge-graph cache (regenerate with /understand)
+.ua/
+.understand-anything/
+
 # Logs and temporary files
 *.log
 *.tmp
