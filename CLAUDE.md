@@ -75,6 +75,18 @@ Every screen under `src/features/**/*.rs` and `src/components/compositions/*` fo
 
 **Component/icon reuse:** use the shared wrappers under `src/components/*` (`Button` with its `ButtonVariant`, `Input`, etc.) instead of raw `button`/`input` HTML elements, and `dioxus-icons` instead of inline SVG. Two elements are a deliberate, documented exception, not a precedent to extend: native `select` (the shared `Select` wrapper is a custom listbox with an incompatible `Option<T>`-controlled model — converting needs a real per-form redesign with live interaction testing) and bare checkbox/radio `input`s (no `Checkbox` wrapper exists yet). `src/migration_guards.rs` enforces this repo-wide as a `#[cfg(test)]` source scan — a raw `button {}` or `input { class: "text-input" }` anywhere in `src/features/**/*.rs` or `src/components/compositions/*` fails the build unless it's a documented, counted exception in that file's `RAW_CONTROL_BUDGETS` entry.
 
-**Theme toggle:** an explicit `html[data-theme="light"|"dark"]` attribute, `localStorage`-backed (`ThemeToggle`/`ThemeBootstrapScript` in `src/components/compositions/mod.rs`), falling back to `prefers-color-scheme` when unset. Never gate a color behind anything but the existing `light-dark()` tokens in `main.css`.
+**Two theme axes, both on `<html>`, both `localStorage`-backed, both applied pre-paint by `ThemeBootstrapScript` (`src/components/compositions/mod.rs`):**
+
+1. **Mode** — `html[data-theme="light"|"dark"]` (`ThemeToggle`, key `auth360-theme`), falling back to `prefers-color-scheme` when unset. It works by setting `color-scheme`, which is what every `light-dark()` token in `main.css` resolves against.
+2. **Palette** — `html[data-palette="indigo"|"amber"|"slate"]` (`PalettePicker`, key `auth360-palette`), falling back to Emerald, which is the bare `:root` default. A palette block only redeclares the same token names, so N palettes cost N blocks, not 2N, and every existing `light-dark()` call site keeps working.
+
+Never gate a color behind anything but those tokens. Adding or editing a palette means editing `assets/main.css` **and** the table in `src/theme.rs`; the tests there fail the build if the two disagree, if a palette escapes the WCAG AA contrast audit in either mode, or if the bootstrap script's palette list falls out of sync.
+
+Four hard-won layout rules live in `src/theme.rs`'s tests — read them before touching theme CSS, because every one of these failed *only* in the built asset while the source stayed valid and every test passed:
+
+- The **component colour bridge** (re-pointing the vendored `--primary-*`/`--secondary-*` ramp onto the semantic tokens, so palettes reach `Button`/`Input`/`Select`/`Dialog`/`Tabs`/`Toast`/`Pagination`) must stay in its own `assets/component-bridge.css`, loaded after both the vendored theme and `main.css`. Inside `main.css` the asset pipeline destroys it — as a second `:root` it is merged away, folded into `:root` it makes the pipeline drop that block's whole `light-dark()` group (taking `--sidebar-width` and the spacing scale with it, collapsing the sidebar grid), and as `html:root` it is simplified back to `:root` and dropped.
+- The default palette must **not** also get a `html[data-palette="emerald"]` block; duplicating `:root`'s declarations verbatim makes the pipeline delete the `:root` token set.
+- `data-palette` must stay on `<html>`: Tailwind's `@theme` maps `--color-*` onto these tokens at `:root`, so a palette set lower in the tree would leave every Tailwind utility on the default while raw `var()` usages switched.
+- Never edit `assets/dx-components-theme.css` — it is vendored and replaced on upgrade.
 
 `src/features/realm/overview.rs` is the worked reference for all of the above — read it before styling a new screen.

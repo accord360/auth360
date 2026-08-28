@@ -749,6 +749,11 @@ struct ResolveSessionRequest {
 struct ManagementSessionContext {
     user_id: String,
     session_id: String,
+    /// Display-safe identity for the signed-in management User, so a console can name who it is
+    /// acting as without a second round trip. `identifier` is the primary verified email; it is
+    /// absent only if none is currently primary and verified.
+    display_name: String,
+    identifier: Option<String>,
     selected_tenant: Option<TenantContext>,
     authorization_revision: i64,
 }
@@ -795,6 +800,21 @@ async fn resolve_session(
         return Err(KernelError::unauthorized());
     }
 
+    // Display-safe identity for the signed-in User. The identifier is the primary *verified*
+    // email only: an unverified or disabled row must never be presented as who someone is.
+    let display_name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id=$1")
+        .bind(&session.user_id)
+        .fetch_one(state.db())
+        .await?;
+    let identifier: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM user_identifiers
+         WHERE user_id=$1 AND kind='email' AND is_primary AND verified_at IS NOT NULL
+           AND disabled_at IS NULL",
+    )
+    .bind(&session.user_id)
+    .fetch_optional(state.db())
+    .await?;
+
     // Get selected Tenant context if any
     let selected_tenant: Option<TenantContextRow> = if let Some(tid) = &session.selected_tenant_id {
         sqlx::query_as(
@@ -813,6 +833,8 @@ async fn resolve_session(
     Ok(Json(ManagementSessionContext {
         user_id: session.user_id,
         session_id: session.id,
+        display_name,
+        identifier,
         selected_tenant: selected_tenant.map(|t| TenantContext {
             mapping_id: t.id,
             tenant_id: t.tenant_id,
@@ -1218,6 +1240,58 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(built_in, "the Tenant-wide set is not Tenant-editable");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn resolved_session_names_the_signed_in_user(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = management_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "owner@example.test").await;
+        let handle = verified["session_handle"].as_str().unwrap();
+
+        let resolved: Value = decode(
+            send(
+                &app,
+                "/session/resolve",
+                json!({ "session_handle": handle }),
+            )
+            .await,
+        )
+        .await;
+
+        // A console has to be able to say who it is acting as without a second round trip.
+        assert_eq!(resolved["display_name"], "Owner");
+        assert_eq!(resolved["identifier"], "owner@example.test");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn resolved_session_omits_an_unverified_identifier(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = management_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "owner@example.test").await;
+        let handle = verified["session_handle"].as_str().unwrap();
+        let user_id = verified["user_id"].as_str().unwrap();
+
+        // An address that is no longer verified must never be presented as who someone is.
+        sqlx::query("UPDATE user_identifiers SET verified_at=NULL WHERE user_id=$1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let resolved: Value = decode(
+            send(
+                &app,
+                "/session/resolve",
+                json!({ "session_handle": handle }),
+            )
+            .await,
+        )
+        .await;
+
+        assert!(resolved["identifier"].is_null());
+        // The session itself is still valid, and the User still has a name to show.
+        assert_eq!(resolved["display_name"], "Owner");
     }
 
     #[sqlx::test(migrations = "./migrations")]

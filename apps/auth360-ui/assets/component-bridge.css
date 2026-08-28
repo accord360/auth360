@@ -1,0 +1,58 @@
+/* Component-library colour bridge.
+ *
+ * The vendored `dx-components-theme.css` ships its own greyscale ramp, and the twelve component
+ * stylesheets under `src/components/*​/style.css` read it ~150 times against only 6 reads of the
+ * app's semantic tokens. Left alone, choosing a palette would recolour page chrome while every
+ * Button, Input, Select, Dialog, Tab, Toast, and Pagination control stayed grey.
+ *
+ * This file re-points that ramp onto the semantic tokens `main.css` defines, so one token edit
+ * reaches both. The vendored file is deliberately NOT edited - a library upgrade replaces it.
+ *
+ * WHY ITS OWN FILE, rather than a block inside `main.css`: the asset pipeline (Lightning CSS)
+ * rewrites and merges rules per stylesheet, and every in-file placement was silently destroyed
+ * in the built asset while the source stayed valid and every Rust test passed:
+ *
+ *   - a second `:root` block  -> merged away; the whole bridge vanished, so palettes switched
+ *                                but no control followed them.
+ *   - folded into `:root`     -> that block mixes `light-dark()` values with these plain `var()`
+ *                                references; transpiling `light-dark()` dropped the entire
+ *                                light-dark group, deleting `--bg`, `--surface`,
+ *                                `--sidebar-width`, the spacing scale and the radii, which
+ *                                collapsed the console's sidebar grid.
+ *   - an `html:root` rule     -> simplified back to `:root`, then dropped as above.
+ *
+ * Alone in its own stylesheet there is no sibling rule to merge with and no `light-dark()` to
+ * transpile. It is loaded after both the vendored theme and `main.css` (see `App` in
+ * `src/main.rs`), so at equal `:root` specificity it wins on document order.
+ *
+ * Polarity is preserved by construction: `--primary-*` is the surface family and `--secondary-*`
+ * the foreground family, and each token referenced below is itself a `light-dark()` pair, so both
+ * modes - and every palette - follow automatically.
+ *
+ * `bridge_is_its_own_stylesheet` in `src/theme.rs` guards all of the above. */
+:root {
+  /* Surface family: control fills, from the raised surface down to borders. */
+  --primary-color: var(--surface);
+  --primary-color-1: var(--surface-raised);
+  --primary-color-2: var(--surface);
+  --primary-color-3: var(--surface-muted);
+  --primary-color-4: var(--surface-muted);
+  --primary-color-5: var(--surface-muted);
+  --primary-color-6: var(--border);
+  --primary-color-7: var(--border-strong);
+
+  /* `--secondary-color-2` is the odd one out: components use it as the *fill* of primary buttons
+     and badges (paired with `--primary-color` as their text), and as link text - so it carries
+     the accent, which is what makes a palette read at a glance. */
+  --secondary-color: var(--text);
+  --secondary-color-1: var(--text);
+  --secondary-color-2: var(--accent);
+  --secondary-color-3: var(--text);
+  --secondary-color-4: var(--text);
+  --secondary-color-5: var(--text-muted);
+  --secondary-color-6: var(--border-strong);
+
+  /* The vendored default is a hardcoded blue in both modes, which disagreed with the app's own
+     `--focus` token on every screen. */
+  --focused-border-color: var(--focus);
+}

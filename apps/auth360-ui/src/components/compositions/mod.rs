@@ -7,6 +7,7 @@ use crate::components::alert_dialog::{
 };
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
 use crate::components::input::Input;
+use crate::components::select::{Select, SelectOption};
 
 const CLIPBOARD_SCRIPT: &str = r#"
 const value = await dioxus.recv();
@@ -25,6 +26,12 @@ async fn copy_exact_text(value: String) -> bool {
 /// Runs synchronously in `<head>`, before first paint, so an explicit stored
 /// preference is applied before the SSR-rendered (OS-preference) markup ever
 /// shows. Never touches the server: this only runs once hydrated in a browser.
+///
+/// Both theme axes are applied here. SSR cannot know either value, so the server
+/// renders default-palette, OS-mode markup and this corrects it before paint;
+/// splitting the two reads would let one axis flash the default. An absent,
+/// unknown, or unreadable palette falls back to the default rather than leaving
+/// an attribute that matches no block.
 const THEME_BOOTSTRAP_SCRIPT: &str = r#"
 (function () {
   try {
@@ -33,6 +40,14 @@ const THEME_BOOTSTRAP_SCRIPT: &str = r#"
       document.documentElement.dataset.theme = stored;
     }
   } catch (_) {}
+  try {
+    var palette = window.localStorage.getItem("auth360-palette");
+    var supported = ["emerald", "indigo", "amber", "slate"];
+    document.documentElement.dataset.palette =
+      supported.indexOf(palette) === -1 ? "emerald" : palette;
+  } catch (_) {
+    document.documentElement.dataset.palette = "emerald";
+  }
 })();
 "#;
 
@@ -84,6 +99,94 @@ pub fn ThemeToggle() -> Element {
                 Moon { size: "16px", stroke: "currentColor" }
             } else {
                 Sun { size: "16px", stroke: "currentColor" }
+            }
+        }
+    }
+}
+
+/// Reads the palette the document is currently showing, so the picker's pressed
+/// state is correct after hydration regardless of what SSR rendered.
+const PALETTE_READ_SCRIPT: &str = r#"
+try {
+  return document.documentElement.dataset.palette || "emerald";
+} catch (_) {
+  return "emerald";
+}
+"#;
+
+/// Applies a palette and persists it. Mirrors `THEME_TOGGLE_SCRIPT`: writes the
+/// live DOM attribute and `localStorage` together, so it stays correct whether or
+/// not the bootstrap script already ran.
+const PALETTE_SELECT_SCRIPT: &str = r#"
+const choice = await dioxus.recv();
+try {
+  document.documentElement.dataset.palette = choice;
+  window.localStorage.setItem("auth360-palette", choice);
+} catch (_) {}
+return true;
+"#;
+
+/// The three overlapping colour discs that stand for one palette: its accent, its
+/// strong accent, and its muted surface, so a palette is recognisable before it is
+/// applied. Purely decorative - the option's text carries the accessible name.
+#[component]
+fn PaletteOrbs(slug: String) -> Element {
+    rsx! {
+        span { class: "palette-orbs", aria_hidden: "true",
+            span { class: "palette-orb", "data-swatch": "{slug}", "data-tone": "accent" }
+            span { class: "palette-orb", "data-swatch": "{slug}", "data-tone": "strong" }
+            span { class: "palette-orb", "data-swatch": "{slug}", "data-tone": "muted" }
+        }
+    }
+}
+
+/// Selects the colour palette, independent of the light/dark mode `ThemeToggle`
+/// controls. Uses the shared `Select` wrapper - whose options accept rich children,
+/// unlike a native `select` - so each palette shows its overlapping colour discs.
+#[component]
+pub fn PalettePicker() -> Element {
+    let mut active = use_signal(|| Some(crate::theme::DEFAULT_PALETTE.to_string()));
+
+    use_effect(move || {
+        spawn(async move {
+            let evaluator = document::eval(PALETTE_READ_SCRIPT);
+            if let Ok(palette) = evaluator.join::<String>().await {
+                active.set(Some(palette));
+            }
+        });
+    });
+
+    rsx! {
+        div { class: "palette-picker",
+            // The shared `Select`'s trigger renders only the option's text, and its own
+            // classes are content-hashed per build so they cannot be targeted from here.
+            // Showing the active palette's discs alongside the trigger keeps the colours
+            // visible while the list is closed, without forking the shared component.
+            PaletteOrbs { slug: active().unwrap_or_else(|| crate::theme::DEFAULT_PALETTE.to_string()) }
+            Select::<String> {
+                value: ReadSignal::new(active),
+                aria_label: "Colour palette",
+                on_value_change: move |choice: Option<String>| {
+                    let Some(choice) = choice else { return };
+                    spawn(async move {
+                        let evaluator = document::eval(PALETTE_SELECT_SCRIPT);
+                        if evaluator.send(choice.clone()).is_ok()
+                            && evaluator.join::<bool>().await.unwrap_or(false)
+                        {
+                            active.set(Some(choice));
+                        }
+                    });
+                },
+                for (index , palette) in crate::theme::PALETTES.iter().copied().enumerate() {
+                    SelectOption::<String> {
+                        key: "{palette.slug}",
+                        index,
+                        value: palette.slug.to_string(),
+                        text_value: palette.label.to_string(),
+                        PaletteOrbs { slug: palette.slug.to_string() }
+                        span { class: "palette-option-label", "{palette.label}" }
+                    }
+                }
             }
         }
     }

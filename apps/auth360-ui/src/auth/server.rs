@@ -101,7 +101,7 @@ pub(crate) async fn management_credential() -> ServerFnResult<(String, String)> 
     let headers: HeaderMap = dioxus::fullstack::FullstackContext::extract().await?;
     let handle = cookie(&headers, MANAGEMENT_SESSION_COOKIE)
         .filter(|value| valid_secret(value, "mss"))
-        .ok_or_else(|| unauthenticated("management session is required"))?;
+        .ok_or_else(|| unauthenticated(crate::state::MANAGEMENT_SESSION_REQUIRED))?;
     Ok((config.base, handle))
 }
 

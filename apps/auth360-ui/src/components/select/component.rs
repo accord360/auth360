@@ -10,11 +10,27 @@ pub use dioxus_primitives::select::SelectGroup;
 #[css_module("/src/components/select/style.css")]
 struct Styles;
 
+/// Pulls `aria-label` out of a Select's attributes so it can also be applied to the trigger.
+///
+/// A Select's attributes land on its wrapper `div`, which is not focusable and is not what
+/// assistive technology announces. Without this, `aria_label: "..."` on a `Select` is silently
+/// inert: the trigger button's only accessible name is the selected option's text, so it
+/// announces "Amber, collapsed" with no indication of what is being chosen.
+fn aria_label_of(attributes: &[Attribute]) -> Option<Attribute> {
+    attributes
+        .iter()
+        .find(|attribute| attribute.name == "aria-label")
+        .cloned()
+}
+
 #[component]
 pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element {
     let base = attributes!(div {
         class: Styles::dx_select
     });
+    let trigger_label = aria_label_of(&props.attributes)
+        .map(|label| vec![label])
+        .unwrap_or_default();
     let merged = merge_attributes(vec![base, props.attributes]);
 
     rsx! {
@@ -32,6 +48,7 @@ pub fn Select<T: Clone + PartialEq + 'static>(props: SelectProps<T>) -> Element 
             attributes: merged,
             select::SelectTrigger {
                 class: Styles::dx_select_trigger,
+                attributes: trigger_label,
                 select::SelectValue {}
                 ChevronDown {
                     class: "dx-select-expand-icon",

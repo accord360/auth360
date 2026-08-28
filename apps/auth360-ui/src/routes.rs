@@ -92,15 +92,7 @@ pub enum Route {
 
 #[component]
 pub fn Console() -> Element {
-    rsx! {
-        header { class: "page-header",
-            div {
-                h1 { class: "page-title", "Auth360 management" }
-                p { class: "page-description", "Select a Tenant to administer its management and Realm identities." }
-            }
-        }
-        Link { class: "button", to: Route::Tenants {}, "View Tenants" }
-    }
+    rsx! { crate::features::dashboard::ConsoleHomePage {} }
 }
 
 #[component]

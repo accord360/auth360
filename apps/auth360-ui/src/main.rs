@@ -7,6 +7,7 @@ mod form_values;
 mod migration_guards;
 mod routes;
 mod state;
+mod theme;
 
 use dioxus::prelude::*;
 use routes::Route;
@@ -186,6 +187,9 @@ fn App() -> Element {
         document::Link { rel: "icon", r#type: "image/x-icon", href: asset!("/assets/favicon.ico") }
         document::Stylesheet { href: asset!("/assets/dx-components-theme.css") }
         document::Stylesheet { href: asset!("/assets/main.css") }
+        // Must load after both of the above: it re-points the vendored component ramp onto
+        // main.css's semantic tokens at equal `:root` specificity, so it wins on document order.
+        document::Stylesheet { href: asset!("/assets/component-bridge.css") }
         document::Stylesheet { href: asset!("/assets/tailwind.css") }
         components::compositions::ThemeBootstrapScript {}
         Router::<Route> {}

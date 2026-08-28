@@ -39,6 +39,18 @@ pub struct ConsoleDeployment {
     pub local_environment: bool,
 }
 
+/// The signed-in management User, as the console displays them. Only the fields a console may
+/// show: no session handle, no revision counters.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConsoleIdentity {
+    pub user_id: String,
+    pub display_name: String,
+    /// Primary verified email. Absent when none is verified, so the console falls back to the
+    /// display name rather than presenting an unverified address as an identity.
+    #[serde(default)]
+    pub identifier: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TenantMembership {
     pub mapping_id: String,
@@ -267,6 +279,19 @@ pub async fn console_deployment() -> Result<ConsoleDeployment> {
 #[get("/api/management/tenants")]
 pub async fn list_tenants() -> Result<Vec<TenantMembership>> {
     Ok(crate::api::backend::get("/tenants", &[]).await?)
+}
+
+/// Who the console is acting as. The session handle stays server-side: it is read from the BFF's
+/// own credential and posted to the API, never exposed to the browser.
+#[get("/api/console/identity")]
+pub async fn console_identity() -> Result<ConsoleIdentity> {
+    let (_, session_handle) = crate::auth::server::management_credential().await?;
+    Ok(crate::api::backend::json(
+        "POST",
+        "/session/resolve",
+        &serde_json::json!({ "session_handle": session_handle }),
+    )
+    .await?)
 }
 
 #[post("/api/management/tenants/{tenant_id}/select")]

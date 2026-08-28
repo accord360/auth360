@@ -19,8 +19,8 @@ use crate::{
     components::{
         button::{Button, ButtonVariant},
         compositions::{
-            BreadcrumbSegment, ConsoleBreadcrumb, ErrorState, LoadingTable, ProductMark,
-            StatusBadge, ThemeToggle,
+            BreadcrumbSegment, ConsoleBreadcrumb, ErrorState, LoadingTable, PalettePicker,
+            ProductMark, StatusBadge, ThemeToggle,
         },
         dialog::{Dialog, DialogDescription, DialogTitle},
         input::Input,
@@ -76,6 +76,7 @@ fn ManagementShell() -> Element {
                 header { class: "topbar",
                     ConsoleBreadcrumb { segments: breadcrumbs }
                     div { class: "topbar-actions",
+                        PalettePicker {}
                         ThemeToggle {}
                         a { class: "nav-link", href: "/logout", "Sign Out" }
                     }
@@ -533,6 +534,7 @@ fn StandaloneShell(realm_id: String) -> Element {
                 header { class: "topbar",
                     div { class: "topbar-actions", span { class: "breadcrumb", "Auth360 / standalone Realm" } }
                     div { class: "topbar-actions",
+                        PalettePicker {}
                         ThemeToggle {}
                         a { class: "nav-link", href: "/logout", "{crate::copy::SIGN_OUT}" }
                     }
