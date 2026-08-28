@@ -232,6 +232,12 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .tenant-card-detail strong { color: var(--text); font-size: .82rem; text-transform: capitalize; }
 .tenant-card > .button { width: 100%; margin-top: .25rem; }
 .empty-directory { width: min(100%, 42rem); padding: 1.5rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
+.preset-card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 1rem; }
+.preset-card { display: grid; gap: .4rem; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); cursor: pointer; }
+.preset-card:hover { border-color: var(--accent); }
+.preset-card.is-selected { border-color: color-mix(in srgb, var(--accent) 42%, var(--border)); background: linear-gradient(140deg, color-mix(in srgb, var(--accent-soft) 72%, var(--surface)), var(--surface)); }
+.preset-card input[type="radio"] { justify-self: start; }
+.preset-card strong { font-size: .92rem; }
 .empty-directory h2, .empty-directory p { margin: 0; }
 .empty-directory h2 { font-size: 1.05rem; }
 .empty-directory p { margin-top: .5rem; color: var(--text-muted); line-height: 1.5; }

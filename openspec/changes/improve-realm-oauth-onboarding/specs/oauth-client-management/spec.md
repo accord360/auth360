@@ -53,3 +53,34 @@ Authorized administrators SHALL be able to update a Client's application type, a
 - **WHEN** an update references a Client outside the resolved Realm
 - **THEN** Auth360 returns a non-disclosing not-found response and changes no Client
 
+### Requirement: Manage a Client's callbacks, credentials, and allowed scopes from its own detail page
+Every OAuth Client SHALL have a dedicated detail page exposing its full configuration, callback list, credential list, and allowed-scope list, with authorized administrators able to remove a callback, create an additional one-time credential, revoke an existing credential, and grant or revoke an allowed scope — all without leaving that Client's page.
+
+#### Scenario: Remove a callback URI
+- **WHEN** an administrator removes one of a Client's callback URIs
+- **THEN** Auth360 deletes only that callback and the Client's remaining callbacks are unaffected
+
+#### Scenario: Create an additional credential
+- **WHEN** an administrator with credential-management permission creates a new one-time credential for a Client that already has one
+- **THEN** Auth360 issues it through the same immediate no-store response as the first credential and the prior credential remains independently valid until explicitly revoked
+
+#### Scenario: View a Client's credentials without exposing secrets
+- **WHEN** an administrator opens a Client's detail page
+- **THEN** Auth360 lists each credential's identifier, status, creation time, expiry, and revocation time, and never includes a secret or verifier
+
+#### Scenario: Revoke a credential
+- **WHEN** an administrator revokes one of a Client's credentials
+- **THEN** Auth360 marks only that credential revoked, tokens already issued from it remain governed by the existing revocation/introspection model, and the Client's other credentials remain usable
+
+#### Scenario: Grant an allowed scope
+- **WHEN** an administrator grants one of the Realm's scopes to a Client
+- **THEN** Auth360 records the grant and the Client may subsequently request that scope, subject to every other issuance check already in force
+
+#### Scenario: Revoke an allowed scope
+- **WHEN** an administrator revokes a scope previously granted to a Client
+- **THEN** Auth360 removes the grant and a subsequent token request for that scope is refused the same way an ungranted scope always is
+
+#### Scenario: Mutate another Realm's Client from its detail page
+- **WHEN** a callback removal, credential action, or scope grant/revoke references a Client outside the resolved Realm
+- **THEN** Auth360 returns a non-disclosing not-found response and changes nothing
+

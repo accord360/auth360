@@ -42,6 +42,22 @@ pub enum Route {
     },
     #[route("/tenants/:tenant_id/realms/:realm_id/roles")]
     TenantRealmRoles { tenant_id: String, realm_id: String },
+    #[route("/tenants/:tenant_id/realms/:realm_id/resources")]
+    TenantRealmResources { tenant_id: String, realm_id: String },
+    #[route("/tenants/:tenant_id/realms/:realm_id/resources/:resource_id")]
+    TenantRealmResource {
+        tenant_id: String,
+        realm_id: String,
+        resource_id: String,
+    },
+    #[route("/tenants/:tenant_id/realms/:realm_id/clients")]
+    TenantRealmClients { tenant_id: String, realm_id: String },
+    #[route("/tenants/:tenant_id/realms/:realm_id/clients/:client_id")]
+    TenantRealmClient {
+        tenant_id: String,
+        realm_id: String,
+        client_id: String,
+    },
     #[route("/tenants/:tenant_id/realms/:realm_id")]
     TenantRealm { tenant_id: String, realm_id: String },
     #[route("/realm/:realm_id")]
@@ -53,10 +69,23 @@ pub enum Route {
         realm_id: String,
         realm_user_id: String,
     },
+    #[route("/realm/:realm_id/groups")]
+    StandaloneRealmGroups { realm_id: String },
     #[route("/realm/:realm_id/groups/:group_id")]
     StandaloneRealmGroup { realm_id: String, group_id: String },
     #[route("/realm/:realm_id/roles")]
     StandaloneRealmRoles { realm_id: String },
+    #[route("/realm/:realm_id/resources")]
+    StandaloneRealmResources { realm_id: String },
+    #[route("/realm/:realm_id/resources/:resource_id")]
+    StandaloneRealmResource {
+        realm_id: String,
+        resource_id: String,
+    },
+    #[route("/realm/:realm_id/clients")]
+    StandaloneRealmClients { realm_id: String },
+    #[route("/realm/:realm_id/clients/:client_id")]
+    StandaloneRealmClient { realm_id: String, client_id: String },
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
 }
@@ -186,6 +215,50 @@ pub fn TenantRealmRoles(tenant_id: String, realm_id: String) -> Element {
 }
 
 #[component]
+pub fn TenantRealmResources(tenant_id: String, realm_id: String) -> Element {
+    let context = realm_context(Some(tenant_id), realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::resources::RealmResourcesPage { context } },
+        }
+    }
+}
+
+#[component]
+pub fn TenantRealmResource(tenant_id: String, realm_id: String, resource_id: String) -> Element {
+    let context = realm_context(Some(tenant_id), realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::resources::RealmResourceDetailPage { context, resource_id } },
+        }
+    }
+}
+
+#[component]
+pub fn TenantRealmClients(tenant_id: String, realm_id: String) -> Element {
+    let context = realm_context(Some(tenant_id), realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmClientsPage { context } },
+        }
+    }
+}
+
+#[component]
+pub fn TenantRealmClient(tenant_id: String, realm_id: String, client_id: String) -> Element {
+    let context = realm_context(Some(tenant_id), realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmClientDetailPage { context, client_id } },
+        }
+    }
+}
+
+#[component]
 pub fn StandaloneRealm(realm_id: String) -> Element {
     let context = realm_context(None, realm_id);
     rsx! {
@@ -219,6 +292,17 @@ pub fn StandaloneRealmUser(realm_id: String, realm_user_id: String) -> Element {
 }
 
 #[component]
+pub fn StandaloneRealmGroups(realm_id: String) -> Element {
+    let context = realm_context(None, realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmListPage { context, section: crate::features::realm::RealmSection::Groups } },
+        }
+    }
+}
+
+#[component]
 pub fn StandaloneRealmGroup(realm_id: String, group_id: String) -> Element {
     let context = realm_context(None, realm_id);
     rsx! {
@@ -236,6 +320,50 @@ pub fn StandaloneRealmRoles(realm_id: String) -> Element {
         match context() {
             None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
             Some(context) => rsx! { crate::features::realm::roles::RealmRolesPage { context } },
+        }
+    }
+}
+
+#[component]
+pub fn StandaloneRealmResources(realm_id: String) -> Element {
+    let context = realm_context(None, realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::resources::RealmResourcesPage { context } },
+        }
+    }
+}
+
+#[component]
+pub fn StandaloneRealmResource(realm_id: String, resource_id: String) -> Element {
+    let context = realm_context(None, realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::resources::RealmResourceDetailPage { context, resource_id } },
+        }
+    }
+}
+
+#[component]
+pub fn StandaloneRealmClients(realm_id: String) -> Element {
+    let context = realm_context(None, realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmClientsPage { context } },
+        }
+    }
+}
+
+#[component]
+pub fn StandaloneRealmClient(realm_id: String, client_id: String) -> Element {
+    let context = realm_context(None, realm_id);
+    rsx! {
+        match context() {
+            None => rsx! { crate::components::compositions::LoadingTable { rows: 4 } },
+            Some(context) => rsx! { crate::features::realm::overview::RealmClientDetailPage { context, client_id } },
         }
     }
 }

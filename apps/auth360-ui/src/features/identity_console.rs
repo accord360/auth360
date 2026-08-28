@@ -292,7 +292,10 @@ fn TenantManagementNavigation(tenant_id: String) -> Element {
     let is_resource_sets = matches!(route, Route::TenantResourceSets { .. });
     rsx! {
         nav { class: "tenant-nav-context", aria_label: "Tenant management",
-            p { class: "nav-group-title", "Management" }
+            div { class: "tenant-nav-heading",
+                p { class: "nav-group-title", "Management" }
+                Link { class: "tenant-overview-link", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Tenant Overview" }
+            }
             ul { class: "nav-list",
                 li { Link { class: if is_users { "nav-link is-active" } else { "nav-link" }, to: Route::TenantUsers { tenant_id: tenant_id.clone() }, "Management Users" } }
                 li { Link { class: if is_groups { "nav-link is-active" } else { "nav-link" }, to: Route::TenantGroups { tenant_id: tenant_id.clone() }, "Management Groups" } }
@@ -304,21 +307,26 @@ fn TenantManagementNavigation(tenant_id: String) -> Element {
 
 /// The Tenant is the first navigation boundary. Realm navigation is intentionally mounted only
 /// after a Tenant route has been entered, so a user cannot mistake a Realm from one Tenant for
-/// one belonging to another.
+/// one belonging to another. It is its own sidebar section — separate from
+/// [`TenantManagementNavigation`] — because Resource Servers, OAuth Clients, Realm Users, and
+/// Realm Groups are Realm-owned OAuth protocol state, not management-plane state
+/// (`realm-oauth-onboarding` spec, "Navigate Realm-owned OAuth administration separately from
+/// management administration").
 #[component]
 fn TenantRealmNavigation(tenant_id: String) -> Element {
     let realm_tenant_id = tenant_id.clone();
     let realms = use_server_future(move || list_tenant_realms(realm_tenant_id.clone()))?;
+    let permissions_tenant_id = tenant_id.clone();
+    let permissions = use_resource(move || {
+        let tenant_id = permissions_tenant_id.clone();
+        async move { crate::features::realm::resolve_permissions(&Some(tenant_id)).await }
+    });
     let route = use_route::<Route>();
     let active_realm_id = route_realm_id(&route).map(str::to_owned);
     let active_section = route_realm_section(&route);
     rsx! {
-        nav { class: "tenant-nav-context", aria_label: "Current Tenant Realm navigation",
-            div { class: "tenant-nav-heading",
-                p { class: "nav-group-title", "Current Tenant" }
-                Link { class: "tenant-overview-link", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Tenant Overview" }
-            }
-            p { class: "nav-group-title", "Realms" }
+        nav { class: "tenant-nav-context", aria_label: "Realm navigation",
+            p { class: "nav-group-title", "Realm" }
             match realms() {
                 None => rsx! { p { class: "field-help nav-empty", "Loading Realms…" } },
                 Some(Err(_)) => rsx! { p { class: "field-help nav-empty", "Realm navigation is unavailable." } },
@@ -328,23 +336,49 @@ fn TenantRealmNavigation(tenant_id: String) -> Element {
                         Link { class: "entity-link", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Create a Realm" }
                     }
                 },
-                Some(Ok(items)) => rsx! { ul { class: "nav-list realm-nav-list",
-                    for realm in items {
-                        li { key: "{realm.id}",
-                            Link {
-                                class: if active_realm_id.as_deref() == Some(realm.id.as_str()) { "nav-link realm-nav-link is-active" } else { "nav-link realm-nav-link" },
-                                to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() },
-                                span { class: "realm-nav-name", "{realm.name}" }
-                                span { class: "realm-nav-slug", "{realm.slug}" }
-                            }
-                            if active_realm_id.as_deref() == Some(realm.id.as_str()) {
-                                RealmNavigationItems { tenant_id: tenant_id.clone(), realm_id: realm.id, active_section }
-                            }
+                Some(Ok(items)) => rsx! {
+                    RealmSelector { tenant_id: tenant_id.clone(), realms: items, active_realm_id: active_realm_id.clone() }
+                    if let Some(realm_id) = active_realm_id {
+                        RealmNavigationItems {
+                            tenant_id: tenant_id.clone(),
+                            realm_id,
+                            active_section,
+                            permissions: permissions().unwrap_or_default(),
                         }
                     }
-                } },
+                },
             }
             Link { class: "nav-link realm-create-link", to: Route::Tenant { tenant_id }, "+ Create Realm" }
+        }
+    }
+}
+
+/// A `<select>`-style Realm switcher mirroring [`TenantPicker`]'s Tenant switcher: changing it
+/// replaces only the Realm portion of the route and never touches the current Tenant.
+#[component]
+fn RealmSelector(
+    tenant_id: String,
+    realms: Vec<crate::api::identity::RealmSummary>,
+    active_realm_id: Option<String>,
+) -> Element {
+    let navigator = use_navigator();
+    let selected = active_realm_id.unwrap_or_default();
+    rsx! {
+        label { class: "realm-picker-label",
+            span { class: "sr-only", "Selected Realm" }
+            select {
+                class: "select-input realm-picker",
+                value: selected,
+                onchange: move |event| {
+                    let realm_id = event.value();
+                    if realm_id.is_empty() { return; }
+                    navigator.push(Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id });
+                },
+                option { value: "", disabled: true, "Select Realm" }
+                for realm in realms {
+                    option { key: "{realm.id}", value: "{realm.id}", "{realm.name}" }
+                }
+            }
         }
     }
 }
@@ -354,16 +388,29 @@ fn RealmNavigationItems(
     tenant_id: String,
     realm_id: String,
     active_section: RealmSection,
+    permissions: Vec<String>,
 ) -> Element {
     let overview_tenant = tenant_id.clone();
     let overview_realm = realm_id.clone();
+    let resources_tenant = tenant_id.clone();
+    let resources_realm = realm_id.clone();
+    let clients_tenant = tenant_id.clone();
+    let clients_realm = realm_id.clone();
     let users_tenant = tenant_id.clone();
     let users_realm = realm_id.clone();
     let groups_tenant = tenant_id.clone();
     let groups_realm = realm_id.clone();
+    let can_read_resources = can(&permissions, "resource:read");
+    let can_read_clients = can(&permissions, "client:read");
     rsx! {
         ul { class: "realm-subnav", aria_label: "Realm administration",
             li { Link { class: if active_section == RealmSection::Overview { "realm-subnav-link is-active" } else { "realm-subnav-link" }, to: Route::TenantRealm { tenant_id: overview_tenant, realm_id: overview_realm }, "Overview" } }
+            if can_read_resources {
+                li { Link { class: if active_section == RealmSection::Resources { "realm-subnav-link is-active" } else { "realm-subnav-link" }, to: Route::TenantRealmResources { tenant_id: resources_tenant, realm_id: resources_realm }, "Resource Servers" } }
+            }
+            if can_read_clients {
+                li { Link { class: if active_section == RealmSection::Clients { "realm-subnav-link is-active" } else { "realm-subnav-link" }, to: Route::TenantRealmClients { tenant_id: clients_tenant, realm_id: clients_realm }, "OAuth Clients" } }
+            }
             li { Link { class: if active_section == RealmSection::Users { "realm-subnav-link is-active" } else { "realm-subnav-link" }, to: Route::TenantRealmUsers { tenant_id: users_tenant, realm_id: users_realm }, "Users" } }
             li { Link { class: if active_section == RealmSection::Groups { "realm-subnav-link is-active" } else { "realm-subnav-link" }, to: Route::TenantRealmGroups { tenant_id: groups_tenant, realm_id: groups_realm }, "Groups" } }
             li { Link { class: if active_section == RealmSection::Roles { "realm-subnav-link is-active" } else { "realm-subnav-link" }, to: Route::TenantRealmRoles { tenant_id, realm_id }, "Roles" } }
@@ -384,7 +431,11 @@ fn route_tenant_id(route: &Route) -> Option<&str> {
         | Route::TenantRealmUser { tenant_id, .. }
         | Route::TenantRealmGroups { tenant_id, .. }
         | Route::TenantRealmGroup { tenant_id, .. }
-        | Route::TenantRealmRoles { tenant_id, .. } => Some(tenant_id),
+        | Route::TenantRealmRoles { tenant_id, .. }
+        | Route::TenantRealmResources { tenant_id, .. }
+        | Route::TenantRealmResource { tenant_id, .. }
+        | Route::TenantRealmClients { tenant_id, .. }
+        | Route::TenantRealmClient { tenant_id, .. } => Some(tenant_id),
         _ => None,
     }
 }
@@ -397,10 +448,20 @@ fn route_realm_id(route: &Route) -> Option<&str> {
         | Route::TenantRealmGroups { realm_id, .. }
         | Route::TenantRealmGroup { realm_id, .. }
         | Route::TenantRealmRoles { realm_id, .. }
+        | Route::TenantRealmResources { realm_id, .. }
+        | Route::TenantRealmResource { realm_id, .. }
+        | Route::TenantRealmClients { realm_id, .. }
+        | Route::TenantRealmClient { realm_id, .. }
         | Route::StandaloneRealm { realm_id }
+        | Route::StandaloneRealmUsers { realm_id }
         | Route::StandaloneRealmUser { realm_id, .. }
+        | Route::StandaloneRealmGroups { realm_id }
         | Route::StandaloneRealmGroup { realm_id, .. }
-        | Route::StandaloneRealmRoles { realm_id } => Some(realm_id),
+        | Route::StandaloneRealmRoles { realm_id }
+        | Route::StandaloneRealmResources { realm_id }
+        | Route::StandaloneRealmResource { realm_id, .. }
+        | Route::StandaloneRealmClients { realm_id }
+        | Route::StandaloneRealmClient { realm_id, .. } => Some(realm_id),
         _ => None,
     }
 }
@@ -409,11 +470,21 @@ fn route_realm_section(route: &Route) -> RealmSection {
     match route {
         Route::TenantRealmUsers { .. }
         | Route::TenantRealmUser { .. }
+        | Route::StandaloneRealmUsers { .. }
         | Route::StandaloneRealmUser { .. } => RealmSection::Users,
         Route::TenantRealmGroups { .. }
         | Route::TenantRealmGroup { .. }
+        | Route::StandaloneRealmGroups { .. }
         | Route::StandaloneRealmGroup { .. } => RealmSection::Groups,
         Route::TenantRealmRoles { .. } | Route::StandaloneRealmRoles { .. } => RealmSection::Roles,
+        Route::TenantRealmResources { .. }
+        | Route::TenantRealmResource { .. }
+        | Route::StandaloneRealmResources { .. }
+        | Route::StandaloneRealmResource { .. } => RealmSection::Resources,
+        Route::TenantRealmClients { .. }
+        | Route::TenantRealmClient { .. }
+        | Route::StandaloneRealmClients { .. }
+        | Route::StandaloneRealmClient { .. } => RealmSection::Clients,
         _ => RealmSection::Overview,
     }
 }
@@ -422,14 +493,23 @@ fn route_realm_section(route: &Route) -> RealmSection {
 fn StandaloneShell(realm_id: String) -> Element {
     let route = use_route::<Route>();
     let active_section = route_realm_section(&route);
+    let resources_realm = realm_id.clone();
+    let clients_realm = realm_id.clone();
+    let users_realm = realm_id.clone();
+    let groups_realm = realm_id.clone();
+    let roles_realm = realm_id.clone();
     rsx! {
         div { class: "app-shell",
             aside { class: "app-sidebar",
                 div { class: "brand", ProductMark {}, span { "Auth360" } }
-                p { class: "nav-group-title", "Standalone Realm" }
+                p { class: "nav-group-title", "Realm" }
                 ul { class: "realm-subnav", aria_label: "Realm administration",
-                    li { Link { class: if active_section == RealmSection::Overview { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealm { realm_id: realm_id.clone() }, "Users & Groups" } }
-                    li { Link { class: if active_section == RealmSection::Roles { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealmRoles { realm_id: realm_id.clone() }, "Roles" } }
+                    li { Link { class: if active_section == RealmSection::Overview { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealm { realm_id: realm_id.clone() }, "Overview" } }
+                    li { Link { class: if active_section == RealmSection::Resources { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealmResources { realm_id: resources_realm }, "Resource Servers" } }
+                    li { Link { class: if active_section == RealmSection::Clients { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealmClients { realm_id: clients_realm }, "OAuth Clients" } }
+                    li { Link { class: if active_section == RealmSection::Users { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealmUsers { realm_id: users_realm }, "Users" } }
+                    li { Link { class: if active_section == RealmSection::Groups { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealmGroups { realm_id: groups_realm }, "Groups" } }
+                    li { Link { class: if active_section == RealmSection::Roles { "nav-link is-active" } else { "nav-link" }, to: Route::StandaloneRealmRoles { realm_id: roles_realm }, "Roles" } }
                 }
             }
             main { class: "app-main",
@@ -905,5 +985,154 @@ mod tests {
         assert!(!standalone.contains("list_tenants"));
         assert!(!standalone.contains("Route::TenantUsers"));
         assert!(!standalone.contains("Route::TenantGroups"));
+    }
+
+    fn tenant_realm_navigation_source() -> &'static str {
+        SOURCE
+            .split("fn TenantRealmNavigation")
+            .nth(1)
+            .and_then(|source| source.split("fn RealmSelector").next())
+            .expect("Tenant Realm navigation exists")
+    }
+
+    fn realm_selector_source() -> &'static str {
+        SOURCE
+            .split("fn RealmSelector")
+            .nth(1)
+            .and_then(|source| source.split("fn RealmNavigationItems").next())
+            .expect("Realm selector exists")
+    }
+
+    fn realm_navigation_items_source() -> &'static str {
+        SOURCE
+            .split("fn RealmNavigationItems")
+            .nth(1)
+            .and_then(|source| source.split("fn route_tenant_id").next())
+            .expect("Realm navigation items exist")
+    }
+
+    fn standalone_shell_source() -> &'static str {
+        SOURCE
+            .split("fn StandaloneShell")
+            .nth(1)
+            .and_then(|source| source.split("pub fn TenantsPage").next())
+            .expect("standalone shell exists")
+    }
+
+    /// `realm-oauth-onboarding` spec, "Navigate Realm-owned OAuth administration separately from
+    /// management administration": the sidebar presents a Realm section distinct from Management,
+    /// with its own selector rather than being nested under the Tenant's management links.
+    #[test]
+    fn realm_navigation_is_a_separate_sidebar_section_with_a_realm_selector() {
+        let navigation = tenant_realm_navigation_source();
+        assert!(navigation.contains("\"Realm\""));
+        assert!(navigation.contains("RealmSelector"));
+        assert!(navigation.contains("RealmNavigationItems"));
+    }
+
+    #[test]
+    fn realm_selector_switches_only_the_realm_portion_of_the_route() {
+        let selector = realm_selector_source();
+        assert!(selector.contains("select {"));
+        assert!(selector.contains(
+            "navigator.push(Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id })"
+        ));
+        // Switching Realms must never re-run Tenant selection or touch its server-side context.
+        assert!(!selector.contains("select_tenant"));
+    }
+
+    #[test]
+    fn realm_navigation_gates_resource_servers_and_oauth_clients_by_permission() {
+        let items = realm_navigation_items_source();
+        assert!(items.contains("can(&permissions, \"resource:read\")"));
+        assert!(items.contains("can(&permissions, \"client:read\")"));
+        assert!(items.contains("if can_read_resources"));
+        assert!(items.contains("if can_read_clients"));
+        // Users, Groups, and Roles remain unconditionally offered — only Resource Servers and
+        // OAuth Clients are display-gated behind a permission check.
+        assert_eq!(items.matches("if can_read_").count(), 2);
+    }
+
+    #[test]
+    fn management_and_realm_sidebar_sections_remain_structurally_separate() {
+        let management = SOURCE
+            .split("fn TenantManagementNavigation")
+            .nth(1)
+            .and_then(|source| {
+                source
+                    .split("/// The Tenant is the first navigation boundary")
+                    .next()
+            })
+            .expect("Tenant management navigation exists");
+        assert!(management.contains("Management Users"));
+        assert!(management.contains("Management Groups"));
+        assert!(management.contains("RESOURCE_SETS"));
+        assert!(!management.contains("OAuth Clients"));
+        assert!(!management.contains("Resource Servers"));
+        assert!(!management.contains("Route::TenantRealmUsers"));
+
+        let realm_navigation = tenant_realm_navigation_source();
+        let realm_items = realm_navigation_items_source();
+        for section in [realm_navigation, realm_items] {
+            assert!(!section.contains("Management Users"));
+            assert!(!section.contains("Management Groups"));
+            assert!(!section.contains("Route::TenantResourceSets"));
+        }
+    }
+
+    #[test]
+    fn standalone_shell_exposes_dedicated_resource_and_client_destinations_using_standalone_routes()
+    {
+        let standalone = standalone_shell_source();
+        assert!(standalone.contains("StandaloneRealmResources"));
+        assert!(standalone.contains("StandaloneRealmClients"));
+        assert!(standalone.contains("StandaloneRealmUsers"));
+        assert!(standalone.contains("StandaloneRealmGroups"));
+        assert!(standalone.contains("StandaloneRealmRoles"));
+        // A standalone Realm submenu must never resolve a managed/Tenant-scoped route.
+        assert!(!standalone.contains("TenantRealmResources"));
+        assert!(!standalone.contains("TenantRealmClients"));
+    }
+
+    #[test]
+    fn route_realm_id_and_section_cover_every_realm_scoped_route_variant() {
+        assert_eq!(
+            super::route_realm_id(&Route::TenantRealmResources {
+                tenant_id: "t1".into(),
+                realm_id: "r1".into(),
+            }),
+            Some("r1")
+        );
+        assert_eq!(
+            super::route_realm_id(&Route::StandaloneRealmClients {
+                realm_id: "r1".into()
+            }),
+            Some("r1")
+        );
+        assert_eq!(
+            super::route_realm_id(&Route::StandaloneRealmUsers {
+                realm_id: "r1".into()
+            }),
+            Some("r1")
+        );
+        assert_eq!(
+            super::route_realm_id(&Route::StandaloneRealmGroups {
+                realm_id: "r1".into()
+            }),
+            Some("r1")
+        );
+        assert_eq!(
+            super::route_realm_section(&Route::TenantRealmResources {
+                tenant_id: "t1".into(),
+                realm_id: "r1".into(),
+            }),
+            crate::features::realm::RealmSection::Resources
+        );
+        assert_eq!(
+            super::route_realm_section(&Route::StandaloneRealmClients {
+                realm_id: "r1".into()
+            }),
+            crate::features::realm::RealmSection::Clients
+        );
     }
 }

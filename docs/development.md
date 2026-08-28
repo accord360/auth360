@@ -183,6 +183,17 @@ CSRF/same-origin refusal, SSR/hydration secret exclusion, cross-Tenant and
 cross-Realm isolation). They create throwaway identities stamped with the
 current time, so they can be run repeatedly against the same database.
 
+`scripts/realm-oauth-onboarding-journey.sh` walks the full guided-onboarding
+path end to end: creating a Realm, activating a signing key, creating a
+Resource Server and scope, creating an interactive and a machine Client,
+opening their detail pages to grant and confirm an allowed scope, granting
+the provisioned Realm User Client access, provisioning/activating that Realm
+User, exercising both the authorization-code + S256 PKCE grant and the
+client-credentials grant, and calling `apps/examples/basic-example` with the
+issued token. It needs the API started with `AUTH360_SIGNING_BACKEND=local_dev`
+(see `apps/auth360-api/.env.example`) so it can activate a real signing key
+through the same console endpoint an administrator uses.
+
 ## Mobile and desktop
 
 The UI crate supports `web`, `desktop`, `mobile`, and `server` features. Dioxus

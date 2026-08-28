@@ -7,7 +7,7 @@ use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post},
 };
 use chrono::{DateTime, Utc};
 use shared::{
@@ -51,18 +51,37 @@ fn routes(prefix: &'static str) -> Router<AppState> {
             post(add_redirect_uri),
         )
         .route(
-            &format!("{prefix}/oauth-clients/{{client_id}}/credentials"),
-            post(create_credential),
+            &format!("{prefix}/oauth-clients/{{client_id}}/redirect-uris/{{redirect_uri_id}}"),
+            delete(remove_redirect_uri),
         )
-        .route(&format!("{prefix}/resources"), post(create_resource))
+        .route(
+            &format!("{prefix}/oauth-clients/{{client_id}}/credentials"),
+            get(list_credentials).post(create_credential),
+        )
+        .route(
+            &format!("{prefix}/oauth-clients/{{client_id}}/credentials/{{credential_id}}/revoke"),
+            post(revoke_credential),
+        )
+        .route(
+            &format!("{prefix}/resources"),
+            get(list_resources).post(create_resource),
+        )
+        .route(
+            &format!("{prefix}/resources/{{resource_id}}"),
+            patch(update_resource).delete(delete_resource),
+        )
         .route(&format!("{prefix}/signing-keys"), post(rotate_signing_key))
         .route(
             &format!("{prefix}/resources/{{resource_id}}/scopes"),
             post(create_scope),
         )
         .route(
+            &format!("{prefix}/resources/{{resource_id}}/scopes/{{scope_id}}"),
+            patch(update_scope).delete(delete_scope),
+        )
+        .route(
             &format!("{prefix}/oauth-clients/{{client_id}}/scopes/{{scope_id}}"),
-            post(allow_scope),
+            post(allow_scope).delete(revoke_scope),
         )
         .route(&format!("{prefix}/security"), patch(update_security))
 }
@@ -89,6 +108,27 @@ struct ScopePath {
     tenant_id: Option<String>,
     realm_id: String,
     client_id: String,
+    scope_id: String,
+}
+#[derive(serde::Deserialize)]
+struct RedirectUriPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+    redirect_uri_id: String,
+}
+#[derive(serde::Deserialize)]
+struct CredentialPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    client_id: String,
+    credential_id: String,
+}
+#[derive(serde::Deserialize)]
+struct ResourceScopePath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    resource_id: String,
     scope_id: String,
 }
 
@@ -134,6 +174,27 @@ struct CreateClient {
     require_dpop: bool,
 }
 #[derive(serde::Serialize)]
+struct CallbackView {
+    id: String,
+    redirect_uri: String,
+    created_at: String,
+}
+#[derive(serde::Serialize)]
+struct CredentialView {
+    id: String,
+    status: String,
+    created_at: String,
+    expires_at: Option<String>,
+    revoked_at: Option<String>,
+}
+#[derive(serde::Serialize)]
+struct AllowedScopeView {
+    scope_id: String,
+    name: String,
+    resource_server_id: String,
+    audience: String,
+}
+#[derive(serde::Serialize)]
 struct ClientView {
     id: String,
     name: String,
@@ -145,7 +206,8 @@ struct ClientView {
     require_dpop: bool,
     status: LifecycleStatus,
     config_revision: i64,
-    callbacks: Vec<String>,
+    callbacks: Vec<CallbackView>,
+    allowed_scopes: Vec<AllowedScopeView>,
 }
 #[derive(sqlx::FromRow)]
 struct ClientRow {
@@ -192,7 +254,43 @@ async fn client_view(
     realm: &str,
     row: ClientRow,
 ) -> Result<ClientView, KernelError> {
-    let callbacks=sqlx::query_scalar("SELECT redirect_uri FROM client_redirect_uris WHERE realm_id=$1 AND client_id=$2 ORDER BY redirect_uri").bind(realm).bind(&row.id).fetch_all(&mut *executor).await?;
+    let callback_rows: Vec<(String, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id,redirect_uri,created_at FROM client_redirect_uris WHERE realm_id=$1 AND client_id=$2 ORDER BY redirect_uri",
+    )
+    .bind(realm)
+    .bind(&row.id)
+    .fetch_all(&mut *executor)
+    .await?;
+    let callbacks = callback_rows
+        .into_iter()
+        .map(|(id, redirect_uri, created_at)| CallbackView {
+            id,
+            redirect_uri,
+            created_at: created_at.to_rfc3339(),
+        })
+        .collect();
+    let scope_rows: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT s.id,s.name,s.resource_server_id,r.audience
+         FROM client_scope_mappings m
+         JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
+         JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
+         WHERE m.realm_id=$1 AND m.client_id=$2 ORDER BY s.name",
+    )
+    .bind(realm)
+    .bind(&row.id)
+    .fetch_all(&mut *executor)
+    .await?;
+    let allowed_scopes = scope_rows
+        .into_iter()
+        .map(
+            |(scope_id, name, resource_server_id, audience)| AllowedScopeView {
+                scope_id,
+                name,
+                resource_server_id,
+                audience,
+            },
+        )
+        .collect();
     Ok(ClientView {
         id: row.id,
         name: row.name,
@@ -205,6 +303,7 @@ async fn client_view(
         status: lifecycle(&row.status)?,
         config_revision: row.config_revision,
         callbacks,
+        allowed_scopes,
     })
 }
 async fn list_clients(
@@ -370,6 +469,46 @@ async fn add_redirect_uri(
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers()))
 }
+async fn remove_redirect_uri(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RedirectUriPath {
+        tenant_id,
+        realm_id,
+        client_id,
+        redirect_uri_id,
+    }): Path<RedirectUriPath>,
+) -> Result<(HeaderMap, Json<ClientView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    let client_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&client_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !client_exists {
+        return Err(KernelError::not_found("client"));
+    }
+    sqlx::query("DELETE FROM client_redirect_uris WHERE realm_id=$1 AND client_id=$2 AND id=$3")
+        .bind(&realm_id)
+        .bind(&client_id)
+        .bind(&redirect_uri_id)
+        .execute(&mut *tx)
+        .await?;
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    let view = client_view(&mut tx, &realm_id, row).await?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(view)))
+}
 #[derive(serde::Deserialize)]
 struct CredentialInput {
     expires_at: Option<String>,
@@ -449,6 +588,99 @@ async fn create_credential(
         }),
     ))
 }
+type CredentialRow = (
+    String,
+    String,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+    Option<DateTime<Utc>>,
+);
+fn credential_view(
+    (id, status, created_at, expires_at, revoked_at): CredentialRow,
+) -> CredentialView {
+    CredentialView {
+        id,
+        status,
+        created_at: created_at.to_rfc3339(),
+        expires_at: expires_at.map(|value| value.to_rfc3339()),
+        revoked_at: revoked_at.map(|value| value.to_rfc3339()),
+    }
+}
+async fn list_credentials(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+) -> Result<(HeaderMap, Json<Vec<CredentialView>>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientRead,
+    )
+    .await?;
+    let client_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&client_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !client_exists {
+        return Err(KernelError::not_found("client"));
+    }
+    let rows: Vec<CredentialRow> =
+        sqlx::query_as("SELECT id,status,created_at,expires_at,revoked_at FROM client_credentials WHERE realm_id=$1 AND client_id=$2 ORDER BY created_at DESC")
+            .bind(&realm_id)
+            .bind(&client_id)
+            .fetch_all(&mut *tx)
+            .await?;
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(rows.into_iter().map(credential_view).collect()),
+    ))
+}
+async fn revoke_credential(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(CredentialPath {
+        tenant_id,
+        realm_id,
+        client_id,
+        credential_id,
+    }): Path<CredentialPath>,
+) -> Result<(HeaderMap, Json<CredentialView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    let row: Option<CredentialRow> = sqlx::query_as(
+        "UPDATE client_credentials SET status='disabled', revoked_at=NOW()
+         WHERE realm_id=$1 AND client_id=$2 AND id=$3 AND revoked_at IS NULL
+         RETURNING id,status,created_at,expires_at,revoked_at",
+    )
+    .bind(&realm_id)
+    .bind(&client_id)
+    .bind(&credential_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        return Err(KernelError::not_found("credential"));
+    };
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(credential_view(row))))
+}
 
 #[derive(serde::Deserialize)]
 struct CreateResource {
@@ -461,6 +693,83 @@ struct CreateResource {
 struct CreateScope {
     name: String,
     description: String,
+}
+#[derive(serde::Serialize)]
+struct ScopeView {
+    id: String,
+    name: String,
+    description: String,
+}
+#[derive(serde::Serialize)]
+struct ResourceView {
+    id: String,
+    name: String,
+    audience: String,
+    status: String,
+    require_dpop: bool,
+    config_revision: i64,
+    scopes: Vec<ScopeView>,
+}
+async fn resource_scopes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    realm_id: &str,
+    resource_id: &str,
+) -> Result<Vec<ScopeView>, KernelError> {
+    let scope_rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT id,name,description FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 ORDER BY name,id",
+    )
+    .bind(realm_id)
+    .bind(resource_id)
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(scope_rows
+        .into_iter()
+        .map(|(id, name, description)| ScopeView {
+            id,
+            name,
+            description,
+        })
+        .collect())
+}
+async fn list_resources(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+) -> Result<(HeaderMap, Json<Vec<ResourceView>>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let rows: Vec<(String, String, String, String, bool, i64)> = sqlx::query_as(
+        "SELECT id,name,audience,status,require_dpop,config_revision FROM resource_servers WHERE realm_id=$1 ORDER BY name,id LIMIT 100",
+    )
+    .bind(&realm_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut result = Vec::with_capacity(rows.len());
+    for (id, name, audience, status, require_dpop, config_revision) in rows {
+        let scopes = resource_scopes(&mut tx, &realm_id, &id).await?;
+        result.push(ResourceView {
+            id,
+            name,
+            audience,
+            status,
+            require_dpop,
+            config_revision,
+            scopes,
+        });
+    }
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(result)))
 }
 async fn create_resource(
     State(state): State<AppState>,
@@ -490,6 +799,123 @@ async fn create_resource(
         no_store_headers(),
         Json(serde_json::json!({"id":id})),
     ))
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateResource {
+    expected_revision: i64,
+    name: String,
+    audience: String,
+    require_dpop: bool,
+    status: LifecycleStatus,
+}
+async fn update_resource(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+    Json(input): Json<UpdateResource>,
+) -> Result<(HeaderMap, Json<ResourceView>), KernelError> {
+    let name = validate_name(&input.name)?;
+    validate_audience(&input.audience)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await?;
+    let changed=sqlx::query("UPDATE resource_servers SET name=$3,audience=$4,require_dpop=$5,status=$6,config_revision=config_revision+1,updated_at=NOW() WHERE realm_id=$1 AND id=$2 AND config_revision=$7")
+        .bind(&realm_id)
+        .bind(&resource_id)
+        .bind(name)
+        .bind(&input.audience)
+        .bind(input.require_dpop)
+        .bind(serde_json::to_value(input.status).unwrap().as_str().unwrap())
+        .bind(input.expected_revision)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| KernelError::from_write(error, "resource audience already exists"))?;
+    if changed.rows_affected() == 0 {
+        return Err(KernelError::revision_conflict(
+            "the resource server changed since it was read",
+            input.expected_revision,
+        ));
+    }
+    let row: (String, String, String, String, bool, i64) = sqlx::query_as(
+        "SELECT id,name,audience,status,require_dpop,config_revision FROM resource_servers WHERE realm_id=$1 AND id=$2",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let scopes = resource_scopes(&mut tx, &realm_id, &resource_id).await?;
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ResourceView {
+            id: row.0,
+            name: row.1,
+            audience: row.2,
+            status: row.3,
+            require_dpop: row.4,
+            config_revision: row.5,
+            scopes,
+        }),
+    ))
+}
+async fn delete_resource(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+) -> Result<StatusCode, KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM resource_servers WHERE realm_id=$1 AND id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        return Err(KernelError::not_found("resource server"));
+    }
+    let has_scopes: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM scopes WHERE realm_id=$1 AND resource_server_id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if has_scopes {
+        return Err(KernelError::conflict(
+            "remove every scope before deleting this resource server",
+        ));
+    }
+    sqlx::query("DELETE FROM resource_servers WHERE realm_id=$1 AND id=$2")
+        .bind(&realm_id)
+        .bind(&resource_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Generates an ES256 key only through the configured local-development backend. Production has
@@ -585,6 +1011,111 @@ async fn create_scope(
         Json(serde_json::json!({"id":id})),
     ))
 }
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateScope {
+    name: String,
+    description: String,
+}
+async fn update_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourceScopePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+        scope_id,
+    }): Path<ResourceScopePath>,
+    Json(input): Json<UpdateScope>,
+) -> Result<(HeaderMap, Json<ScopeView>), KernelError> {
+    validate_scope_name(&input.name)?;
+    let description = validate_name(&input.description)?;
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await?;
+    let changed = sqlx::query(
+        "UPDATE scopes SET name=$4,description=$5 WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .bind(&scope_id)
+    .bind(&input.name)
+    .bind(&description)
+    .execute(&mut *tx)
+    .await
+    .map_err(|error| {
+        KernelError::from_write(error, "a scope with that name already exists on this resource server")
+    })?;
+    if changed.rows_affected() == 0 {
+        return Err(KernelError::not_found("scope"));
+    }
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ScopeView {
+            id: scope_id,
+            name: input.name,
+            description,
+        }),
+    ))
+}
+async fn delete_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourceScopePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+        scope_id,
+    }): Path<ResourceScopePath>,
+) -> Result<StatusCode, KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceManage,
+    )
+    .await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3)",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .bind(&scope_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !exists {
+        return Err(KernelError::not_found("scope"));
+    }
+    let allowed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM client_scope_mappings WHERE realm_id=$1 AND scope_id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&scope_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if allowed {
+        return Err(KernelError::conflict(
+            "revoke this scope from every client before deleting it",
+        ));
+    }
+    sqlx::query("DELETE FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3")
+        .bind(&realm_id)
+        .bind(&resource_id)
+        .bind(&scope_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 async fn allow_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -613,6 +1144,48 @@ async fn allow_scope(
     }
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers()))
+}
+async fn revoke_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ScopePath {
+        tenant_id,
+        realm_id,
+        client_id,
+        scope_id,
+    }): Path<ScopePath>,
+) -> Result<(HeaderMap, Json<ClientView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    let client_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&client_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !client_exists {
+        return Err(KernelError::not_found("client"));
+    }
+    sqlx::query(
+        "DELETE FROM client_scope_mappings WHERE realm_id=$1 AND client_id=$2 AND scope_id=$3",
+    )
+    .bind(&realm_id)
+    .bind(&client_id)
+    .bind(&scope_id)
+    .execute(&mut *tx)
+    .await?;
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    let view = client_view(&mut tx, &realm_id, row).await?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(view)))
 }
 
 #[derive(serde::Deserialize)]
@@ -1071,8 +1644,8 @@ mod tests {
         )
         .await;
         assert_eq!(
-            interactive["callbacks"],
-            json!(["https://browser.example.test/callback?next=one"]),
+            interactive["callbacks"][0]["redirect_uri"],
+            json!("https://browser.example.test/callback?next=one"),
             "the exact submitted callback is retained without normalization"
         );
 
@@ -1196,6 +1769,365 @@ mod tests {
         )
         .await;
         assert_eq!(standalone_created.status(), StatusCode::CREATED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn client_and_resource_lifecycle_operations_are_guarded_and_realm_bound(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "lifecycle").await;
+
+        let resource: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/resources"),
+                Some(&session),
+                Some(json!({
+                    "name": "Lifecycle API",
+                    "audience": "https://api.lifecycle.test",
+                    "require_dpop": false
+                })),
+            )
+            .await,
+        )
+        .await;
+        let resource_id = resource["id"].as_str().unwrap().to_owned();
+        let scope: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}/scopes"),
+                Some(&session),
+                Some(json!({ "name": "lifecycle:read", "description": "Read lifecycle" })),
+            )
+            .await,
+        )
+        .await;
+        let scope_id = scope["id"].as_str().unwrap().to_owned();
+
+        // Renaming a resource server and its scope is revision-safe and takes effect immediately.
+        let resource_view: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/realms/{realm_id}/resources"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let revision = resource_view[0]["config_revision"].as_i64().unwrap();
+        let renamed_resource = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}"),
+            Some(&session),
+            Some(json!({
+                "expected_revision": revision,
+                "name": "Lifecycle API v2",
+                "audience": "https://api.lifecycle.test",
+                "require_dpop": true,
+                "status": "active"
+            })),
+        )
+        .await;
+        assert_eq!(renamed_resource.status(), StatusCode::OK);
+        let stale_resource = send(
+            &app,
+            Method::PATCH,
+            &format!("/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}"),
+            Some(&session),
+            Some(json!({
+                "expected_revision": revision,
+                "name": "Stale",
+                "audience": "https://api.lifecycle.test",
+                "require_dpop": true,
+                "status": "active"
+            })),
+        )
+        .await;
+        assert_eq!(stale_resource.status(), StatusCode::CONFLICT);
+        let renamed_scope: Value = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}"
+                ),
+                Some(&session),
+                Some(json!({ "name": "lifecycle:read", "description": "Read lifecycle data" })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(renamed_scope["description"], json!("Read lifecycle data"));
+
+        // A resource server with a live scope, and a scope currently allowed to a client, both
+        // refuse deletion rather than silently narrowing a live Client's token audience/scopes.
+        let blocked_resource_delete = send(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}"),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(blocked_resource_delete.status(), StatusCode::CONFLICT);
+
+        let machine: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({ "name": "Lifecycle service", "application_type": "machine_to_machine" })),
+            )
+            .await,
+        )
+        .await;
+        let client_id = machine["id"].as_str().unwrap().to_owned();
+
+        let grant = send(
+            &app,
+            Method::POST,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}"
+            ),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(grant.status(), StatusCode::CREATED);
+        let with_scope: Value = decode(
+            send(
+                &app,
+                Method::PATCH,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}"),
+                Some(&session),
+                Some(json!({
+                    "expected_revision": 1,
+                    "name": "Lifecycle service",
+                    "status": "active",
+                    "application_type": "machine_to_machine",
+                    "client_type": "confidential",
+                    "token_endpoint_auth_method": "client_secret_basic",
+                    "grant_types": ["client_credentials"],
+                    "require_pkce": true,
+                    "require_dpop": false
+                })),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(
+            with_scope["allowed_scopes"][0]["scope_id"],
+            json!(&scope_id)
+        );
+
+        let blocked_scope_delete = send(
+            &app,
+            Method::DELETE,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}"
+            ),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(blocked_scope_delete.status(), StatusCode::CONFLICT);
+
+        // Revoking the Client-side grant unblocks the scope delete, and the deleted scope then
+        // unblocks the resource-server delete.
+        let revoke_grant = send(
+            &app,
+            Method::DELETE,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}"
+            ),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(revoke_grant.status(), StatusCode::OK);
+        let after_revoke: Value = decode(revoke_grant).await;
+        assert!(
+            after_revoke["allowed_scopes"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+
+        let scope_delete = send(
+            &app,
+            Method::DELETE,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}"
+            ),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(scope_delete.status(), StatusCode::NO_CONTENT);
+        let resource_delete = send(
+            &app,
+            Method::DELETE,
+            &format!("/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}"),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(resource_delete.status(), StatusCode::NO_CONTENT);
+
+        // Credential listing never leaks a secret, and a revoked credential cannot be revoked
+        // again.
+        let credential: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+                ),
+                Some(&session),
+                Some(json!({ "expires_at": null })),
+            )
+            .await,
+        )
+        .await;
+        let credential_id = credential["id"].as_str().unwrap().to_owned();
+        let listed: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let entries = listed.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["id"], json!(&credential_id));
+        assert_eq!(entries[0]["status"], json!("active"));
+        assert!(entries[0].get("secret").is_none());
+        let listed_json = serde_json::to_string(&listed).unwrap();
+        assert!(listed_json.contains(&credential_id));
+        assert!(!listed_json.contains(credential["secret"].as_str().unwrap()));
+
+        let revoked: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke"
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(revoked["status"], json!("disabled"));
+        assert!(revoked["revoked_at"].is_string());
+        let revoke_again = send(
+            &app,
+            Method::POST,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke"
+            ),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(revoke_again.status(), StatusCode::NOT_FOUND);
+
+        // Removing one callback leaves the client's other callbacks untouched.
+        let interactive: Value = decode(
+            send(
+                &app,
+                Method::POST,
+                &format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients"),
+                Some(&session),
+                Some(json!({
+                    "name": "Lifecycle browser",
+                    "application_type": "single_page_web",
+                    "callback_uri": "https://one.lifecycle.test/callback"
+                })),
+            )
+            .await,
+        )
+        .await;
+        let interactive_id = interactive["id"].as_str().unwrap().to_owned();
+        send(
+            &app,
+            Method::POST,
+            &format!(
+                "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{interactive_id}/redirect-uris"
+            ),
+            Some(&session),
+            Some(json!({ "redirect_uri": "https://two.lifecycle.test/callback" })),
+        )
+        .await;
+        let first_callback_id = interactive["callbacks"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let after_remove: Value = decode(
+            send(
+                &app,
+                Method::DELETE,
+                &format!(
+                    "/tenants/{tenant}/realms/{realm_id}/oauth-clients/{interactive_id}/redirect-uris/{first_callback_id}"
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let remaining = after_remove["callbacks"].as_array().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(
+            remaining[0]["redirect_uri"],
+            json!("https://two.lifecycle.test/callback")
+        );
+
+        // Every mutation is Realm-bound: none of them may be aimed at a foreign Tenant/Realm.
+        let (_other_session, other_tenant, other_realm) =
+            realm(&app, &communication, "lifecycle-other").await;
+        for (method, path) in [
+            (
+                Method::DELETE,
+                format!(
+                    "/tenants/{other_tenant}/realms/{other_realm}/oauth-clients/{interactive_id}/redirect-uris/{first_callback_id}"
+                ),
+            ),
+            (
+                Method::GET,
+                format!(
+                    "/tenants/{other_tenant}/realms/{other_realm}/oauth-clients/{client_id}/credentials"
+                ),
+            ),
+            (
+                Method::POST,
+                format!(
+                    "/tenants/{other_tenant}/realms/{other_realm}/oauth-clients/{client_id}/credentials/{credential_id}/revoke"
+                ),
+            ),
+            (
+                Method::DELETE,
+                format!(
+                    "/tenants/{other_tenant}/realms/{other_realm}/oauth-clients/{client_id}/scopes/{scope_id}"
+                ),
+            ),
+        ] {
+            let response = send(&app, method, &path, Some(&session), None).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "path: {path}");
+        }
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1363,6 +2295,25 @@ mod tests {
         .await;
         assert_eq!(duplicate.status(), StatusCode::CONFLICT);
 
+        let listed: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("/tenants/{tenant}/realms/{realm_id}/resources"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let resources = listed.as_array().unwrap();
+        assert_eq!(resources.len(), 1, "the rejected duplicate must not appear");
+        assert_eq!(resources[0]["audience"], "https://api.example.test");
+        assert_eq!(resources[0]["status"], "active");
+        let listed_scopes = resources[0]["scopes"].as_array().unwrap();
+        assert_eq!(listed_scopes.len(), 1);
+        assert_eq!(listed_scopes[0]["name"], "hello:read");
+
         for _ in 0..2 {
             let key = send(
                 &app,
@@ -1401,6 +2352,20 @@ mod tests {
         )
         .await;
         assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+
+        let foreign_listed = send(
+            &app,
+            Method::GET,
+            &format!("/tenants/{other_tenant}/realms/{other_realm}/resources"),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(
+            foreign_listed.status(),
+            StatusCode::NOT_FOUND,
+            "a caller without authority in the foreign Tenant must never list another Realm's audiences"
+        );
 
         let no_backend = app_without_key_backend(pool, communication);
         let refused = send(

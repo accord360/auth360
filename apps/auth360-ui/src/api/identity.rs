@@ -145,6 +145,21 @@ pub struct CreateOnboardingClient {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingCallback {
+    pub id: String,
+    pub redirect_uri: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingAllowedScope {
+    pub scope_id: String,
+    pub name: String,
+    pub resource_server_id: String,
+    pub audience: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OnboardingClient {
     pub id: String,
     pub name: String,
@@ -156,7 +171,18 @@ pub struct OnboardingClient {
     pub require_dpop: bool,
     pub status: LifecycleStatus,
     pub config_revision: i64,
-    pub callbacks: Vec<String>,
+    pub callbacks: Vec<OnboardingCallback>,
+    pub allowed_scopes: Vec<OnboardingAllowedScope>,
+}
+
+/// Never carries a secret — only the credential's identifier and lifecycle timestamps.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingCredential {
+    pub id: String,
+    pub status: String,
+    pub created_at: String,
+    pub expires_at: Option<String>,
+    pub revoked_at: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -205,7 +231,6 @@ pub struct CreateOnboardingResource {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[allow(dead_code)]
 pub struct CreateOnboardingScope {
     pub name: String,
     pub description: String,
@@ -470,6 +495,196 @@ pub async fn add_standalone_onboarding_callback(
     .await?)
 }
 
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/callbacks/{redirect_uri_id}/remove"
+)]
+pub async fn remove_onboarding_callback(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    redirect_uri_id: String,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::call(
+        "DELETE",
+        &format!(
+            "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris/{redirect_uri_id}"
+        ),
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/callbacks/{redirect_uri_id}/remove")]
+pub async fn remove_standalone_onboarding_callback(
+    realm_id: String,
+    client_id: String,
+    redirect_uri_id: String,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::call(
+        "DELETE",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/redirect-uris/{redirect_uri_id}"),
+    )
+    .await?)
+}
+
+#[get(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials"
+)]
+pub async fn list_onboarding_credentials(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+) -> Result<Vec<OnboardingCredential>> {
+    Ok(crate::api::backend::get(
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials"),
+        &[],
+    )
+    .await?)
+}
+
+#[get("/api/realm/{realm_id}/oauth-clients/{client_id}/credentials")]
+pub async fn list_standalone_onboarding_credentials(
+    realm_id: String,
+    client_id: String,
+) -> Result<Vec<OnboardingCredential>> {
+    Ok(crate::api::backend::get(
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/credentials"),
+        &[],
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke"
+)]
+pub async fn revoke_onboarding_credential(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    credential_id: String,
+) -> Result<OnboardingCredential> {
+    Ok(crate::api::backend::call(
+        "POST",
+        &format!(
+            "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke"
+        ),
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke")]
+pub async fn revoke_standalone_onboarding_credential(
+    realm_id: String,
+    client_id: String,
+    credential_id: String,
+) -> Result<OnboardingCredential> {
+    Ok(crate::api::backend::call(
+        "POST",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke"),
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}/grant"
+)]
+pub async fn allow_onboarding_scope(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    scope_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "POST",
+        &format!(
+            "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}"
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}/grant")]
+pub async fn allow_standalone_onboarding_scope(
+    realm_id: String,
+    client_id: String,
+    scope_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "POST",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}/revoke"
+)]
+pub async fn revoke_onboarding_scope(
+    tenant_id: String,
+    realm_id: String,
+    client_id: String,
+    scope_id: String,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::call(
+        "DELETE",
+        &format!(
+            "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}"
+        ),
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}/revoke")]
+pub async fn revoke_standalone_onboarding_scope(
+    realm_id: String,
+    client_id: String,
+    scope_id: String,
+) -> Result<OnboardingClient> {
+    Ok(crate::api::backend::call(
+        "DELETE",
+        &format!("/realm/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}"),
+    )
+    .await?)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingResourceScope {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OnboardingResource {
+    pub id: String,
+    pub name: String,
+    pub audience: String,
+    pub status: String,
+    pub require_dpop: bool,
+    pub config_revision: i64,
+    pub scopes: Vec<OnboardingResourceScope>,
+}
+
+#[get("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources")]
+pub async fn list_onboarding_resources(
+    tenant_id: String,
+    realm_id: String,
+) -> Result<Vec<OnboardingResource>> {
+    Ok(crate::api::backend::get(
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/resources"),
+        &[],
+    )
+    .await?)
+}
+
+#[get("/api/realm/{realm_id}/resources")]
+pub async fn list_standalone_onboarding_resources(
+    realm_id: String,
+) -> Result<Vec<OnboardingResource>> {
+    Ok(crate::api::backend::get(&format!("/realm/{realm_id}/resources"), &[]).await?)
+}
+
 #[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources")]
 pub async fn create_onboarding_resource(
     tenant_id: String,
@@ -490,6 +705,174 @@ pub async fn create_standalone_onboarding_resource(
     input: CreateOnboardingResource,
 ) -> Result<serde_json::Value> {
     Ok(crate::api::backend::json("POST", &format!("/realm/{realm_id}/resources"), &input).await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes")]
+pub async fn create_onboarding_scope(
+    tenant_id: String,
+    realm_id: String,
+    resource_id: String,
+    input: CreateOnboardingScope,
+) -> Result<serde_json::Value> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/resources/{resource_id}/scopes")]
+pub async fn create_standalone_onboarding_scope(
+    realm_id: String,
+    resource_id: String,
+    input: CreateOnboardingScope,
+) -> Result<serde_json::Value> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/realm/{realm_id}/resources/{resource_id}/scopes"),
+        &input,
+    )
+    .await?)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateOnboardingResource {
+    pub expected_revision: i64,
+    pub name: String,
+    pub audience: String,
+    pub require_dpop: bool,
+    pub status: LifecycleStatus,
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/update")]
+pub async fn update_onboarding_resource(
+    tenant_id: String,
+    realm_id: String,
+    resource_id: String,
+    input: UpdateOnboardingResource,
+) -> Result<OnboardingResource> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/resources/{resource_id}/update")]
+pub async fn update_standalone_onboarding_resource(
+    realm_id: String,
+    resource_id: String,
+    input: UpdateOnboardingResource,
+) -> Result<OnboardingResource> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/realm/{realm_id}/resources/{resource_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/delete")]
+pub async fn delete_onboarding_resource(
+    tenant_id: String,
+    realm_id: String,
+    resource_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "DELETE",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/realm/{realm_id}/resources/{resource_id}/delete")]
+pub async fn delete_standalone_onboarding_resource(
+    realm_id: String,
+    resource_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "DELETE",
+        &format!("/realm/{realm_id}/resources/{resource_id}"),
+    )
+    .await?;
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateOnboardingScope {
+    pub name: String,
+    pub description: String,
+}
+
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}/update"
+)]
+pub async fn update_onboarding_scope(
+    tenant_id: String,
+    realm_id: String,
+    resource_id: String,
+    scope_id: String,
+    input: UpdateOnboardingScope,
+) -> Result<OnboardingResourceScope> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!(
+            "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}"
+        ),
+        &input,
+    )
+    .await?)
+}
+
+#[post("/api/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}/update")]
+pub async fn update_standalone_onboarding_scope(
+    realm_id: String,
+    resource_id: String,
+    scope_id: String,
+    input: UpdateOnboardingScope,
+) -> Result<OnboardingResourceScope> {
+    Ok(crate::api::backend::json(
+        "PATCH",
+        &format!("/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}"),
+        &input,
+    )
+    .await?)
+}
+
+#[post(
+    "/api/management/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}/delete"
+)]
+pub async fn delete_onboarding_scope(
+    tenant_id: String,
+    realm_id: String,
+    resource_id: String,
+    scope_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "DELETE",
+        &format!(
+            "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}"
+        ),
+    )
+    .await?;
+    Ok(())
+}
+
+#[post("/api/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}/delete")]
+pub async fn delete_standalone_onboarding_scope(
+    realm_id: String,
+    resource_id: String,
+    scope_id: String,
+) -> Result<()> {
+    crate::api::backend::call_no_content(
+        "DELETE",
+        &format!("/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}"),
+    )
+    .await?;
+    Ok(())
 }
 
 #[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/signing-keys")]
@@ -1137,6 +1520,7 @@ pub struct AddRealmIdentifier {
 pub struct RecoveryStarted {
     pub realm_user_id: String,
     pub expires_in_seconds: i64,
+    pub delivery: RealmUserDeliveryStatus,
 }
 
 #[get("/api/management/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}")]
@@ -1239,6 +1623,48 @@ pub async fn start_standalone_realm_user_recovery(
     Ok(crate::api::backend::call(
         "POST",
         &format!("/realm/{realm_id}/users/{realm_user_id}/recovery"),
+    )
+    .await?)
+}
+
+/// Managed mode only: standalone deployments have no Tenant directory to select a management
+/// User from, and create Realm Users directly via [`create_standalone_realm_user`] instead.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProvisionRealmUserFromManagement {
+    pub user_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RealmUserDeliveryStatus {
+    Sent,
+    Failed,
+}
+
+/// Mirrors the API's `RealmUserSummary`: the same shape [`RealmUserDetail`] exposes, plus whether
+/// the activation link this provisioning call issued was actually delivered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProvisionedRealmUser {
+    pub id: String,
+    pub realm_id: String,
+    pub display_name: String,
+    pub status: String,
+    pub revision: i64,
+    pub has_active_credential: bool,
+    pub identifiers: Vec<RealmIdentifier>,
+    pub delivery: RealmUserDeliveryStatus,
+}
+
+#[post("/api/management/tenants/{tenant_id}/realms/{realm_id}/provision-management-user")]
+pub async fn provision_realm_user_from_management(
+    tenant_id: String,
+    realm_id: String,
+    input: ProvisionRealmUserFromManagement,
+) -> Result<ProvisionedRealmUser> {
+    Ok(crate::api::backend::json(
+        "POST",
+        &format!("/tenants/{tenant_id}/realms/{realm_id}/provision-management-user"),
+        &input,
     )
     .await?)
 }
@@ -2101,6 +2527,39 @@ mod tests {
                 "{operation} must use json_no_content, not json::<...>, for an empty-body 201 response"
             );
         }
+    }
+
+    /// Standalone deployments have no Tenant directory to select a management User from, so
+    /// provisioning a distinct Realm User from one is a managed-only BFF function.
+    #[test]
+    fn provisioning_a_realm_user_from_management_is_managed_only() {
+        let implementation = SOURCE
+            .split("#[cfg(test)]")
+            .next()
+            .expect("test module follows the implementation");
+        assert!(implementation.contains("pub async fn provision_realm_user_from_management"));
+        assert!(implementation.contains(
+            "/api/management/tenants/{tenant_id}/realms/{realm_id}/provision-management-user"
+        ));
+        assert!(
+            implementation
+                .contains("\"/tenants/{tenant_id}/realms/{realm_id}/provision-management-user\"")
+        );
+        assert!(
+            !implementation.contains("provision_standalone_realm_user_from_management"),
+            "standalone mode creates Realm Users directly; it has no management directory to provision from"
+        );
+    }
+
+    /// `apps/auth360-ui` may only depend on the shared contract crate: the UI presents the
+    /// console and never sees a live database connection, API session, or credential.
+    #[test]
+    fn the_ui_crate_manifest_never_depends_on_the_api_crate() {
+        let manifest = include_str!("../../Cargo.toml");
+        assert!(
+            !manifest.contains("auth360-api"),
+            "apps/auth360-ui must depend only on packages/shared, never on apps/auth360-api"
+        );
     }
 
     /// A `#[get(...)]` route whose function takes an argument not captured by a `{name}` path

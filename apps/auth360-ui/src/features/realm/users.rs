@@ -86,7 +86,13 @@ pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Elem
                                             None => start_standalone_realm_user_recovery(context.realm_id, realm_user_id).await,
                                         };
                                         match result {
-                                            Ok(started) => recovery_message.set(Some(format!("Recovery link sent, valid for {} seconds.", started.expires_in_seconds))),
+                                            Ok(started) => {
+                                                let delivery = match started.delivery {
+                                                    crate::api::identity::RealmUserDeliveryStatus::Sent => "delivered",
+                                                    crate::api::identity::RealmUserDeliveryStatus::Failed => "not delivered — resend to retry",
+                                                };
+                                                recovery_message.set(Some(format!("Recovery link {delivery}, valid for {} seconds.", started.expires_in_seconds)));
+                                            }
                                             Err(error) => recovery_message.set(Some(crate::state::safe_error_message(&error))),
                                         }
                                         starting_recovery.set(false);

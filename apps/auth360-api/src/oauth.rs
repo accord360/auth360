@@ -48,7 +48,9 @@ use crate::{
     discovery::protocol_issuance_ready,
     domain::new_id,
     error::KernelError,
-    plane_audit::{self, AuditActor, AuditEvent, AuditOutcome, AuditPlane, AuditTarget},
+    plane_audit::{
+        self, AuditActor, AuditEvent, AuditMetadata, AuditOutcome, AuditPlane, AuditTarget,
+    },
     realm_authentication::{create_verified_session, session_cookie, verify_password},
 };
 
@@ -995,6 +997,44 @@ async fn token(
     Ok((StatusCode::OK, headers, Json(issued)).into_response())
 }
 
+/// Records a denied client-credentials attempt against a Client that DID resolve in this Realm.
+/// A request whose `client_id` never resolves to a Client has no target to attribute the event
+/// to and MUST NOT call this - see the `oauth-client-credentials` audit requirement.
+async fn audit_client_credentials_denied(
+    state: &AppState,
+    realm_id: &str,
+    client_id: &str,
+    reason: &'static str,
+) -> Result<(), OAuthError> {
+    let mut transaction = state
+        .db()
+        .begin()
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    plane_audit::append(
+        &mut transaction,
+        AuditActor::Anonymous(AuditPlane::Application),
+        AuditEvent::new(
+            "token.client_credentials.denied",
+            AuditTarget::new("oauth_client", client_id)
+                .in_realm(realm_id)
+                .for_client(client_id),
+        )
+        .with_outcome(AuditOutcome::Denied)
+        .with_metadata(
+            AuditMetadata::new().insert("reason", reason).map_err(|_| {
+                OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR)
+            })?,
+        ),
+    )
+    .await
+    .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    transaction
+        .commit()
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))
+}
+
 /// Non-human issuance deliberately does not reuse `issue`: it has no Realm User, session,
 /// refresh family, refresh token, or ID token.  Keeping it separate makes accidental claim or
 /// lifecycle leakage between the two principal kinds much harder.
@@ -1020,6 +1060,7 @@ async fn issue_client_credentials(
         return Err(invalid_client());
     };
     if kind != "confidential" || !grants.iter().any(|grant| grant == "client_credentials") {
+        audit_client_credentials_denied(state, realm_id, client_id, "unauthorized_client").await?;
         return Err(OAuthError::direct(
             "unauthorized_client",
             StatusCode::BAD_REQUEST,
@@ -1047,13 +1088,17 @@ async fn issue_client_credentials(
             .map(str::to_owned)
             .collect::<Vec<_>>(),
         None if allowed.len() == 1 => vec![allowed[0].0.clone()],
-        None => return Err(invalid_scope()),
+        None => {
+            audit_client_credentials_denied(state, realm_id, client_id, "invalid_scope").await?;
+            return Err(invalid_scope());
+        }
     };
     if scopes.is_empty()
         || scopes
             .iter()
             .any(|scope| !allowed.iter().any(|(name, _, _)| name == scope))
     {
+        audit_client_credentials_denied(state, realm_id, client_id, "invalid_scope").await?;
         return Err(invalid_scope());
     }
     let mut audiences = scopes
@@ -1098,12 +1143,18 @@ async fn issue_client_credentials(
             .any(|(name, _, required)| name == scope && *required)
     });
     let dpop_jkt = if require_dpop || realm_requires_dpop || resource_requires_dpop {
-        verify_dpop_proof(
+        match verify_dpop_proof(
             headers,
             state,
             &format!("{}/oauth/token", issuer.trim_end_matches('/')),
-        )?
-        .into()
+        ) {
+            Ok(jkt) => Some(jkt),
+            Err(err) => {
+                audit_client_credentials_denied(state, realm_id, client_id, "invalid_dpop_proof")
+                    .await?;
+                return Err(err);
+            }
+        }
     } else {
         None
     };
@@ -1761,8 +1812,25 @@ async fn authenticate_client(
     headers: &HeaderMap,
     request: &TokenRequest,
 ) -> Result<String, OAuthError> {
+    let is_client_credentials = request.grant_type == "client_credentials";
     let (client_id, client) =
-        authenticate_realm_client(state, realm_id, headers, request.client_id.as_deref()).await?;
+        match authenticate_realm_client(state, realm_id, headers, request.client_id.as_deref())
+            .await
+        {
+            Ok(resolved) => resolved,
+            Err(err) => {
+                if is_client_credentials {
+                    audit_client_credentials_auth_failure(
+                        state,
+                        realm_id,
+                        headers,
+                        request.client_id.as_deref(),
+                    )
+                    .await?;
+                }
+                return Err(err);
+            }
+        };
     let grant_allowed = client
         .grant_types
         .iter()
@@ -1773,12 +1841,53 @@ async fn authenticate_client(
     );
     let pkce_satisfied = request.grant_type != "authorization_code" || client.require_pkce;
     if (grant_implemented && !grant_allowed) || !pkce_satisfied {
+        if is_client_credentials {
+            audit_client_credentials_denied(state, realm_id, &client_id, "invalid_client").await?;
+        }
         return Err(OAuthError::direct(
             "invalid_client",
             StatusCode::UNAUTHORIZED,
         ));
     }
     Ok(client_id)
+}
+
+/// Attributes a client-credentials authentication failure to a Client only when the attempted
+/// `client_id` actually resolves in this Realm; an unresolved id has no target to audit.
+async fn audit_client_credentials_auth_failure(
+    state: &AppState,
+    realm_id: &str,
+    headers: &HeaderMap,
+    body_client_id: Option<&str>,
+) -> Result<(), OAuthError> {
+    let Some(client_id) = attempted_client_id(headers, body_client_id) else {
+        return Ok(());
+    };
+    let exists: Option<(String,)> =
+        sqlx::query_as("SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2")
+            .bind(realm_id)
+            .bind(&client_id)
+            .fetch_optional(state.db())
+            .await
+            .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    if exists.is_some() {
+        audit_client_credentials_denied(state, realm_id, &client_id, "invalid_client").await?;
+    }
+    Ok(())
+}
+
+/// Extracts the `client_id` a token request attempted to authenticate as, from HTTP Basic
+/// credentials or the request body, without validating it — used only to decide whether a
+/// denied client-credentials attempt has a real Client to attribute an audit event to.
+fn attempted_client_id(headers: &HeaderMap, body_client_id: Option<&str>) -> Option<String> {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Basic "))
+        .and_then(|encoded| STANDARD.decode(encoded).ok())
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .and_then(|decoded| decoded.split_once(':').map(|(id, _)| id.to_owned()))
+        .or_else(|| body_client_id.map(str::to_owned))
 }
 
 /// Resolves and authenticates the Client making the request, via HTTP Basic (confidential Clients)
@@ -3158,6 +3267,69 @@ mod tests {
         assert_eq!(denied_scope.status(), StatusCode::BAD_REQUEST);
         let denied_scope: Value = decode(denied_scope).await;
         assert_eq!(denied_scope["error"], "invalid_scope");
+        assert_denial_audited(&pool, client_id, "invalid_scope").await;
+
+        let unresolved_basic = format!(
+            "Basic {}",
+            base64::engine::general_purpose::STANDARD.encode("cli_never_registered:whatever")
+        );
+        let unresolved = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "client_credentials")],
+            Some(&unresolved_basic),
+        )
+        .await;
+        assert_eq!(unresolved.status(), StatusCode::UNAUTHORIZED);
+        let unresolved: Value = decode(unresolved).await;
+        assert_eq!(unresolved["error"], "invalid_client");
+        let unresolved_events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM plane_audit_events WHERE target_id='cli_never_registered'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            unresolved_events, 0,
+            "an unresolved client_id has no Client to attribute an audit event to"
+        );
+
+        let ungranted = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "client_credentials"),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(ungranted.status(), StatusCode::UNAUTHORIZED);
+        let ungranted: Value = decode(ungranted).await;
+        assert_eq!(ungranted["error"], "invalid_client");
+        assert_denial_audited(&pool, &fixture.client_id, "invalid_client").await;
+
+        sqlx::query("UPDATE oauth_clients SET require_dpop=TRUE WHERE id=$1")
+            .bind(client_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let missing_dpop = send_form(
+            &fixture.app,
+            &endpoint,
+            &[("grant_type", "client_credentials"), ("scope", "api:read")],
+            Some(&basic),
+        )
+        .await;
+        assert_eq!(missing_dpop.status(), StatusCode::BAD_REQUEST);
+        let missing_dpop: Value = decode(missing_dpop).await;
+        assert_eq!(missing_dpop["error"], "invalid_request");
+        assert_denial_audited(&pool, client_id, "invalid_dpop_proof").await;
+        sqlx::query("UPDATE oauth_clients SET require_dpop=FALSE WHERE id=$1")
+            .bind(client_id)
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let issued = send_form(
             &fixture.app,
@@ -3189,6 +3361,18 @@ mod tests {
                 "machine token must not contain {forbidden}"
             );
         }
+        let issued_event: (String, String, String) = sqlx::query_as(
+            "SELECT plane, outcome, metadata::TEXT FROM plane_audit_events
+             WHERE event_type='token.client_credentials.issued' AND target_client_id=$1",
+        )
+        .bind(client_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(issued_event.0, "application");
+        assert_eq!(issued_event.1, "succeeded");
+        assert!(!issued_event.2.contains(&token));
+        assert!(!issued_event.2.contains(&secret));
 
         let introspected = send_form(
             &fixture.app,
@@ -3234,6 +3418,31 @@ mod tests {
         assert_eq!(revoked_credential.status(), StatusCode::UNAUTHORIZED);
         let revoked_credential: Value = decode(revoked_credential).await;
         assert_eq!(revoked_credential["error"], "invalid_client");
+        assert_denial_audited(&pool, client_id, "invalid_client").await;
+    }
+
+    /// Asserts exactly one Realm-plane denial event for `client_id` carries `reason`, and that
+    /// its metadata contains no secret- or token-shaped material.
+    async fn assert_denial_audited(pool: &PgPool, client_id: &str, reason: &str) {
+        let events: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT plane, outcome, metadata::TEXT FROM plane_audit_events
+             WHERE event_type='token.client_credentials.denied'
+               AND target_client_id=$1 AND metadata->>'reason'=$2",
+        )
+        .bind(client_id)
+        .bind(reason)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            events.len(),
+            1,
+            "expected exactly one denial event for {client_id} with reason {reason}, got {events:?}"
+        );
+        let (plane, outcome, metadata) = &events[0];
+        assert_eq!(plane, "application");
+        assert_eq!(outcome, "denied");
+        assert_eq!(*metadata, format!("{{\"reason\": \"{reason}\"}}"));
     }
 
     #[sqlx::test(migrations = "./migrations")]

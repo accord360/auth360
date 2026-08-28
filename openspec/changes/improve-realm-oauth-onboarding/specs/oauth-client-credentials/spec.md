@@ -39,9 +39,17 @@ Machine access tokens SHALL contain no Realm User, management User, Tenant role,
 - **THEN** Auth360 rejects issuance with a bounded OAuth error and issues no bearer-only fallback
 
 ### Requirement: Audit machine-token issuance without secrets
-Every successful or denied client-credentials issuance SHALL produce Realm-plane audit evidence attributed to the Client without recording the plaintext credential, DPoP proof, or issued token.
+Every successful or denied client-credentials issuance against a resolved Client SHALL produce Realm-plane audit evidence attributed to that Client without recording the plaintext credential, DPoP proof, or issued token. A request whose `client_id` does not resolve to a Client in the Realm SHALL NOT produce a Realm-plane audit event, since there is no Client to attribute it to.
 
 #### Scenario: Machine token is issued
 - **WHEN** a Client successfully obtains an access token
 - **THEN** the committed audit event identifies the Realm, Client, grant, scopes, audiences, and outcome without containing secret or token material
+
+#### Scenario: Machine token is denied for a resolved Client
+- **WHEN** a request for a resolved, active Client is denied for an invalid credential, disallowed scope, unconfigured grant, or missing DPoP proof
+- **THEN** the committed audit event identifies the Realm, Client, grant, and denial reason without containing secret or token material
+
+#### Scenario: Client identifier does not resolve
+- **WHEN** a client-credentials request's `client_id` does not resolve to any Client in the Realm
+- **THEN** Auth360 returns the bounded `invalid_client` response and records no Realm-plane audit event for the attempt
 

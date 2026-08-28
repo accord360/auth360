@@ -10,15 +10,18 @@
 pub mod client_access;
 pub mod groups;
 pub mod overview;
+pub mod resources;
 pub mod roles;
 pub mod users;
 
 use crate::api::identity::tenant_context;
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RealmSection {
     #[default]
     Overview,
+    Resources,
+    Clients,
     Users,
     Groups,
     Roles,

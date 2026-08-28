@@ -42,25 +42,61 @@ data cannot bleed across a Tenant switch.
 /tenants/:tenant_id/users                    management User directory (Tenant's own members)
 /tenants/:tenant_id/users/:user_id
 /tenants/:tenant_id/resource-sets            resource sets + custom roles + role-grant form
-/tenants/:tenant_id/realms/:realm_id         Realm overview (managed)
+/tenants/:tenant_id/realms/:realm_id         Realm overview / quick-start checklist (managed)
+/tenants/:tenant_id/realms/:realm_id/resources  Resource Servers (audiences + scopes)
+/tenants/:tenant_id/realms/:realm_id/resources/:resource_id  Resource Server detail (rename, audience, DPoP, status, scopes)
+/tenants/:tenant_id/realms/:realm_id/clients Realm Clients (create + "Run this flow" snippets)
+/tenants/:tenant_id/realms/:realm_id/clients/:client_id  Client detail (config, callbacks, credentials, allowed scopes)
 /tenants/:tenant_id/realms/:realm_id/users
 /tenants/:tenant_id/realms/:realm_id/users/:realm_user_id
 /tenants/:tenant_id/realms/:realm_id/groups
 /tenants/:tenant_id/realms/:realm_id/groups/:group_id
 /tenants/:tenant_id/realms/:realm_id/roles
-/realm/:realm_id                             Realm overview (standalone)
+/realm/:realm_id                             Realm overview / quick-start checklist (standalone)
+/realm/:realm_id/resources
+/realm/:realm_id/resources/:resource_id
+/realm/:realm_id/clients
+/realm/:realm_id/clients/:client_id
+/realm/:realm_id/users
 /realm/:realm_id/users/:realm_user_id
+/realm/:realm_id/groups
 /realm/:realm_id/groups/:group_id
 /realm/:realm_id/roles
 /oauth/interaction/:handle                   hosted login/consent (public, opaque handle only)
 /recover                                     Realm User credential-recovery completion (public)
 ```
 
-(`apps/auth360-ui/src/routes.rs`.) The Realm overview is a guided OAuth quick
-start. It displays trusted issuer/discovery/endpoint values and safe readiness
-state, supports Native, SPA, Regular Web, and Machine-to-Machine Client
-presets, and keeps a newly created confidential Client secret in the immediate
-no-store response only.
+(`apps/auth360-ui/src/routes.rs`.) The sidebar's **Realm** section is separate
+from **Management** and carries its own Realm selector; Resource Servers,
+OAuth Clients, Users, and Groups are dedicated destinations there rather than
+anchor links off the overview page (`realm-oauth-onboarding` spec). The Realm
+overview page itself is a guided readiness checklist: it displays trusted
+issuer/discovery/endpoint values, safe readiness state per prerequisite
+(signing key, resource/scope, Client, callback, test identity), the mandatory
+access/refresh token settings with an advanced security editor, and — in
+managed mode, permission-gated — an inline action to provision a test Realm
+User from an existing management User (see "Local test-user activation"
+below). Client creation (four presets: Native, SPA, Regular Web,
+Machine-to-Machine) and the one-time confidential-Client-secret action live
+on the **Realm Clients** list page. Each row there links to that Client's own
+dedicated detail page, which holds every protocol setting the list's row
+summary doesn't (grant types, auth method, PKCE/DPoP), plus lifecycle actions
+the list never could: removing a callback, creating a further one-time
+credential, listing and revoking existing credentials (never a secret), and
+granting or revoking the Client's allowed scopes. The same detail page
+renders a fixed-template, safely-quoted "Run this flow" curl walkthrough —
+S256 PKCE authorization code for interactive presets, `client_credentials`
+for machine-to-machine — plus a matching `apps/examples/basic-example` Bearer
+call. Every value the snippets embed is public Client/scope/endpoint
+metadata; codes, verifiers, secrets, and tokens are always represented as
+shell variable names, never literal values (`overview.rs`'s
+`interactive_flow_snippet`/`machine_flow_snippet`/`protected_resource_snippet`).
+A Resource Server's own detail page (`realm/resources.rs`) mirrors this:
+revision-safe rename/audience/DPoP/status editing, and per-scope rename or
+delete. Deleting a Resource Server or a scope is refused while it still has a
+live dependent — a scope, or a Client's allowed-scope grant — rather than
+cascading, so a Client's live token audience or requestable scopes can never
+narrow silently.
 
 ## Screens
 
@@ -70,7 +106,11 @@ no-store response only.
 | Management User directory | `management/users.rs` | The Tenant's own members (`GET /tenants/{id}/users`), their role/Group mappings, and an **Invite Management User** flow. An invitation either activates an existing verified management User's Tenant mapping immediately or waits for the invited email to verify. The console never creates, globally disables, or deletes the identity; **Remove From Tenant** revokes only the independently revocable membership mapping (`revoke_tenant_user_mapping`). |
 | Tenant Groups | `management/groups.rs` | List, create, membership, role assignment. Confers management authority only |
 | Resource Sets & custom roles | `management/resource_sets.rs` | Guided Resource Set → custom management Role → User/Group assignment flow. The Role composer lists every management permission with code, title, description, and whether the signed-in administrator may compose it; `RoleGrantForm` resolves and previews concrete coverage, including whether it widens, before a grant is submitted |
-| Realm overview | `realm/overview.rs` | Connection details, readiness, token policy, four Client presets, and safe flow guidance |
+| Realm overview | `realm/overview.rs` (`RealmOnboardingPage`) | Connection details, permission-aware readiness checklist, mandatory + advanced token policy, and (managed mode) inline test-Realm-User provisioning with activation/resend status |
+| Resource Servers | `realm/resources.rs` (`RealmResourcesPage`) | List of protected audiences and a create-resource-server form |
+| Resource Server detail | `realm/resources.rs` (`RealmResourceDetailPage`) | Revision-safe rename/audience/DPoP/status editing; per-scope rename and delete, each guarded against removing a live dependent |
+| Realm Clients | `realm/overview.rs` (`RealmClientsPage`) | Four-preset Client creation, one-time confidential-Client-secret action, and the Client list linking to each Client's detail page |
+| Client detail | `realm/overview.rs` (`RealmClientDetailPage`) | Effective-configuration editor, callback add/remove, credential list with on-demand creation and revoke (never a secret), allowed-scope grant/revoke, and the "Run this flow" curl/env snippets |
 | Realm User detail | `realm/users.rs` | Identifiers, credential/recovery state (`claim_required` badge, admin-initiated recovery start only — no password-set control exists, ever), memberships, lifecycle |
 | Realm Group detail | `realm/groups.rs` | Membership and lifecycle; affects only Client access and application roles |
 | Realm application roles | `realm/roles.rs` | Permission/role definition, grants; `RealmPermissionCode` and the database both refuse management permission codes here |
@@ -120,6 +160,28 @@ verifier, or a bootstrap input (`auth/server.rs`'s
 handlers never construct a form containing a token or password). See
 `architecture.md`'s "OAuth 2.1 / OIDC is issued, not just registered" for the
 full authorize → login → consent → token shape.
+
+## Local test-user activation
+
+Managed mode's Realm overview offers a permission-gated action to provision a
+test Realm User from an existing management User's verified email — a
+separate application identity in that Realm, sharing no identifier,
+credential, session, or permission with the management User it was copied
+from. Standalone mode has no Tenant directory to select from, so it keeps
+direct Realm-User creation on the Users page instead.
+
+Either path issues a single-use, one-hour activation link through the same
+Realm recovery mechanism. With `ENVIRONMENT=local` that link is never emailed
+— it is printed to the API process's stderr in the same
+`[auth360-development-communication] kind=access_invitation recipient=...
+action_url=...` format documented in
+[`development.md`](development.md#end-to-end-journeys-and-security-checks),
+with the activation token as a query parameter on `action_url`. Outside
+`ENVIRONMENT=local`, delivery always goes through the configured
+communication provider and the console never falls back to logging the link;
+a delivery failure still leaves the created Realm User in place, and an
+administrator with credential-management permission can resend from either
+the checklist or the Realm User's own detail page.
 
 ## Known gaps
 
