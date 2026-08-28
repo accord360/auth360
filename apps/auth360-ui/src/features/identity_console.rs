@@ -19,7 +19,7 @@ use crate::{
     components::{
         compositions::{
             BreadcrumbSegment, ConsoleBreadcrumb, ErrorState, LoadingTable, ProductMark,
-            StatusBadge,
+            StatusBadge, ThemeToggle,
         },
         dialog::{Dialog, DialogDescription, DialogTitle},
     },
@@ -68,7 +68,10 @@ fn ManagementShell() -> Element {
             main { class: "app-main",
                 header { class: "topbar",
                     ConsoleBreadcrumb { segments: breadcrumbs }
-                    a { class: "nav-link", href: "/logout", "Sign Out" }
+                    div { class: "topbar-actions",
+                        ThemeToggle {}
+                        a { class: "nav-link", href: "/logout", "Sign Out" }
+                    }
                 }
                 div { class: "content", Outlet::<Route> {} }
             }
@@ -515,7 +518,10 @@ fn StandaloneShell(realm_id: String) -> Element {
             main { class: "app-main",
                 header { class: "topbar",
                     div { class: "topbar-actions", span { class: "breadcrumb", "Auth360 / standalone Realm" } }
-                    a { class: "nav-link", href: "/logout", "{crate::copy::SIGN_OUT}" }
+                    div { class: "topbar-actions",
+                        ThemeToggle {}
+                        a { class: "nav-link", href: "/logout", "{crate::copy::SIGN_OUT}" }
+                    }
                 }
                 div { class: "content", Outlet::<Route> {} }
             }
@@ -915,7 +921,11 @@ mod tests {
             .and_then(|source| source.split("main { class: \"app-main\"").next())
             .expect("sidebar exists");
         assert!(!sidebar.contains("Route::Tenants"));
-        assert!(!shell.contains("topbar-actions"));
+        let topbar = shell
+            .split("header { class: \"topbar\"")
+            .nth(1)
+            .expect("top bar exists");
+        assert!(!topbar.contains("TenantPicker"));
     }
 
     #[test]

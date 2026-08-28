@@ -4,6 +4,7 @@ mod components;
 mod copy;
 mod features;
 mod form_values;
+mod migration_guards;
 mod routes;
 mod state;
 
@@ -185,6 +186,8 @@ fn App() -> Element {
         document::Link { rel: "icon", r#type: "image/x-icon", href: asset!("/assets/favicon.ico") }
         document::Stylesheet { href: asset!("/assets/dx-components-theme.css") }
         document::Stylesheet { href: asset!("/assets/main.css") }
+        document::Stylesheet { href: asset!("/assets/tailwind.css") }
+        components::compositions::ThemeBootstrapScript {}
         Router::<Route> {}
     }
 }

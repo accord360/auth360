@@ -30,8 +30,9 @@ use crate::{
         update_standalone_onboarding_security,
     },
     components::{
-        button::Button,
+        button::{Button, ButtonVariant},
         compositions::{ErrorState, LoadingTable, StatusBadge},
+        input::Input,
     },
     features::realm::{RealmContext, RealmSection, can, resolve_permissions},
     form_values::slug_from_name,
@@ -134,8 +135,8 @@ fn RealmOnboardingView(
                                         ". This is a separate application identity from any management User and grants no Realm administration. "
                                         "{test_user_delivery_status(test_user_delivery().unwrap_or_else(|| user.delivery.clone()))}"
                                     }
-                                    button {
-                                        class: "button",
+                                    Button {
+                                        variant: ButtonVariant::Secondary,
                                         r#type: "button",
                                         disabled: resending_test_user(),
                                         onclick: {
@@ -205,7 +206,7 @@ fn RealmOnboardingView(
                                         }
                                         if let Some(error) = test_user_error() { p { class: "error-text", role: "alert", "{error}" } }
                                         div { class: "form-actions",
-                                            button { class: "button", r#type: "submit", disabled: provisioning_test_user(),
+                                            Button { r#type: "submit", disabled: provisioning_test_user(),
                                                 if provisioning_test_user() { "Provisioning…" } else { "Provision test Realm User" }
                                             }
                                         }
@@ -290,10 +291,10 @@ fn RealmOnboardingView(
                             });
                         },
                         div { class: "form-grid",
-                            label { class: "field", span { "Access token lifetime (seconds)" } input { class: "text-input", r#type: "number", min: "60", max: "3600", value: "{sec_access}", oninput: move |event| { if let Ok(value) = event.value().parse() { sec_access.set(value); } } } }
-                            label { class: "field", span { "Refresh token lifetime (seconds)" } input { class: "text-input", r#type: "number", min: "300", max: "31536000", value: "{sec_refresh}", oninput: move |event| { if let Ok(value) = event.value().parse() { sec_refresh.set(value); } } } }
-                            label { class: "field", span { "Agent token lifetime (seconds)" } input { class: "text-input", r#type: "number", value: "{sec_agent}", oninput: move |event| { if let Ok(value) = event.value().parse() { sec_agent.set(value); } } } }
-                            label { class: "field", span { "Authorization code lifetime (seconds)" } input { class: "text-input", r#type: "number", value: "{sec_code}", oninput: move |event| { if let Ok(value) = event.value().parse() { sec_code.set(value); } } } }
+                            label { class: "field", span { "Access token lifetime (seconds)" } Input { r#type: "number", min: "60", max: "3600", value: "{sec_access}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_access.set(value); } } } }
+                            label { class: "field", span { "Refresh token lifetime (seconds)" } Input { r#type: "number", min: "300", max: "31536000", value: "{sec_refresh}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_refresh.set(value); } } } }
+                            label { class: "field", span { "Agent token lifetime (seconds)" } Input { r#type: "number", value: "{sec_agent}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_agent.set(value); } } } }
+                            label { class: "field", span { "Authorization code lifetime (seconds)" } Input { r#type: "number", value: "{sec_code}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_code.set(value); } } } }
                             label { class: "field", span { "DPoP policy" } select { class: "text-input", value: sec_dpop, onchange: move |event| sec_dpop.set(event.value()),
                                 option { value: "optional", "Optional" }
                                 option { value: "required_for_agents", "Required for agent tokens" }
@@ -303,7 +304,7 @@ fn RealmOnboardingView(
                             label { class: "field-inline", input { r#type: "checkbox", checked: true, disabled: true } span { "Refresh-token rotation is always required" } }
                         }
                         FormError { message: security_error() }
-                        div { class: "form-actions", button { class: "button", r#type: "submit", "Save advanced settings" } }
+                        div { class: "form-actions", Button { r#type: "submit", "Save advanced settings" } }
                     }
                 }
             }
@@ -424,13 +425,13 @@ fn RealmClientsView(
                     });
                 },
                 div { class: "form-grid",
-                    label { class: "field", span { "Application name" } input { class: "text-input", required: true, value: create_name, oninput: move |event| create_name.set(event.value()) } }
+                    label { class: "field", span { "Application name" } Input { required: true, value: create_name, oninput: move |event: FormEvent| create_name.set(event.value()) } }
                     if create_type() != "machine_to_machine" {
-                        label { class: "field", span { "Exact callback URI" } input { class: "text-input mono", required: true, value: callback, oninput: move |event| callback.set(event.value()), placeholder: "http://localhost:3000/callback" } }
+                        label { class: "field", span { "Exact callback URI" } Input { class: "mono", required: true, value: callback, oninput: move |event: FormEvent| callback.set(event.value()), placeholder: "http://localhost:3000/callback" } }
                     }
                 }
                 FormError { message: form_error() }
-                div { class: "form-actions", button { class: "button", r#type: "submit", "Create application" } }
+                div { class: "form-actions", Button { r#type: "submit", "Create application" } }
             }
             if let Some(client) = created_client() {
                 div { class: "notice", role: "status",
@@ -745,7 +746,7 @@ fn RealmClientDetailView(
                         });
                     },
                     div { class: "form-grid",
-                        label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
+                        label { class: "field", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
                         label { class: "field", span { "Status" } select { class: "text-input", value: status_code, onchange: move |event| status_code.set(event.value()),
                             option { value: "active", "Active" }
                             option { value: "disabled", "Disabled" }
@@ -772,7 +773,7 @@ fn RealmClientDetailView(
                         p { class: "field-help", "This application has {active_credential_count} active credential(s). Revoke them below before making it public." }
                     }
                     FormError { message: form_error() }
-                    div { class: "form-actions", button { class: "button", r#type: "submit", "Save changes" } }
+                    div { class: "form-actions", Button { r#type: "submit", "Save changes" } }
                 }
                 }
             }
@@ -787,8 +788,8 @@ fn RealmClientDetailView(
                         li { key: "{callback.id}",
                             code { class: "mono", "{callback.redirect_uri}" }
                             if can_manage {
-                                button {
-                                    class: "button",
+                                Button {
+                                    variant: ButtonVariant::Destructive,
                                     r#type: "button",
                                     onclick: {
                                         let context = remove_callback_context.clone();
@@ -840,10 +841,10 @@ fn RealmClientDetailView(
                             });
                         },
                         div { class: "form-grid",
-                            label { class: "field", span { "Add exact callback URI" } input { class: "text-input mono", value: new_callback, oninput: move |event| new_callback.set(event.value()), placeholder: "https://app.example.com/callback" } }
+                            label { class: "field", span { "Add exact callback URI" } Input { class: "mono", value: new_callback, oninput: move |event: FormEvent| new_callback.set(event.value()), placeholder: "https://app.example.com/callback" } }
                         }
                         FormError { message: callback_error() }
-                        div { class: "form-actions", button { class: "button", r#type: "submit", "Add callback" } }
+                        div { class: "form-actions", Button { r#type: "submit", "Add callback" } }
                     }
                 }
             }
@@ -860,8 +861,8 @@ fn RealmClientDetailView(
                                 code { class: "mono", "{credential.id}" }
                                 span { class: "field-help", " {credential.status}" }
                                 if credential.revoked_at.is_none() && can_manage {
-                                    button {
-                                        class: "button",
+                                    Button {
+                                        variant: ButtonVariant::Destructive,
                                         r#type: "button",
                                         onclick: {
                                             let context = revoke_credential_context.clone();
@@ -939,8 +940,8 @@ fn RealmClientDetailView(
                             code { class: "mono", "{allowed.name}" }
                             span { class: "field-help", " ({allowed.audience})" }
                             if can_manage {
-                                button {
-                                    class: "button",
+                                Button {
+                                    variant: ButtonVariant::Destructive,
                                     r#type: "button",
                                     onclick: {
                                         let context = revoke_scope_context.clone();
@@ -985,8 +986,8 @@ fn RealmClientDetailView(
                                     }
                                 }
                             }
-                            button {
-                                class: "button",
+                            Button {
+                                variant: ButtonVariant::Secondary,
                                 r#type: "button",
                                 onclick: {
                                     let context = grant_context.clone();
@@ -1365,16 +1366,16 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
         if shows_users && creating_user() {
             section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Add Realm User" } } div { class: "panel-body",
                 form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_user_context.clone(); let input = CreateRealmUser { display_name: user_name().trim().to_owned(), email: user_email().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_user(tenant_id, context.realm_id, input).await, None => create_standalone_realm_user(context.realm_id, input).await }; match result { Ok(_) => { user_name.set(String::new()); user_email.set(String::new()); creating_user.set(false); users.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
-                    div { class: "form-grid", label { class: "field", span { "Display name" } input { class: "text-input", required: true, value: user_name, oninput: move |event| user_name.set(event.value()) } } label { class: "field", span { "Email" } input { class: "text-input", r#type: "email", required: true, value: user_email, oninput: move |event| user_email.set(event.value()) } } }
-                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", button { class: "button", r#type: "submit", "Add User" } }
+                    div { class: "form-grid", label { class: "field", span { "Display name" } Input { required: true, value: user_name, oninput: move |event: FormEvent| user_name.set(event.value()) } } label { class: "field", span { "Email" } Input { r#type: "email", required: true, value: user_email, oninput: move |event: FormEvent| user_email.set(event.value()) } } }
+                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", Button { r#type: "submit", "Add User" } }
                 }
             } }
         }
         if shows_groups && creating_group() {
             section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Create Realm Group" } } div { class: "panel-body",
                 form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_group_context.clone(); let input = CreateRealmGroup { name: group_name().trim().to_owned(), slug: group_slug().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_group(tenant_id, context.realm_id, input).await, None => create_standalone_realm_group(context.realm_id, input).await }; match result { Ok(_) => { group_name.set(String::new()); group_slug.set(String::new()); group_slug_overridden.set(false); creating_group.set(false); groups.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
-                    div { class: "form-grid", label { class: "field", span { "Group name" } input { class: "text-input", required: true, value: group_name, oninput: move |event| { let value = event.value(); if !group_slug_overridden() { group_slug.set(slug_from_name(&value)); } group_name.set(value); } } } label { class: "field", span { "Group slug" } input { class: "text-input mono", required: true, value: group_slug, oninput: move |event| { let value = event.value(); if value.trim().is_empty() { group_slug_overridden.set(false); group_slug.set(slug_from_name(&group_name())); } else { group_slug_overridden.set(true); group_slug.set(value); } } } small { class: "field-help", "Generated from the name. Edit it if needed." } } }
-                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", button { class: "button", r#type: "submit", "Create Group" } }
+                    div { class: "form-grid", label { class: "field", span { "Group name" } Input { required: true, value: group_name, oninput: move |event: FormEvent| { let value = event.value(); if !group_slug_overridden() { group_slug.set(slug_from_name(&value)); } group_name.set(value); } } } label { class: "field", span { "Group slug" } Input { class: "mono", required: true, value: group_slug, oninput: move |event: FormEvent| { let value = event.value(); if value.trim().is_empty() { group_slug_overridden.set(false); group_slug.set(slug_from_name(&group_name())); } else { group_slug_overridden.set(true); group_slug.set(value); } } } small { class: "field-help", "Generated from the name. Edit it if needed." } } }
+                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", Button { r#type: "submit", "Create Group" } }
                 }
             } }
         }

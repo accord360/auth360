@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use dioxus_icons::lucide::{ClipboardCheck, ClipboardCopy};
+use dioxus_icons::lucide::{ClipboardCheck, ClipboardCopy, Moon, Sun};
 
 use crate::components::alert_dialog::{
     AlertDialog, AlertDialogAction, AlertDialogActions, AlertDialogCancel, AlertDialogDescription,
@@ -19,6 +19,73 @@ async fn copy_exact_text(value: String) -> bool {
         return false;
     }
     evaluator.join::<bool>().await.unwrap_or(false)
+}
+
+/// Runs synchronously in `<head>`, before first paint, so an explicit stored
+/// preference is applied before the SSR-rendered (OS-preference) markup ever
+/// shows. Never touches the server: this only runs once hydrated in a browser.
+const THEME_BOOTSTRAP_SCRIPT: &str = r#"
+(function () {
+  try {
+    var stored = window.localStorage.getItem("auth360-theme");
+    if (stored === "light" || stored === "dark") {
+      document.documentElement.dataset.theme = stored;
+    }
+  } catch (_) {}
+})();
+"#;
+
+const THEME_TOGGLE_SCRIPT: &str = r#"
+try {
+  var current = document.documentElement.dataset.theme;
+  if (current !== "light" && current !== "dark") {
+    current = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  }
+  var next = current === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  window.localStorage.setItem("auth360-theme", next);
+  return next;
+} catch (_) {
+  return "light";
+}
+"#;
+
+/// Sets `[data-theme]` from `localStorage` before first paint. Mount once,
+/// in the app shell's document head, alongside the stylesheets.
+#[component]
+pub fn ThemeBootstrapScript() -> Element {
+    rsx! { document::Script { "{THEME_BOOTSTRAP_SCRIPT}" } }
+}
+
+/// A visible light/dark toggle. SSR renders the OS-preference icon (no
+/// `data-theme` is known server-side); the click handler reads and flips the
+/// live DOM attribute plus `localStorage`, so it stays correct regardless of
+/// whether the bootstrap script already corrected the attribute.
+#[component]
+pub fn ThemeToggle() -> Element {
+    let mut is_dark = use_signal(|| false);
+    rsx! {
+        Button {
+            r#type: "button",
+            size: ButtonSize::IconSm,
+            variant: ButtonVariant::Ghost,
+            aria_label: "Toggle light and dark theme",
+            title: "Toggle theme",
+            onclick: move |_| {
+                spawn(async move {
+                    let evaluator = document::eval(THEME_TOGGLE_SCRIPT);
+                    if let Ok(theme) = evaluator.join::<String>().await {
+                        is_dark.set(theme == "dark");
+                    }
+                });
+            },
+            if is_dark() {
+                Moon { size: "16px", stroke: "currentColor" }
+            } else {
+                Sun { size: "16px", stroke: "currentColor" }
+            }
+        }
+    }
 }
 
 #[component]

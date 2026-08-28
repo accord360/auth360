@@ -42,6 +42,15 @@
   --space-6: 2rem;
 }
 
+/* Explicit theme override: every token above (and every other `light-dark()`
+   call in this file) resolves off the `color-scheme` property, which by
+   default follows the OS preference. Setting `color-scheme` explicitly here
+   makes both this file's tokens and the vendored `dx-components-theme.css`
+   (which already keys off the same `[data-theme]` attribute) agree, without
+   duplicating each token's light/dark value a second time. */
+html[data-theme="light"] { color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+
 * { box-sizing: border-box; }
 html { min-width: 320px; min-height: 100%; background: var(--bg); }
 body { min-width: 320px; min-height: 100vh; margin: 0; color: var(--text); background: var(--bg); }

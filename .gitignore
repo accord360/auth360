@@ -6,6 +6,9 @@
 **/dist/
 **/.dioxus/
 
+# Tailwind CLI toolchain (Node) - only the generated assets/tailwind.css is committed
+**/node_modules/
+
 # Local configuration and secrets (examples stay tracked)
 .env
 .env.*
