@@ -17,11 +17,13 @@ use crate::{
         list_tenant_realms, list_tenants, select_tenant, tenant_context, update_tenant_realm,
     },
     components::{
+        button::{Button, ButtonVariant},
         compositions::{
             BreadcrumbSegment, ConsoleBreadcrumb, ErrorState, LoadingTable, ProductMark,
             StatusBadge, ThemeToggle,
         },
         dialog::{Dialog, DialogDescription, DialogTitle},
+        input::Input,
     },
     features::realm::RealmSection,
     form_values::slug_from_name,
@@ -61,7 +63,7 @@ fn ManagementShell() -> Element {
                 div { class: "sidebar-tenant-picker",
                     match tenants() {
                         None => rsx! { select { class: "select-input tenant-picker", disabled: true, option { "Loading Tenants…" } } },
-                        Some(Err(_)) => rsx! { span { class: "field-help", role: "status", "Tenant selector unavailable." } },
+                        Some(Err(_)) => rsx! { span { class: "text-text-muted text-[0.72rem] leading-[1.4]", role: "status", "Tenant selector unavailable." } },
                         Some(Ok(items)) => rsx! { TenantPicker { tenants: items, active_tenant_id: active_tenant_id.clone() } },
                     }
                 }
@@ -282,8 +284,8 @@ fn TenantPicker(
                 }
             }
         }
-        if selecting() { span { class: "field-help", role: "status", "Switching Tenant…" } }
-        if let Some(error) = error() { span { class: "field-error", role: "alert", "{error}" } }
+        if selecting() { span { class: "text-text-muted text-[0.72rem] leading-[1.4]", role: "status", "Switching Tenant…" } }
+        if let Some(error) = error() { span { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
     }
 }
 
@@ -348,7 +350,7 @@ fn TenantRealmNavigation(tenant_id: String) -> Element {
                 Some(Ok(items)) if items.is_empty() => rsx! {
                     div { class: "nav-empty",
                         p { "No Realms yet." }
-                        Link { class: "entity-link", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Create a Realm" }
+                        Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::Tenant { tenant_id: tenant_id.clone() }, "Create a Realm" }
                     }
                 },
                 Some(Ok(items)) => rsx! {
@@ -551,9 +553,9 @@ pub fn TenantsPage() -> Element {
             Some(Ok(items)) => rsx! {
                 header { class: "console-hero tenant-directory-hero",
                     div {
-                        p { class: "console-eyebrow", "Management console" }
-                        h1 { class: "page-title", "Tenant Directory" }
-                        p { class: "page-description", "Choose the Tenant boundary you want to administer. Changing it clears prior Realm context and reloads your server-derived authority." }
+                        p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Management console" }
+                        h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "Tenant Directory" }
+                        p { class: "max-w-208 mt-[0.35rem] text-text-muted leading-[1.5]", "Choose the Tenant boundary you want to administer. Changing it clears prior Realm context and reloads your server-derived authority." }
                     }
                     div { class: "tenant-directory-count",
                         strong { "{items.len()}" }
@@ -569,7 +571,7 @@ pub fn TenantsPage() -> Element {
                     section { class: "directory-section",
                         div { class: "directory-section-heading",
                             div { h2 { "Your Tenants" } p { "Each card is a separate management and Realm boundary." } }
-                            span { class: "field-help", "Select one to continue" }
+                            span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Select one to continue" }
                         }
                         div { class: "tenant-card-grid",
                             for tenant in items {
@@ -669,9 +671,9 @@ pub fn TenantPage(tenant_id: String) -> Element {
             Some(Ok(context)) => rsx! {
                 header { class: "console-hero",
                     div {
-                        p { class: "console-eyebrow", "{crate::copy::TENANT_OVERVIEW}" }
-                        h1 { class: "page-title", "{context.name}" }
-                        p { class: "page-description", "Build and operate isolated identity Realms for this Tenant. Your current management role is {context.membership_role}." }
+                        p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "{crate::copy::TENANT_OVERVIEW}" }
+                        h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{context.name}" }
+                        p { class: "max-w-208 mt-[0.35rem] text-text-muted leading-[1.5]", "Build and operate isolated identity Realms for this Tenant. Your current management role is {context.membership_role}." }
                     }
                 }
                 div { class: "metric-grid",
@@ -680,7 +682,7 @@ pub fn TenantPage(tenant_id: String) -> Element {
                     div { class: "metric", div { class: "metric-label", "Authorization revision" } div { class: "metric-value", "{context.authorization_revision}" } }
                 }
                 div { class: "page-actions",
-                    button { class: "button", onclick: move |_| creating_realm.set(!creating_realm()), if creating_realm() { "Cancel" } else { "Create Realm" } }
+                    Button { variant: ButtonVariant::Secondary, onclick: move |_| creating_realm.set(!creating_realm()), if creating_realm() { "Cancel" } else { "Create Realm" } }
                     Link { class: "button", to: Route::TenantUsers { tenant_id: tenant_id.clone() }, "Management Users" }
                     Link { class: "button", to: Route::TenantGroups { tenant_id: tenant_id.clone() }, "Management Groups" }
                 }
@@ -739,10 +741,10 @@ pub fn TenantPage(tenant_id: String) -> Element {
                         section { class: "setup-section",
                             h3 { "Realm identity" }
                             p { "Choose a clear name and stable identifier for this isolation boundary." }
-                            div { class: "form-grid",
-                                label { class: "field",
+                            div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                                label { class: "grid content-start gap-[0.38rem]",
                                     span { "Realm name" }
-                                    input { class: "text-input", required: true, maxlength: 200, placeholder: "Customer production", value: realm_name, oninput: move |event| {
+                                    Input { required: true, maxlength: 200, placeholder: "Customer production", value: realm_name, oninput: move |event: FormEvent| {
                                         let value = event.value();
                                         let suggested_slug = slug_from_name(&value);
                                         realm_name.set(value);
@@ -750,11 +752,11 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                             realm_slug.set(suggested_slug.clone());
                                         }
                                     } }
-                                    small { class: "field-help", "Shown throughout the management console." }
+                                    small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Shown throughout the management console." }
                                 }
-                                label { class: "field",
+                                label { class: "grid content-start gap-[0.38rem]",
                                     span { "Realm slug" }
-                                    input { class: "text-input mono", required: true, maxlength: 100, placeholder: "customer-production", value: realm_slug, oninput: move |event| {
+                                    Input { class: "font-mono", required: true, maxlength: 100, placeholder: "customer-production", value: realm_slug, oninput: move |event: FormEvent| {
                                         let value = event.value();
                                         if value.trim().is_empty() {
                                             let suggested_slug = slug_from_name(&realm_name());
@@ -765,7 +767,7 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                             realm_slug.set(value.clone());
                                         }
                                     } }
-                                    small { class: "field-help", "Generated from the name. Edit it if you need a different route identifier." }
+                                    small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Generated from the name. Edit it if you need a different route identifier." }
                                 }
                             }
                         }
@@ -773,27 +775,27 @@ pub fn TenantPage(tenant_id: String) -> Element {
                             h3 { "Public issuer" }
                             p { "Auth360 derives the OAuth issuer from this deployment's public protocol address and the Realm slug. Configure the protocol address in deployment settings; do not use the console URL unless it proxies OAuth traffic to the API." }
                         }
-                        if let Some(error) = realm_error() { p { class: "error-text", role: "alert", "{error}" } }
-                        div { class: "form-actions",
-                            button { class: "button", r#type: "button", onclick: move |_| creating_realm.set(false), "Cancel" }
-                            button { class: "button button-primary", r#type: "submit", "Create Realm" }
+                        if let Some(error) = realm_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
+                            Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| creating_realm.set(false), "Cancel" }
+                            Button { r#type: "submit", "Create Realm" }
                         }
                     }
                 }
-                section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Realms" } }
+                section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Realms" } }
                     match realms() {
                         None => rsx! { LoadingTable { rows: 3 } },
                         Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-                        Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No Realms are owned by this Tenant." } },
+                        Some(Ok(items)) if items.is_empty() => rsx! { p { class: "p-[1.1rem]", "No Realms are owned by this Tenant." } },
                         Some(Ok(items)) => rsx! { div { class: "realm-card-grid", for realm in items {
                             article { class: "realm-card", key: "{realm.id}",
                                 div { class: "realm-card-head",
-                                    Link { class: "entity-link", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() }, h3 { "{realm.name}" } }
+                                    Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() }, h3 { "{realm.name}" } }
                                     StatusBadge { label: realm.status.clone(), tone: if realm.status == "active" { "success".to_string() } else { "warning".to_string() } }
                                 }
-                                p { class: "mono", "{realm.issuer}" }
-                                div { class: "realm-card-meta", span { class: "field-help", "{realm.slug}" } Link { class: "entity-link", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() }, "Open Realm →" } }
-                                button { class: "button", onclick: {
+                                p { class: "font-mono text-[0.76rem]", "{realm.issuer}" }
+                                div { class: "realm-card-meta", span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{realm.slug}" } Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id: realm.id.clone() }, "Open Realm →" } }
+                                Button { variant: ButtonVariant::Secondary, onclick: {
                                     let realm_id = realm.id.clone();
                                     let current_name = realm.name.clone();
                                     let current_status = realm.status.clone();
@@ -809,7 +811,7 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                     }
                                 }, if editing_realm().as_deref() == Some(realm.id.as_str()) { "Cancel Edit" } else { "Edit Realm" } }
                                 if editing_realm().as_deref() == Some(realm.id.as_str()) {
-                                    form { class: "form-grid", onsubmit: {
+                                    form { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", onsubmit: {
                                         let tenant_id = tenant_id.clone();
                                         let realm_id = realm.id.clone();
                                         let expected_config_revision = realm.config_revision;
@@ -827,11 +829,11 @@ pub fn TenantPage(tenant_id: String) -> Element {
                                             });
                                         }
                                     },
-                                        label { class: "field", span { "Realm Name" } input { class: "text-input", required: true, value: edit_realm_name, oninput: move |event| edit_realm_name.set(event.value()) } }
-                                        label { class: "field", span { "Lifecycle" } select { class: "select-input", value: edit_realm_status, onchange: move |event| edit_realm_status.set(event.value()), option { value: "active", "Active" } option { value: "disabled", "Disabled" } } }
-                                        div { class: "form-actions full", button { class: "button button-primary", r#type: "submit", "Save Realm" } }
+                                        label { class: "grid content-start gap-[0.38rem]", span { "Realm Name" } Input { required: true, value: edit_realm_name, oninput: move |event: FormEvent| edit_realm_name.set(event.value()) } }
+                                        label { class: "grid content-start gap-[0.38rem]", span { "Lifecycle" } select { class: "select-input", value: edit_realm_status, onchange: move |event| edit_realm_status.set(event.value()), option { value: "active", "Active" } option { value: "disabled", "Disabled" } } }
+                                        div { class: "col-span-full flex justify-end", Button { r#type: "submit", "Save Realm" } }
                                     }
-                                    if let Some(error) = edit_realm_error() { p { class: "error-text", role: "alert", "{error}" } }
+                                    if let Some(error) = edit_realm_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                                 }
                             }
                         } } },
@@ -849,10 +851,10 @@ pub(crate) fn DirectoryRows(
     empty: String,
 ) -> Element {
     if entries.is_empty() {
-        return rsx! { p { class: "panel-body", "{empty}" } };
+        return rsx! { p { class: "p-[1.1rem]", "{empty}" } };
     }
-    rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Name" } th { "Members" } th { "Lifecycle" } } }
-        tbody { for group in entries { tr { key: "{group.id}", td { "{group.name}" div { class: "field-help", "{group.slug}" } } td { "{group.member_count}" } td { StatusBadge { label: group.status, tone: "success".to_string() } } } } }
+    rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Name" } th { "Members" } th { "Lifecycle" } } }
+        tbody { for group in entries { tr { key: "{group.id}", td { "{group.name}" div { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{group.slug}" } } td { "{group.member_count}" } td { StatusBadge { label: group.status, tone: "success".to_string() } } } } }
     } } }
 }
 

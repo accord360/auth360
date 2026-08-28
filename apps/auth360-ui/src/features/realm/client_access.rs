@@ -14,7 +14,11 @@ use crate::{
         revoke_client_access_group, revoke_client_access_user, standalone_client_access_listing,
         standalone_resolve_client_access,
     },
-    components::compositions::ErrorState,
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::ErrorState,
+        input::Input,
+    },
     features::realm::{RealmContext, can},
 };
 
@@ -80,11 +84,11 @@ pub fn ClientAccessPanel(context: RealmContext, realm_user_id: String) -> Elemen
     });
 
     rsx! {
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Client Access" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Client Access" } }
+            div { class: "p-[1.1rem]",
                 form { class: "inline-form", onsubmit: move |event| { event.prevent_default(); looked_up.set(client_id()); },
-                    input { class: "text-input mono", placeholder: "clt_… (Client id)", value: client_id, oninput: move |event| client_id.set(event.value()) }
-                    button { class: "button", r#type: "submit", "Check Access" }
+                    Input { class: "font-mono", placeholder: "clt_… (Client id)", value: client_id, oninput: move |event: FormEvent| client_id.set(event.value()) }
+                    Button { variant: ButtonVariant::Secondary, r#type: "submit", "Check Access" }
                 }
                 match resolution() {
                     Some(Some(Ok(resolved))) => rsx! {
@@ -93,14 +97,14 @@ pub fn ClientAccessPanel(context: RealmContext, realm_user_id: String) -> Elemen
                                 if resolved.has_access { "This Realm User can use this Client." } else { "This Realm User cannot use this Client." }
                             }
                             if resolved.direct {
-                                p { class: "field-help", "Access is held directly." }
+                                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Access is held directly." }
                             }
                             if !resolved.via_groups.is_empty() {
-                                p { class: "field-help", "Also inherited via " {resolved.via_groups.len().to_string()} " Group(s) — see the listing below to remove Group-derived access." }
+                                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Also inherited via " {resolved.via_groups.len().to_string()} " Group(s) — see the listing below to remove Group-derived access." }
                             }
                         }
                         if can_manage {
-                            div { class: "form-actions",
+                            div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
                                 if resolved.direct {
                                     RevokeDirectButton { context: context.clone(), client_id: looked_up(), realm_user_id: realm_user_id.clone(), on_done: move |_| resolution.restart() }
                                 } else {
@@ -114,7 +118,7 @@ pub fn ClientAccessPanel(context: RealmContext, realm_user_id: String) -> Elemen
                 }
                 match listing() {
                     Some(Some(Ok(listing))) if !listing.groups.is_empty() => rsx! {
-                        div { class: "table-wrap", style: "margin-top: 0.5rem",
+                        div { class: "overflow-x-auto", style: "margin-top: 0.5rem",
                             table { class: "data-table", thead { tr { th { "Group with access" } th { "Members" } th {} } }
                                 tbody { for group in listing.groups {
                                     tr { key: "{group.mapping_id}",
@@ -151,7 +155,7 @@ fn GrantDirectButton(
 ) -> Element {
     let mut working = use_signal(|| false);
     rsx! {
-        button { class: "button button-primary", disabled: working(), onclick: move |_| {
+        Button { disabled: working(), onclick: move |_| {
             working.set(true);
             let context = context.clone();
             let client_id = client_id.clone();
@@ -177,7 +181,7 @@ fn RevokeDirectButton(
 ) -> Element {
     let mut working = use_signal(|| false);
     rsx! {
-        button { class: "button button-destructive", disabled: working(), onclick: move |_| {
+        Button { variant: ButtonVariant::Destructive, disabled: working(), onclick: move |_| {
             working.set(true);
             let context = context.clone();
             let client_id = client_id.clone();
@@ -205,7 +209,7 @@ fn RevokeGroupButton(
 ) -> Element {
     let mut working = use_signal(|| false);
     rsx! {
-        button { class: "button button-destructive", disabled: working(), onclick: move |_| {
+        Button { variant: ButtonVariant::Destructive, disabled: working(), onclick: move |_| {
             working.set(true);
             let context = context.clone();
             let client_id = client_id.clone();

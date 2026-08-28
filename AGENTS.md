@@ -26,6 +26,53 @@ template defaults.
   behind the `server` feature, and browser code must compile for
   `wasm32-unknown-unknown`.
 
+## UI styling (apps/auth360-ui)
+
+Every screen under `src/features/**/*.rs` and `src/components/compositions/*`
+follows one three-layer styling split — new screens must start here, not with
+a fresh hand-rolled CSS class:
+
+1. **Tailwind utility classes** (inline in `rsx!` `class:` strings) for
+   layout, spacing, typography, and simple state/responsive variants —
+   anything context-free that doesn't need a design-system-level name.
+   Arbitrary-value utilities (`text-[0.94rem]`, `gap-[0.38rem]`) are normal
+   here; Tailwind's theme (`apps/auth360-ui/input.css`'s `@theme` block) maps
+   its color scale onto the existing semantic CSS variables in
+   `assets/main.css`, so `bg-surface`, `text-text-muted`, `text-accent-strong`,
+   etc. resolve through the same tokens `main.css` and the vendored
+   `dx-components-theme.css` already use — never introduce a second color
+   literal or a competing scale.
+2. **Semantic CSS-variable theme** (`assets/main.css` `:root` tokens) for any
+   value a screen should reference by meaning rather than by number, and for
+   the handful of genuinely reused, bespoke, or `:hover`/`:has()`/pseudo-
+   selector-driven classes Tailwind utilities can't express cleanly in a
+   `class:` string (e.g. `.data-table`, `.console-hero`, the `.tenant-card`/
+   `.action-card` family) — these stay named classes, not inlined.
+3. **`css_module` component CSS** (`src/components/*/style.css`) for the
+   shared `Button`/`Input`/`Select`/etc. wrapper components themselves.
+
+**Component/icon reuse:** use the shared wrappers under `src/components/*`
+(`Button` with its `ButtonVariant`, `Input`, etc.) instead of raw
+`button`/`input` HTML elements, and `dioxus-icons` instead of inline SVG.
+Two elements are a deliberate, documented exception, not a precedent to
+extend: native `select` (the shared `Select` wrapper is a custom listbox with
+an incompatible `Option<T>`-controlled model — converting needs a real
+per-form redesign with live interaction testing) and bare checkbox/radio
+`input`s (no `Checkbox` wrapper exists yet). `src/migration_guards.rs` enforces
+this repo-wide as a `#[cfg(test)]` source scan — a raw `button {}` or
+`input { class: "text-input" }` anywhere in `src/features/**/*.rs` or
+`src/components/compositions/*` fails the build unless it's a documented,
+counted exception in that file's `RAW_CONTROL_BUDGETS` entry.
+
+**Theme toggle:** an explicit `html[data-theme="light"|"dark"]` attribute,
+`localStorage`-backed (`ThemeToggle`/`ThemeBootstrapScript` in
+`src/components/compositions/mod.rs`), falling back to `prefers-color-scheme`
+when unset. Never gate a color behind anything but the existing `light-dark()`
+tokens in `main.css`.
+
+`src/features/realm/overview.rs` is the worked reference for all of the above
+— read it before styling a new screen.
+
 ## Agent Skills
 
 Skills use the open `SKILL.md` format and live under `.agents/skills`. Load the

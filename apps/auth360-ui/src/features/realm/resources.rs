@@ -18,7 +18,11 @@ use crate::{
         update_onboarding_resource, update_onboarding_scope, update_standalone_onboarding_resource,
         update_standalone_onboarding_scope,
     },
-    components::compositions::{ErrorState, LoadingTable},
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::{ErrorState, LoadingTable},
+        input::Input,
+    },
     features::realm::{RealmContext, can},
     routes::Route,
 };
@@ -46,20 +50,20 @@ pub fn RealmResourcesPage(context: RealmContext) -> Element {
     rsx! {
         header { class: "console-hero",
             div {
-                p { class: "console-eyebrow", "Realm OAuth administration" }
-                h1 { class: "page-title", "Resource Servers" }
-                p { class: "page-description", "Protected audiences and the scopes OAuth Clients can be granted against them." }
+                p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm OAuth administration" }
+                h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "Resource Servers" }
+                p { class: "max-w-208 mt-[0.35rem] text-text-muted leading-[1.5]", "Protected audiences and the scopes OAuth Clients can be granted against them." }
             }
             div { class: "page-actions",
                 if can_manage {
-                    button { class: "button", onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create resource server" } }
+                    Button { variant: ButtonVariant::Secondary, onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create resource server" } }
                 }
             }
         }
         if can_manage && creating() {
-            section { class: "panel", style: "margin-bottom: 1rem",
-                div { class: "panel-header", h2 { class: "panel-title", "Create resource server" } }
-                div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-bottom: 1rem",
+                div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Create resource server" } }
+                div { class: "p-[1.1rem]",
                     form {
                         onsubmit: move |event| {
                             event.prevent_default();
@@ -87,25 +91,25 @@ pub fn RealmResourcesPage(context: RealmContext) -> Element {
                                 }
                             });
                         },
-                        div { class: "form-grid",
-                            label { class: "field", span { "Name" } input { class: "text-input", required: true, value: resource_name, oninput: move |event| resource_name.set(event.value()) } }
-                            label { class: "field", span { "Audience" } input { class: "text-input mono", required: true, value: resource_audience, oninput: move |event| resource_audience.set(event.value()), placeholder: "https://api.example.com" } }
+                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                            label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: resource_name, oninput: move |event: FormEvent| resource_name.set(event.value()) } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "Audience" } Input { class: "font-mono", required: true, value: resource_audience, oninput: move |event: FormEvent| resource_audience.set(event.value()), placeholder: "https://api.example.com" } }
                             label { class: "field-inline", input { r#type: "checkbox", checked: resource_require_dpop(), onchange: move |event| resource_require_dpop.set(event.checked()) } span { "Require DPoP" } }
                         }
-                        if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                        div { class: "form-actions", button { class: "button", r#type: "submit", "Create resource server" } }
+                        if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "submit", "Create resource server" } }
                     }
                 }
             }
         }
-        section { class: "panel",
-            div { class: "panel-header", h2 { class: "panel-title", "Resource servers" } }
+        section { class: "rounded-lg border border-border bg-surface shadow-(--shadow)",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Resource servers" } }
             match resources() {
                 None => rsx! { LoadingTable { rows: 4 } },
                 Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No resource servers are configured." } },
+                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "p-[1.1rem]", "No resource servers are configured." } },
                 Some(Ok(items)) => rsx! {
-                    div { class: "panel-body",
+                    div { class: "p-[1.1rem]",
                         ul { class: "onboarding-checklist",
                             for resource in items {
                                 ResourceRow { key: "{resource.id}", context: context.clone(), resource }
@@ -124,9 +128,9 @@ fn ResourceRow(context: RealmContext, resource: OnboardingResource) -> Element {
         li { class: "onboarding-checklist-item",
             div { class: "onboarding-checklist-heading",
                 strong { "{resource.name}" }
-                span { class: "field-help", "{resource.status}" }
+                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource.status}" }
             }
-            p { class: "mono field-help", "{resource.audience}" }
+            p { class: "font-mono text-[0.76rem] text-text-muted leading-[1.4]", "{resource.audience}" }
             p { "{resource.scopes.len()} scope(s)" if resource.require_dpop { " · DPoP required" } }
             match context.tenant_id.clone() {
                 Some(tenant_id) => rsx! { Link { to: Route::TenantRealmResource { tenant_id, realm_id: context.realm_id.clone(), resource_id: resource.id.clone() }, "Manage" } },
@@ -205,8 +209,8 @@ fn RealmResourceDetailView(
 
     if deleted() {
         return rsx! {
-            section { class: "panel",
-                div { class: "panel-body", p { role: "status", "\"{resource.name}\" was deleted. Use the sidebar to return to Resource Servers." } }
+            section { class: "rounded-lg border border-border bg-surface shadow-(--shadow)",
+                div { class: "p-[1.1rem]", p { role: "status", "\"{resource.name}\" was deleted. Use the sidebar to return to Resource Servers." } }
             }
         };
     }
@@ -214,14 +218,14 @@ fn RealmResourceDetailView(
     rsx! {
         header { class: "console-hero",
             div {
-                p { class: "console-eyebrow", "Realm OAuth administration" }
-                h1 { class: "page-title", "{resource.name}" }
-                p { class: "page-description mono", "{resource.audience}" }
+                p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm OAuth administration" }
+                h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{resource.name}" }
+                p { class: "max-w-208 mt-[0.35rem] text-text-muted leading-normal font-mono", "{resource.audience}" }
             }
         }
-        section { class: "panel",
-            div { class: "panel-header", h2 { class: "panel-title", "Configuration" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-(--shadow)",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Configuration" } }
+            div { class: "p-[1.1rem]",
                 if can_manage {
                     form { onsubmit: move |event| {
                             event.prevent_default();
@@ -246,22 +250,22 @@ fn RealmResourceDetailView(
                                 }
                             });
                         },
-                        div { class: "form-grid",
-                            label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
-                            label { class: "field", span { "Audience" } input { class: "text-input mono", required: true, value: audience, oninput: move |event| audience.set(event.value()) } }
+                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                            label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "Audience" } Input { class: "font-mono", required: true, value: audience, oninput: move |event: FormEvent| audience.set(event.value()) } }
                             label { class: "field-inline", input { r#type: "checkbox", checked: require_dpop(), onchange: move |event| require_dpop.set(event.checked()) } span { "Require DPoP" } }
                             label { class: "field-inline", input { r#type: "checkbox", checked: status_active(), onchange: move |event| status_active.set(event.checked()) } span { "Active" } }
                         }
-                        if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                        div { class: "form-actions", button { class: "button", r#type: "submit", "Save changes" } }
+                        if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "submit", "Save changes" } }
                     }
                 } else {
-                    p { class: "field-help", "{resource.status}" if resource.require_dpop { " · DPoP required" } }
+                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource.status}" if resource.require_dpop { " · DPoP required" } }
                 }
                 if can_manage {
                     div { style: "margin-top: 1rem",
-                        button {
-                            class: "button",
+                        Button {
+                            variant: ButtonVariant::Secondary,
                             r#type: "button",
                             onclick: move |_| {
                                 let context = delete_context.clone();
@@ -280,14 +284,14 @@ fn RealmResourceDetailView(
                             },
                             "Delete resource server"
                         }
-                        if let Some(error) = delete_error() { p { class: "error-text", role: "alert", "{error}" } }
+                        if let Some(error) = delete_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                     }
                 }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem",
-            div { class: "panel-header", h2 { class: "panel-title", "Scopes" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Scopes" } }
+            div { class: "p-[1.1rem]",
                 if resource.scopes.is_empty() {
                     p { "No scopes configured." }
                 } else {
@@ -305,7 +309,7 @@ fn RealmResourceDetailView(
                     }
                 }
                 if can_manage {
-                    button { class: "button", onclick: move |_| adding_scope.set(!adding_scope()), if adding_scope() { "Cancel" } else { "Add scope" } }
+                    Button { variant: ButtonVariant::Secondary, onclick: move |_| adding_scope.set(!adding_scope()), if adding_scope() { "Cancel" } else { "Add scope" } }
                     if adding_scope() {
                         form {
                             onsubmit: move |event| {
@@ -333,12 +337,12 @@ fn RealmResourceDetailView(
                                     }
                                 });
                             },
-                            div { class: "form-grid",
-                                label { class: "field", span { "Scope name" } input { class: "text-input mono", required: true, value: scope_name, oninput: move |event| scope_name.set(event.value()), placeholder: "hello:read" } }
-                                label { class: "field", span { "Description" } input { class: "text-input", required: true, value: scope_description, oninput: move |event| scope_description.set(event.value()) } }
+                            div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                                label { class: "grid content-start gap-[0.38rem]", span { "Scope name" } Input { class: "font-mono", required: true, value: scope_name, oninput: move |event: FormEvent| scope_name.set(event.value()), placeholder: "hello:read" } }
+                                label { class: "grid content-start gap-[0.38rem]", span { "Description" } Input { required: true, value: scope_description, oninput: move |event: FormEvent| scope_description.set(event.value()) } }
                             }
-                            if let Some(error) = scope_error() { p { class: "error-text", role: "alert", "{error}" } }
-                            div { class: "form-actions", button { class: "button", r#type: "submit", "Add scope" } }
+                            if let Some(error) = scope_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                            div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "submit", "Add scope" } }
                         }
                     }
                 }
@@ -387,23 +391,23 @@ fn ScopeRow(
                             }
                         });
                     },
-                    div { class: "form-grid",
-                        label { class: "field", span { "Scope name" } input { class: "text-input mono", required: true, value: name, oninput: move |event| name.set(event.value()) } }
-                        label { class: "field", span { "Description" } input { class: "text-input", required: true, value: description, oninput: move |event| description.set(event.value()) } }
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                        label { class: "grid content-start gap-[0.38rem]", span { "Scope name" } Input { class: "font-mono", required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Description" } Input { required: true, value: description, oninput: move |event: FormEvent| description.set(event.value()) } }
                     }
-                    if let Some(message) = error() { p { class: "error-text", role: "alert", "{message}" } }
-                    div { class: "form-actions",
-                        button { class: "button", r#type: "submit", "Save" }
-                        button { class: "button", r#type: "button", onclick: move |_| editing.set(false), "Cancel" }
+                    if let Some(message) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{message}" } }
+                    div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
+                        Button { variant: ButtonVariant::Secondary, r#type: "submit", "Save" }
+                        Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| editing.set(false), "Cancel" }
                     }
                 }
             } else {
-                code { class: "mono", "{scope.name}" }
-                span { class: "field-help", " — {scope.description}" }
+                code { class: "font-mono text-[0.76rem]", "{scope.name}" }
+                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", " — {scope.description}" }
                 if can_manage {
-                    button { class: "button", r#type: "button", onclick: move |_| editing.set(true), "Rename" }
-                    button {
-                        class: "button",
+                    Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| editing.set(true), "Rename" }
+                    Button {
+                        variant: ButtonVariant::Secondary,
                         r#type: "button",
                         onclick: {
                             let context = delete_context.clone();
@@ -429,7 +433,7 @@ fn ScopeRow(
                         "Delete"
                     }
                 }
-                if let Some(message) = error() { p { class: "error-text", role: "alert", "{message}" } }
+                if let Some(message) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{message}" } }
             }
         }
     }

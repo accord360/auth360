@@ -17,7 +17,11 @@ use crate::{
         revoke_realm_role_user, revoke_standalone_realm_role_group,
         revoke_standalone_realm_role_user, update_realm_role, update_standalone_realm_role,
     },
-    components::compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable},
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable},
+        input::Input,
+    },
     features::realm::{RealmContext, can},
 };
 
@@ -91,20 +95,20 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
 
     rsx! {
         header { class: "console-hero",
-            div { p { class: "console-eyebrow", "Realm Administration" } h1 { class: "page-title", "{crate::copy::REALM_ROLES}" } p { class: "page-description", "Application authority for this Realm's Users and Groups — separate from Management Roles." } }
+            div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm Administration" } h1 { class: "m-0 tracking-[-0.03em]", "{crate::copy::REALM_ROLES}" } p { class: "max-w-[52rem] mt-[0.35rem] leading-[1.5]", "Application authority for this Realm's Users and Groups — separate from Management Roles." } }
         }
-        if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
-        section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Effective Authority Lookup" } }
-            div { class: "panel-body",
+        if let Some(error) = lifecycle_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Effective Authority Lookup" } }
+            div { class: "p-[1.1rem]",
                 form { class: "inline-form", onsubmit: move |event| { event.prevent_default(); looked_up_user.set(lookup_user_id()); },
-                    input { class: "text-input mono", placeholder: "rlu_… (Realm User id)", value: lookup_user_id, oninput: move |event| lookup_user_id.set(event.value()) }
-                    button { class: "button", r#type: "submit", "Look Up" }
+                    Input { class: "font-mono", placeholder: "rlu_… (Realm User id)", value: lookup_user_id, oninput: move |event: FormEvent| lookup_user_id.set(event.value()) }
+                    Button { variant: ButtonVariant::Secondary, r#type: "submit", "Look Up" }
                 }
                 match authority() {
                     Some(Some(Ok(resolved))) => rsx! {
-                        div { class: "form-grid",
-                            div { p { class: "field-help", "Direct roles" } if resolved.direct_roles.is_empty() { p { "None" } } else { ul { class: "chip-list", for role in resolved.direct_roles { li { key: "{role}", span { class: "chip", "{role}" } } } } } }
-                            div { p { class: "field-help", "Group-derived roles" } if resolved.group_roles.is_empty() { p { "None" } } else { ul { class: "chip-list", for role in resolved.group_roles { li { key: "{role}", span { class: "chip", "{role}" } } } } } }
+                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                            div { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Direct roles" } if resolved.direct_roles.is_empty() { p { "None" } } else { ul { class: "chip-list", for role in resolved.direct_roles { li { key: "{role}", span { class: "chip", "{role}" } } } } } }
+                            div { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Group-derived roles" } if resolved.group_roles.is_empty() { p { "None" } } else { ul { class: "chip-list", for role in resolved.group_roles { li { key: "{role}", span { class: "chip", "{role}" } } } } } }
                         }
                     },
                     Some(Some(Err(error))) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
@@ -113,8 +117,8 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
             }
         }
         if can_manage {
-            section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Define a Permission" } }
-                div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Define a Permission" } }
+                div { class: "p-[1.1rem]",
                     form { class: "inline-form", onsubmit: move |event| {
                         event.prevent_default();
                         permission_error.set(None);
@@ -131,15 +135,15 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                             }
                         });
                     },
-                        input { class: "text-input mono", placeholder: "invoices:read", value: new_permission_code, oninput: move |event| new_permission_code.set(event.value()) }
-                        button { class: "button", r#type: "submit", "Define" }
+                        Input { class: "font-mono", placeholder: "invoices:read", value: new_permission_code, oninput: move |event: FormEvent| new_permission_code.set(event.value()) }
+                        Button { variant: ButtonVariant::Secondary, r#type: "submit", "Define" }
                     }
-                    if let Some(error) = permission_error() { p { class: "error-text", role: "alert", "{error}" } }
+                    if let Some(error) = permission_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                 }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Roles" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Roles" } }
+            div { class: "p-[1.1rem]",
                 if can_manage {
                     form { onsubmit: move |event| {
                         event.prevent_default();
@@ -157,13 +161,13 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                             }
                         });
                     },
-                        div { class: "form-grid",
-                            label { class: "field", span { "Role code" } input { class: "text-input mono", required: true, value: role_code, oninput: move |event| role_code.set(event.value()) } }
-                            label { class: "field", span { "Role name" } input { class: "text-input", required: true, value: role_name, oninput: move |event| role_name.set(event.value()) } }
+                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                            label { class: "grid content-start gap-[0.38rem]", span { "Role code" } Input { class: "font-mono", required: true, value: role_code, oninput: move |event: FormEvent| role_code.set(event.value()) } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "Role name" } Input { required: true, value: role_name, oninput: move |event: FormEvent| role_name.set(event.value()) } }
                         }
                         match permissions() {
                             Some(Ok(available)) if !available.is_empty() => rsx! {
-                                fieldset { class: "field full",
+                                fieldset { class: "grid content-start gap-[0.38rem] col-span-full",
                                     legend { "Permissions" }
                                     for permission in available {
                                         label { class: "checkbox-field", key: "{permission.code}",
@@ -188,27 +192,27 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                                     }
                                 }
                             },
-                            _ => rsx! { p { class: "field-help full", "Define a permission above before creating a role." } },
+                            _ => rsx! { p { class: "text-text-muted text-[0.72rem] leading-[1.4] col-span-full", "Define a permission above before creating a role." } },
                         }
-                        if let Some(error) = role_error() { p { class: "error-text", role: "alert", "{error}" } }
-                        div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create Role" } }
+                        if let Some(error) = role_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create Role" } }
                     }
                 }
                 match roles() {
                     None => rsx! { LoadingTable { rows: 3 } },
                     Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-                    Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No Realm Roles are defined." } },
+                    Some(Ok(items)) if items.is_empty() => rsx! { p { class: "p-[1.1rem]", "No Realm Roles are defined." } },
                     Some(Ok(items)) => rsx! {
-                        div { class: "table-wrap", style: "margin-top: 1rem", table { class: "data-table", thead { tr { th { "Role" } th { "Permissions" } th {} } }
+                        div { class: "overflow-x-auto", style: "margin-top: 1rem", table { class: "data-table", thead { tr { th { "Role" } th { "Permissions" } th {} } }
                             tbody { for role in items {
                                 tr { key: "{role.id}",
-                                    td { "{role.name}" div { class: "field-help mono", "{role.code}" } }
+                                    td { "{role.name}" div { class: "text-text-muted text-[0.72rem] leading-[1.4] font-mono", "{role.code}" } }
                                     td { "{role.permissions.len()}" }
                                     td {
                                         if can_manage {
                                             RoleGrantRow { context: context.clone(), role_id: role.id.clone() }
-                                            button {
-                                                class: "button",
+                                            Button {
+                                                variant: ButtonVariant::Secondary,
                                                 onclick: {
                                                     let role_id = role.id.clone();
                                                     let current_name = role.name.clone();
@@ -256,7 +260,7 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                                 if editing_role().as_deref() == Some(role.id.as_str()) {
                                     tr { key: "{role.id}-edit",
                                         td { colspan: "3",
-                                            form { class: "form-grid", onsubmit: {
+                                            form { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", onsubmit: {
                                                 let context = context.clone();
                                                 let role_id = role.id.clone();
                                                 let expected_revision = role.revision;
@@ -278,16 +282,16 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                                                     });
                                                 }
                                             },
-                                                label { class: "field", span { "Role Name" } input { class: "text-input", required: true, value: edit_role_name, oninput: move |event| edit_role_name.set(event.value()) } }
+                                                label { class: "grid content-start gap-[0.38rem]", span { "Role Name" } Input { required: true, value: edit_role_name, oninput: move |event: FormEvent| edit_role_name.set(event.value()) } }
                                                 match permissions() {
-                                                    Some(Ok(available)) => rsx! { fieldset { class: "field full", legend { "Permissions" }
+                                                    Some(Ok(available)) => rsx! { fieldset { class: "grid content-start gap-[0.38rem] col-span-full", legend { "Permissions" }
                                                         for permission in available { label { class: "checkbox-field", key: "edit-{permission.code}", input { r#type: "checkbox", checked: edit_role_permissions().contains(&permission.code), onchange: { let code = permission.code.clone(); move |event: FormEvent| { let mut current = edit_role_permissions(); if event.checked() { if !current.contains(&code) { current.push(code.clone()); } } else { current.retain(|value| value != &code); } edit_role_permissions.set(current); } } } span { "{permission.code}" } } }
                                                     } },
                                                     _ => rsx! { LoadingTable { rows: 1 } },
                                                 }
-                                                div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Save Role" } }
+                                                div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Save Role" } }
                                             }
-                                            if let Some(error) = edit_role_error() { p { class: "error-text", role: "alert", "{error}" } }
+                                            if let Some(error) = edit_role_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                                         }
                                     }
                                 }
@@ -312,8 +316,8 @@ fn RoleGrantRow(context: RealmContext, role_id: String) -> Element {
     let mut working = use_signal(|| false);
     rsx! {
         div { class: "inline-form",
-            input { class: "text-input mono", placeholder: "rlu_… (Realm User id)", value: user_id, oninput: move |event| user_id.set(event.value()) }
-            button { class: "button", disabled: working() || user_id().is_empty(), onclick: {
+            Input { class: "font-mono", placeholder: "rlu_… (Realm User id)", value: user_id, oninput: move |event: FormEvent| user_id.set(event.value()) }
+            Button { variant: ButtonVariant::Secondary, disabled: working() || user_id().is_empty(), onclick: {
                 let context = context.clone();
                 let role_id = role_id.clone();
                 move |_| {
@@ -331,7 +335,7 @@ fn RoleGrantRow(context: RealmContext, role_id: String) -> Element {
                     });
                 }
             }, "Grant to User" }
-            button { class: "button button-destructive", disabled: working() || user_id().is_empty(), onclick: {
+            Button { variant: ButtonVariant::Destructive, disabled: working() || user_id().is_empty(), onclick: {
                 let context = context.clone();
                 let role_id = role_id.clone();
                 move |_| {
@@ -349,8 +353,8 @@ fn RoleGrantRow(context: RealmContext, role_id: String) -> Element {
                     });
                 }
             }, "Revoke from User" }
-            input { class: "text-input mono", placeholder: "rlg_… (Realm Group id)", value: group_id, oninput: move |event| group_id.set(event.value()) }
-            button { class: "button", disabled: working() || group_id().is_empty(), onclick: {
+            Input { class: "font-mono", placeholder: "rlg_… (Realm Group id)", value: group_id, oninput: move |event: FormEvent| group_id.set(event.value()) }
+            Button { variant: ButtonVariant::Secondary, disabled: working() || group_id().is_empty(), onclick: {
                 let context = context.clone();
                 let role_id = role_id.clone();
                 move |_| {
@@ -368,7 +372,7 @@ fn RoleGrantRow(context: RealmContext, role_id: String) -> Element {
                     });
                 }
             }, "Grant to Group" }
-            button { class: "button button-destructive", disabled: working() || group_id().is_empty(), onclick: {
+            Button { variant: ButtonVariant::Destructive, disabled: working() || group_id().is_empty(), onclick: {
                 let context = context.clone();
                 let role_id = role_id.clone();
                 move |_| {

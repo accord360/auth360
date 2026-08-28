@@ -12,7 +12,11 @@ use crate::{
         list_tenant_group_role_mappings, list_tenant_groups, remove_tenant_group_member,
         revoke_tenant_group_role_mapping, update_tenant_group,
     },
-    components::compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
+        input::Input,
+    },
     features::{
         identity_console::DirectoryRows,
         management::resource_sets::{RoleGrantForm, RoleGrantTarget},
@@ -30,12 +34,12 @@ pub fn TenantGroupsPage(tenant_id: String) -> Element {
     let mut slug_overridden = use_signal(|| false);
     let mut form_error = use_signal(|| None::<String>);
     rsx! {
-        header { class: "page-header", div { h1 { class: "page-title", "Management Groups" } p { class: "page-description", "Tenant Groups confer management authority only; they never grant application access." } } }
+        header { class: "flex items-start justify-between gap-4 mb-6", div { h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "Management Groups" } p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5]", "Tenant Groups confer management authority only; they never grant application access." } } }
         div { class: "page-actions",
-            button { class: "button", onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create Group" } }
+            Button { variant: ButtonVariant::Secondary, onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "Create Group" } }
         }
         if creating() {
-            section { class: "panel", style: "margin: 1rem 0", div { class: "panel-header", h2 { class: "panel-title", "New Management Group" } } div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin: 1rem 0", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "New Management Group" } } div { class: "p-[1.1rem]",
                 form { onsubmit: move |event| {
                     event.prevent_default();
                     form_error.set(None);
@@ -48,12 +52,12 @@ pub fn TenantGroupsPage(tenant_id: String) -> Element {
                         }
                     });
                 },
-                    div { class: "form-grid",
-                        label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| { let value = event.value(); if !slug_overridden() { slug.set(slug_from_name(&value)); } name.set(value); } } }
-                        label { class: "field", span { "Slug" } input { class: "text-input mono", required: true, value: slug, oninput: move |event| { let value = event.value(); if value.trim().is_empty() { slug_overridden.set(false); slug.set(slug_from_name(&name())); } else { slug_overridden.set(true); slug.set(value); } } } small { class: "field-help", "Generated from the name. Edit it if needed." } }
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                        label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| { let value = event.value(); if !slug_overridden() { slug.set(slug_from_name(&value)); } name.set(value); } } }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Slug" } Input { class: "font-mono", required: true, value: slug, oninput: move |event: FormEvent| { let value = event.value(); if value.trim().is_empty() { slug_overridden.set(false); slug.set(slug_from_name(&name())); } else { slug_overridden.set(true); slug.set(value); } } } small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Generated from the name. Edit it if needed." } }
                     }
-                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create Group" } }
+                    if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                    div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create Group" } }
                 }
             } }
         }
@@ -89,7 +93,7 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                 let group = loaded.group.clone();
                 rsx! {
                     header { class: "console-hero",
-                        div { p { class: "console-eyebrow", "Management Group" } h1 { class: "page-title", "{group.name}" } p { class: "page-description mono", "{group.slug}" } }
+                        div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-[0.1em] uppercase", "Management Group" } h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{group.name}" } p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5] font-mono", "{group.slug}" } }
                         div {
                             StatusBadge { label: group.status.clone(), tone: "success".to_string() }
                             DisableToggle {
@@ -126,9 +130,9 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                             }
                         }
                     }
-                    if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Members" } }
-                        div { class: "panel-body",
+                    if let Some(error) = lifecycle_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                    section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Members" } }
+                        div { class: "p-[1.1rem]",
                             form { class: "inline-form", onsubmit: {
                                 let tenant_id = tenant_id.clone();
                                 let group_id = group_id.clone();
@@ -148,22 +152,22 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                                     });
                                 }
                             },
-                                input { class: "text-input mono", placeholder: "usr_…", value: new_member_id, oninput: move |event| new_member_id.set(event.value()) }
-                                button { class: "button", r#type: "submit", disabled: adding(), "Add member" }
+                                Input { class: "font-mono", placeholder: "usr_…", value: new_member_id, oninput: move |event: FormEvent| new_member_id.set(event.value()) }
+                                Button { variant: ButtonVariant::Secondary, r#type: "submit", disabled: adding(), "Add member" }
                             }
-                            if let Some(error) = member_error() { p { class: "error-text", role: "alert", "{error}" } }
+                            if let Some(error) = member_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                             if loaded.members.is_empty() {
-                                p { class: "panel-body", "No members yet." }
+                                p { class: "p-[1.1rem]", "No members yet." }
                             } else {
-                                div { class: "table-wrap", table { class: "data-table", thead { tr { th { "User" } th { "Role" } th { "Tenant mapping" } th {} } }
+                                div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "User" } th { "Role" } th { "Tenant mapping" } th {} } }
                                     tbody { for member in loaded.members.clone() {
                                         tr { key: "{member.mapping_id}",
-                                            td { "{member.display_name}" div { class: "field-help mono", "{member.user_id}" } }
+                                            td { "{member.display_name}" div { class: "text-text-muted text-[0.72rem] leading-[1.4] font-mono", "{member.user_id}" } }
                                             td { "{member.membership_role}" }
                                             td { if member.tenant_mapping_active { StatusBadge { label: "Active".to_string(), tone: "success".to_string() } } else { StatusBadge { label: "Inactive".to_string(), tone: "warning".to_string() } } }
                                             td {
-                                                button {
-                                                    class: "button button-destructive",
+                                                Button {
+                                                    variant: ButtonVariant::Destructive,
                                                     onclick: {
                                                         let tenant_id = tenant_id.clone();
                                                         let group_id = group_id.clone();
@@ -187,8 +191,8 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                             }
                         }
                     }
-                    section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Roles" }
-                        button { class: "button", onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign Role" } }
+                    section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Roles" }
+                        Button { variant: ButtonVariant::Secondary, onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign Role" } }
                     }
                         if show_grant() {
                             RoleGrantForm {
@@ -203,16 +207,16 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                             Some(Ok(mappings)) => {
                                 let mine: Vec<TenantGroupRoleMapping> = mappings.into_iter().filter(|mapping| mapping.group_id == group_id).collect();
                                 if mine.is_empty() {
-                                    rsx! { p { class: "panel-body", "No roles assigned to this Group." } }
+                                    rsx! { p { class: "p-[1.1rem]", "No roles assigned to this Group." } }
                                 } else {
-                                    rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Role" } th { "Resource Set" } th {} } }
+                                    rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Role" } th { "Resource Set" } th {} } }
                                         tbody { for mapping in mine {
                                             tr { key: "{mapping.mapping_id}",
                                                 td { "{mapping.role_code}" }
-                                                td { class: "mono", "{mapping.resource_set_id}" }
+                                                td { class: "font-mono text-[0.76rem]", "{mapping.resource_set_id}" }
                                                 td {
-                                                    button {
-                                                        class: "button button-destructive",
+                                                    Button {
+                                                        variant: ButtonVariant::Destructive,
                                                         onclick: {
                                                             let tenant_id = tenant_id.clone();
                                                             let mapping_id = mapping.mapping_id.clone();
@@ -235,8 +239,8 @@ pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
                             }
                         }
                     }
-                    section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Activity" } }
-                        p { class: "panel-body", "Activity history is not yet available for management Groups." }
+                    section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Activity" } }
+                        p { class: "p-[1.1rem]", "Activity history is not yet available for management Groups." }
                     }
                 }
             }
@@ -265,8 +269,8 @@ fn DisableToggle(
         "Re-enable Group"
     };
     rsx! {
-        button {
-            class: "button",
+        Button {
+            variant: ButtonVariant::Secondary,
             disabled: working(),
             onclick: {
                 let tenant_id = tenant_id.clone();
@@ -293,7 +297,7 @@ fn DisableToggle(
             },
             "{label}"
         }
-        if let Some(error) = error() { p { class: "error-text", role: "alert", "{error}" } }
+        if let Some(error) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
     }
 }
 

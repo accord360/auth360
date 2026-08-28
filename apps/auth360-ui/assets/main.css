@@ -209,7 +209,6 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .mobile-nav-toggle { display: none; }
 .content { width: min(100%, 86rem); margin: 0 auto; padding: clamp(1.5rem, 3vw, 2.5rem) clamp(1.25rem, 3vw, 2.75rem) 3.5rem; }
 .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); margin-bottom: var(--space-5); }
-.page-header-copy { display: grid; min-width: 0; align-content: start; }
 .page-title { margin: 0; font-size: clamp(1.45rem, 2vw, 2rem); letter-spacing: -.03em; }
 .page-description { max-width: 52rem; margin: .35rem 0 0; color: var(--text-muted); line-height: 1.5; }
 .page-actions, .panel-actions, .console-action-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
@@ -217,7 +216,6 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .button { display: inline-flex; min-height: 2.5rem; align-items: center; justify-content: center; padding: .55rem .85rem; border: 1px solid var(--border-strong); border-radius: .55rem; color: var(--text); background: var(--surface-raised); font-size: .82rem; font-weight: 720; text-decoration: none; cursor: pointer; }
 .button:hover { border-color: var(--accent); background: var(--accent-soft); }
 .console-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 1.5rem; padding: clamp(1.25rem, 3vw, 2rem); border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--border)); border-radius: var(--radius-lg); background: linear-gradient(115deg, color-mix(in srgb, var(--accent-soft) 76%, var(--surface)), var(--surface)); box-shadow: var(--shadow); }
-.console-eyebrow { margin: 0 0 .55rem; color: var(--accent-strong); font-size: .7rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .console-hero .page-title { font-size: clamp(1.8rem, 3vw, 2.7rem); }
 .console-hero .page-description { max-width: 44rem; }
 .tenant-directory-hero { align-items: center; margin-bottom: 1.5rem; }
@@ -295,7 +293,7 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .field { display: grid; align-content: start; gap: .38rem; }
 .field > label { color: var(--text-muted); font-size: .78rem; font-weight: 650; }
 .field-help { color: var(--text-muted); font-size: .72rem; line-height: 1.4; }
-.field-error, .error-text { color: var(--danger); font-size: .76rem; }
+.error-text { color: var(--danger); font-size: .76rem; }
 .success-text { color: var(--accent-strong); font-size: .76rem; line-height: 1.45; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .form-grid .full { grid-column: 1 / -1; }
@@ -340,7 +338,6 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .password-visibility-toggle:hover { color: var(--text); background: var(--surface-muted); }
 .password-visibility-toggle:focus-visible { color: var(--text); outline: 2px solid var(--focus); outline-offset: 1px; }
 
-.table-wrap { overflow-x: auto; }
 .data-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
 .data-table th { padding: .68rem .8rem; border-bottom: 1px solid var(--border-strong); color: var(--text-muted); background: var(--surface-muted); text-align: left; font-size: .68rem; letter-spacing: .055em; text-transform: uppercase; white-space: nowrap; }
 .data-table td { padding: .72rem .8rem; border-bottom: 1px solid var(--border); vertical-align: middle; }
@@ -348,8 +345,7 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .data-table tbody tr:hover { background: color-mix(in srgb, var(--surface-muted) 55%, transparent); }
 .entity-link { color: var(--accent-strong); font-weight: 700; text-decoration: none; }
 .entity-link:hover { text-decoration: underline; }
-.mono, code, pre { font-family: var(--font-mono); }
-.mono { font-size: .76rem; }
+code, pre { font-family: var(--font-mono); }
 .copy-field { display: flex; align-items: center; gap: .45rem; }
 .copy-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inline-copy { display: inline-flex; max-width: 100%; align-items: center; gap: .3rem; vertical-align: middle; }

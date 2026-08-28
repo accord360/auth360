@@ -6,6 +6,7 @@ use crate::components::alert_dialog::{
     AlertDialogTitle,
 };
 use crate::components::button::{Button, ButtonSize, ButtonVariant};
+use crate::components::input::Input;
 
 const CLIPBOARD_SCRIPT: &str = r#"
 const value = await dioxus.recv();
@@ -176,11 +177,11 @@ pub fn ConsolePageHeader(
     children: Element,
 ) -> Element {
     rsx! {
-        header { class: "page-header",
-            div { class: "page-header-copy",
-                if let Some(eyebrow) = eyebrow { p { class: "console-eyebrow", "{eyebrow}" } }
-                h1 { class: "page-title", "{title}" }
-                p { class: "page-description", "{description}" }
+        header { class: "flex items-start justify-between gap-4 mb-6",
+            div { class: "grid min-w-0 content-start",
+                if let Some(eyebrow) = eyebrow { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-[0.1em] uppercase", "{eyebrow}" } }
+                h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{title}" }
+                p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5]", "{description}" }
             }
             div { class: "page-actions", {children} }
         }
@@ -195,12 +196,12 @@ pub fn ConsolePanel(
     children: Element,
 ) -> Element {
     rsx! {
-        section { class: "panel",
-            div { class: "panel-header",
-                h2 { class: "panel-title", "{title}" }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border",
+                h2 { class: "m-0 text-[0.94rem]", "{title}" }
                 if let Some(actions) = actions { div { class: "panel-actions", {actions} } }
             }
-            div { class: "panel-body", {children} }
+            div { class: "p-[1.1rem]", {children} }
         }
     }
 }
@@ -253,7 +254,7 @@ pub fn ErrorState(message: String, request_id: Option<String>) -> Element {
                 h2 { "Request failed" }
                 p { "{message}" }
                 if let Some(request_id) = request_id {
-                    p { class: "mono", "Request {request_id}" }
+                    p { class: "font-mono text-[0.76rem]", "Request {request_id}" }
                 }
             }
         }
@@ -309,13 +310,13 @@ pub fn CopyField(label: String, value: String) -> Element {
     let input_value = value.clone();
     let control_label = label.clone();
     rsx! {
-        label { class: "field",
+        label { class: "grid content-start gap-[0.38rem]",
             span { "{label}" }
             div { class: "copy-field",
-                input { class: "text-input mono copy-value", value: input_value, readonly: true }
+                Input { class: "font-mono copy-value", value: input_value, readonly: true }
                 CopyControl { label: control_label, value }
             }
-            span { class: "field-help", "Copy or select the exact displayed value." }
+            span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Copy or select the exact displayed value." }
         }
     }
 }
@@ -421,8 +422,8 @@ pub fn ConfirmDestructiveAction(
         None
     };
     rsx! {
-        button {
-            class: "button button-destructive",
+        Button {
+            variant: ButtonVariant::Destructive,
             r#type: "button",
             disabled,
             onclick: move |_| open.set(true),
@@ -510,7 +511,7 @@ mod tests {
         });
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
-        assert!(html.contains("page-header-copy"));
+        assert!(html.contains("grid min-w-0 content-start"));
         assert!(html.contains("panel-actions"));
         assert!(html.contains("console-action-row"));
     }
@@ -529,7 +530,7 @@ mod tests {
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
         assert!(html.contains("Delete Group"));
-        assert!(html.contains("button-destructive"));
+        assert!(html.contains("data-style=\"destructive\""));
         assert!(
             !html.contains("This cannot be undone."),
             "dialog stays closed initially"

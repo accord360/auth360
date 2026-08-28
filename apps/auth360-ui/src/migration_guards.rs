@@ -65,46 +65,107 @@ mod tests {
 
     /// Raw form-control elements that the component-reuse migration
     /// (`openspec` Task 3.2/4.x) replaces with the `src/components/*`
-    /// wrappers. Scope grows as each screen's raw controls are swapped for
-    /// the shared wrappers; once every file listed here matches every file
-    /// under `features/**/*.rs` and `components/compositions/*`, this
-    /// becomes a repo-wide assertion.
+    /// wrappers. This is now a repo-wide assertion over every file under
+    /// `features/**/*.rs` and `components/compositions/*` (Decision 4's
+    /// stated end state), not a per-file allow-list: any file not named
+    /// below must contain zero raw-button and zero raw-text-input markers.
     ///
     /// Scoped to raw elements only, not ad hoc CSS class names like
-    /// `"panel"`/`"form-grid"` — those remain in use pending the separate
-    /// hand-written-CSS-to-Tailwind-utility migration, which this change's
-    /// tooling/theme/reuse work lands ahead of but does not itself complete
-    /// (see proposal.md's Impact/Risk section). Two elements are deliberately
-    /// left out of `RAW_CONTROL_MARKERS`:
-    /// - `select {` — the shared `Select` wrapper is a `dioxus-primitives`
-    ///   custom listbox with an `Option<T>`-controlled value and generic
-    ///   `SelectOption<T>` children, not a drop-in for native `<select>`'s
-    ///   string-keyed `value`/`onchange`/`<option>` model (every current
-    ///   usage encodes "no selection" as an empty-string option, which the
-    ///   primitive models as `None`). Converting needs a real per-form
-    ///   redesign with interaction testing this change didn't have a live
-    ///   browser available to do, so it's out of scope here.
-    /// - bare `input {` — checkboxes/radios have no wrapper in this codebase
-    ///   (no `Checkbox` component), so they legitimately stay raw HTML; only
-    ///   `input { class: "text-input"` (the ad hoc raw text/number field the
-    ///   `Input` wrapper replaces) is guarded, which deliberately does not
-    ///   also match `select { class: "text-input" }`.
-    const MIGRATED_SCREENS: &[&str] = &["features/realm/overview.rs"];
+    /// `"panel"`/`"form-grid"` — the separate hand-written-CSS-to-Tailwind-
+    /// utility migration inlines those directly to Tailwind utility strings
+    /// per screen rather than leaving a class name to guard.
+    ///
+    /// `select {` is entirely out of scope here (not counted, not guarded):
+    /// the shared `Select` wrapper is a `dioxus-primitives` custom listbox
+    /// with an `Option<T>`-controlled value and generic `SelectOption<T>`
+    /// children, not a drop-in for native `<select>`'s string-keyed
+    /// `value`/`onchange`/`<option>` model (every current usage encodes "no
+    /// selection" as an empty-string option, which the primitive models as
+    /// `None`). Converting needs a real per-form redesign with interaction
+    /// testing this change didn't have a live browser available to do
+    /// (Decision 5).
+    ///
+    /// `input { class: "text-input"` is the only guarded input marker —
+    /// bare `input {` (checkboxes/radios) is never counted: this codebase
+    /// has no `Checkbox` wrapper, so they legitimately stay raw HTML.
+    ///
+    /// A nonzero `expected_raw_buttons` is a *documented, counted*
+    /// exception, not a silent gap — each entry names the specific control
+    /// and why forcing it into `Button` would risk a visual regression
+    /// rather than being a mechanical swap:
+    /// - `identity_console.rs` (3): `TenantSelectionLink` (one element that
+    ///   is either a `nav-link`-styled sidebar item or a primary action
+    ///   button depending on props — `Button`'s box chrome and `.nav-link`'s
+    ///   full-width flex-row chrome can't be cleanly combined), the
+    ///   `action-card` clickable-card trigger (a multi-line card layout, not
+    ///   a button-shaped control), and the Dialog's bespoke absolutely-
+    ///   positioned `×` close button (reused verbatim across every other
+    ///   screen's dialogs).
+    /// - `resource_sets.rs` (2): `permission-chip-remove` (a small icon-×
+    ///   control, same reasoning as the dialog close button) and
+    ///   `permission-search-result` (a multi-line card-shaped list-row
+    ///   trigger, not a button-shaped control).
+    /// - `components/compositions/mod.rs` (3): all three are inside
+    ///   `#[cfg(test)]` fixtures verifying that `ConsolePageHeader`/
+    ///   `ConsolePanel`/`ConsoleActionRow` correctly render arbitrary
+    ///   `Element` children — generic-HTML test markup, not production UI.
+    struct RawControlBudget {
+        file: &'static str,
+        expected_raw_buttons: usize,
+    }
 
-    const RAW_CONTROL_MARKERS: &[&str] = &["button {", "input { class: \"text-input"];
+    const RAW_CONTROL_BUDGETS: &[RawControlBudget] = &[
+        RawControlBudget {
+            file: "features/identity_console.rs",
+            expected_raw_buttons: 3,
+        },
+        RawControlBudget {
+            file: "features/management/resource_sets.rs",
+            expected_raw_buttons: 2,
+        },
+        RawControlBudget {
+            file: "components/compositions/mod.rs",
+            expected_raw_buttons: 3,
+        },
+    ];
+
+    fn expected_raw_buttons_for(relative: &str) -> usize {
+        RAW_CONTROL_BUDGETS
+            .iter()
+            .find(|budget| budget.file == relative)
+            .map_or(0, |budget| budget.expected_raw_buttons)
+    }
 
     #[test]
     fn migrated_screens_no_longer_use_raw_form_controls() {
-        for relative in MIGRATED_SCREENS {
-            let path = crate_src_dir().join(relative);
-            let contents = fs::read_to_string(&path)
-                .unwrap_or_else(|_| panic!("{relative} exists under src/"));
-            for marker in RAW_CONTROL_MARKERS {
-                assert!(
-                    !contents.contains(marker),
-                    "{relative} still contains raw control {marker:?}; migrated screens must use the shared Button/Select/Input wrappers"
-                );
+        let mut files = Vec::new();
+        every_rust_file(&crate_src_dir().join("features"), &mut files);
+        every_rust_file(&crate_src_dir().join("components/compositions"), &mut files);
+        let mut offenders = Vec::new();
+        for path in files {
+            let relative = path
+                .strip_prefix(crate_src_dir())
+                .expect("file is under src")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let contents = fs::read_to_string(&path).expect("source file is valid UTF-8");
+            let raw_buttons = contents.matches("button {").count();
+            let raw_text_inputs = contents.matches("input { class: \"text-input").count();
+            let expected = expected_raw_buttons_for(&relative);
+            if raw_buttons != expected {
+                offenders.push(format!(
+                    "{relative}: {raw_buttons} raw `button {{` (expected {expected}, see RAW_CONTROL_BUDGETS)"
+                ));
+            }
+            if raw_text_inputs != 0 {
+                offenders.push(format!(
+                    "{relative}: {raw_text_inputs} raw `input {{ class: \"text-input\"` (expected 0)"
+                ));
             }
         }
+        assert!(
+            offenders.is_empty(),
+            "migrated screens must use the shared Button/Input wrappers: {offenders:?}"
+        );
     }
 }

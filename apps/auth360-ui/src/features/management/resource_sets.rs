@@ -18,9 +18,13 @@ use crate::{
         list_tenant_groups, list_tenant_realms, list_tenant_resource_sets, list_tenant_roles,
         resolve_tenant_resource_set, update_tenant_resource_set, update_tenant_role,
     },
-    components::compositions::{
-        ConfirmDestructiveAction, ConsoleActionRow, ConsolePageHeader, ConsolePanel, ErrorState,
-        LoadingTable,
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::{
+            ConfirmDestructiveAction, ConsoleActionRow, ConsolePageHeader, ConsolePanel,
+            ErrorState, LoadingTable,
+        },
+        input::Input,
     },
 };
 
@@ -55,7 +59,7 @@ fn ManagementPermissionPicker(
     rsx! {
         div { class: "permission-picker",
             if selected_entries.is_empty() {
-                p { class: "field-help", "No management permissions selected yet." }
+                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "No management permissions selected yet." }
             } else {
                 ul { class: "permission-selection", aria_label: "Selected management permissions",
                     for permission in selected_entries {
@@ -85,18 +89,17 @@ fn ManagementPermissionPicker(
             }
             label { class: "field permission-picker-search",
                 span { "Search available permissions" }
-                input {
-                    class: "text-input",
+                Input {
                     r#type: "search",
                     placeholder: "Search by permission, code, or description",
                     value: query,
-                    oninput: move |event| query.set(event.value()),
+                    oninput: move |event: FormEvent| query.set(event.value()),
                 }
             }
             if query().trim().is_empty() {
-                p { class: "field-help", "Start typing to filter the permission catalogue." }
+                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Start typing to filter the permission catalogue." }
             } else if matches.is_empty() {
-                p { class: "field-help", role: "status", "No available permissions match this search." }
+                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", role: "status", "No available permissions match this search." }
             } else {
                 div { class: "permission-search-results", role: "listbox", aria_label: "Available management permissions",
                     for permission in matches {
@@ -168,36 +171,36 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
                     });
                 }
             },
-                div { class: "form-grid",
-                    label { class: "field", span { "Role code" } input { class: "text-input mono", required: true, value: code, oninput: move |event| code.set(event.value()) } }
-                    label { class: "field", span { "Role name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
-                    fieldset { class: "field full permission-catalog",
+                div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                    label { class: "grid content-start gap-[0.38rem]", span { "Role code" } Input { class: "font-mono", required: true, value: code, oninput: move |event: FormEvent| code.set(event.value()) } }
+                    label { class: "grid content-start gap-[0.38rem]", span { "Role name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
+                    fieldset { class: "grid content-start gap-[0.38rem] col-span-full",
                         legend { "Management Permissions" }
-                        p { class: "field-help", "Select the administrative capabilities this custom Role grants. These are Auth360 management permissions, not OAuth scopes or application claims." }
+                        p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Select the administrative capabilities this custom Role grants. These are Auth360 management permissions, not OAuth scopes or application claims." }
                         match permission_catalog() {
                             None => rsx! { LoadingTable { rows: 3 } },
-                            Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                            Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                             Some(Ok(entries)) => rsx! { ManagementPermissionPicker { entries, selected: selected_permissions } },
                         }
                     }
                 }
-                if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Create Custom Role" } }
+                if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create Custom Role" } }
             }
             match roles() {
                 None => rsx! { LoadingTable { rows: 2 } },
                 Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
                 Some(Ok(items)) => rsx! {
-                    div { class: "table-wrap", style: "margin-top: 1rem", table { class: "data-table", thead { tr { th { "Role" } th { "Permissions" } th { "Kind" } th {} } }
+                    div { class: "overflow-x-auto", style: "margin-top: 1rem", table { class: "data-table", thead { tr { th { "Role" } th { "Permissions" } th { "Kind" } th {} } }
                         tbody { for role in items {
                             tr { key: "{role.id}",
-                                td { "{role.name}" div { class: "field-help mono", "{role.code}" } }
+                                td { "{role.name}" div { class: "text-text-muted text-[0.72rem] leading-[1.4] font-mono", "{role.code}" } }
                                 td { "{role.permissions.len()}" }
                                 td { if role.built_in { "Built-in" } else { "Custom" } }
                                 td {
                                     if !role.built_in {
-                                        button {
-                                            class: "button",
+                                        Button {
+                                            variant: ButtonVariant::Secondary,
                                             onclick: {
                                                 let role_id = role.id.clone();
                                                 let current_name = role.name.clone();
@@ -244,7 +247,7 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
                             if !role.built_in && editing_role().as_deref() == Some(role.id.as_str()) {
                                 tr { key: "{role.id}-edit",
                                     td { colspan: "4",
-                                        form { class: "form-grid", onsubmit: {
+                                        form { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", onsubmit: {
                                             let tenant_id = tenant_id.clone();
                                             let role_id = role.id.clone();
                                             let expected_version = role.version;
@@ -262,17 +265,17 @@ pub fn CustomRolesPanel(tenant_id: String) -> Element {
                                                 });
                                             }
                                         },
-                                            label { class: "field", span { "Role Name" } input { class: "text-input", required: true, value: edit_role_name, oninput: move |event| edit_role_name.set(event.value()) } }
-                                            fieldset { class: "field full permission-catalog", legend { "Management Permissions" }
+                                            label { class: "grid content-start gap-[0.38rem]", span { "Role Name" } Input { required: true, value: edit_role_name, oninput: move |event: FormEvent| edit_role_name.set(event.value()) } }
+                                            fieldset { class: "grid content-start gap-[0.38rem] col-span-full", legend { "Management Permissions" }
                                                 match permission_catalog() {
                                                     Some(Ok(entries)) => rsx! { ManagementPermissionPicker { entries, selected: edit_role_permissions } },
-                                                    Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                                    Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                                     None => rsx! { LoadingTable { rows: 2 } },
                                                 }
                                             }
-                                            div { class: "form-actions", button { class: "button button-primary", r#type: "submit", "Save Role" } }
+                                            div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Save Role" } }
                                         }
-                                        if let Some(error) = edit_role_error() { p { class: "error-text", role: "alert", "{error}" } }
+                                        if let Some(error) = edit_role_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                                     }
                                 }
                             }
@@ -313,7 +316,7 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
             title: crate::copy::RESOURCE_SETS.to_string(),
             description: "Define the Tenant coverage a management Role applies to, then assign that Role to a Management User or Management Group.".to_string(),
             eyebrow: Some("Management Authorization".to_string()),
-            button { class: "button", onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "{crate::copy::CREATE_RESOURCE_SET}" } }
+            Button { variant: ButtonVariant::Secondary, onclick: move |_| creating.set(!creating()), if creating() { "Cancel" } else { "{crate::copy::CREATE_RESOURCE_SET}" } }
         }
         section { class: "authorization-guide", aria_label: "Authorization composition guide",
             div { class: "authorization-guide-step", span { class: "authorization-step-number", "1" } div { strong { "Create Resource Set" } p { "Choose exactly which Tenant resources a mapping covers." } } }
@@ -358,10 +361,10 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                         }
                     });
                 },
-                    div { class: "form-grid",
-                        label { class: "field", span { "Name" } input { class: "text-input", required: true, value: name, oninput: move |event| name.set(event.value()) } }
-                        label { class: "field", span { "Description" } input { class: "text-input", value: description, oninput: move |event| description.set(event.value()) } }
-                        label { class: "field",
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                        label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Description" } Input { value: description, oninput: move |event: FormEvent| description.set(event.value()) } }
+                        label { class: "grid content-start gap-[0.38rem]",
                             span { "Coverage Type" }
                             select { class: "select-input", value: kind, onchange: move |event| { kind.set(event.value()); target_id.set(String::new()); client_realm_id.set(String::new()); },
                                 option { value: "tenant", "Tenant" }
@@ -370,7 +373,7 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                                 option { value: "group", "Group" }
                             }
                         }
-                        label { class: "field",
+                        label { class: "grid content-start gap-[0.38rem]",
                             span { "Coverage Rule" }
                             select { class: "select-input", value: selector, onchange: move |event| selector.set(event.value()),
                                 option { value: "exact", "One exact resource" }
@@ -379,56 +382,56 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                         }
                         if selector() == "exact" {
                             if kind() == "tenant" {
-                                p { class: "field-help full", "The current Tenant is the single exact Tenant resource; no identifier is required." }
+                                p { class: "text-text-muted text-[0.72rem] leading-[1.4] col-span-full", "The current Tenant is the single exact Tenant resource; no identifier is required." }
                             } else if kind() == "realm" {
-                                label { class: "field full", span { "Realm" }
+                                label { class: "grid content-start gap-[0.38rem] col-span-full", span { "Realm" }
                                     match realm_choices() {
                                         Some(Ok(realms)) => rsx! { select { class: "select-input", required: true, value: target_id, onchange: move |event| target_id.set(event.value()), option { value: "", "Choose a Realm…" } for realm in realms { option { key: "{realm.id}", value: "{realm.id}", "{realm.name} ({realm.slug})" } } } },
-                                        Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                        Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                         None => rsx! { LoadingTable { rows: 1 } },
                                     }
                                 }
                             } else if kind() == "group" {
-                                label { class: "field full", span { "Management Group" }
+                                label { class: "grid content-start gap-[0.38rem] col-span-full", span { "Management Group" }
                                     match group_choices() {
                                         Some(Ok(groups)) => rsx! { select { class: "select-input", required: true, value: target_id, onchange: move |event| target_id.set(event.value()), option { value: "", "Choose a Management Group…" } for group in groups { option { key: "{group.id}", value: "{group.id}", "{group.name} ({group.slug})" } } } },
-                                        Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                        Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                         None => rsx! { LoadingTable { rows: 1 } },
                                     }
                                 }
                             } else {
-                                label { class: "field", span { "Parent Realm" }
+                                label { class: "grid content-start gap-[0.38rem]", span { "Parent Realm" }
                                     match realm_choices() {
                                         Some(Ok(realms)) => rsx! { select { class: "select-input", required: true, value: client_realm_id, onchange: move |event| client_realm_id.set(event.value()), option { value: "", "Choose the Client's Realm…" } for realm in realms { option { key: "{realm.id}", value: "{realm.id}", "{realm.name} ({realm.slug})" } } } },
-                                        Some(Err(error)) => rsx! { p { class: "error-text", role: "alert", "{crate::state::safe_error_message(&error)}" } },
+                                        Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                         None => rsx! { LoadingTable { rows: 1 } },
                                     }
                                 }
-                                label { class: "field", span { "Client ID" } input { class: "text-input mono", required: true, placeholder: "clt_…", value: target_id, oninput: move |event| target_id.set(event.value()) } }
+                                label { class: "grid content-start gap-[0.38rem]", span { "Client ID" } Input { class: "font-mono", required: true, placeholder: "clt_…", value: target_id, oninput: move |event: FormEvent| target_id.set(event.value()) } }
                             }
                         }
                     }
-                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } }
-                    ConsoleActionRow { button { class: "button button-primary", r#type: "submit", "{crate::copy::CREATE_RESOURCE_SET}" } }
+                    if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                    ConsoleActionRow { Button { r#type: "submit", "{crate::copy::CREATE_RESOURCE_SET}" } }
                 }
             }
         }
-        if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
+        if let Some(error) = lifecycle_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
         match sets() {
             None => rsx! { LoadingTable { rows: 3 } },
             Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-                            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No Resource Sets are defined." } },
+                            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "p-[1.1rem]", "No Resource Sets are defined." } },
             Some(Ok(items)) => rsx! {
-                div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Name" } th { "Resources" } th { "Revision" } th {} } }
+                div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Name" } th { "Resources" } th { "Revision" } th {} } }
                     tbody { for set in items {
                         tr { key: "{set.id}",
-                            td { "{set.name}" if let Some(description) = &set.description { div { class: "field-help", "{description}" } } }
+                            td { "{set.name}" if let Some(description) = &set.description { div { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{description}" } } }
                             td { "{set.resources.len()}" }
-                            td { class: "mono", "{set.revision}" }
+                            td { class: "font-mono text-[0.76rem]", "{set.revision}" }
                             td {
                                 if !set.built_in {
-                                    button {
-                                        class: "button",
+                                    Button {
+                                        variant: ButtonVariant::Secondary,
                                         onclick: {
                                             let set_id = set.id.clone();
                                             let current_name = set.name.clone();
@@ -498,11 +501,11 @@ pub fn ResourceSetsPage(tenant_id: String) -> Element {
                                             });
                                         }
                                     },
-                                        input { class: "text-input", value: edit_name, oninput: move |event| edit_name.set(event.value()) }
-                                        input { class: "text-input", value: edit_description, oninput: move |event| edit_description.set(event.value()) }
-                                        button { class: "button button-primary", r#type: "submit", "Save" }
+                                        Input { value: edit_name, oninput: move |event: FormEvent| edit_name.set(event.value()) }
+                                        Input { value: edit_description, oninput: move |event: FormEvent| edit_description.set(event.value()) }
+                                        Button { r#type: "submit", "Save" }
                                     }
-                                    if let Some(error) = edit_error() { p { class: "error-text", role: "alert", "{error}" } }
+                                    if let Some(error) = edit_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                                 }
                             }
                         }
@@ -554,11 +557,11 @@ pub fn RoleGrantForm(
     });
 
     rsx! {
-        div { class: "panel-body",
+        div { class: "p-[1.1rem]",
             match (roles(), sets()) {
                 (Some(Ok(role_list)), Some(Ok(set_list))) => rsx! {
-                    div { class: "form-grid",
-                        label { class: "field",
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                        label { class: "grid content-start gap-[0.38rem]",
                             span { "{crate::copy::RESOURCE_SET}" }
                             select { class: "select-input", value: selected_set, onchange: move |event| selected_set.set(event.value()),
                                 option { value: "", "Choose a Resource Set…" }
@@ -567,7 +570,7 @@ pub fn RoleGrantForm(
                                 }
                             }
                         }
-                        label { class: "field",
+                        label { class: "grid content-start gap-[0.38rem]",
                             span { "Role" }
                             select { class: "select-input", value: selected_role, onchange: move |event| selected_role.set(event.value()),
                                 option { value: "", "Choose a Role…" }
@@ -580,19 +583,18 @@ pub fn RoleGrantForm(
                     match resolution() {
                         Some(Some(resolved)) => rsx! {
                             div { class: "resource-set-preview",
-                                p { class: "field-help", "This Resource Set covers {resolved.realm_ids.len()} Realm(s), {resolved.client_ids.len()} Client(s), and {resolved.group_ids.len()} Management Group(s) at revision {resolved.revision}." }
+                                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "This Resource Set covers {resolved.realm_ids.len()} Realm(s), {resolved.client_ids.len()} Client(s), and {resolved.group_ids.len()} Management Group(s) at revision {resolved.revision}." }
                                 if resolved.widens_with_new_resources {
-                                    p { class: "field-help", "This set grows automatically as new resources of that kind are created." }
+                                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "This set grows automatically as new resources of that kind are created." }
                                 }
                             }
                         },
-                        Some(None) if !selected_set().is_empty() => rsx! { p { class: "field-help", "Could not resolve that Resource Set." } },
+                        Some(None) if !selected_set().is_empty() => rsx! { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Could not resolve that Resource Set." } },
                         _ => rsx! {},
                     }
-                    if let Some(error) = error() { p { class: "error-text", role: "alert", "{error}" } }
-                    div { class: "form-actions",
-                        button {
-                            class: "button button-primary",
+                    if let Some(error) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                    div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
+                        Button {
                             disabled: submitting() || selected_role().is_empty() || selected_set().is_empty(),
                             onclick: move |_| {
                                 let Some(Some(resolved)) = resolution() else { return; };

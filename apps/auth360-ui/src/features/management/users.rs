@@ -15,8 +15,10 @@ use crate::{
         revoke_tenant_user_mapping, revoke_tenant_user_role_mapping, tenant_context,
     },
     components::{
+        button::{Button, ButtonVariant},
         compositions::{ErrorState, LoadingTable, StatusBadge},
         dialog::{Dialog, DialogDescription, DialogTitle},
+        input::Input,
     },
     features::{
         identity_console::can,
@@ -50,9 +52,9 @@ pub fn ManagementUsersPage(tenant_id: String) -> Element {
         .and_then(|result| result.ok())
         .is_some_and(|context| can(&context.permissions, "user:write"));
     rsx! {
-        header { class: "page-header",
-            div { class: "page-header-copy", h1 { class: "page-title", "Management Users" } p { class: "page-description", "The global identities administering this Tenant. Distinct from Realm Users — see each Realm's own User directory for application identities." } }
-            if can_invite { div { class: "page-actions", button { class: "button button-primary", onclick: move |_| { invite_error.set(None); invite_result.set(None); inviting.set(true); }, "Invite Management User" } } }
+        header { class: "flex items-start justify-between gap-4 mb-6",
+            div { class: "grid min-w-0 content-start", h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "Management Users" } p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5]", "The global identities administering this Tenant. Distinct from Realm Users — see each Realm's own User directory for application identities." } }
+            if can_invite { div { class: "page-actions", Button { onclick: move |_| { invite_error.set(None); invite_result.set(None); inviting.set(true); }, "Invite Management User" } } }
         }
         Dialog {
             open: inviting(),
@@ -96,22 +98,22 @@ pub fn ManagementUsersPage(tenant_id: String) -> Element {
                     });
                 }
             },
-                label { class: "field", span { "Email" } input { class: "text-input", r#type: "email", required: true, autocomplete: "email", placeholder: "admin@example.com", value: invite_email, oninput: move |event| invite_email.set(event.value()) } }
-                label { class: "field", span { "Display Name (Optional)" } input { class: "text-input", autocomplete: "name", value: invite_name, oninput: move |event| invite_name.set(event.value()) } }
-                label { class: "field", span { "Tenant Membership Role" } select { class: "select-input", value: invite_role, onchange: move |event| invite_role.set(event.value()), option { value: "member", "Member" } option { value: "owner", "Owner" } } small { class: "field-help", "Owners can administer this Tenant. Members need a scoped Role assignment to gain authority." } }
-                if let Some(message) = invite_result() { p { class: "success-text", role: "status", "{message}" } }
-                if let Some(error) = invite_error() { p { class: "error-text", role: "alert", "{error}" } }
-                div { class: "form-actions", button { class: "button", r#type: "button", onclick: move |_| inviting.set(false), "Close" } button { class: "button button-primary", r#type: "submit", disabled: submitting_invitation(), if submitting_invitation() { "Sending Invite…" } else { "Send Invite" } } }
+                label { class: "grid content-start gap-[0.38rem]", span { "Email" } Input { r#type: "email", required: true, autocomplete: "email", placeholder: "admin@example.com", value: invite_email, oninput: move |event: FormEvent| invite_email.set(event.value()) } }
+                label { class: "grid content-start gap-[0.38rem]", span { "Display Name (Optional)" } Input { autocomplete: "name", value: invite_name, oninput: move |event: FormEvent| invite_name.set(event.value()) } }
+                label { class: "grid content-start gap-[0.38rem]", span { "Tenant Membership Role" } select { class: "select-input", value: invite_role, onchange: move |event| invite_role.set(event.value()), option { value: "member", "Member" } option { value: "owner", "Owner" } } small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Owners can administer this Tenant. Members need a scoped Role assignment to gain authority." } }
+                if let Some(message) = invite_result() { p { class: "text-accent-strong text-[0.76rem] leading-[1.45]", role: "status", "{message}" } }
+                if let Some(error) = invite_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| inviting.set(false), "Close" } Button { r#type: "submit", disabled: submitting_invitation(), if submitting_invitation() { "Sending Invite…" } else { "Send Invite" } } }
             }
         }
         match users() {
             None => rsx! { LoadingTable { rows: 4 } },
             Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No management Users are mapped to this Tenant." } },
-            Some(Ok(items)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "User" } th { "Email" } th { "Role" } th { "Lifecycle" } } }
+            Some(Ok(items)) if items.is_empty() => rsx! { p { class: "p-[1.1rem]", "No management Users are mapped to this Tenant." } },
+            Some(Ok(items)) => rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "User" } th { "Email" } th { "Role" } th { "Lifecycle" } } }
                 tbody { for user in items {
                     tr { key: "{user.mapping_id}",
-                        td { Link { class: "entity-link", to: Route::TenantUser { tenant_id: tenant_id.clone(), user_id: user.user_id.clone() }, "{user.display_name}" } div { class: "field-help mono", "{user.user_id}" } }
+                        td { Link { class: "entity-link", to: Route::TenantUser { tenant_id: tenant_id.clone(), user_id: user.user_id.clone() }, "{user.display_name}" } div { class: "text-text-muted text-[0.72rem] leading-[1.4] font-mono", "{user.user_id}" } }
                         td { if let Some(email) = user.email { "{email}" } else { "—" } }
                         td { "{user.membership_role}" }
                         td { StatusBadge { label: user.status, tone: "success".to_string() } }
@@ -182,21 +184,21 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
 
     rsx! {
         header { class: "console-hero",
-            div { p { class: "console-eyebrow", "Management User" } h1 { class: "page-title", "{entry.display_name}" } p { class: "page-description mono", if let Some(email) = &entry.email { "{email}" } else { "No email on record" } } }
+            div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-[0.1em] uppercase", "Management User" } h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{entry.display_name}" } p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5] font-mono", if let Some(email) = &entry.email { "{email}" } else { "No email on record" } } }
             StatusBadge { label: entry.status.clone(), tone: "success".to_string() }
         }
-        section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Tenant mapping" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Tenant mapping" } }
+            div { class: "p-[1.1rem]",
                 dl { class: "definition-list",
                     dt { "Management Role" }
                     dd { class: "mapping-value", "{entry.membership_role}" }
                     dt { "Joined" }
-                    dd { class: "mono", "{display_timestamp(&entry.joined_at)}" }
+                    dd { class: "font-mono text-[0.76rem]", "{display_timestamp(&entry.joined_at)}" }
                 }
                 if can_manage {
-                    div { class: "form-actions",
-                        button {
-                            class: "button button-destructive",
+                    div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
+                        Button {
+                            variant: ButtonVariant::Destructive,
                             disabled: revoking(),
                             onclick: {
                                 let tenant_id = tenant_id.clone();
@@ -222,23 +224,23 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
                             },
                             if revoking() { "Removing…" } else { "Remove From Tenant" }
                         }
-                        if let Some(error) = revoke_error() { p { class: "error-text", role: "alert", "{error}" } }
+                        if let Some(error) = revoke_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                     }
                 }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Management Groups" } }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Management Groups" } }
             match groups() {
                 None => rsx! { LoadingTable { rows: 2 } },
-                Some(entries) if entries.is_empty() => rsx! { p { class: "panel-body", "Not a member of any management Group in this Tenant." } },
+                Some(entries) if entries.is_empty() => rsx! { p { class: "p-[1.1rem]", "Not a member of any management Group in this Tenant." } },
                 Some(entries) => rsx! { ul { class: "chip-list", for group in entries {
                     li { key: "{group.id}", Link { class: "chip", to: Route::TenantGroup { tenant_id: groups_link_tenant.clone(), group_id: group.id.clone() }, "{group.name}" } }
                 } } },
             }
         }
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Management Roles" }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Management Roles" }
             if can_manage {
-                button { class: "button", onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign Role" } }
+                Button { variant: ButtonVariant::Secondary, onclick: move |_| show_grant.set(!show_grant()), if show_grant() { "Cancel" } else { "Assign Role" } }
             }
         }
             if show_grant() {
@@ -257,17 +259,17 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
                 Some(Ok(mappings)) => {
                     let mine: Vec<TenantUserRoleMapping> = mappings.into_iter().filter(|mapping| mapping.user_id == entry.user_id).collect();
                     if mine.is_empty() {
-                        rsx! { p { class: "panel-body", "No direct role mappings. Roles can also come from Group membership." } }
+                        rsx! { p { class: "p-[1.1rem]", "No direct role mappings. Roles can also come from Group membership." } }
                     } else {
-                        rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Role" } th { "Resource Set" } th {} } }
+                        rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Role" } th { "Resource Set" } th {} } }
                             tbody { for mapping in mine {
                                 tr { key: "{mapping.mapping_id}",
                                     td { code { class: "mapping-code", "{mapping.role_code}" } }
-                                    td { span { class: "mapping-resource mono", "{mapping.resource_set_id}" } }
+                                    td { span { class: "mapping-resource font-mono text-[0.76rem]", "{mapping.resource_set_id}" } }
                                     td {
                                         if can_manage {
-                                            button {
-                                                class: "button button-destructive",
+                                            Button {
+                                                variant: ButtonVariant::Destructive,
                                                 onclick: {
                                                     let tenant_id = tenant_id.clone();
                                                     let mapping_id = mapping.mapping_id.clone();
@@ -292,8 +294,8 @@ pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
                 }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Activity" } }
-            p { class: "panel-body", "Activity history is not yet available for management Users." }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Activity" } }
+            p { class: "p-[1.1rem]", "Activity history is not yet available for management Users." }
         }
     }
 }

@@ -113,23 +113,23 @@ fn RealmOnboardingView(
     let expected_revision = data.realm.revision;
     rsx! {
         header { class: "console-hero",
-            div { p { class: "console-eyebrow", "Realm OAuth quick start" } h1 { class: "page-title", "{data.realm.name}" } p { class: "page-description", "Configure an application connection. Realm Users are separate from management Users." } }
+            div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm OAuth quick start" } h1 { class: "m-0 tracking-[-0.03em]", "{data.realm.name}" } p { class: "max-w-[52rem] mt-[0.35rem] leading-[1.5]", "Configure an application connection. Realm Users are separate from management Users." } }
         }
-        section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Connection details" } } div { class: "panel-body", div { class: "form-grid", for endpoint in data.endpoints.clone() { div { class: "field", span { "{endpoint.code}" } if endpoint.available { code { class: "mono", "{endpoint.url.clone().unwrap_or_default()}" } } else { span { class: "field-help", "Unavailable until the Realm is ready" } } } } } } }
-        section { class: "panel", style: "margin-top: 1rem",
-            div { class: "panel-header", h2 { class: "panel-title", "Readiness checklist" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Connection details" } } div { class: "p-[1.1rem]", div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", for endpoint in data.endpoints.clone() { div { class: "grid content-start gap-[0.38rem]", span { "{endpoint.code}" } if endpoint.available { code { class: "font-mono text-[0.76rem]", "{endpoint.url.clone().unwrap_or_default()}" } } else { span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Unavailable until the Realm is ready" } } } } } } }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Readiness checklist" } }
+            div { class: "p-[1.1rem]",
                 ul { class: "onboarding-checklist", for item in data.checklist.clone() {
                     li { class: "onboarding-checklist-item",
                         div { class: "onboarding-checklist-heading",
                             strong { "{checklist_title(&item.code)}" }
-                            span { class: "field-help", "{checklist_state(item.state)}" }
+                            span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{checklist_state(item.state)}" }
                         }
                         p { "{item.explanation}" }
                         if item.code == "test_user" && context.tenant_id.is_some() && can(&context, "user:write") && (item.state == RealmOnboardingState::Incomplete || provisioned_test_user().is_some()) {
                             div { class: "onboarding-test-user",
                                 if let Some(user) = provisioned_test_user() {
-                                    p { class: "field-help",
+                                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]",
                                         "Provisioned Realm User "
                                         strong { "{user.display_name}" }
                                         ". This is a separate application identity from any management User and grants no Realm administration. "
@@ -159,7 +159,7 @@ fn RealmOnboardingView(
                                         },
                                         if resending_test_user() { "Resending…" } else { "Resend activation link" }
                                     }
-                                    if let Some(error) = test_user_error() { p { class: "error-text", role: "alert", "{error}" } }
+                                    if let Some(error) = test_user_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                                 } else {
                                     form {
                                         onsubmit: {
@@ -188,8 +188,8 @@ fn RealmOnboardingView(
                                             });
                                             }
                                         },
-                                        div { class: "form-grid",
-                                            label { class: "field",
+                                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                                            label { class: "grid content-start gap-[0.38rem]",
                                                 span { "Management user" }
                                                 select { value: selected_test_user, onchange: move |event| selected_test_user.set(event.value()),
                                                     option { value: "", "Select a management user" }
@@ -204,21 +204,21 @@ fn RealmOnboardingView(
                                                 }
                                             }
                                         }
-                                        if let Some(error) = test_user_error() { p { class: "error-text", role: "alert", "{error}" } }
-                                        div { class: "form-actions",
+                                        if let Some(error) = test_user_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
                                             Button { r#type: "submit", disabled: provisioning_test_user(),
                                                 if provisioning_test_user() { "Provisioning…" } else { "Provision test Realm User" }
                                             }
                                         }
-                                        p { class: "field-help", "Creates a separate Realm User using the selected management User's verified email as initial profile data — it shares no identifier, credential, session, or permission with that management User." }
-                                        p { class: "field-help", "In local development, the activation link is printed to the API server console instead of being emailed." }
+                                        p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Creates a separate Realm User using the selected management User's verified email as initial profile data — it shares no identifier, credential, session, or permission with that management User." }
+                                        p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "In local development, the activation link is printed to the API server console instead of being emailed." }
                                     }
                                 }
                             }
                         } else if let Some(action) = item.action {
                             match action.as_str() {
                                 "users" => rsx! {
-                                    p { class: "field-help",
+                                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]",
                                         "Next: "
                                         match context.tenant_id.clone() {
                                             Some(tenant_id) => rsx! { Link { to: Route::TenantRealmUsers { tenant_id, realm_id: context.realm_id.clone() }, "{checklist_action(&action)}" } },
@@ -227,7 +227,7 @@ fn RealmOnboardingView(
                                     }
                                 },
                                 "clients" => rsx! {
-                                    p { class: "field-help",
+                                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]",
                                         "Next: "
                                         match context.tenant_id.clone() {
                                             Some(tenant_id) => rsx! { Link { to: Route::TenantRealmClients { tenant_id, realm_id: context.realm_id.clone() }, "{checklist_action(&action)}" } },
@@ -236,7 +236,7 @@ fn RealmOnboardingView(
                                     }
                                 },
                                 "resources" => rsx! {
-                                    p { class: "field-help",
+                                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]",
                                         "Next: "
                                         match context.tenant_id.clone() {
                                             Some(tenant_id) => rsx! { Link { to: Route::TenantRealmResources { tenant_id, realm_id: context.realm_id.clone() }, "{checklist_action(&action)}" } },
@@ -244,24 +244,24 @@ fn RealmOnboardingView(
                                         }
                                     }
                                 },
-                                _ => rsx! { p { class: "field-help", "Next: {checklist_action(&action)}" } },
+                                _ => rsx! { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Next: {checklist_action(&action)}" } },
                             }
                         }
                     }
                 } }
             }
         }
-        if data.active_signing_key_count == 0 && can(&context, "keys:rotate") { section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Activate signing" } } div { class: "panel-body", p { "Generate an ES256 signing key using the configured local development backend." } Button { onclick: move |_| { let context=key_context.clone(); spawn(async move { let result=match context.tenant_id { Some(tenant)=>rotate_onboarding_signing_key(tenant,context.realm_id).await, None=>rotate_standalone_onboarding_signing_key(context.realm_id).await }; match result { Ok(_)=>on_refresh.call(()), Err(error)=>form_error.set(Some(crate::state::safe_error_message(&error))), } }); }, "Generate signing key" } } } }
-        section { class: "panel", style: "margin-top: 1rem",
-            div { class: "panel-header",
-                h2 { class: "panel-title", "Token security" }
+        if data.active_signing_key_count == 0 && can(&context, "keys:rotate") { section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Activate signing" } } div { class: "p-[1.1rem]", p { "Generate an ES256 signing key using the configured local development backend." } Button { onclick: move |_| { let context=key_context.clone(); spawn(async move { let result=match context.tenant_id { Some(tenant)=>rotate_onboarding_signing_key(tenant,context.realm_id).await, None=>rotate_standalone_onboarding_signing_key(context.realm_id).await }; match result { Ok(_)=>on_refresh.call(()), Err(error)=>form_error.set(Some(crate::state::safe_error_message(&error))), } }); }, "Generate signing key" } } } }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border",
+                h2 { class: "m-0 text-[0.94rem]", "Token security" }
                 if can_manage_security {
                     Button { onclick: move |_| security_editor_open.set(!security_editor_open()),
                         if security_editor_open() { "Close advanced settings" } else { "Advanced settings" }
                     }
                 }
             }
-            div { class: "panel-body",
+            div { class: "p-[1.1rem]",
                 p { "Access token lifetime: {data.realm.security.access_token_ttl_seconds} seconds" }
                 p { "Refresh token lifetime: {data.realm.security.refresh_token_ttl_seconds} seconds. Rotation is required." }
                 if can_manage_security && security_editor_open() {
@@ -290,12 +290,12 @@ fn RealmOnboardingView(
                                 }
                             });
                         },
-                        div { class: "form-grid",
-                            label { class: "field", span { "Access token lifetime (seconds)" } Input { r#type: "number", min: "60", max: "3600", value: "{sec_access}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_access.set(value); } } } }
-                            label { class: "field", span { "Refresh token lifetime (seconds)" } Input { r#type: "number", min: "300", max: "31536000", value: "{sec_refresh}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_refresh.set(value); } } } }
-                            label { class: "field", span { "Agent token lifetime (seconds)" } Input { r#type: "number", value: "{sec_agent}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_agent.set(value); } } } }
-                            label { class: "field", span { "Authorization code lifetime (seconds)" } Input { r#type: "number", value: "{sec_code}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_code.set(value); } } } }
-                            label { class: "field", span { "DPoP policy" } select { class: "text-input", value: sec_dpop, onchange: move |event| sec_dpop.set(event.value()),
+                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                            label { class: "grid content-start gap-[0.38rem]", span { "Access token lifetime (seconds)" } Input { r#type: "number", min: "60", max: "3600", value: "{sec_access}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_access.set(value); } } } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "Refresh token lifetime (seconds)" } Input { r#type: "number", min: "300", max: "31536000", value: "{sec_refresh}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_refresh.set(value); } } } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "Agent token lifetime (seconds)" } Input { r#type: "number", value: "{sec_agent}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_agent.set(value); } } } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "Authorization code lifetime (seconds)" } Input { r#type: "number", value: "{sec_code}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_code.set(value); } } } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "DPoP policy" } select { class: "text-input", value: sec_dpop, onchange: move |event| sec_dpop.set(event.value()),
                                 option { value: "optional", "Optional" }
                                 option { value: "required_for_agents", "Required for agent tokens" }
                                 option { value: "required", "Required for every token" }
@@ -304,7 +304,7 @@ fn RealmOnboardingView(
                             label { class: "field-inline", input { r#type: "checkbox", checked: true, disabled: true } span { "Refresh-token rotation is always required" } }
                         }
                         FormError { message: security_error() }
-                        div { class: "form-actions", Button { r#type: "submit", "Save advanced settings" } }
+                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Save advanced settings" } }
                     }
                 }
             }
@@ -362,13 +362,13 @@ fn RealmClientsView(
     rsx! {
         header { class: "console-hero",
             div {
-                p { class: "console-eyebrow", "Realm OAuth administration" }
-                h1 { class: "page-title", "OAuth Clients" }
-                p { class: "page-description", "Applications and services that authenticate to \"{data.realm.name}\"." }
+                p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm OAuth administration" }
+                h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "OAuth Clients" }
+                p { class: "max-w-208 mt-[0.35rem] text-text-muted leading-[1.5]", "Applications and services that authenticate to \"{data.realm.name}\"." }
             }
         }
-        section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Create an OAuth application" } } div { class: "panel-body",
-            p { class: "field-help", "Choose the use case that matches this application. Auth360 derives the safe OAuth defaults for it." }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Create an OAuth application" } } div { class: "p-[1.1rem]",
+            p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Choose the use case that matches this application. Auth360 derives the safe OAuth defaults for it." }
             div { class: "preset-card-grid", style: "margin: .75rem 0 1.1rem",
                 for (code , title , description) in [
                     ("native", "Native app", "Mobile or desktop app that cannot keep a secret. Public client, authorization code with S256 PKCE."),
@@ -390,7 +390,7 @@ fn RealmClientsView(
                                     onchange: move |_| create_type.set(onchange_value.clone()),
                                 }
                                 strong { "{title}" }
-                                p { class: "field-help", "{description}" }
+                                p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{description}" }
                             }
                         }
                     }
@@ -424,18 +424,18 @@ fn RealmClientsView(
                         }
                     });
                 },
-                div { class: "form-grid",
-                    label { class: "field", span { "Application name" } Input { required: true, value: create_name, oninput: move |event: FormEvent| create_name.set(event.value()) } }
+                div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                    label { class: "grid content-start gap-[0.38rem]", span { "Application name" } Input { required: true, value: create_name, oninput: move |event: FormEvent| create_name.set(event.value()) } }
                     if create_type() != "machine_to_machine" {
-                        label { class: "field", span { "Exact callback URI" } Input { class: "mono", required: true, value: callback, oninput: move |event: FormEvent| callback.set(event.value()), placeholder: "http://localhost:3000/callback" } }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Exact callback URI" } Input { class: "font-mono text-[0.76rem]", required: true, value: callback, oninput: move |event: FormEvent| callback.set(event.value()), placeholder: "http://localhost:3000/callback" } }
                     }
                 }
                 FormError { message: form_error() }
-                div { class: "form-actions", Button { r#type: "submit", "Create application" } }
+                div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create application" } }
             }
             if let Some(client) = created_client() {
                 div { class: "notice", role: "status",
-                    p { "Created \"{client.name}\". Client ID: " code { class: "mono", "{client.id}" } }
+                    p { "Created \"{client.name}\". Client ID: " code { class: "font-mono text-[0.76rem]", "{client.id}" } }
                     if client.client_type == shared::OAuthClientType::Confidential {
                         if created_secret().is_none() {
                             {
@@ -463,19 +463,19 @@ fn RealmClientsView(
                                 }
                             }
                         } else {
-                            p { class: "field-help", "The one-time secret was already shown below. Create a new credential from the Client's advanced settings if it was lost." }
+                            p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "The one-time secret was already shown below. Create a new credential from the Client's advanced settings if it was lost." }
                         }
                     }
                 }
             }
-            if let Some(secret) = created_secret() { div { class: "notice", role: "status", p { "Copy this client secret now; it cannot be shown again." } code { class: "mono", "{secret}" } } }
+            if let Some(secret) = created_secret() { div { class: "notice", role: "status", p { "Copy this client secret now; it cannot be shown again." } code { class: "font-mono text-[0.76rem]", "{secret}" } } }
         } }
         if data.clients.is_empty() {
-            section { class: "panel", style: "margin-top: 1rem", div { class: "panel-body", p { "No applications are configured yet." } } }
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "p-[1.1rem]", p { "No applications are configured yet." } } }
         } else {
-            section { class: "panel", style: "margin-top: 1rem",
-                div { class: "panel-header", h2 { class: "panel-title", "OAuth applications" } }
-                div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+                div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "OAuth applications" } }
+                div { class: "p-[1.1rem]",
                     ul { class: "onboarding-checklist",
                         for client in data.clients.clone() {
                             ClientRow {
@@ -498,7 +498,7 @@ fn RealmClientsView(
 fn FormError(message: Option<String>) -> Element {
     rsx! {
         if let Some(message) = message {
-            p { class: "error-text", role: "alert", "{message}" }
+            p { class: "text-danger text-[0.76rem]", role: "alert", "{message}" }
         }
     }
 }
@@ -513,7 +513,7 @@ fn ClientRow(context: RealmContext, summary: OAuthClientOnboardingSummary) -> El
         li { class: "onboarding-checklist-item",
             div { class: "onboarding-checklist-heading",
                 strong { "{summary.name}" }
-                span { class: "field-help", "{application_type_label(summary.application_type)} · {lifecycle_label(summary.status)}" }
+                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{application_type_label(summary.application_type)} · {lifecycle_label(summary.status)}" }
             }
             p { "{summary.callback_count} callback URI(s) · {summary.credential_count} active credential(s) · {summary.allowed_scope_count} allowed scope(s)" }
             match context.tenant_id.clone() {
@@ -671,15 +671,15 @@ fn RealmClientDetailView(
     rsx! {
         header { class: "console-hero",
             div {
-                p { class: "console-eyebrow", "OAuth Client" }
-                h1 { class: "page-title", "{client.name}" }
-                p { class: "page-description", "{application_type_label(client.application_type)} · {lifecycle_label(client.status)}" }
+                p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "OAuth Client" }
+                h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{client.name}" }
+                p { class: "max-w-208 mt-[0.35rem] text-text-muted leading-[1.5]", "{application_type_label(client.application_type)} · {lifecycle_label(client.status)}" }
             }
         }
-        section { class: "panel",
-            div { class: "panel-header", h2 { class: "panel-title", "Effective configuration" } }
-            div { class: "panel-body",
-                p { class: "field-help",
+        section { class: "rounded-lg border border-border bg-surface shadow-(--shadow)",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Effective configuration" } }
+            div { class: "p-[1.1rem]",
+                p { class: "text-text-muted text-[0.72rem] leading-[1.4]",
                     "{client_type_label(current().client_type)} · {auth_method_label(current().token_endpoint_auth_method)} · grants: {current().grant_types.join(\", \")} · PKCE {pkce_label(current().require_pkce)} · DPoP {dpop_label(current().require_dpop)}"
                 }
                 if can_manage {
@@ -745,19 +745,19 @@ fn RealmClientDetailView(
                             }
                         });
                     },
-                    div { class: "form-grid",
-                        label { class: "field", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
-                        label { class: "field", span { "Status" } select { class: "text-input", value: status_code, onchange: move |event| status_code.set(event.value()),
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                        label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Status" } select { class: "text-input", value: status_code, onchange: move |event| status_code.set(event.value()),
                             option { value: "active", "Active" }
                             option { value: "disabled", "Disabled" }
                         } }
-                        label { class: "field", span { "Application type" } select { class: "text-input", value: app_type_code, onchange: move |event| app_type_code.set(event.value()),
+                        label { class: "grid content-start gap-[0.38rem]", span { "Application type" } select { class: "text-input", value: app_type_code, onchange: move |event| app_type_code.set(event.value()),
                             option { value: "native", "Native app" }
                             option { value: "single_page_web", "Single-page web app" }
                             option { value: "regular_web", "Regular web app" }
                             option { value: "machine_to_machine", "Machine-to-machine" }
                         } }
-                        label { class: "field", span { "Token-endpoint authentication" } select { class: "text-input", value: auth_method_code, onchange: move |event| auth_method_code.set(event.value()),
+                        label { class: "grid content-start gap-[0.38rem]", span { "Token-endpoint authentication" } select { class: "text-input", value: auth_method_code, onchange: move |event| auth_method_code.set(event.value()),
                             option { value: "none", "None (public client)" }
                             option { value: "client_secret_basic", "Client secret (Basic)" }
                             option { value: "private_key_jwt", "Private key JWT" }
@@ -770,23 +770,23 @@ fn RealmClientDetailView(
                         label { class: "field-inline", input { r#type: "checkbox", checked: grant_client_credentials(), onchange: move |event| grant_client_credentials.set(event.checked()) } span { "Client credentials" } }
                     }
                     if active_credential_count > 0 {
-                        p { class: "field-help", "This application has {active_credential_count} active credential(s). Revoke them below before making it public." }
+                        p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "This application has {active_credential_count} active credential(s). Revoke them below before making it public." }
                     }
                     FormError { message: form_error() }
-                    div { class: "form-actions", Button { r#type: "submit", "Save changes" } }
+                    div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Save changes" } }
                 }
                 }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem",
-            div { class: "panel-header", h2 { class: "panel-title", "Callback URIs" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Callback URIs" } }
+            div { class: "p-[1.1rem]",
                 if current().callbacks.is_empty() {
                     p { "No callback URIs configured." }
                 } else {
                     ul { class: "chip-list", for callback in current().callbacks.clone() {
                         li { key: "{callback.id}",
-                            code { class: "mono", "{callback.redirect_uri}" }
+                            code { class: "font-mono text-[0.76rem]", "{callback.redirect_uri}" }
                             if can_manage {
                                 Button {
                                     variant: ButtonVariant::Destructive,
@@ -840,26 +840,26 @@ fn RealmClientDetailView(
                                 }
                             });
                         },
-                        div { class: "form-grid",
-                            label { class: "field", span { "Add exact callback URI" } Input { class: "mono", value: new_callback, oninput: move |event: FormEvent| new_callback.set(event.value()), placeholder: "https://app.example.com/callback" } }
+                        div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                            label { class: "grid content-start gap-[0.38rem]", span { "Add exact callback URI" } Input { class: "font-mono text-[0.76rem]", value: new_callback, oninput: move |event: FormEvent| new_callback.set(event.value()), placeholder: "https://app.example.com/callback" } }
                         }
                         FormError { message: callback_error() }
-                        div { class: "form-actions", Button { r#type: "submit", "Add callback" } }
+                        div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Add callback" } }
                     }
                 }
             }
         }
         if current().client_type == OAuthClientType::Confidential {
-            section { class: "panel", style: "margin-top: 1rem",
-                div { class: "panel-header", h2 { class: "panel-title", "Credentials" } }
-                div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+                div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Credentials" } }
+                div { class: "p-[1.1rem]",
                     if creds().is_empty() {
                         p { "No credentials created yet." }
                     } else {
                         ul { class: "chip-list", for credential in creds() {
                             li { key: "{credential.id}",
-                                code { class: "mono", "{credential.id}" }
-                                span { class: "field-help", " {credential.status}" }
+                                code { class: "font-mono text-[0.76rem]", "{credential.id}" }
+                                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", " {credential.status}" }
                                 if credential.revoked_at.is_none() && can_manage {
                                     Button {
                                         variant: ButtonVariant::Destructive,
@@ -925,20 +925,20 @@ fn RealmClientDetailView(
                         }
                     }
                     FormError { message: credential_error() }
-                    if let Some(secret) = created_secret() { div { class: "notice", role: "status", p { "Copy this client secret now; it cannot be shown again." } code { class: "mono", "{secret}" } } }
+                    if let Some(secret) = created_secret() { div { class: "notice", role: "status", p { "Copy this client secret now; it cannot be shown again." } code { class: "font-mono text-[0.76rem]", "{secret}" } } }
                 }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem",
-            div { class: "panel-header", h2 { class: "panel-title", "Allowed scopes" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Allowed scopes" } }
+            div { class: "p-[1.1rem]",
                 if current().allowed_scopes.is_empty() {
                     p { "No scopes granted yet." }
                 } else {
                     ul { class: "chip-list", for allowed in current().allowed_scopes.clone() {
                         li { key: "{allowed.scope_id}",
-                            code { class: "mono", "{allowed.name}" }
-                            span { class: "field-help", " ({allowed.audience})" }
+                            code { class: "font-mono text-[0.76rem]", "{allowed.name}" }
+                            span { class: "text-text-muted text-[0.72rem] leading-[1.4]", " ({allowed.audience})" }
                             if can_manage {
                                 Button {
                                     variant: ButtonVariant::Destructive,
@@ -975,8 +975,8 @@ fn RealmClientDetailView(
                     let grantable: Vec<_> = data.resource_scopes.iter().filter(|scope| !allowed_ids.contains(&scope.scope_id)).cloned().collect();
                     if can_manage && !grantable.is_empty() {
                         rsx! {
-                            div { class: "form-grid", style: "margin-top: .75rem",
-                                label { class: "field",
+                            div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", style: "margin-top: .75rem",
+                                label { class: "grid content-start gap-[0.38rem]",
                                     span { "Grant a scope" }
                                     select { value: grant_scope_id, onchange: move |event| grant_scope_id.set(event.value()),
                                         option { value: "", "Select a scope" }
@@ -1020,14 +1020,14 @@ fn RealmClientDetailView(
                 FormError { message: scope_error() }
             }
         }
-        section { class: "panel", style: "margin-top: 1rem",
-            div { class: "panel-header", h2 { class: "panel-title", "Run this flow" } }
-            div { class: "panel-body",
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
+            div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Run this flow" } }
+            div { class: "p-[1.1rem]",
                 if data.resource_scopes.is_empty() {
                     p { "Create a protected resource and scope to generate a runnable example." }
                 } else {
-                    div { class: "form-grid",
-                        label { class: "field",
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
+                        label { class: "grid content-start gap-[0.38rem]",
                             span { "Resource scope" }
                             select { value: flow_scope_id, onchange: move |event| flow_scope_id.set(event.value()),
                                 for scope in data.resource_scopes.clone() {
@@ -1064,9 +1064,9 @@ fn RealmClientDetailView(
                                     Some(snippet) => {
                                         let resource_snippet = protected_resource_snippet(&data.realm.issuer, jwks_endpoint.as_deref(), &scope.audience, &scope.scope);
                                         rsx! {
-                                            pre { class: "mono", "{snippet}" }
-                                            pre { class: "mono", style: "margin-top: .5rem", "{resource_snippet}" }
-                                            p { class: "field-help", "Every value shown is public Client, scope, or endpoint metadata. Codes, verifiers, secrets, and tokens are represented only as shell variable names your own shell fills in — never a literal value." }
+                                            pre { class: "font-mono text-[0.76rem]", "{snippet}" }
+                                            pre { class: "font-mono text-[0.76rem]", style: "margin-top: .5rem", "{resource_snippet}" }
+                                            p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Every value shown is public Client, scope, or endpoint metadata. Codes, verifiers, secrets, and tokens are represented only as shell variable names your own shell fills in — never a literal value." }
                                         }
                                     }
                                 }
@@ -1357,42 +1357,42 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
     let group_link_realm = context.realm_id.clone();
     rsx! {
         header { class: "console-hero",
-            div { p { class: "console-eyebrow", "Realm Administration" } h1 { class: "page-title", "{title}" } p { class: "page-description", "Manage application identities, Groups, and access inside this isolated Realm. These identities are separate from Management Users." } }
+            div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm Administration" } h1 { class: "m-0 tracking-[-0.03em]", "{title}" } p { class: "max-w-[52rem] mt-[0.35rem] leading-[1.5]", "Manage application identities, Groups, and access inside this isolated Realm. These identities are separate from Management Users." } }
             div { class: "page-actions",
                 if shows_users && can_manage_users { Button { onclick: move |_| creating_user.set(!creating_user()), if creating_user() { "Cancel" } else { "Add Realm User" } } }
                 if shows_groups && can_manage_groups { Button { onclick: move |_| creating_group.set(!creating_group()), if creating_group() { "Cancel" } else { "Create Group" } } }
             }
         }
         if shows_users && creating_user() {
-            section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Add Realm User" } } div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-bottom: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Add Realm User" } } div { class: "p-[1.1rem]",
                 form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_user_context.clone(); let input = CreateRealmUser { display_name: user_name().trim().to_owned(), email: user_email().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_user(tenant_id, context.realm_id, input).await, None => create_standalone_realm_user(context.realm_id, input).await }; match result { Ok(_) => { user_name.set(String::new()); user_email.set(String::new()); creating_user.set(false); users.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
-                    div { class: "form-grid", label { class: "field", span { "Display name" } Input { required: true, value: user_name, oninput: move |event: FormEvent| user_name.set(event.value()) } } label { class: "field", span { "Email" } Input { r#type: "email", required: true, value: user_email, oninput: move |event: FormEvent| user_email.set(event.value()) } } }
-                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", Button { r#type: "submit", "Add User" } }
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", label { class: "grid content-start gap-[0.38rem]", span { "Display name" } Input { required: true, value: user_name, oninput: move |event: FormEvent| user_name.set(event.value()) } } label { class: "grid gap-[0.38rem]", span { "Email" } Input { r#type: "email", required: true, value: user_email, oninput: move |event: FormEvent| user_email.set(event.value()) } } }
+                    if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } } div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Add User" } }
                 }
             } }
         }
         if shows_groups && creating_group() {
-            section { class: "panel", style: "margin-bottom: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Create Realm Group" } } div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-bottom: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Create Realm Group" } } div { class: "p-[1.1rem]",
                 form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_group_context.clone(); let input = CreateRealmGroup { name: group_name().trim().to_owned(), slug: group_slug().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_group(tenant_id, context.realm_id, input).await, None => create_standalone_realm_group(context.realm_id, input).await }; match result { Ok(_) => { group_name.set(String::new()); group_slug.set(String::new()); group_slug_overridden.set(false); creating_group.set(false); groups.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
-                    div { class: "form-grid", label { class: "field", span { "Group name" } Input { required: true, value: group_name, oninput: move |event: FormEvent| { let value = event.value(); if !group_slug_overridden() { group_slug.set(slug_from_name(&value)); } group_name.set(value); } } } label { class: "field", span { "Group slug" } Input { class: "mono", required: true, value: group_slug, oninput: move |event: FormEvent| { let value = event.value(); if value.trim().is_empty() { group_slug_overridden.set(false); group_slug.set(slug_from_name(&group_name())); } else { group_slug_overridden.set(true); group_slug.set(value); } } } small { class: "field-help", "Generated from the name. Edit it if needed." } } }
-                    if let Some(error) = form_error() { p { class: "error-text", role: "alert", "{error}" } } div { class: "form-actions", Button { r#type: "submit", "Create Group" } }
+                    div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", label { class: "grid content-start gap-[0.38rem]", span { "Group name" } Input { required: true, value: group_name, oninput: move |event: FormEvent| { let value = event.value(); if !group_slug_overridden() { group_slug.set(slug_from_name(&value)); } group_name.set(value); } } } label { class: "grid gap-[0.38rem]", span { "Group slug" } Input { class: "font-mono text-[0.76rem]", required: true, value: group_slug, oninput: move |event: FormEvent| { let value = event.value(); if value.trim().is_empty() { group_slug_overridden.set(false); group_slug.set(slug_from_name(&group_name())); } else { group_slug_overridden.set(true); group_slug.set(value); } } } small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Generated from the name. Edit it if needed." } } }
+                    if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } } div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create Group" } }
                 }
             } }
         }
-        if shows_users { section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Realm Users" } }
+        if shows_users { section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Realm Users" } }
             match users() {
                 None => rsx! { LoadingTable { rows: 4 } },
                 Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "panel-body", "No Realm Users are configured." } },
-                Some(Ok(items)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "User" } th { "Identifier" } th { "Lifecycle" } } }
+                Some(Ok(items)) if items.is_empty() => rsx! { p { class: "p-[1.1rem]", "No Realm Users are configured." } },
+                Some(Ok(items)) => rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "User" } th { "Identifier" } th { "Lifecycle" } } }
                     tbody { for user in items {
                         tr { key: "{user.id}",
                             td {
                                 match user_link_tenant.clone() {
-                                    Some(tenant_id) => rsx! { Link { class: "entity-link", to: Route::TenantRealmUser { tenant_id, realm_id: user_link_realm.clone(), realm_user_id: user.id.clone() }, "{user.display_name}" } },
-                                    None => rsx! { Link { class: "entity-link", to: Route::StandaloneRealmUser { realm_id: user_link_realm.clone(), realm_user_id: user.id.clone() }, "{user.display_name}" } },
+                                    Some(tenant_id) => rsx! { Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::TenantRealmUser { tenant_id, realm_id: user_link_realm.clone(), realm_user_id: user.id.clone() }, "{user.display_name}" } },
+                                    None => rsx! { Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::StandaloneRealmUser { realm_id: user_link_realm.clone(), realm_user_id: user.id.clone() }, "{user.display_name}" } },
                                 }
-                                div { class: "field-help mono", "{user.id}" }
+                                div { class: "text-text-muted text-[0.72rem] leading-[1.4] font-mono", "{user.id}" }
                             }
                             td { if let Some(identifier) = user.primary_identifier { "{identifier}" } else { "—" } }
                             td { StatusBadge { label: user.status, tone: "success".to_string() } }
@@ -1401,20 +1401,20 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
                 } } },
             }
         } }
-        if shows_groups { section { class: "panel", style: if shows_users { "margin-top: 1rem" } else { "" }, div { class: "panel-header", h2 { class: "panel-title", "Realm Groups" } }
+        if shows_groups { section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: if shows_users { "margin-top: 1rem" } else { "" }, div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Realm Groups" } }
             match groups() {
                 None => rsx! { LoadingTable { rows: 4 } },
                 Some(Err(error)) => rsx! { ErrorState { message: crate::state::safe_error_message(&error), request_id: None } },
-                Some(Ok(entries)) if entries.is_empty() => rsx! { p { class: "panel-body", "No Realm Groups are configured." } },
-                Some(Ok(entries)) => rsx! { div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Name" } th { "Members" } th { "Lifecycle" } } }
+                Some(Ok(entries)) if entries.is_empty() => rsx! { p { class: "p-[1.1rem]", "No Realm Groups are configured." } },
+                Some(Ok(entries)) => rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Name" } th { "Members" } th { "Lifecycle" } } }
                     tbody { for group in entries {
                         tr { key: "{group.id}",
                             td {
                                 match group_link_tenant.clone() {
-                                    Some(tenant_id) => rsx! { Link { class: "entity-link", to: Route::TenantRealmGroup { tenant_id, realm_id: group_link_realm.clone(), group_id: group.id.clone() }, "{group.name}" } },
-                                    None => rsx! { Link { class: "entity-link", to: Route::StandaloneRealmGroup { realm_id: group_link_realm.clone(), group_id: group.id.clone() }, "{group.name}" } },
+                                    Some(tenant_id) => rsx! { Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::TenantRealmGroup { tenant_id, realm_id: group_link_realm.clone(), group_id: group.id.clone() }, "{group.name}" } },
+                                    None => rsx! { Link { class: "text-accent-strong font-bold no-underline hover:underline", to: Route::StandaloneRealmGroup { realm_id: group_link_realm.clone(), group_id: group.id.clone() }, "{group.name}" } },
                                 }
-                                div { class: "field-help", "{group.slug}" }
+                                div { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{group.slug}" }
                             }
                             td { "{group.member_count}" }
                             td { StatusBadge { label: group.status, tone: "success".to_string() } }
@@ -1861,7 +1861,7 @@ mod tests {
         let mut dom = VirtualDom::new(|| rsx! { FormError { message: None::<String> } });
         dom.rebuild_in_place();
         let html = dioxus_ssr::render(&dom);
-        assert!(!html.contains("error-text"));
+        assert!(!html.contains("text-danger"));
         assert!(!html.contains("role=\"alert\""));
     }
 

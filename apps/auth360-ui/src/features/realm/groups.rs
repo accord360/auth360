@@ -12,7 +12,11 @@ use crate::{
         get_realm_group, get_standalone_realm_group, remove_realm_group_member,
         remove_standalone_realm_group_member, update_realm_group, update_standalone_realm_group,
     },
-    components::compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
+        input::Input,
+    },
     features::realm::{RealmContext, can},
     routes::Route,
 };
@@ -47,7 +51,7 @@ pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element 
             let group = loaded.group.clone();
             rsx! {
                 header { class: "console-hero",
-                    div { p { class: "console-eyebrow", "Realm Group" } h1 { class: "page-title", "{group.name}" } p { class: "page-description mono", "{group.slug}" } }
+                    div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-[0.1em] uppercase", "Realm Group" } h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{group.name}" } p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5] font-mono", "{group.slug}" } }
                     div {
                         StatusBadge { label: group.status.clone(), tone: "success".to_string() }
                         if can_manage {
@@ -93,9 +97,9 @@ pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element 
                         }
                     }
                 }
-                if let Some(error) = lifecycle_error() { p { class: "error-text", role: "alert", "{error}" } }
-                section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Members" } }
-                    div { class: "panel-body",
+                if let Some(error) = lifecycle_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Members" } }
+                    div { class: "p-[1.1rem]",
                         if can_manage {
                             form { class: "inline-form", onsubmit: {
                                 let context = context.clone();
@@ -120,23 +124,23 @@ pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element 
                                     });
                                 }
                             },
-                                input { class: "text-input mono", placeholder: "rlu_…", value: new_member_id, oninput: move |event| new_member_id.set(event.value()) }
-                                button { class: "button", r#type: "submit", disabled: adding(), "Add member" }
+                                Input { class: "font-mono", placeholder: "rlu_…", value: new_member_id, oninput: move |event: FormEvent| new_member_id.set(event.value()) }
+                                Button { variant: ButtonVariant::Secondary, r#type: "submit", disabled: adding(), "Add member" }
                             }
                         }
-                        if let Some(error) = member_error() { p { class: "error-text", role: "alert", "{error}" } }
+                        if let Some(error) = member_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                         if loaded.members.is_empty() {
-                            p { class: "panel-body", "No members yet." }
+                            p { class: "p-[1.1rem]", "No members yet." }
                         } else {
-                            div { class: "table-wrap", table { class: "data-table", thead { tr { th { "Realm User" } th { "Lifecycle" } th {} } }
+                            div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Realm User" } th { "Lifecycle" } th {} } }
                                 tbody { for member in loaded.members.clone() {
                                     tr { key: "{member.mapping_id}",
-                                        td { "{member.display_name}" div { class: "field-help mono", "{member.realm_user_id}" } }
+                                        td { "{member.display_name}" div { class: "text-text-muted text-[0.72rem] leading-[1.4] font-mono", "{member.realm_user_id}" } }
                                         td { StatusBadge { label: member.status.clone(), tone: "success".to_string() } }
                                         td {
                                             if can_manage {
-                                                button {
-                                                    class: "button button-destructive",
+                                                Button {
+                                                    variant: ButtonVariant::Destructive,
                                                     onclick: {
                                                         let context = context.clone();
                                                         let group_id = group_id.clone();
@@ -190,8 +194,8 @@ fn GroupDisableToggle(
         "Re-enable Group"
     };
     rsx! {
-        button {
-            class: "button",
+        Button {
+            variant: ButtonVariant::Secondary,
             disabled: working(),
             onclick: move |_| {
                 working.set(true);
@@ -214,7 +218,7 @@ fn GroupDisableToggle(
             },
             "{label}"
         }
-        if let Some(error) = error() { p { class: "error-text", role: "alert", "{error}" } }
+        if let Some(error) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
     }
 }
 

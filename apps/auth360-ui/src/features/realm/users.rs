@@ -14,7 +14,11 @@ use crate::{
         start_realm_user_recovery, start_standalone_realm_user_recovery, update_realm_user,
         update_standalone_realm_user,
     },
-    components::compositions::{ErrorState, LoadingTable, StatusBadge},
+    components::{
+        button::{Button, ButtonVariant},
+        compositions::{ErrorState, LoadingTable, StatusBadge},
+        input::Input,
+    },
     features::realm::{RealmContext, can, client_access::ClientAccessPanel},
 };
 
@@ -47,7 +51,7 @@ pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Elem
         }
         Some(Ok(user)) => rsx! {
             header { class: "console-hero",
-                div { p { class: "console-eyebrow", "Realm User" } h1 { class: "page-title", "{user.display_name}" } p { class: "page-description mono", "{user.id}" } }
+                div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-[0.1em] uppercase", "Realm User" } h1 { class: "m-0 text-[clamp(1.45rem,2vw,2rem)] tracking-[-0.03em]", "{user.display_name}" } p { class: "max-w-[52rem] mt-[0.35rem] text-text-muted leading-[1.5] font-mono", "{user.id}" } }
                 div {
                     StatusBadge { label: user.status.clone(), tone: "success".to_string() }
                     if can_manage {
@@ -61,16 +65,16 @@ pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Elem
                     }
                 }
             }
-            section { class: "panel", div { class: "panel-header", h2 { class: "panel-title", "Credential" } }
-                div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Credential" } }
+                div { class: "p-[1.1rem]",
                     if user.has_active_credential {
                         p { "This Realm User has an active credential." }
                     } else {
                         p { "No usable credential — sign-in is blocked until recovery is completed." }
                     }
                     if can_manage {
-                        button {
-                            class: "button",
+                        Button {
+                            variant: ButtonVariant::Secondary,
                             disabled: starting_recovery(),
                             onclick: {
                                 let context = context.clone();
@@ -102,11 +106,11 @@ pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Elem
                             if starting_recovery() { "Starting…" } else { "Start credential recovery" }
                         }
                     }
-                    if let Some(message) = recovery_message() { p { class: "field-help", "{message}" } }
+                    if let Some(message) = recovery_message() { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{message}" } }
                 }
             }
-            section { class: "panel", style: "margin-top: 1rem", div { class: "panel-header", h2 { class: "panel-title", "Identifiers" } }
-                div { class: "panel-body",
+            section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Identifiers" } }
+                div { class: "p-[1.1rem]",
                     ul { class: "chip-list", for identifier in user.identifiers.clone() {
                         li { key: "{identifier.id}",
                             span { class: "chip", "{identifier.value}" }
@@ -139,11 +143,11 @@ pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Elem
                                 });
                             }
                         },
-                            input { class: "text-input", r#type: "email", placeholder: "additional email", value: identifier_value, oninput: move |event| identifier_value.set(event.value()) }
-                            button { class: "button", r#type: "submit", disabled: adding_identifier(), "Add Identifier" }
+                            Input { r#type: "email", placeholder: "additional email", value: identifier_value, oninput: move |event: FormEvent| identifier_value.set(event.value()) }
+                            Button { variant: ButtonVariant::Secondary, r#type: "submit", disabled: adding_identifier(), "Add Identifier" }
                         }
                     }
-                    if let Some(error) = identifier_error() { p { class: "error-text", role: "alert", "{error}" } }
+                    if let Some(error) = identifier_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                 }
             }
             ClientAccessPanel { context: context.clone(), realm_user_id: realm_user_id.clone() }
@@ -171,8 +175,8 @@ fn LifecycleToggle(
         "Re-enable User"
     };
     rsx! {
-        button {
-            class: "button",
+        Button {
+            variant: ButtonVariant::Secondary,
             disabled: working(),
             onclick: move |_| {
                 working.set(true);
