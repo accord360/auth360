@@ -518,7 +518,7 @@ a.chip:hover { border-color: var(--accent); color: var(--accent-strong); backgro
 .text-input:focus, .select-input:focus, .textarea-input:focus { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 15%, transparent); outline: none; }
 .text-input[aria-invalid="true"] { border-color: var(--danger); }
 .password-input-control { position: relative; display: flex; align-items: center; width: 100%; }
-.password-input { padding-right: 2.8rem; }
+.password-input { flex: 1 1 auto; width: 100%; min-height: 2.45rem; padding-right: 2.8rem; }
 .password-visibility-toggle { position: absolute; right: .35rem; display: inline-grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: .4rem; color: var(--text-muted); background: transparent; cursor: pointer; }
 .password-visibility-toggle:hover { color: var(--text); background: var(--surface-muted); }
 .password-visibility-toggle:focus-visible { color: var(--text); outline: 2px solid var(--focus); outline-offset: 1px; }
