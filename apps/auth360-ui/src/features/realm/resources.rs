@@ -128,7 +128,7 @@ fn ResourceRow(context: RealmContext, resource: OnboardingResource) -> Element {
         li { class: "onboarding-checklist-item",
             div { class: "onboarding-checklist-heading",
                 strong { "{resource.name}" }
-                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource.status}" }
+                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource_status_label(&resource.status)}" }
             }
             p { class: "font-mono text-[0.76rem] text-text-muted leading-[1.4]", "{resource.audience}" }
             p { "{resource.scopes.len()} scope(s)" if resource.require_dpop { " · DPoP required" } }
@@ -260,7 +260,7 @@ fn RealmResourceDetailView(
                         div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "submit", "Save changes" } }
                     }
                 } else {
-                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource.status}" if resource.require_dpop { " · DPoP required" } }
+                    p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource_status_label(&resource.status)}" if resource.require_dpop { " · DPoP required" } }
                 }
                 if can_manage {
                     div { style: "margin-top: 1rem",
@@ -439,6 +439,17 @@ fn ScopeRow(
     }
 }
 
+/// `OnboardingResource::status` carries the API's raw lifecycle value (`'active'` or `'disabled'`,
+/// per the `resource_servers` table's CHECK constraint) as a plain `String`, not the typed
+/// `LifecycleStatus` `overview.rs` uses elsewhere — so it was rendered directly and showed as
+/// lowercase "active"/"disabled" instead of a proper label.
+fn resource_status_label(status: &str) -> &'static str {
+    match status {
+        "disabled" => "Disabled",
+        _ => "Active",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use dioxus::prelude::*;
@@ -499,6 +510,21 @@ mod tests {
         assert!(html.contains("Save changes"));
         assert!(html.contains("Delete resource server"));
         assert!(html.contains("Rename"));
+    }
+
+    /// `OnboardingResource::status` carries the API's raw `'active'`/`'disabled'` value as a plain
+    /// `String`; it must never reach the page as that literal.
+    #[test]
+    fn resource_status_renders_title_cased_not_as_the_raw_api_value() {
+        let html = render(managed_context(vec!["resource:write"]));
+        assert!(html.contains("Active"));
+        assert!(!html.contains(">active<"));
+    }
+
+    #[test]
+    fn resource_status_label_maps_every_known_api_value() {
+        assert_eq!(super::resource_status_label("active"), "Active");
+        assert_eq!(super::resource_status_label("disabled"), "Disabled");
     }
 
     #[test]
