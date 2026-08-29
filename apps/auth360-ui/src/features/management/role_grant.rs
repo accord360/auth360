@@ -17,6 +17,7 @@ use crate::{
     components::{
         button::Button,
         compositions::{ErrorState, LoadingTable},
+        select::{Select, SelectOption},
     },
 };
 
@@ -40,8 +41,8 @@ pub fn RoleGrantForm(
     let sets_tenant = tenant_id.clone();
     let roles = use_server_future(move || list_tenant_roles(roles_tenant.clone()))?;
     let sets = use_server_future(move || list_tenant_resource_sets(sets_tenant.clone()))?;
-    let mut selected_role = use_signal(String::new);
-    let mut selected_set = use_signal(String::new);
+    let mut selected_role = use_signal(|| None::<String>);
+    let mut selected_set = use_signal(|| None::<String>);
     let mut submitting = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
@@ -51,10 +52,9 @@ pub fn RoleGrantForm(
         let tenant_id = resolve_tenant.clone();
         let set_id = resolve_set_id.clone();
         async move {
-            if set_id.is_empty() {
-                None
-            } else {
-                resolve_tenant_resource_set(tenant_id, set_id).await.ok()
+            match set_id {
+                Some(set_id) => resolve_tenant_resource_set(tenant_id, set_id).await.ok(),
+                None => None,
             }
         }
     });
@@ -66,19 +66,37 @@ pub fn RoleGrantForm(
                     div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                         label { class: "grid content-start gap-[0.38rem]",
                             span { "{crate::copy::RESOURCE_SET}" }
-                            select { class: "select-input", value: selected_set, onchange: move |event| selected_set.set(event.value()),
-                                option { value: "", "Choose a Resource Set…" }
-                                for set in &set_list {
-                                    option { key: "{set.id}", value: "{set.id}", "{set.name}" }
+                            Select::<String> {
+                                value: ReadSignal::new(selected_set),
+                                placeholder: "Choose a Resource Set…".to_string(),
+                                aria_label: "{crate::copy::RESOURCE_SET}",
+                                on_value_change: move |value: Option<String>| selected_set.set(value),
+                                for (index , set) in set_list.iter().cloned().enumerate() {
+                                    SelectOption::<String> {
+                                        key: "{set.id}",
+                                        index,
+                                        value: set.id.clone(),
+                                        text_value: set.name.clone(),
+                                        "{set.name}"
+                                    }
                                 }
                             }
                         }
                         label { class: "grid content-start gap-[0.38rem]",
                             span { "Role" }
-                            select { class: "select-input", value: selected_role, onchange: move |event| selected_role.set(event.value()),
-                                option { value: "", "Choose a Role…" }
-                                for role in &role_list {
-                                    option { key: "{role.id}", value: "{role.id}", "{role.name}" }
+                            Select::<String> {
+                                value: ReadSignal::new(selected_role),
+                                placeholder: "Choose a Role…".to_string(),
+                                aria_label: "Role",
+                                on_value_change: move |value: Option<String>| selected_role.set(value),
+                                for (index , role) in role_list.iter().cloned().enumerate() {
+                                    SelectOption::<String> {
+                                        key: "{role.id}",
+                                        index,
+                                        value: role.id.clone(),
+                                        text_value: role.name.clone(),
+                                        "{role.name}"
+                                    }
                                 }
                             }
                         }
@@ -92,20 +110,20 @@ pub fn RoleGrantForm(
                                 }
                             }
                         },
-                        Some(None) if !selected_set().is_empty() => rsx! { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Could not resolve that Resource Set." } },
+                        Some(None) if selected_set().is_some() => rsx! { p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Could not resolve that Resource Set." } },
                         _ => rsx! {},
                     }
                     if let Some(error) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                     div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
                         Button {
-                            disabled: submitting() || selected_role().is_empty() || selected_set().is_empty(),
+                            disabled: submitting() || selected_role().is_none() || selected_set().is_none(),
                             onclick: move |_| {
                                 let Some(Some(resolved)) = resolution() else { return; };
+                                let Some(role_id) = selected_role() else { return; };
+                                let Some(resource_set_id) = selected_set() else { return; };
                                 submitting.set(true);
                                 error.set(None);
                                 let tenant_id = tenant_id.clone();
-                                let role_id = selected_role();
-                                let resource_set_id = selected_set();
                                 let target = target.clone();
                                 spawn(async move {
                                     let result = match target {
@@ -120,8 +138,8 @@ pub fn RoleGrantForm(
                                     };
                                     match result {
                                         Ok(()) => {
-                                            selected_role.set(String::new());
-                                            selected_set.set(String::new());
+                                            selected_role.set(None);
+                                            selected_set.set(None);
                                             on_granted.call(());
                                         }
                                         Err(err) => error.set(Some(crate::state::safe_error_message(&err))),

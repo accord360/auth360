@@ -75,24 +75,24 @@ mod tests {
     /// utility migration inlines those directly to Tailwind utility strings
     /// per screen rather than leaving a class name to guard.
     ///
-    /// `select {` is entirely out of scope here (not counted, not guarded):
-    /// the shared `Select` wrapper is a `dioxus-primitives` custom listbox
-    /// with an `Option<T>`-controlled value and generic `SelectOption<T>`
-    /// children, not a drop-in for native `<select>`'s string-keyed
-    /// `value`/`onchange`/`<option>` model (every current usage encodes "no
-    /// selection" as an empty-string option, which the primitive models as
-    /// `None`). Converting needs a real per-form redesign with interaction
-    /// testing this change didn't have a live browser available to do
-    /// (Decision 5).
+    /// `select {` and raw checkbox/radio `input`s are now guarded the same way `button {` is
+    /// (`harden-console-controls-and-feedback`): the shared `Select` wrapper (`dioxus-primitives`
+    /// custom listbox, `Option<T>`-controlled) and `Checkbox` wrapper (`dioxus-primitives`
+    /// checkbox) are both proven in production, so the earlier "needs a real per-form redesign
+    /// with live interaction testing we didn't have a browser for" carve-out no longer applies.
+    /// `select {` is counted as a literal source-text marker, same as `button {`. Raw
+    /// checkbox/radio inputs are counted via `r#type: "checkbox"`/`r#type: "radio"` rather than
+    /// bare `input {`, because `input {` also matches inside ordinary prose strings (e.g. a test
+    /// assertion message reading "...for input {hostile:?}") — the more specific marker avoids
+    /// that false positive while still catching every raw checkbox/radio element.
     ///
-    /// `input { class: "text-input"` is the only guarded input marker —
-    /// bare `input {` (checkboxes/radios) is never counted: this codebase
-    /// has no `Checkbox` wrapper, so they legitimately stay raw HTML.
+    /// `input { class: "text-input"` remains the guarded raw-text-input marker, unrelated to the
+    /// checkbox/radio count above.
     ///
-    /// A nonzero `expected_raw_buttons` is a *documented, counted*
-    /// exception, not a silent gap — each entry names the specific control
-    /// and why forcing it into `Button` would risk a visual regression
-    /// rather than being a mechanical swap:
+    /// A nonzero `expected_raw_buttons`/`expected_raw_selects`/`expected_raw_checkboxes` is a
+    /// *documented, counted* exception, not a silent gap — each entry names the specific control
+    /// and why forcing it into the shared wrapper would risk a visual regression rather than
+    /// being a mechanical swap:
     /// - `components/compositions/mod.rs` (3): all three are inside
     ///   `#[cfg(test)]` fixtures verifying that `ConsolePageHeader`/
     ///   `ConsolePanel`/`ConsoleActionRow` correctly render arbitrary
@@ -126,31 +126,55 @@ mod tests {
     ///   is scanned. Left as a counted, documented gap rather than fixed
     ///   in-flight, since converting these to `Button` is unrelated
     ///   production polish outside a pure page-reorganization change.
+    ///
+    /// A nonzero `expected_raw_checkboxes` is the same kind of documented exception:
+    /// - `features/realm/overview.rs` (1): the OAuth application-type preset-card radio group —
+    ///   a 2x2 card grid where the whole multi-line card is the click target and the radio input
+    ///   itself is only visually secondary, not a drop-in fit for a list/segmented `RadioGroup`
+    ///   shape (`harden-console-controls-and-feedback`'s design.md, Decisions).
     struct RawControlBudget {
         file: &'static str,
         expected_raw_buttons: usize,
+        expected_raw_selects: usize,
+        expected_raw_checkboxes: usize,
     }
 
     const RAW_CONTROL_BUDGETS: &[RawControlBudget] = &[
         RawControlBudget {
             file: "components/compositions/mod.rs",
             expected_raw_buttons: 3,
+            expected_raw_selects: 0,
+            expected_raw_checkboxes: 0,
         },
         RawControlBudget {
             file: "pages/tenants/index.rs",
             expected_raw_buttons: 1,
+            expected_raw_selects: 0,
+            expected_raw_checkboxes: 0,
         },
         RawControlBudget {
             file: "pages/tenants/$tenant_id/resource_sets.rs",
             expected_raw_buttons: 2,
+            expected_raw_selects: 0,
+            expected_raw_checkboxes: 0,
         },
         RawControlBudget {
             file: "pages/tenants/$tenant_id/index.rs",
             expected_raw_buttons: 2,
+            expected_raw_selects: 0,
+            expected_raw_checkboxes: 0,
         },
         RawControlBudget {
             file: "pages/signup.rs",
             expected_raw_buttons: 2,
+            expected_raw_selects: 0,
+            expected_raw_checkboxes: 0,
+        },
+        RawControlBudget {
+            file: "features/realm/overview.rs",
+            expected_raw_buttons: 0,
+            expected_raw_selects: 0,
+            expected_raw_checkboxes: 1,
         },
     ];
 
@@ -159,6 +183,20 @@ mod tests {
             .iter()
             .find(|budget| budget.file == relative)
             .map_or(0, |budget| budget.expected_raw_buttons)
+    }
+
+    fn expected_raw_selects_for(relative: &str) -> usize {
+        RAW_CONTROL_BUDGETS
+            .iter()
+            .find(|budget| budget.file == relative)
+            .map_or(0, |budget| budget.expected_raw_selects)
+    }
+
+    fn expected_raw_checkboxes_for(relative: &str) -> usize {
+        RAW_CONTROL_BUDGETS
+            .iter()
+            .find(|budget| budget.file == relative)
+            .map_or(0, |budget| budget.expected_raw_checkboxes)
     }
 
     /// Every bespoke class a screen references must actually be defined somewhere.
@@ -297,15 +335,30 @@ mod tests {
             let contents = fs::read_to_string(&path).expect("source file is valid UTF-8");
             let raw_buttons = contents.matches("button {").count();
             let raw_text_inputs = contents.matches("input { class: \"text-input").count();
-            let expected = expected_raw_buttons_for(&relative);
-            if raw_buttons != expected {
+            let raw_selects = contents.matches("select {").count();
+            let raw_checkboxes = contents.matches("r#type: \"checkbox\"").count()
+                + contents.matches("r#type: \"radio\"").count();
+            let expected_buttons = expected_raw_buttons_for(&relative);
+            let expected_selects = expected_raw_selects_for(&relative);
+            let expected_checkboxes = expected_raw_checkboxes_for(&relative);
+            if raw_buttons != expected_buttons {
                 offenders.push(format!(
-                    "{relative}: {raw_buttons} raw `button {{` (expected {expected}, see RAW_CONTROL_BUDGETS)"
+                    "{relative}: {raw_buttons} raw `button {{` (expected {expected_buttons}, see RAW_CONTROL_BUDGETS)"
                 ));
             }
             if raw_text_inputs != 0 {
                 offenders.push(format!(
                     "{relative}: {raw_text_inputs} raw `input {{ class: \"text-input\"` (expected 0)"
+                ));
+            }
+            if raw_selects != expected_selects {
+                offenders.push(format!(
+                    "{relative}: {raw_selects} raw `select {{` (expected {expected_selects}, see RAW_CONTROL_BUDGETS)"
+                ));
+            }
+            if raw_checkboxes != expected_checkboxes {
+                offenders.push(format!(
+                    "{relative}: {raw_checkboxes} raw checkbox/radio `input`s (expected {expected_checkboxes}, see RAW_CONTROL_BUDGETS)"
                 ));
             }
         }

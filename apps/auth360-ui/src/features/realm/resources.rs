@@ -20,7 +20,8 @@ use crate::{
     },
     components::{
         button::{Button, ButtonVariant},
-        compositions::{ErrorState, LoadingTable},
+        checkbox::Checkbox,
+        compositions::{ErrorState, LoadingTable, StatusBadge},
         input::Input,
     },
     features::realm::{RealmContext, can},
@@ -29,16 +30,14 @@ use crate::{
 
 #[component]
 pub fn RealmResourcesPage(context: RealmContext) -> Element {
-    let list_context = context.clone();
-    let mut resources = use_server_future(move || {
-        let context = list_context.clone();
-        async move {
-            match context.tenant_id.clone() {
-                Some(tenant_id) => list_onboarding_resources(tenant_id, context.realm_id).await,
-                None => list_standalone_onboarding_resources(context.realm_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch while this component stays mounted —
+    // see the comment on `RealmOnboardingPage`'s future in `overview.rs`.
+    let mut resources = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id.clone() {
+            Some(tenant_id) => list_onboarding_resources(tenant_id, context.realm_id).await,
+            None => list_standalone_onboarding_resources(context.realm_id).await,
         }
-    })?;
+    }))?;
     let can_manage = can(&context, "resource:write");
     let create_context = context.clone();
     let mut creating = use_signal(|| false);
@@ -94,7 +93,7 @@ pub fn RealmResourcesPage(context: RealmContext) -> Element {
                         div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                             label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: resource_name, oninput: move |event: FormEvent| resource_name.set(event.value()) } }
                             label { class: "grid content-start gap-[0.38rem]", span { "Audience" } Input { class: "font-mono", required: true, value: resource_audience, oninput: move |event: FormEvent| resource_audience.set(event.value()), placeholder: "https://api.example.com" } }
-                            label { class: "field-inline", input { r#type: "checkbox", checked: resource_require_dpop(), onchange: move |event| resource_require_dpop.set(event.checked()) } span { "Require DPoP" } }
+                            label { class: "field-inline", Checkbox { checked: resource_require_dpop(), on_checked_change: move |value: bool| resource_require_dpop.set(value) } span { "Require DPoP" } }
                         }
                         if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                         div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "submit", "Create resource server" } }
@@ -128,7 +127,7 @@ fn ResourceRow(context: RealmContext, resource: OnboardingResource) -> Element {
         li { class: "onboarding-checklist-item",
             div { class: "onboarding-checklist-heading",
                 strong { "{resource.name}" }
-                span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{resource_status_label(&resource.status)}" }
+                StatusBadge { label: resource_status_label(&resource.status).to_string(), tone: if resource.status == "disabled" { "warning".to_string() } else { "success".to_string() } }
             }
             p { class: "font-mono text-[0.76rem] text-text-muted leading-[1.4]", "{resource.audience}" }
             p { "{resource.scopes.len()} scope(s)" if resource.require_dpop { " · DPoP required" } }
@@ -147,16 +146,16 @@ fn ResourceRow(context: RealmContext, resource: OnboardingResource) -> Element {
 /// cascading, so a Client's live token audience or requestable scopes can never narrow silently.
 #[component]
 pub fn RealmResourceDetailPage(context: RealmContext, resource_id: String) -> Element {
-    let list_context = context.clone();
-    let mut resources = use_server_future(move || {
-        let context = list_context.clone();
-        async move {
-            match context.tenant_id.clone() {
-                Some(tenant_id) => list_onboarding_resources(tenant_id, context.realm_id).await,
-                None => list_standalone_onboarding_resources(context.realm_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch while this component stays mounted —
+    // see the comment on `RealmOnboardingPage`'s future in `overview.rs`. (`resource_id` doesn't
+    // need to be a dependency: it's only used to find the target within the fetched list below,
+    // not in the fetch itself.)
+    let mut resources = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id.clone() {
+            Some(tenant_id) => list_onboarding_resources(tenant_id, context.realm_id).await,
+            None => list_standalone_onboarding_resources(context.realm_id).await,
         }
-    })?;
+    }))?;
     let found_id = resource_id.clone();
     rsx! {
         match resources() {
@@ -253,8 +252,8 @@ fn RealmResourceDetailView(
                         div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                             label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
                             label { class: "grid content-start gap-[0.38rem]", span { "Audience" } Input { class: "font-mono", required: true, value: audience, oninput: move |event: FormEvent| audience.set(event.value()) } }
-                            label { class: "field-inline", input { r#type: "checkbox", checked: require_dpop(), onchange: move |event| require_dpop.set(event.checked()) } span { "Require DPoP" } }
-                            label { class: "field-inline", input { r#type: "checkbox", checked: status_active(), onchange: move |event| status_active.set(event.checked()) } span { "Active" } }
+                            label { class: "field-inline", Checkbox { checked: require_dpop(), on_checked_change: move |value: bool| require_dpop.set(value) } span { "Require DPoP" } }
+                            label { class: "field-inline", Checkbox { checked: status_active(), on_checked_change: move |value: bool| status_active.set(value) } span { "Active" } }
                         }
                         if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                         div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "submit", "Save changes" } }

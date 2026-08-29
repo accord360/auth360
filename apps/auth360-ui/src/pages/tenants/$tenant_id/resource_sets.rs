@@ -20,9 +20,10 @@ use crate::{
         button::{Button, ButtonVariant},
         compositions::{
             ConfirmDestructiveAction, ConsoleActionRow, ConsolePageHeader, ConsolePanel,
-            ErrorState, LoadingTable,
+            ErrorState, LoadingTable, StatusBadge,
         },
         input::Input,
+        select::{Select, SelectOption},
     },
 };
 
@@ -121,7 +122,7 @@ fn ManagementPermissionPicker(
                                 code { "{permission.code}" }
                                 span { "{permission.description}" }
                             }
-                            if !permission.composable { span { class: "status", "Unavailable" } }
+                            if !permission.composable { StatusBadge { label: "Unavailable".to_string() } }
                         }
                     }
                 }
@@ -297,10 +298,10 @@ pub fn TenantResourceSets(tenant_id: String) -> Element {
     let mut creating = use_signal(|| false);
     let mut name = use_signal(String::new);
     let mut description = use_signal(String::new);
-    let mut kind = use_signal(|| "realm".to_string());
-    let mut selector = use_signal(|| "exact".to_string());
-    let mut target_id = use_signal(String::new);
-    let mut client_realm_id = use_signal(String::new);
+    let mut kind = use_signal(|| Some("realm".to_string()));
+    let mut selector = use_signal(|| Some("exact".to_string()));
+    let mut target_id = use_signal(|| None::<String>);
+    let mut client_realm_id = use_signal(|| None::<String>);
     let mut form_error = use_signal(|| None::<String>);
     let mut deleting = use_signal(|| None::<String>);
     let mut editing = use_signal(|| None::<String>);
@@ -327,16 +328,16 @@ pub fn TenantResourceSets(tenant_id: String) -> Element {
                     event.prevent_default();
                     form_error.set(None);
                     let tenant_id = create_tenant_id.clone();
-                    let mut resource = ResourceSelector { kind: kind(), selector: selector(), realm_id: None, client_id: None, group_id: None };
-                    if selector() == "exact" {
-                        let id = target_id().trim().to_owned();
-                        match kind().as_str() {
-                            "realm" => resource.realm_id = Some(id),
-                            "client" => {
-                                resource.realm_id = Some(client_realm_id().trim().to_owned());
+                    let mut resource = ResourceSelector { kind: kind().unwrap_or_default(), selector: selector().unwrap_or_default(), realm_id: None, client_id: None, group_id: None };
+                    if selector().as_deref() == Some("exact") {
+                        let id = target_id().unwrap_or_default().trim().to_owned();
+                        match kind().as_deref() {
+                            Some("realm") => resource.realm_id = Some(id),
+                            Some("client") => {
+                                resource.realm_id = Some(client_realm_id().unwrap_or_default().trim().to_owned());
                                 resource.client_id = Some(id);
                             }
-                            "group" => resource.group_id = Some(id),
+                            Some("group") => resource.group_id = Some(id),
                             _ => {}
                         }
                     }
@@ -350,8 +351,8 @@ pub fn TenantResourceSets(tenant_id: String) -> Element {
                             Ok(_) => {
                                 name.set(String::new());
                                 description.set(String::new());
-                                target_id.set(String::new());
-                                client_realm_id.set(String::new());
+                                target_id.set(None);
+                                client_realm_id.set(None);
                                 creating.set(false);
                                 sets.restart();
                             }
@@ -364,35 +365,73 @@ pub fn TenantResourceSets(tenant_id: String) -> Element {
                         label { class: "grid content-start gap-[0.38rem]", span { "Description" } Input { value: description, oninput: move |event: FormEvent| description.set(event.value()) } }
                         label { class: "grid content-start gap-[0.38rem]",
                             span { "Coverage Type" }
-                            select { class: "select-input", value: kind, onchange: move |event| { kind.set(event.value()); target_id.set(String::new()); client_realm_id.set(String::new()); },
-                                option { value: "tenant", "Tenant" }
-                                option { value: "realm", "Realm" }
-                                option { value: "client", "Client" }
-                                option { value: "group", "Group" }
+                            Select::<String> {
+                                value: ReadSignal::new(kind),
+                                aria_label: "Coverage Type",
+                                on_value_change: move |value: Option<String>| { kind.set(value); target_id.set(None); client_realm_id.set(None); },
+                                SelectOption::<String> { index: 0usize, value: "tenant".to_string(), text_value: "Tenant".to_string(), "Tenant" }
+                                SelectOption::<String> { index: 1usize, value: "realm".to_string(), text_value: "Realm".to_string(), "Realm" }
+                                SelectOption::<String> { index: 2usize, value: "client".to_string(), text_value: "Client".to_string(), "Client" }
+                                SelectOption::<String> { index: 3usize, value: "group".to_string(), text_value: "Group".to_string(), "Group" }
                             }
                         }
                         label { class: "grid content-start gap-[0.38rem]",
                             span { "Coverage Rule" }
-                            select { class: "select-input", value: selector, onchange: move |event| selector.set(event.value()),
-                                option { value: "exact", "One exact resource" }
-                                option { value: "all_of_kind", "Every resource of this type, including future ones" }
+                            Select::<String> {
+                                value: ReadSignal::new(selector),
+                                aria_label: "Coverage Rule",
+                                on_value_change: move |value: Option<String>| selector.set(value),
+                                SelectOption::<String> { index: 0usize, value: "exact".to_string(), text_value: "One exact resource".to_string(), "One exact resource" }
+                                SelectOption::<String> { index: 1usize, value: "all_of_kind".to_string(), text_value: "Every resource of this type, including future ones".to_string(), "Every resource of this type, including future ones" }
                             }
                         }
-                        if selector() == "exact" {
-                            if kind() == "tenant" {
+                        if selector().as_deref() == Some("exact") {
+                            if kind().as_deref() == Some("tenant") {
                                 p { class: "text-text-muted text-[0.72rem] leading-[1.4] col-span-full", "The current Tenant is the single exact Tenant resource; no identifier is required." }
-                            } else if kind() == "realm" {
+                            } else if kind().as_deref() == Some("realm") {
                                 label { class: "grid content-start gap-[0.38rem] col-span-full", span { "Realm" }
                                     match realm_choices() {
-                                        Some(Ok(realms)) => rsx! { select { class: "select-input", required: true, value: target_id, onchange: move |event| target_id.set(event.value()), option { value: "", "Choose a Realm…" } for realm in realms { option { key: "{realm.id}", value: "{realm.id}", "{realm.name} ({realm.slug})" } } } },
+                                        Some(Ok(realms)) => rsx! {
+                                            Select::<String> {
+                                                value: ReadSignal::new(target_id),
+                                                placeholder: "Choose a Realm…".to_string(),
+                                                aria_label: "Realm",
+                                                on_value_change: move |value: Option<String>| target_id.set(value),
+                                                for (index , realm) in realms.into_iter().enumerate() {
+                                                    SelectOption::<String> {
+                                                        key: "{realm.id}",
+                                                        index,
+                                                        value: realm.id.clone(),
+                                                        text_value: format!("{} ({})", realm.name, realm.slug),
+                                                        "{realm.name} ({realm.slug})"
+                                                    }
+                                                }
+                                            }
+                                        },
                                         Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                         None => rsx! { LoadingTable { rows: 1 } },
                                     }
                                 }
-                            } else if kind() == "group" {
+                            } else if kind().as_deref() == Some("group") {
                                 label { class: "grid content-start gap-[0.38rem] col-span-full", span { "Management Group" }
                                     match group_choices() {
-                                        Some(Ok(groups)) => rsx! { select { class: "select-input", required: true, value: target_id, onchange: move |event| target_id.set(event.value()), option { value: "", "Choose a Management Group…" } for group in groups { option { key: "{group.id}", value: "{group.id}", "{group.name} ({group.slug})" } } } },
+                                        Some(Ok(groups)) => rsx! {
+                                            Select::<String> {
+                                                value: ReadSignal::new(target_id),
+                                                placeholder: "Choose a Management Group…".to_string(),
+                                                aria_label: "Management Group",
+                                                on_value_change: move |value: Option<String>| target_id.set(value),
+                                                for (index , group) in groups.into_iter().enumerate() {
+                                                    SelectOption::<String> {
+                                                        key: "{group.id}",
+                                                        index,
+                                                        value: group.id.clone(),
+                                                        text_value: format!("{} ({})", group.name, group.slug),
+                                                        "{group.name} ({group.slug})"
+                                                    }
+                                                }
+                                            }
+                                        },
                                         Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                         None => rsx! { LoadingTable { rows: 1 } },
                                     }
@@ -400,12 +439,28 @@ pub fn TenantResourceSets(tenant_id: String) -> Element {
                             } else {
                                 label { class: "grid content-start gap-[0.38rem]", span { "Parent Realm" }
                                     match realm_choices() {
-                                        Some(Ok(realms)) => rsx! { select { class: "select-input", required: true, value: client_realm_id, onchange: move |event| client_realm_id.set(event.value()), option { value: "", "Choose the Client's Realm…" } for realm in realms { option { key: "{realm.id}", value: "{realm.id}", "{realm.name} ({realm.slug})" } } } },
+                                        Some(Ok(realms)) => rsx! {
+                                            Select::<String> {
+                                                value: ReadSignal::new(client_realm_id),
+                                                placeholder: "Choose the Client's Realm…".to_string(),
+                                                aria_label: "Parent Realm",
+                                                on_value_change: move |value: Option<String>| client_realm_id.set(value),
+                                                for (index , realm) in realms.into_iter().enumerate() {
+                                                    SelectOption::<String> {
+                                                        key: "{realm.id}",
+                                                        index,
+                                                        value: realm.id.clone(),
+                                                        text_value: format!("{} ({})", realm.name, realm.slug),
+                                                        "{realm.name} ({realm.slug})"
+                                                    }
+                                                }
+                                            }
+                                        },
                                         Some(Err(error)) => rsx! { p { class: "text-danger text-[0.76rem]", role: "alert", "{crate::state::safe_error_message(&error)}" } },
                                         None => rsx! { LoadingTable { rows: 1 } },
                                     }
                                 }
-                                label { class: "grid content-start gap-[0.38rem]", span { "Client ID" } Input { class: "font-mono", required: true, placeholder: "clt_…", value: target_id, oninput: move |event: FormEvent| target_id.set(event.value()) } }
+                                label { class: "grid content-start gap-[0.38rem]", span { "Client ID" } Input { class: "font-mono", required: true, placeholder: "clt_…", value: target_id().unwrap_or_default(), oninput: move |event: FormEvent| target_id.set(Some(event.value())) } }
                             }
                         }
                     }

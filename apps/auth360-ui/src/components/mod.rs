@@ -4,6 +4,7 @@ pub mod alert_dialog;
 pub mod authority;
 pub mod badge;
 pub mod button;
+pub mod checkbox;
 
 #[cfg(test)]
 mod tests {

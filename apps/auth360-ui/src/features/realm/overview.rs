@@ -32,8 +32,10 @@ use crate::{
     },
     components::{
         button::{Button, ButtonVariant},
+        checkbox::Checkbox,
         compositions::{ErrorState, LoadingTable, StatusBadge},
         input::Input,
+        select::{Select, SelectOption},
     },
     features::realm::{RealmContext, RealmSection, can, resolve_permissions},
     form_values::slug_from_name,
@@ -45,16 +47,17 @@ use crate::{
 /// future or hydration data.
 #[component]
 pub fn RealmOnboardingPage(context: RealmContext) -> Element {
-    let load_context = context.clone();
-    let mut summary = use_server_future(move || {
-        let context = load_context.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant) => tenant_realm_onboarding(tenant, context.realm_id).await,
-                None => standalone_realm_onboarding(context.realm_id).await,
-            }
+    // `context` is a plain prop. Now that `ProvideRealmContext` genuinely re-renders this
+    // component with a fresh `RealmContext` on Realm switch, this closure must react to it —
+    // without `use_reactive!` it would stay captured on whichever Realm this component instance
+    // first mounted with, even though the component itself is now provably re-invoked with the
+    // new context (verified via the render-body log this fix replaces).
+    let mut summary = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id {
+            Some(tenant) => tenant_realm_onboarding(tenant, context.realm_id).await,
+            None => standalone_realm_onboarding(context.realm_id).await,
         }
-    })?;
+    }))?;
     rsx! {
         match summary() {
             None => rsx! { LoadingTable { rows: 6 } },
@@ -82,9 +85,15 @@ fn RealmOnboardingView(
     on_refresh: EventHandler<()>,
 ) -> Element {
     let mut form_error = use_signal(|| None::<String>);
+    let toast_api = dioxus_primitives::toast::use_toast();
     let key_context = context.clone();
     let security_context = context.clone();
     let tenant_users_context = context.clone();
+    // Audited: this only depends on `context.tenant_id`, which cannot change while
+    // `RealmOnboardingView` stays mounted — switching Tenants unmounts the whole
+    // `TenantRealmLayout`/`ProvideRealmContext` subtree from a different, non-nested route, so
+    // this closure never needs to react to a change that can't happen here. Left as `move ||`
+    // deliberately, unlike the `use_reactive!` fixes elsewhere in this file.
     let tenant_users = use_server_future(move || {
         let context = tenant_users_context.clone();
         async move {
@@ -94,7 +103,7 @@ fn RealmOnboardingView(
             }
         }
     })?;
-    let mut selected_test_user = use_signal(String::new);
+    let mut selected_test_user = use_signal(|| None::<String>);
     let mut provisioning_test_user = use_signal(|| false);
     let mut test_user_error = use_signal(|| None::<String>);
     let mut provisioned_test_user = use_signal(|| None::<ProvisionedRealmUser>);
@@ -108,7 +117,8 @@ fn RealmOnboardingView(
     let mut sec_refresh = use_signal(|| data.realm.security.refresh_token_ttl_seconds);
     let mut sec_agent = use_signal(|| data.realm.security.agent_token_ttl_seconds);
     let mut sec_code = use_signal(|| data.realm.security.authorization_code_ttl_seconds);
-    let mut sec_dpop = use_signal(|| dpop_policy_code(data.realm.security.dpop_policy).to_string());
+    let mut sec_dpop =
+        use_signal(|| Some(dpop_policy_code(data.realm.security.dpop_policy).to_string()));
     let mut sec_oidc = use_signal(|| data.realm.security.oidc_enabled);
     let mut security_error = use_signal(|| None::<String>);
     let expected_revision = data.realm.revision;
@@ -168,18 +178,17 @@ fn RealmOnboardingView(
                                         },
                                         if resending_test_user() { "Resending…" } else { "Resend activation link" }
                                     }
-                                    if let Some(error) = test_user_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                                    FormError { message: test_user_error() }
                                 } else {
                                     form {
                                         onsubmit: {
                                             let context = provision_context.clone();
                                             move |event| {
                                             event.prevent_default();
-                                            let user_id = selected_test_user();
-                                            if user_id.trim().is_empty() {
+                                            let Some(user_id) = selected_test_user() else {
                                                 test_user_error.set(Some("Select a management user to provision.".to_string()));
                                                 return;
-                                            }
+                                            };
                                             test_user_error.set(None);
                                             let context = context.clone();
                                             provisioning_test_user.set(true);
@@ -200,12 +209,21 @@ fn RealmOnboardingView(
                                         div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                                             label { class: "grid content-start gap-[0.38rem]",
                                                 span { "Management user" }
-                                                select { value: selected_test_user, onchange: move |event| selected_test_user.set(event.value()),
-                                                    option { value: "", "Select a management user" }
+                                                Select::<String> {
+                                                    value: ReadSignal::new(selected_test_user),
+                                                    placeholder: "Select a management user".to_string(),
+                                                    aria_label: "Management user",
+                                                    on_value_change: move |value: Option<String>| selected_test_user.set(value),
                                                     match tenant_users() {
                                                         Some(Ok(items)) => rsx! {
-                                                            for candidate in items {
-                                                                option { value: "{candidate.user_id}", "{candidate.display_name}" }
+                                                            for (index , candidate) in items.into_iter().enumerate() {
+                                                                SelectOption::<String> {
+                                                                    key: "{candidate.user_id}",
+                                                                    index,
+                                                                    value: candidate.user_id.clone(),
+                                                                    text_value: candidate.display_name.clone(),
+                                                                    "{candidate.display_name}"
+                                                                }
                                                             }
                                                         },
                                                         _ => rsx! {},
@@ -213,7 +231,7 @@ fn RealmOnboardingView(
                                                 }
                                             }
                                         }
-                                        if let Some(error) = test_user_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
+                                        FormError { message: test_user_error() }
                                         div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border",
                                             Button { r#type: "submit", disabled: provisioning_test_user(),
                                                 if provisioning_test_user() { "Provisioning…" } else { "Provision test Realm User" }
@@ -260,7 +278,7 @@ fn RealmOnboardingView(
                 } }
             }
         }
-        if data.active_signing_key_count == 0 && can(&context, "keys:rotate") { section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Activate signing" } } div { class: "p-[1.1rem]", p { "Generate an ES256 signing key using the configured local development backend." } Button { onclick: move |_| { let context=key_context.clone(); spawn(async move { let result=match context.tenant_id { Some(tenant)=>rotate_onboarding_signing_key(tenant,context.realm_id).await, None=>rotate_standalone_onboarding_signing_key(context.realm_id).await }; match result { Ok(_)=>on_refresh.call(()), Err(error)=>form_error.set(Some(crate::state::safe_error_message(&error))), } }); }, "Generate signing key" } } } }
+        if data.active_signing_key_count == 0 && can(&context, "keys:rotate") { section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Activate signing" } } div { class: "p-[1.1rem]", p { "Generate an ES256 signing key using the configured local development backend." } Button { onclick: move |_| { let context=key_context.clone(); spawn(async move { let result=match context.tenant_id { Some(tenant)=>rotate_onboarding_signing_key(tenant,context.realm_id).await, None=>rotate_standalone_onboarding_signing_key(context.realm_id).await }; match result { Ok(_)=>{ form_error.set(None); toast_api.success("Signing key generated".to_string(), dioxus_primitives::toast::ToastOptions::new().description("The Realm can now issue signed tokens.")); on_refresh.call(()); }, Err(error)=>form_error.set(Some(crate::state::safe_error_message(&error))), } }); }, "Generate signing key" } FormError { message: form_error() } } } }
         section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
             div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border",
                 h2 { class: "m-0 text-[0.94rem]", "Token security" }
@@ -284,7 +302,7 @@ fn RealmOnboardingView(
                                 agent_token_ttl_seconds: sec_agent(),
                                 authorization_code_ttl_seconds: sec_code(),
                                 refresh_token_rotation: true,
-                                dpop_policy: parse_dpop_policy(&sec_dpop()),
+                                dpop_policy: parse_dpop_policy(&sec_dpop().unwrap_or_default()),
                             };
                             let context = security_context.clone();
                             spawn(async move {
@@ -304,13 +322,18 @@ fn RealmOnboardingView(
                             label { class: "grid content-start gap-[0.38rem]", span { "Refresh token lifetime (seconds)" } Input { r#type: "number", min: "300", max: "31536000", value: "{sec_refresh}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_refresh.set(value); } } } }
                             label { class: "grid content-start gap-[0.38rem]", span { "Agent token lifetime (seconds)" } Input { r#type: "number", value: "{sec_agent}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_agent.set(value); } } } }
                             label { class: "grid content-start gap-[0.38rem]", span { "Authorization code lifetime (seconds)" } Input { r#type: "number", value: "{sec_code}", oninput: move |event: FormEvent| { if let Ok(value) = event.value().parse() { sec_code.set(value); } } } }
-                            label { class: "grid content-start gap-[0.38rem]", span { "DPoP policy" } select { class: "text-input", value: sec_dpop, onchange: move |event| sec_dpop.set(event.value()),
-                                option { value: "optional", "Optional" }
-                                option { value: "required_for_agents", "Required for agent tokens" }
-                                option { value: "required", "Required for every token" }
-                            } }
-                            label { class: "field-inline", input { r#type: "checkbox", checked: sec_oidc(), onchange: move |event| sec_oidc.set(event.checked()) } span { "Enable OIDC ID tokens and UserInfo" } }
-                            label { class: "field-inline", input { r#type: "checkbox", checked: true, disabled: true } span { "Refresh-token rotation is always required" } }
+                            label { class: "grid content-start gap-[0.38rem]", span { "DPoP policy" }
+                                Select::<String> {
+                                    value: ReadSignal::new(sec_dpop),
+                                    aria_label: "DPoP policy",
+                                    on_value_change: move |value: Option<String>| sec_dpop.set(value),
+                                    SelectOption::<String> { index: 0usize, value: "optional".to_string(), text_value: "Optional".to_string(), "Optional" }
+                                    SelectOption::<String> { index: 1usize, value: "required_for_agents".to_string(), text_value: "Required for agent tokens".to_string(), "Required for agent tokens" }
+                                    SelectOption::<String> { index: 2usize, value: "required".to_string(), text_value: "Required for every token".to_string(), "Required for every token" }
+                                }
+                            }
+                            label { class: "field-inline", Checkbox { checked: sec_oidc(), on_checked_change: move |value: bool| sec_oidc.set(value) } span { "Enable OIDC ID tokens and UserInfo" } }
+                            label { class: "field-inline", Checkbox { checked: true, disabled: true } span { "Refresh-token rotation is always required" } }
                         }
                         FormError { message: security_error() }
                         div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Save advanced settings" } }
@@ -329,16 +352,14 @@ fn RealmOnboardingView(
 /// protocol endpoints for the "Run this flow" examples, not new API surface.
 #[component]
 pub fn RealmClientsPage(context: RealmContext) -> Element {
-    let load_context = context.clone();
-    let mut summary = use_server_future(move || {
-        let context = load_context.clone();
-        async move {
-            match context.tenant_id.clone() {
-                Some(tenant) => tenant_realm_onboarding(tenant, context.realm_id).await,
-                None => standalone_realm_onboarding(context.realm_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch while this component stays mounted
+    // (same reachability as `RealmOnboardingPage`'s future) — see the comment there.
+    let mut summary = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id.clone() {
+            Some(tenant) => tenant_realm_onboarding(tenant, context.realm_id).await,
+            None => standalone_realm_onboarding(context.realm_id).await,
         }
-    })?;
+    }))?;
     rsx! {
         match summary() {
             None => rsx! { LoadingTable { rows: 6 } },
@@ -540,43 +561,28 @@ fn ClientRow(context: RealmContext, summary: OAuthClientOnboardingSummary) -> El
 /// revoking the Client's allowed scopes.
 #[component]
 pub fn RealmClientDetailPage(context: RealmContext, client_id: String) -> Element {
-    let summary_context = context.clone();
-    let mut summary = use_server_future(move || {
-        let context = summary_context.clone();
-        async move {
-            match context.tenant_id.clone() {
-                Some(tenant) => tenant_realm_onboarding(tenant, context.realm_id).await,
-                None => standalone_realm_onboarding(context.realm_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch and `client_id` changes when
+    // navigating between two Clients' detail pages, both while this component stays mounted —
+    // see the comment on `RealmOnboardingPage`'s future.
+    let mut summary = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id.clone() {
+            Some(tenant) => tenant_realm_onboarding(tenant, context.realm_id).await,
+            None => standalone_realm_onboarding(context.realm_id).await,
         }
-    })?;
-    let client_context = context.clone();
-    let client_lookup_id = client_id.clone();
-    let mut client = use_server_future(move || {
-        let context = client_context.clone();
-        let client_id = client_lookup_id.clone();
-        async move {
-            match context.tenant_id.clone() {
-                Some(tenant) => list_onboarding_clients(tenant, context.realm_id.clone()).await,
-                None => list_standalone_onboarding_clients(context.realm_id.clone()).await,
-            }
-            .map(|clients| clients.into_iter().find(|found| found.id == client_id))
+    }))?;
+    let mut client = use_server_future(use_reactive!(|context, client_id| async move {
+        match context.tenant_id.clone() {
+            Some(tenant) => list_onboarding_clients(tenant, context.realm_id.clone()).await,
+            None => list_standalone_onboarding_clients(context.realm_id.clone()).await,
         }
-    })?;
-    let credentials_context = context.clone();
-    let credentials_client_id = client_id.clone();
-    let mut credentials = use_server_future(move || {
-        let context = credentials_context.clone();
-        let client_id = credentials_client_id.clone();
-        async move {
-            match context.tenant_id.clone() {
-                Some(tenant) => {
-                    list_onboarding_credentials(tenant, context.realm_id, client_id).await
-                }
-                None => list_standalone_onboarding_credentials(context.realm_id, client_id).await,
-            }
+        .map(|clients| clients.into_iter().find(|found| found.id == client_id))
+    }))?;
+    let mut credentials = use_server_future(use_reactive!(|context, client_id| async move {
+        match context.tenant_id.clone() {
+            Some(tenant) => list_onboarding_credentials(tenant, context.realm_id, client_id).await,
+            None => list_standalone_onboarding_credentials(context.realm_id, client_id).await,
         }
-    })?;
+    }))?;
     rsx! {
         match (summary(), client(), credentials()) {
             (Some(Ok(data)), Some(Ok(Some(found))), Some(Ok(creds))) => rsx! {
@@ -619,13 +625,13 @@ fn RealmClientDetailView(
     let mut scope_error = use_signal(|| None::<String>);
     let mut created_secret = use_signal(|| None::<String>);
     let mut name = use_signal(|| client.name.clone());
-    let mut status_code = use_signal(|| lifecycle_code(client.status).to_string());
+    let mut status_code = use_signal(|| Some(lifecycle_code(client.status).to_string()));
     let mut app_type_code =
-        use_signal(|| application_type_code(client.application_type).to_string());
+        use_signal(|| Some(application_type_code(client.application_type).to_string()));
     let mut client_type_confidential =
         use_signal(|| client.client_type == OAuthClientType::Confidential);
     let mut auth_method_code =
-        use_signal(|| auth_method_code_str(client.token_endpoint_auth_method).to_string());
+        use_signal(|| Some(auth_method_code_str(client.token_endpoint_auth_method).to_string()));
     let mut grant_auth_code =
         use_signal(|| client.grant_types.iter().any(|g| g == "authorization_code"));
     let mut grant_refresh = use_signal(|| client.grant_types.iter().any(|g| g == "refresh_token"));
@@ -634,12 +640,11 @@ fn RealmClientDetailView(
     let mut require_pkce = use_signal(|| client.require_pkce);
     let mut require_dpop = use_signal(|| client.require_dpop);
     let mut new_callback = use_signal(String::new);
-    let mut grant_scope_id = use_signal(String::new);
+    let mut grant_scope_id = use_signal(|| None::<String>);
     let mut flow_scope_id = use_signal(|| {
         data.resource_scopes
             .first()
             .map(|scope| scope.scope_id.clone())
-            .unwrap_or_default()
     });
 
     let can_manage = can(&context, "realm:write");
@@ -666,10 +671,14 @@ fn RealmClientDetailView(
 
     let mut hydrate_form = move |found: &OnboardingClient| {
         name.set(found.name.clone());
-        status_code.set(lifecycle_code(found.status).to_string());
-        app_type_code.set(application_type_code(found.application_type).to_string());
+        status_code.set(Some(lifecycle_code(found.status).to_string()));
+        app_type_code.set(Some(
+            application_type_code(found.application_type).to_string(),
+        ));
         client_type_confidential.set(found.client_type == OAuthClientType::Confidential);
-        auth_method_code.set(auth_method_code_str(found.token_endpoint_auth_method).to_string());
+        auth_method_code.set(Some(
+            auth_method_code_str(found.token_endpoint_auth_method).to_string(),
+        ));
         grant_auth_code.set(found.grant_types.iter().any(|g| g == "authorization_code"));
         grant_refresh.set(found.grant_types.iter().any(|g| g == "refresh_token"));
         grant_client_credentials.set(found.grant_types.iter().any(|g| g == "client_credentials"));
@@ -709,10 +718,14 @@ fn RealmClientDetailView(
                         let input = UpdateOnboardingClient {
                             expected_revision: current().config_revision,
                             name: name().trim().to_owned(),
-                            status: parse_lifecycle_code(&status_code()),
-                            application_type: parse_application_type_code(&app_type_code()),
+                            status: parse_lifecycle_code(&status_code().unwrap_or_default()),
+                            application_type: parse_application_type_code(
+                                &app_type_code().unwrap_or_default(),
+                            ),
                             client_type: requested_client_type,
-                            token_endpoint_auth_method: parse_auth_method_code(&auth_method_code()),
+                            token_endpoint_auth_method: parse_auth_method_code(
+                                &auth_method_code().unwrap_or_default(),
+                            ),
                             grant_types,
                             require_pkce: require_pkce(),
                             require_dpop: require_dpop(),
@@ -756,27 +769,42 @@ fn RealmClientDetailView(
                     },
                     div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                         label { class: "grid content-start gap-[0.38rem]", span { "Name" } Input { required: true, value: name, oninput: move |event: FormEvent| name.set(event.value()) } }
-                        label { class: "grid content-start gap-[0.38rem]", span { "Status" } select { class: "text-input", value: status_code, onchange: move |event| status_code.set(event.value()),
-                            option { value: "active", "Active" }
-                            option { value: "disabled", "Disabled" }
-                        } }
-                        label { class: "grid content-start gap-[0.38rem]", span { "Application type" } select { class: "text-input", value: app_type_code, onchange: move |event| app_type_code.set(event.value()),
-                            option { value: "native", "Native app" }
-                            option { value: "single_page_web", "Single-page web app" }
-                            option { value: "regular_web", "Regular web app" }
-                            option { value: "machine_to_machine", "Machine-to-machine" }
-                        } }
-                        label { class: "grid content-start gap-[0.38rem]", span { "Token-endpoint authentication" } select { class: "text-input", value: auth_method_code, onchange: move |event| auth_method_code.set(event.value()),
-                            option { value: "none", "None (public client)" }
-                            option { value: "client_secret_basic", "Client secret (Basic)" }
-                            option { value: "private_key_jwt", "Private key JWT" }
-                        } }
-                        label { class: "field-inline", input { r#type: "checkbox", checked: client_type_confidential(), onchange: move |event| client_type_confidential.set(event.checked()) } span { "Confidential client" } }
-                        label { class: "field-inline", input { r#type: "checkbox", checked: require_pkce(), onchange: move |event| require_pkce.set(event.checked()) } span { "Require S256 PKCE" } }
-                        label { class: "field-inline", input { r#type: "checkbox", checked: require_dpop(), onchange: move |event| require_dpop.set(event.checked()) } span { "Require DPoP" } }
-                        label { class: "field-inline", input { r#type: "checkbox", checked: grant_auth_code(), onchange: move |event| grant_auth_code.set(event.checked()) } span { "Authorization code" } }
-                        label { class: "field-inline", input { r#type: "checkbox", checked: grant_refresh(), onchange: move |event| grant_refresh.set(event.checked()) } span { "Refresh token" } }
-                        label { class: "field-inline", input { r#type: "checkbox", checked: grant_client_credentials(), onchange: move |event| grant_client_credentials.set(event.checked()) } span { "Client credentials" } }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Status" }
+                            Select::<String> {
+                                value: ReadSignal::new(status_code),
+                                aria_label: "Status",
+                                on_value_change: move |value: Option<String>| status_code.set(value),
+                                SelectOption::<String> { index: 0usize, value: "active".to_string(), text_value: "Active".to_string(), "Active" }
+                                SelectOption::<String> { index: 1usize, value: "disabled".to_string(), text_value: "Disabled".to_string(), "Disabled" }
+                            }
+                        }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Application type" }
+                            Select::<String> {
+                                value: ReadSignal::new(app_type_code),
+                                aria_label: "Application type",
+                                on_value_change: move |value: Option<String>| app_type_code.set(value),
+                                SelectOption::<String> { index: 0usize, value: "native".to_string(), text_value: "Native app".to_string(), "Native app" }
+                                SelectOption::<String> { index: 1usize, value: "single_page_web".to_string(), text_value: "Single-page web app".to_string(), "Single-page web app" }
+                                SelectOption::<String> { index: 2usize, value: "regular_web".to_string(), text_value: "Regular web app".to_string(), "Regular web app" }
+                                SelectOption::<String> { index: 3usize, value: "machine_to_machine".to_string(), text_value: "Machine-to-machine".to_string(), "Machine-to-machine" }
+                            }
+                        }
+                        label { class: "grid content-start gap-[0.38rem]", span { "Token-endpoint authentication" }
+                            Select::<String> {
+                                value: ReadSignal::new(auth_method_code),
+                                aria_label: "Token-endpoint authentication",
+                                on_value_change: move |value: Option<String>| auth_method_code.set(value),
+                                SelectOption::<String> { index: 0usize, value: "none".to_string(), text_value: "None (public client)".to_string(), "None (public client)" }
+                                SelectOption::<String> { index: 1usize, value: "client_secret_basic".to_string(), text_value: "Client secret (Basic)".to_string(), "Client secret (Basic)" }
+                                SelectOption::<String> { index: 2usize, value: "private_key_jwt".to_string(), text_value: "Private key JWT".to_string(), "Private key JWT" }
+                            }
+                        }
+                        label { class: "field-inline", Checkbox { checked: client_type_confidential(), on_checked_change: move |value: bool| client_type_confidential.set(value) } span { "Confidential client" } }
+                        label { class: "field-inline", Checkbox { checked: require_pkce(), on_checked_change: move |value: bool| require_pkce.set(value) } span { "Require S256 PKCE" } }
+                        label { class: "field-inline", Checkbox { checked: require_dpop(), on_checked_change: move |value: bool| require_dpop.set(value) } span { "Require DPoP" } }
+                        label { class: "field-inline", Checkbox { checked: grant_auth_code(), on_checked_change: move |value: bool| grant_auth_code.set(value) } span { "Authorization code" } }
+                        label { class: "field-inline", Checkbox { checked: grant_refresh(), on_checked_change: move |value: bool| grant_refresh.set(value) } span { "Refresh token" } }
+                        label { class: "field-inline", Checkbox { checked: grant_client_credentials(), on_checked_change: move |value: bool| grant_client_credentials.set(value) } span { "Client credentials" } }
                     }
                     if active_credential_count > 0 {
                         p { class: "text-text-muted text-[0.72rem] leading-[1.4]", "This application has {active_credential_count} active credential(s). Revoke them below before making it public." }
@@ -987,10 +1015,19 @@ fn RealmClientDetailView(
                             div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", style: "margin-top: .75rem",
                                 label { class: "grid content-start gap-[0.38rem]",
                                     span { "Grant a scope" }
-                                    select { value: grant_scope_id, onchange: move |event| grant_scope_id.set(event.value()),
-                                        option { value: "", "Select a scope" }
-                                        for scope in grantable.clone() {
-                                            option { value: "{scope.scope_id}", "{scope.scope} ({scope.audience})" }
+                                    Select::<String> {
+                                        value: ReadSignal::new(grant_scope_id),
+                                        placeholder: "Select a scope".to_string(),
+                                        aria_label: "Grant a scope",
+                                        on_value_change: move |value: Option<String>| grant_scope_id.set(value),
+                                        for (index , scope) in grantable.clone().into_iter().enumerate() {
+                                            SelectOption::<String> {
+                                                key: "{scope.scope_id}",
+                                                index,
+                                                value: scope.scope_id.clone(),
+                                                text_value: format!("{} ({})", scope.scope, scope.audience),
+                                                "{scope.scope} ({scope.audience})"
+                                            }
                                         }
                                     }
                                 }
@@ -1002,8 +1039,7 @@ fn RealmClientDetailView(
                                     let context = grant_context.clone();
                                     let client_id = grant_client_id.clone();
                                     move |_| {
-                                        let scope_id = grant_scope_id();
-                                        if scope_id.trim().is_empty() { return; }
+                                        let Some(scope_id) = grant_scope_id() else { return; };
                                         let context = context.clone();
                                         let client_id = client_id.clone();
                                         scope_error.set(None);
@@ -1013,7 +1049,7 @@ fn RealmClientDetailView(
                                                 None => allow_standalone_onboarding_scope(context.realm_id.clone(), client_id, scope_id).await,
                                             };
                                             match result {
-                                                Ok(()) => { grant_scope_id.set(String::new()); on_refresh.call(()); }
+                                                Ok(()) => { grant_scope_id.set(None); on_refresh.call(()); }
                                                 Err(error) => scope_error.set(Some(crate::state::safe_error_message(&error))),
                                             }
                                         });
@@ -1038,9 +1074,18 @@ fn RealmClientDetailView(
                     div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4",
                         label { class: "grid content-start gap-[0.38rem]",
                             span { "Resource scope" }
-                            select { value: flow_scope_id, onchange: move |event| flow_scope_id.set(event.value()),
-                                for scope in data.resource_scopes.clone() {
-                                    option { value: "{scope.scope_id}", "{scope.scope} ({scope.audience})" }
+                            Select::<String> {
+                                value: ReadSignal::new(flow_scope_id),
+                                aria_label: "Resource scope",
+                                on_value_change: move |value: Option<String>| flow_scope_id.set(value),
+                                for (index , scope) in data.resource_scopes.clone().into_iter().enumerate() {
+                                    SelectOption::<String> {
+                                        key: "{scope.scope_id}",
+                                        index,
+                                        value: scope.scope_id.clone(),
+                                        text_value: format!("{} ({})", scope.scope, scope.audience),
+                                        "{scope.scope} ({scope.audience})"
+                                    }
                                 }
                             }
                         }
@@ -1048,7 +1093,7 @@ fn RealmClientDetailView(
                     {
                         let selected = data.resource_scopes
                             .iter()
-                            .find(|candidate| candidate.scope_id == flow_scope_id())
+                            .find(|candidate| Some(candidate.scope_id.as_str()) == flow_scope_id().as_deref())
                             .or_else(|| data.resource_scopes.first());
                         let authorization_endpoint = endpoint_url(&data.endpoints, "authorization");
                         let token_endpoint = endpoint_url(&data.endpoints, "token");
@@ -1347,28 +1392,22 @@ fn protected_resource_snippet(
 
 #[component]
 pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSection) -> Element {
-    let user_context = context.clone();
-    let group_context = context.clone();
     let create_user_context = context.clone();
     let create_group_context = context.clone();
-    let mut users = use_server_future(move || {
-        let context = user_context.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant_id) => list_realm_users(tenant_id, context.realm_id).await,
-                None => list_standalone_realm_users(context.realm_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch while this component stays mounted —
+    // see the comment on `RealmOnboardingPage`'s future.
+    let mut users = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id {
+            Some(tenant_id) => list_realm_users(tenant_id, context.realm_id).await,
+            None => list_standalone_realm_users(context.realm_id).await,
         }
-    })?;
-    let mut groups = use_server_future(move || {
-        let context = group_context.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant_id) => list_realm_groups(tenant_id, context.realm_id).await,
-                None => list_standalone_realm_groups(context.realm_id).await,
-            }
+    }))?;
+    let mut groups = use_server_future(use_reactive!(|context| async move {
+        match context.tenant_id {
+            Some(tenant_id) => list_realm_groups(tenant_id, context.realm_id).await,
+            None => list_standalone_realm_groups(context.realm_id).await,
         }
-    })?;
+    }))?;
     let mut creating_user = use_signal(|| false);
     let mut creating_group = use_signal(|| false);
     let mut user_name = use_signal(String::new);
@@ -1405,7 +1444,7 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
             section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-bottom: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Add Realm User" } } div { class: "p-[1.1rem]",
                 form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_user_context.clone(); let input = CreateRealmUser { display_name: user_name().trim().to_owned(), email: user_email().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_user(tenant_id, context.realm_id, input).await, None => create_standalone_realm_user(context.realm_id, input).await }; match result { Ok(_) => { user_name.set(String::new()); user_email.set(String::new()); creating_user.set(false); users.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
                     div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", label { class: "grid content-start gap-[0.38rem]", span { "Display name" } Input { required: true, value: user_name, oninput: move |event: FormEvent| user_name.set(event.value()) } } label { class: "grid gap-[0.38rem]", span { "Email" } Input { r#type: "email", required: true, value: user_email, oninput: move |event: FormEvent| user_email.set(event.value()) } } }
-                    if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } } div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Add User" } }
+                    FormError { message: form_error() } div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Add User" } }
                 }
             } }
         }
@@ -1413,7 +1452,7 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
             section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-bottom: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Create Realm Group" } } div { class: "p-[1.1rem]",
                 form { onsubmit: move |event| { event.prevent_default(); form_error.set(None); let context = create_group_context.clone(); let input = CreateRealmGroup { name: group_name().trim().to_owned(), slug: group_slug().trim().to_owned() }; spawn(async move { let result = match context.tenant_id { Some(tenant_id) => create_realm_group(tenant_id, context.realm_id, input).await, None => create_standalone_realm_group(context.realm_id, input).await }; match result { Ok(_) => { group_name.set(String::new()); group_slug.set(String::new()); group_slug_overridden.set(false); creating_group.set(false); groups.restart(); }, Err(error) => form_error.set(Some(crate::state::safe_error_message(&error))), } }); },
                     div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", label { class: "grid content-start gap-[0.38rem]", span { "Group name" } Input { required: true, value: group_name, oninput: move |event: FormEvent| { let value = event.value(); if !group_slug_overridden() { group_slug.set(slug_from_name(&value)); } group_name.set(value); } } } label { class: "grid gap-[0.38rem]", span { "Group slug" } Input { class: "font-mono text-[0.76rem]", required: true, value: group_slug, oninput: move |event: FormEvent| { let value = event.value(); if value.trim().is_empty() { group_slug_overridden.set(false); group_slug.set(slug_from_name(&group_name())); } else { group_slug_overridden.set(true); group_slug.set(value); } } } small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Generated from the name. Edit it if needed." } } }
-                    if let Some(error) = form_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } } div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create Group" } }
+                    FormError { message: form_error() } div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { r#type: "submit", "Create Group" } }
                 }
             } }
         }
@@ -1465,23 +1504,24 @@ pub fn RealmListPage(context: RealmContext, #[props(default)] section: RealmSect
 }
 
 /// Builds the [`RealmContext`] a Realm screen renders under: which Tenant (if any) owns it, and
-/// the caller's flat permission codes, resolved once so child forms and tables agree on capability.
+/// the caller's flat permission codes, resolved so child forms and tables agree on capability.
+///
+/// `tenant_id`/`realm_id` are plain props, not signals — the layout that calls this re-renders
+/// (rather than remounting) when the sidebar switches to a sibling Realm under the same layout,
+/// so without `use_reactive!` this resource would resolve once on first mount and never notice
+/// the Realm change, leaving every descendant reading a frozen, first-loaded `RealmContext`.
 pub(crate) fn use_realm_context(
     tenant_id: Option<String>,
     realm_id: String,
 ) -> Resource<RealmContext> {
-    use_resource(move || {
-        let tenant_id = tenant_id.clone();
-        let realm_id = realm_id.clone();
-        async move {
-            let permissions = resolve_permissions(&tenant_id).await;
-            RealmContext {
-                tenant_id,
-                realm_id,
-                permissions,
-            }
+    use_resource(use_reactive!(|tenant_id, realm_id| async move {
+        let permissions = resolve_permissions(&tenant_id).await;
+        RealmContext {
+            tenant_id,
+            realm_id,
+            permissions,
         }
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -1623,7 +1663,9 @@ mod tests {
     #[component]
     fn OnboardingViewHarness(context: RealmContext, data: RealmOnboardingSummary) -> Element {
         rsx! {
-            RealmOnboardingView { context, data, on_refresh: move |()| {} }
+            crate::components::toast::ToastProvider {
+                RealmOnboardingView { context, data, on_refresh: move |()| {} }
+            }
         }
     }
 

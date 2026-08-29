@@ -24,18 +24,15 @@ use crate::{
 
 #[component]
 pub fn RealmUserDetailPage(context: RealmContext, realm_user_id: String) -> Element {
-    let detail_context = context.clone();
-    let detail_user = realm_user_id.clone();
-    let mut detail = use_resource(move || {
-        let context = detail_context.clone();
-        let realm_user_id = detail_user.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant_id) => get_realm_user(tenant_id, context.realm_id, realm_user_id).await,
-                None => get_standalone_realm_user(context.realm_id, realm_user_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch and `realm_user_id` changes when
+    // navigating between two Users' detail pages, both while this component stays mounted — see
+    // the comment on `RealmOnboardingPage`'s future in `overview.rs`.
+    let mut detail = use_resource(use_reactive!(|context, realm_user_id| async move {
+        match context.tenant_id {
+            Some(tenant_id) => get_realm_user(tenant_id, context.realm_id, realm_user_id).await,
+            None => get_standalone_realm_user(context.realm_id, realm_user_id).await,
         }
-    });
+    }));
     let can_manage = can(&context, "user:write");
 
     let mut identifier_value = use_signal(String::new);

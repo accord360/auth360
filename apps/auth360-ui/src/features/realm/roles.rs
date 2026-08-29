@@ -19,6 +19,7 @@ use crate::{
     },
     components::{
         button::{Button, ButtonVariant},
+        checkbox::Checkbox,
         compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable},
         input::Input,
     },
@@ -27,26 +28,20 @@ use crate::{
 
 #[component]
 pub fn RealmRolesPage(context: RealmContext) -> Element {
-    let permissions_context = context.clone();
-    let mut permissions = use_resource(move || {
-        let context = permissions_context.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant_id) => list_realm_permissions(tenant_id, context.realm_id).await,
-                None => list_standalone_realm_permissions(context.realm_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch while this component stays mounted —
+    // see the comment on `RealmOnboardingPage`'s future in `overview.rs`.
+    let mut permissions = use_resource(use_reactive!(|context| async move {
+        match context.tenant_id {
+            Some(tenant_id) => list_realm_permissions(tenant_id, context.realm_id).await,
+            None => list_standalone_realm_permissions(context.realm_id).await,
         }
-    });
-    let roles_context = context.clone();
-    let mut roles = use_resource(move || {
-        let context = roles_context.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant_id) => list_realm_roles(tenant_id, context.realm_id).await,
-                None => list_standalone_realm_roles(context.realm_id).await,
-            }
+    }));
+    let mut roles = use_resource(use_reactive!(|context| async move {
+        match context.tenant_id {
+            Some(tenant_id) => list_realm_roles(tenant_id, context.realm_id).await,
+            None => list_standalone_realm_roles(context.realm_id).await,
         }
-    });
+    }));
     let can_manage = can(&context, "role:write");
 
     let mut new_permission_code = use_signal(String::new);
@@ -66,32 +61,30 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
 
     let mut lookup_user_id = use_signal(String::new);
     let mut looked_up_user = use_signal(String::new);
-    let authority_context = context.clone();
-    let authority_user = looked_up_user();
-    let authority = use_resource(move || {
-        let context = authority_context.clone();
-        let realm_user_id = authority_user.clone();
-        async move {
-            if realm_user_id.is_empty() {
-                None
-            } else {
-                let result = match context.tenant_id {
-                    Some(tenant_id) => {
-                        effective_application_authority(tenant_id, context.realm_id, realm_user_id)
-                            .await
-                    }
-                    None => {
-                        crate::api::identity::standalone_effective_application_authority(
-                            context.realm_id,
-                            realm_user_id,
-                        )
+    // `looked_up_user` (a local signal, not a route prop) changes on every lookup submission
+    // while this component stays mounted — same freeze hazard as `permissions`/`roles` above.
+    let authority_lookup = looked_up_user();
+    let authority = use_resource(use_reactive!(|context, authority_lookup| async move {
+        let realm_user_id = authority_lookup;
+        if realm_user_id.is_empty() {
+            None
+        } else {
+            let result = match context.tenant_id {
+                Some(tenant_id) => {
+                    effective_application_authority(tenant_id, context.realm_id, realm_user_id)
                         .await
-                    }
-                };
-                Some(result)
-            }
+                }
+                None => {
+                    crate::api::identity::standalone_effective_application_authority(
+                        context.realm_id,
+                        realm_user_id,
+                    )
+                    .await
+                }
+            };
+            Some(result)
         }
-    });
+    }));
 
     rsx! {
         header { class: "console-hero",
@@ -171,14 +164,13 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                                     legend { "Permissions" }
                                     for permission in available {
                                         label { class: "checkbox-field", key: "{permission.code}",
-                                            input {
-                                                r#type: "checkbox",
+                                            Checkbox {
                                                 checked: selected_permissions().contains(&permission.code),
-                                                onchange: {
+                                                on_checked_change: {
                                                     let code = permission.code.clone();
-                                                    move |event: FormEvent| {
+                                                    move |value: bool| {
                                                         let mut current = selected_permissions();
-                                                        if event.checked() {
+                                                        if value {
                                                             if !current.contains(&code) { current.push(code.clone()); }
                                                         } else {
                                                             current.retain(|value| value != &code);
@@ -285,7 +277,7 @@ pub fn RealmRolesPage(context: RealmContext) -> Element {
                                                 label { class: "grid content-start gap-[0.38rem]", span { "Role Name" } Input { required: true, value: edit_role_name, oninput: move |event: FormEvent| edit_role_name.set(event.value()) } }
                                                 match permissions() {
                                                     Some(Ok(available)) => rsx! { fieldset { class: "grid content-start gap-[0.38rem] col-span-full", legend { "Permissions" }
-                                                        for permission in available { label { class: "checkbox-field", key: "edit-{permission.code}", input { r#type: "checkbox", checked: edit_role_permissions().contains(&permission.code), onchange: { let code = permission.code.clone(); move |event: FormEvent| { let mut current = edit_role_permissions(); if event.checked() { if !current.contains(&code) { current.push(code.clone()); } } else { current.retain(|value| value != &code); } edit_role_permissions.set(current); } } } span { "{permission.code}" } } }
+                                                        for permission in available { label { class: "checkbox-field", key: "edit-{permission.code}", Checkbox { checked: edit_role_permissions().contains(&permission.code), on_checked_change: { let code = permission.code.clone(); move |value: bool| { let mut current = edit_role_permissions(); if value { if !current.contains(&code) { current.push(code.clone()); } } else { current.retain(|value| value != &code); } edit_role_permissions.set(current); } } } span { "{permission.code}" } } }
                                                     } },
                                                     _ => rsx! { LoadingTable { rows: 1 } },
                                                 }

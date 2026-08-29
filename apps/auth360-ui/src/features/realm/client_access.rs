@@ -28,34 +28,32 @@ pub fn ClientAccessPanel(context: RealmContext, realm_user_id: String) -> Elemen
     let mut looked_up = use_signal(String::new);
     let can_manage = can(&context, "client:write");
 
-    let listing_context = context.clone();
-    let listing_client = looked_up();
-    let listing = use_resource(move || {
-        let context = listing_context.clone();
-        let client_id = listing_client.clone();
-        async move {
-            if client_id.is_empty() {
-                None
-            } else {
-                let result = match context.tenant_id {
-                    Some(tenant_id) => {
-                        client_access_listing(tenant_id, context.realm_id, client_id).await
-                    }
-                    None => standalone_client_access_listing(context.realm_id, client_id).await,
-                };
-                Some(result)
-            }
+    // `context.realm_id` changes on a sidebar Realm switch, `realm_user_id` changes when
+    // navigating between two Users, and `looked_up_client_id` (read from the `looked_up` local
+    // signal) changes on every "Check Access" submission — all three while this component stays
+    // mounted, and a plain `move ||` closure would freeze on whichever values were captured on
+    // first mount. The pre-existing `move ||` version froze the looked-up client id specifically,
+    // so a second "Check Access" lookup never re-fetched — see the comment on
+    // `RealmOnboardingPage`'s future in `overview.rs` for the general pattern.
+    let looked_up_client_id = looked_up();
+    let listing = use_resource(use_reactive!(|context, looked_up_client_id| async move {
+        let client_id = looked_up_client_id;
+        if client_id.is_empty() {
+            None
+        } else {
+            let result = match context.tenant_id {
+                Some(tenant_id) => {
+                    client_access_listing(tenant_id, context.realm_id, client_id).await
+                }
+                None => standalone_client_access_listing(context.realm_id, client_id).await,
+            };
+            Some(result)
         }
-    });
+    }));
 
-    let resolution_context = context.clone();
-    let resolution_client = looked_up();
-    let resolution_user = realm_user_id.clone();
-    let mut resolution = use_resource(move || {
-        let context = resolution_context.clone();
-        let client_id = resolution_client.clone();
-        let realm_user_id = resolution_user.clone();
-        async move {
+    let mut resolution = use_resource(use_reactive!(
+        |context, looked_up_client_id, realm_user_id| async move {
+            let client_id = looked_up_client_id;
             if client_id.is_empty() {
                 None
             } else {
@@ -81,7 +79,7 @@ pub fn ClientAccessPanel(context: RealmContext, realm_user_id: String) -> Elemen
                 Some(result)
             }
         }
-    });
+    ));
 
     rsx! {
         section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Client Access" } }

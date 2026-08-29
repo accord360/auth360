@@ -20,6 +20,7 @@ use crate::{
         compositions::{ErrorState, LoadingTable, StatusBadge},
         dialog::{Dialog, DialogDescription, DialogTitle},
         input::Input,
+        select::{Select, SelectOption},
     },
     features::management::role_grant::{RoleGrantForm, RoleGrantTarget},
     routes::Route,
@@ -42,7 +43,7 @@ pub fn TenantUsers(tenant_id: String) -> Element {
     let mut inviting = use_signal(|| false);
     let mut invite_email = use_signal(String::new);
     let mut invite_name = use_signal(String::new);
-    let mut invite_role = use_signal(|| "member".to_string());
+    let mut invite_role = use_signal(|| Some("member".to_string()));
     let mut invite_error = use_signal(|| None::<String>);
     let mut invite_result = use_signal(|| None::<String>);
     let mut submitting_invitation = use_signal(|| false);
@@ -72,7 +73,7 @@ pub fn TenantUsers(tenant_id: String) -> Element {
                     submitting_invitation.set(true);
                     let input = CreateTenantInvitation {
                         email: invite_email().trim().to_owned(),
-                        membership_role: invite_role(),
+                        membership_role: invite_role().unwrap_or_default(),
                         display_name: (!invite_name().trim().is_empty()).then(|| invite_name().trim().to_owned()),
                     };
                     let tenant_id = tenant_id.clone();
@@ -87,7 +88,7 @@ pub fn TenantUsers(tenant_id: String) -> Element {
                                 invite_result.set(Some(message.to_string()));
                                 invite_email.set(String::new());
                                 invite_name.set(String::new());
-                                invite_role.set("member".to_string());
+                                invite_role.set(Some("member".to_string()));
                                 users.restart();
                             }
                             Err(error) => invite_error.set(Some(crate::state::safe_error_message(&error))),
@@ -98,7 +99,16 @@ pub fn TenantUsers(tenant_id: String) -> Element {
             },
                 label { class: "grid content-start gap-[0.38rem]", span { "Email" } Input { r#type: "email", required: true, autocomplete: "email", placeholder: "admin@example.com", value: invite_email, oninput: move |event: FormEvent| invite_email.set(event.value()) } }
                 label { class: "grid content-start gap-[0.38rem]", span { "Display Name (Optional)" } Input { autocomplete: "name", value: invite_name, oninput: move |event: FormEvent| invite_name.set(event.value()) } }
-                label { class: "grid content-start gap-[0.38rem]", span { "Tenant Membership Role" } select { class: "select-input", value: invite_role, onchange: move |event| invite_role.set(event.value()), option { value: "member", "Member" } option { value: "owner", "Owner" } } small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Owners can administer this Tenant. Members need a scoped Role assignment to gain authority." } }
+                label { class: "grid content-start gap-[0.38rem]", span { "Tenant Membership Role" }
+                    Select::<String> {
+                        value: ReadSignal::new(invite_role),
+                        aria_label: "Tenant Membership Role",
+                        on_value_change: move |value: Option<String>| invite_role.set(value),
+                        SelectOption::<String> { index: 0usize, value: "member".to_string(), text_value: "Member".to_string(), "Member" }
+                        SelectOption::<String> { index: 1usize, value: "owner".to_string(), text_value: "Owner".to_string(), "Owner" }
+                    }
+                    small { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Owners can administer this Tenant. Members need a scoped Role assignment to gain authority." }
+                }
                 if let Some(message) = invite_result() { p { class: "text-accent-strong text-[0.76rem] leading-[1.45]", role: "status", "{message}" } }
                 if let Some(error) = invite_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
                 div { class: "flex justify-end gap-[0.65rem] mt-[1.2rem] pt-4 border-t border-border", Button { variant: ButtonVariant::Secondary, r#type: "button", onclick: move |_| inviting.set(false), "Close" } Button { r#type: "submit", disabled: submitting_invitation(), if submitting_invitation() { "Sending Invite…" } else { "Send Invite" } } }

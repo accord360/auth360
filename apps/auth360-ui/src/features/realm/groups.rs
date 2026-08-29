@@ -23,18 +23,15 @@ use crate::{
 
 #[component]
 pub fn RealmGroupDetailPage(context: RealmContext, group_id: String) -> Element {
-    let detail_context = context.clone();
-    let detail_group = group_id.clone();
-    let mut detail = use_resource(move || {
-        let context = detail_context.clone();
-        let group_id = detail_group.clone();
-        async move {
-            match context.tenant_id {
-                Some(tenant_id) => get_realm_group(tenant_id, context.realm_id, group_id).await,
-                None => get_standalone_realm_group(context.realm_id, group_id).await,
-            }
+    // `context.realm_id` changes on a sidebar Realm switch and `group_id` changes when
+    // navigating between two Groups' detail pages, both while this component stays mounted —
+    // see the comment on `RealmOnboardingPage`'s future in `overview.rs`.
+    let mut detail = use_resource(use_reactive!(|context, group_id| async move {
+        match context.tenant_id {
+            Some(tenant_id) => get_realm_group(tenant_id, context.realm_id, group_id).await,
+            None => get_standalone_realm_group(context.realm_id, group_id).await,
         }
-    });
+    }));
     let can_manage = can(&context, "group:write");
     let mut new_member_id = use_signal(String::new);
     let mut member_error = use_signal(|| None::<String>);

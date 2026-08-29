@@ -19,6 +19,8 @@ use crate::{
         BreadcrumbSegment, ConsoleBreadcrumb, ErrorState, LoadingTable, PalettePicker, ProductMark,
         ThemeToggle,
     },
+    components::select::{Select, SelectOption},
+    components::toast::ToastProvider,
     features::realm::RealmSection,
     routes::Route,
 };
@@ -27,13 +29,15 @@ use crate::{
 pub fn Root() -> Element {
     let deployment = use_server_future(console_deployment)?;
     rsx! {
-        match deployment() {
-            None => rsx! { main { class: "content", LoadingTable { rows: 4 } } },
-            Some(Err(error)) => rsx! { main { class: "content", ErrorState { message: crate::state::safe_error_message(&error), request_id: None } } },
-            Some(Ok(deployment)) if deployment.mode == "standalone" => rsx! {
-                StandaloneShell { realm_id: deployment.standalone_realm_id.unwrap_or_default() }
-            },
-            Some(Ok(_)) => rsx! { ManagementShell {} },
+        ToastProvider {
+            match deployment() {
+                None => rsx! { main { class: "content", LoadingTable { rows: 4 } } },
+                Some(Err(error)) => rsx! { main { class: "content", ErrorState { message: crate::state::safe_error_message(&error), request_id: None } } },
+                Some(Ok(deployment)) if deployment.mode == "standalone" => rsx! {
+                    StandaloneShell { realm_id: deployment.standalone_realm_id.unwrap_or_default() }
+                },
+                Some(Ok(_)) => rsx! { ManagementShell {} },
+            }
         }
     }
 }
@@ -56,7 +60,13 @@ fn ManagementShell() -> Element {
                 div { class: "brand", ProductMark {}, span { "Auth360" } }
                 div { class: "sidebar-tenant-picker",
                     match tenants() {
-                        None => rsx! { select { class: "select-input tenant-picker", disabled: true, option { "Loading Tenants…" } } },
+                        None => rsx! {
+                            Select::<String> {
+                                class: "tenant-picker",
+                                placeholder: "Loading Tenants…".to_string(),
+                                disabled: true,
+                            }
+                        },
                         Some(Err(_)) => rsx! { span { class: "text-text-muted text-[0.72rem] leading-[1.4]", role: "status", "Tenant selector unavailable." } },
                         Some(Ok(items)) => rsx! { TenantPicker { tenants: items, active_tenant_id: active_tenant_id.clone() } },
                     }
@@ -248,17 +258,17 @@ fn TenantPicker(
     let navigator = use_navigator();
     let mut selecting = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let selected = active_tenant_id.unwrap_or_default();
+    let selected_tenant = use_memo(use_reactive!(|active_tenant_id| active_tenant_id.clone()));
     rsx! {
         label { class: "tenant-picker-label",
             span { class: "sr-only", "Selected Tenant" }
-            select {
-                class: "select-input tenant-picker",
-                value: selected,
+            Select::<String> {
+                class: "tenant-picker",
+                value: ReadSignal::new(selected_tenant),
+                placeholder: "Select Tenant".to_string(),
                 disabled: selecting(),
-                onchange: move |event| {
-                    let tenant_id = event.value();
-                    if tenant_id.is_empty() { return; }
+                on_value_change: move |value: Option<String>| {
+                    let Some(tenant_id) = value else { return; };
                     selecting.set(true);
                     error.set(None);
                     spawn(async move {
@@ -273,9 +283,14 @@ fn TenantPicker(
                         selecting.set(false);
                     });
                 },
-                option { value: "", disabled: true, "Select Tenant" }
-                for tenant in tenants {
-                    option { key: "{tenant.tenant_id}", value: "{tenant.tenant_id}", "{tenant.name}" }
+                for (index , tenant) in tenants.into_iter().enumerate() {
+                    SelectOption::<String> {
+                        key: "{tenant.tenant_id}",
+                        index,
+                        value: tenant.tenant_id.clone(),
+                        text_value: tenant.name.clone(),
+                        "{tenant.name}"
+                    }
                 }
             }
         }
@@ -377,21 +392,26 @@ fn RealmSelector(
     active_realm_id: Option<String>,
 ) -> Element {
     let navigator = use_navigator();
-    let selected = active_realm_id.unwrap_or_default();
+    let selected_realm = use_memo(use_reactive!(|active_realm_id| active_realm_id.clone()));
     rsx! {
         label { class: "realm-picker-label",
             span { class: "sr-only", "Selected Realm" }
-            select {
-                class: "select-input realm-picker",
-                value: selected,
-                onchange: move |event| {
-                    let realm_id = event.value();
-                    if realm_id.is_empty() { return; }
+            Select::<String> {
+                class: "realm-picker",
+                value: ReadSignal::new(selected_realm),
+                placeholder: "Select Realm".to_string(),
+                on_value_change: move |value: Option<String>| {
+                    let Some(realm_id) = value else { return; };
                     navigator.push(Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id });
                 },
-                option { value: "", disabled: true, "Select Realm" }
-                for realm in realms {
-                    option { key: "{realm.id}", value: "{realm.id}", "{realm.name}" }
+                for (index , realm) in realms.into_iter().enumerate() {
+                    SelectOption::<String> {
+                        key: "{realm.id}",
+                        index,
+                        value: realm.id.clone(),
+                        text_value: realm.name.clone(),
+                        "{realm.name}"
+                    }
                 }
             }
         }
@@ -562,7 +582,7 @@ mod tests {
             .expect("tenant picker exists");
         assert!(shell.contains("TenantPicker"));
         assert!(!shell.contains("TenantSelectionLink"));
-        assert!(picker.contains("select {"));
+        assert!(picker.contains("Select::<String>"));
         assert!(picker.contains("select_tenant(tenant_id.clone()).await"));
         // The Tenant overview page itself (`pages/tenants/$tenant_id/index.rs`) never offers
         // tenant-switching controls — see that file's own
@@ -681,7 +701,7 @@ mod tests {
     #[test]
     fn realm_selector_switches_only_the_realm_portion_of_the_route() {
         let selector = realm_selector_source();
-        assert!(selector.contains("select {"));
+        assert!(selector.contains("Select::<String>"));
         assert!(selector.contains(
             "navigator.push(Route::TenantRealm { tenant_id: tenant_id.clone(), realm_id })"
         ));

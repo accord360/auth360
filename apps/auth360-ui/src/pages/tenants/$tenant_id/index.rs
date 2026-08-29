@@ -13,6 +13,7 @@ use crate::{
         compositions::{ErrorState, LoadingTable, StatusBadge},
         dialog::{Dialog, DialogDescription, DialogTitle},
         input::Input,
+        select::{Select, SelectOption},
     },
     form_values::slug_from_name,
     routes::Route,
@@ -33,7 +34,7 @@ pub fn Tenant(tenant_id: String) -> Element {
     let mut realm_error = use_signal(|| None::<String>);
     let mut editing_realm = use_signal(|| None::<String>);
     let mut edit_realm_name = use_signal(String::new);
-    let mut edit_realm_status = use_signal(String::new);
+    let mut edit_realm_status = use_signal(|| None::<String>);
     let mut edit_realm_error = use_signal(|| None::<String>);
     rsx! {
         match context() {
@@ -176,7 +177,7 @@ pub fn Tenant(tenant_id: String) -> Element {
                                         } else {
                                             edit_realm_error.set(None);
                                             edit_realm_name.set(current_name.clone());
-                                            edit_realm_status.set(current_status.clone());
+                                            edit_realm_status.set(Some(current_status.clone()));
                                             editing_realm.set(Some(realm_id.clone()));
                                         }
                                     }
@@ -191,7 +192,7 @@ pub fn Tenant(tenant_id: String) -> Element {
                                             edit_realm_error.set(None);
                                             let tenant_id = tenant_id.clone();
                                             let realm_id = realm_id.clone();
-                                            let input = UpdateTenantRealm { expected_config_revision, name: Some(edit_realm_name().trim().to_owned()), status: Some(edit_realm_status()) };
+                                            let input = UpdateTenantRealm { expected_config_revision, name: Some(edit_realm_name().trim().to_owned()), status: edit_realm_status() };
                                             spawn(async move {
                                                 match update_tenant_realm(tenant_id, realm_id, input).await {
                                                     Ok(_) => { editing_realm.set(None); realms.restart(); }
@@ -201,7 +202,15 @@ pub fn Tenant(tenant_id: String) -> Element {
                                         }
                                     },
                                         label { class: "grid content-start gap-[0.38rem]", span { "Realm Name" } Input { required: true, value: edit_realm_name, oninput: move |event: FormEvent| edit_realm_name.set(event.value()) } }
-                                        label { class: "grid content-start gap-[0.38rem]", span { "Lifecycle" } select { class: "select-input", value: edit_realm_status, onchange: move |event| edit_realm_status.set(event.value()), option { value: "active", "Active" } option { value: "disabled", "Disabled" } } }
+                                        label { class: "grid content-start gap-[0.38rem]", span { "Lifecycle" }
+                                            Select::<String> {
+                                                value: ReadSignal::new(edit_realm_status),
+                                                aria_label: "Lifecycle",
+                                                on_value_change: move |value: Option<String>| edit_realm_status.set(value),
+                                                SelectOption::<String> { index: 0usize, value: "active".to_string(), text_value: "Active".to_string(), "Active" }
+                                                SelectOption::<String> { index: 1usize, value: "disabled".to_string(), text_value: "Disabled".to_string(), "Disabled" }
+                                            }
+                                        }
                                         div { class: "col-span-full flex justify-end", Button { r#type: "submit", "Save Realm" } }
                                     }
                                     if let Some(error) = edit_realm_error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
