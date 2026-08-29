@@ -93,22 +93,39 @@ mod tests {
     /// exception, not a silent gap — each entry names the specific control
     /// and why forcing it into `Button` would risk a visual regression
     /// rather than being a mechanical swap:
-    /// - `identity_console.rs` (3): `TenantSelectionLink` (one element that
-    ///   is either a `nav-link`-styled sidebar item or a primary action
-    ///   button depending on props — `Button`'s box chrome and `.nav-link`'s
-    ///   full-width flex-row chrome can't be cleanly combined), the
-    ///   `action-card` clickable-card trigger (a multi-line card layout, not
-    ///   a button-shaped control), and the Dialog's bespoke absolutely-
-    ///   positioned `×` close button (reused verbatim across every other
-    ///   screen's dialogs).
-    /// - `resource_sets.rs` (2): `permission-chip-remove` (a small icon-×
-    ///   control, same reasoning as the dialog close button) and
-    ///   `permission-search-result` (a multi-line card-shaped list-row
-    ///   trigger, not a button-shaped control).
     /// - `components/compositions/mod.rs` (3): all three are inside
     ///   `#[cfg(test)]` fixtures verifying that `ConsolePageHeader`/
     ///   `ConsolePanel`/`ConsoleActionRow` correctly render arbitrary
     ///   `Element` children — generic-HTML test markup, not production UI.
+    /// - `pages/tenants/index.rs` (1): `TenantSelectionLink` (one element
+    ///   that is either a `nav-link`-styled sidebar item or a primary action
+    ///   button depending on props — `Button`'s box chrome and `.nav-link`'s
+    ///   full-width flex-row chrome can't be cleanly combined), used only by
+    ///   the Tenants list page's `TenantCard` (moved from
+    ///   `features/identity_console.rs` by `restructure-ui-into-pages`).
+    /// - `pages/tenants/$tenant_id/index.rs` (2): the "Create a Realm"
+    ///   `action-card` clickable-card trigger (a multi-line card layout, not
+    ///   a button-shaped control) and the create-Realm dialog's bespoke
+    ///   absolutely-positioned `×` close button (reused verbatim across
+    ///   every other screen's dialogs), both only in the Tenant overview
+    ///   page (moved from `features/identity_console.rs` by
+    ///   `restructure-ui-into-pages`).
+    /// - `pages/tenants/$tenant_id/resource_sets.rs` (2):
+    ///   `permission-chip-remove` (a small icon-× control, same reasoning as
+    ///   the dialog close button) and `permission-search-result` (a
+    ///   multi-line card-shaped list-row trigger, not a button-shaped
+    ///   control) — both inside `ManagementPermissionPicker`, which turned
+    ///   out to be exclusive to this page rather than shared (moved from
+    ///   `features/management/resource_sets.rs` by
+    ///   `restructure-ui-into-pages`).
+    /// - `pages/signup.rs` (2): the "Resend verification" secondary button
+    ///   and the "Sign up" submit button. Pre-existing, unrelated to
+    ///   `restructure-ui-into-pages` — `routes.rs` (where this screen lived
+    ///   before the move) was never a `migration_guards` scan root, so this
+    ///   debt was invisible until the move brought it under `pages/`, which
+    ///   is scanned. Left as a counted, documented gap rather than fixed
+    ///   in-flight, since converting these to `Button` is unrelated
+    ///   production polish outside a pure page-reorganization change.
     struct RawControlBudget {
         file: &'static str,
         expected_raw_buttons: usize,
@@ -116,16 +133,24 @@ mod tests {
 
     const RAW_CONTROL_BUDGETS: &[RawControlBudget] = &[
         RawControlBudget {
-            file: "features/identity_console.rs",
+            file: "components/compositions/mod.rs",
             expected_raw_buttons: 3,
         },
         RawControlBudget {
-            file: "features/management/resource_sets.rs",
+            file: "pages/tenants/index.rs",
+            expected_raw_buttons: 1,
+        },
+        RawControlBudget {
+            file: "pages/tenants/$tenant_id/resource_sets.rs",
             expected_raw_buttons: 2,
         },
         RawControlBudget {
-            file: "components/compositions/mod.rs",
-            expected_raw_buttons: 3,
+            file: "pages/tenants/$tenant_id/index.rs",
+            expected_raw_buttons: 2,
+        },
+        RawControlBudget {
+            file: "pages/signup.rs",
+            expected_raw_buttons: 2,
         },
     ];
 
@@ -194,6 +219,7 @@ mod tests {
         let mut files = Vec::new();
         every_rust_file(&crate_src_dir().join("features"), &mut files);
         every_rust_file(&crate_src_dir().join("components/compositions"), &mut files);
+        every_rust_file(&crate_src_dir().join("pages"), &mut files);
 
         let mut undefined: Vec<String> = Vec::new();
         for path in files {
@@ -260,6 +286,7 @@ mod tests {
         let mut files = Vec::new();
         every_rust_file(&crate_src_dir().join("features"), &mut files);
         every_rust_file(&crate_src_dir().join("components/compositions"), &mut files);
+        every_rust_file(&crate_src_dir().join("pages"), &mut files);
         let mut offenders = Vec::new();
         for path in files {
             let relative = path

@@ -17,15 +17,12 @@ use crate::{
         compositions::{ConfirmDestructiveAction, ErrorState, LoadingTable, StatusBadge},
         input::Input,
     },
-    features::{
-        identity_console::DirectoryRows,
-        management::resource_sets::{RoleGrantForm, RoleGrantTarget},
-    },
+    features::management::role_grant::{RoleGrantForm, RoleGrantTarget},
     form_values::slug_from_name,
 };
 
 #[component]
-pub fn TenantGroupsPage(tenant_id: String) -> Element {
+pub fn TenantGroups(tenant_id: String) -> Element {
     let id = tenant_id.clone();
     let mut groups = use_server_future(move || list_tenant_groups(id.clone()))?;
     let mut creating = use_signal(|| false);
@@ -70,7 +67,7 @@ pub fn TenantGroupsPage(tenant_id: String) -> Element {
 }
 
 #[component]
-pub fn TenantGroupDetailPage(tenant_id: String, group_id: String) -> Element {
+pub fn TenantGroup(tenant_id: String, group_id: String) -> Element {
     let detail_tenant = tenant_id.clone();
     let detail_group = group_id.clone();
     let mut detail =
@@ -299,6 +296,20 @@ fn DisableToggle(
         }
         if let Some(error) = error() { p { class: "text-danger text-[0.76rem]", role: "alert", "{error}" } }
     }
+}
+
+/// A generic list-row table for `DirectoryEntry`-shaped collections. Used only by
+/// [`TenantGroups`] — Realm Groups render their own list via a different component
+/// (`features::realm::groups`), so this stayed page-exclusive rather than becoming reusable
+/// feature logic when it moved out of `features/identity_console.rs`.
+#[component]
+fn DirectoryRows(entries: Vec<crate::api::identity::DirectoryEntry>, empty: String) -> Element {
+    if entries.is_empty() {
+        return rsx! { p { class: "p-[1.1rem]", "{empty}" } };
+    }
+    rsx! { div { class: "overflow-x-auto", table { class: "data-table", thead { tr { th { "Name" } th { "Members" } th { "Lifecycle" } } }
+        tbody { for group in entries { tr { key: "{group.id}", td { "{group.name}" div { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{group.slug}" } } td { "{group.member_count}" } td { StatusBadge { label: group.status, tone: "success".to_string() } } } } }
+    } } }
 }
 
 #[cfg(test)]

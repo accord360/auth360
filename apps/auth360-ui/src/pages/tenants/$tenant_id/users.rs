@@ -14,16 +14,14 @@ use crate::{
         list_tenant_groups, list_tenant_user_role_mappings, list_tenant_users,
         revoke_tenant_user_mapping, revoke_tenant_user_role_mapping, tenant_context,
     },
+    authz::can,
     components::{
         button::{Button, ButtonVariant},
         compositions::{ErrorState, LoadingTable, StatusBadge},
         dialog::{Dialog, DialogDescription, DialogTitle},
         input::Input,
     },
-    features::{
-        identity_console::can,
-        management::resource_sets::{RoleGrantForm, RoleGrantTarget},
-    },
+    features::management::role_grant::{RoleGrantForm, RoleGrantTarget},
     routes::Route,
 };
 
@@ -36,7 +34,7 @@ fn display_timestamp(timestamp: &str) -> String {
 }
 
 #[component]
-pub fn ManagementUsersPage(tenant_id: String) -> Element {
+pub fn TenantUsers(tenant_id: String) -> Element {
     let id = tenant_id.clone();
     let context_id = tenant_id.clone();
     let mut users = use_server_future(move || list_tenant_users(id.clone()))?;
@@ -125,7 +123,7 @@ pub fn ManagementUsersPage(tenant_id: String) -> Element {
 }
 
 #[component]
-pub fn ManagementUserDetailPage(tenant_id: String, user_id: String) -> Element {
+pub fn TenantUser(tenant_id: String, user_id: String) -> Element {
     let list_tenant = tenant_id.clone();
     let roles_tenant = tenant_id.clone();
     let groups_tenant = tenant_id.clone();

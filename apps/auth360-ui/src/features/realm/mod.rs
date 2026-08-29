@@ -55,6 +55,5 @@ pub(crate) async fn resolve_permissions(tenant_id: &Option<String>) -> Vec<Strin
 /// A code the caller does not hold is not offered as an action; this is UX only, since the
 /// server's live authorization check is what actually enforces it either way.
 pub(crate) fn can(context: &RealmContext, code: &str) -> bool {
-    context.tenant_id.is_none()
-        || crate::features::identity_console::can(&context.permissions, code)
+    context.tenant_id.is_none() || crate::authz::can(&context.permissions, code)
 }

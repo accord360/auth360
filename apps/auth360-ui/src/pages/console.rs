@@ -23,7 +23,7 @@ use crate::{
 /// shape; identity and the Tenant directory degrade in place, so one failing call leaves the page
 /// navigable rather than replacing it with a dead end.
 #[component]
-pub fn ConsoleHomePage() -> Element {
+pub fn Console() -> Element {
     let deployment = use_server_future(console_deployment)?;
     let identity = use_server_future(console_identity)?;
     let tenants = use_server_future(list_tenants)?;
@@ -277,7 +277,7 @@ fn EntryCard(label: String, description: String, route: Route, icon: EntryIcon) 
 
 #[cfg(test)]
 mod tests {
-    const SOURCE: &str = include_str!("dashboard.rs");
+    const SOURCE: &str = include_str!("console.rs");
 
     /// Only the implementation above the test module — otherwise these scans match the assertion
     /// literals in this very file.
@@ -314,7 +314,7 @@ mod tests {
     #[test]
     fn only_the_deployment_mode_can_fail_the_whole_page() {
         let page = implementation()
-            .split("fn ConsoleHomePage")
+            .split("fn Console(")
             .nth(1)
             .and_then(|source| source.split("fn ConsoleHome(").next())
             .expect("the page component exists");

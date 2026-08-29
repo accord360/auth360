@@ -1,10 +1,12 @@
 mod api;
 mod auth;
+mod authz;
 mod components;
 mod copy;
 mod features;
 mod form_values;
 mod migration_guards;
+mod pages;
 mod routes;
 mod state;
 mod theme;
@@ -198,5 +200,5 @@ fn App() -> Element {
 
 #[component]
 fn AppShell() -> Element {
-    rsx! { features::identity_console::IdentityShell {} }
+    rsx! { pages::root::Root {} }
 }
