@@ -1,6 +1,7 @@
 //! Realm User and Realm Group listing — the shared Overview/Users/Groups sections.
 
 use dioxus::prelude::*;
+use dioxus_icons::lucide::{CircleAlert, CircleCheckBig, CircleDashed, CircleSlash};
 use shared::{
     DpopPolicy, LifecycleStatus, OAuthApplicationType, OAuthClientOnboardingSummary,
     OAuthClientType, RealmOnboardingState, RealmOnboardingSummary, RealmProtocolEndpoint,
@@ -115,7 +116,7 @@ fn RealmOnboardingView(
         header { class: "console-hero",
             div { p { class: "m-0 mb-[0.55rem] text-accent-strong text-[0.7rem] font-extrabold tracking-widest uppercase", "Realm OAuth quick start" } h1 { class: "m-0 tracking-[-0.03em]", "{data.realm.name}" } p { class: "max-w-[52rem] mt-[0.35rem] leading-[1.5]", "Configure an application connection. Realm Users are separate from management Users." } }
         }
-        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Connection details" } } div { class: "p-[1.1rem]", div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", for endpoint in data.endpoints.clone() { div { class: "grid content-start gap-[0.38rem]", span { "{endpoint.code}" } if endpoint.available { code { class: "font-mono text-[0.76rem]", "{endpoint.url.clone().unwrap_or_default()}" } } else { span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Unavailable until the Realm is ready" } } } } } } }
+        section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Connection details" } } div { class: "p-[1.1rem]", div { class: "grid grid-cols-1 sm:grid-cols-2 gap-4", for endpoint in data.endpoints.clone() { div { class: "grid content-start gap-[0.38rem]", span { "{endpoint_label(&endpoint.code)}" } if endpoint.available { code { class: "font-mono text-[0.76rem]", "{endpoint.url.clone().unwrap_or_default()}" } } else { span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "Unavailable until the Realm is ready" } } } } } } }
         section { class: "rounded-lg border border-border bg-surface shadow-[var(--shadow)]", style: "margin-top: 1rem",
             div { class: "flex items-center justify-between gap-4 px-[1.1rem] py-4 border-b border-border", h2 { class: "m-0 text-[0.94rem]", "Readiness checklist" } }
             div { class: "p-[1.1rem]",
@@ -123,7 +124,15 @@ fn RealmOnboardingView(
                     li { class: "onboarding-checklist-item",
                         div { class: "onboarding-checklist-heading",
                             strong { "{checklist_title(&item.code)}" }
-                            span { class: "text-text-muted text-[0.72rem] leading-[1.4]", "{checklist_state(item.state)}" }
+                            span { class: "onboarding-checklist-status", "data-state": checklist_state_tone(item.state),
+                                match item.state {
+                                    RealmOnboardingState::Complete => rsx! { CircleCheckBig { size: "14px", stroke: "currentColor" } },
+                                    RealmOnboardingState::Incomplete => rsx! { CircleDashed { size: "14px", stroke: "currentColor" } },
+                                    RealmOnboardingState::Blocked => rsx! { CircleAlert { size: "14px", stroke: "currentColor" } },
+                                    RealmOnboardingState::NotApplicable => rsx! { CircleSlash { size: "14px", stroke: "currentColor" } },
+                                }
+                                span { "{checklist_state(item.state)}" }
+                            }
                         }
                         p { "{item.explanation}" }
                         if item.code == "test_user" && context.tenant_id.is_some() && can(&context, "user:write") && (item.state == RealmOnboardingState::Incomplete || provisioned_test_user().is_some()) {
@@ -1202,6 +1211,35 @@ fn checklist_state(state: RealmOnboardingState) -> &'static str {
         RealmOnboardingState::Incomplete => "Action needed",
         RealmOnboardingState::Blocked => "Permission required",
         RealmOnboardingState::NotApplicable => "Not required",
+    }
+}
+
+/// The `data-state` value `.onboarding-checklist-status` keys its fixed (non-palette) colour off.
+/// `NotApplicable` deliberately maps to no attribute, so it stays `--text-muted` rather than
+/// claiming a colour for a requirement that does not apply to this Realm.
+fn checklist_state_tone(state: RealmOnboardingState) -> &'static str {
+    match state {
+        RealmOnboardingState::Complete => "complete",
+        RealmOnboardingState::Incomplete => "incomplete",
+        RealmOnboardingState::Blocked => "blocked",
+        RealmOnboardingState::NotApplicable => "",
+    }
+}
+
+/// OAuth/OIDC endpoint identifiers as they appear in the protocol (RFC 8414, OIDC Discovery) are
+/// lowercase machine names, not display text — rendering `endpoint.code` directly showed
+/// "issuer", "jwks", "userinfo" etc. in lowercase throughout Connection Details.
+fn endpoint_label(code: &str) -> &'static str {
+    match code {
+        "issuer" => "Issuer",
+        "discovery" => "Discovery",
+        "authorization" => "Authorization",
+        "token" => "Token",
+        "jwks" => "JWKS",
+        "revocation" => "Revocation",
+        "introspection" => "Introspection",
+        "userinfo" => "UserInfo",
+        _ => "Endpoint",
     }
 }
 

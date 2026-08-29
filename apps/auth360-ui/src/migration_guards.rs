@@ -136,40 +136,94 @@ mod tests {
             .map_or(0, |budget| budget.expected_raw_buttons)
     }
 
-    /// A bespoke, named class used by a screen must actually be defined in `assets/main.css`.
+    /// Every bespoke class a screen references must actually be defined somewhere.
     ///
-    /// The Realm onboarding checklist referenced `.onboarding-checklist`,
-    /// `.onboarding-checklist-item`, `.onboarding-checklist-heading` and `.onboarding-test-user`,
-    /// none of which had a single rule. Each item's title and state badge therefore ran together
-    /// as inline text and the items had no separation, on a page nothing tested visually.
+    /// Ten classes shipped referencing nothing: the whole `onboarding-*` checklist family, plus
+    /// `chip`, `chip-list`, `field-inline`, `inline-form`, `mono`, `notice`, `realm-picker`,
+    /// `realm-picker-label` and `resource-set-preview`. They rendered with no styling at all —
+    /// chips fell back to plain list items, checkbox rows lost their alignment, and the one-time
+    /// "copy this client secret now" callout read as ordinary paragraph text. Nothing failed,
+    /// because a missing CSS rule is invisible to a compiler and to every test that does not
+    /// look at the stylesheet.
     ///
-    /// Only the `onboarding-*` family is checked: Tailwind utilities come from the generated
-    /// stylesheet, and enumerating every bespoke class in the app is a bigger net than this guard
-    /// needs to be useful.
+    /// A class counts as defined if `assets/main.css`, the generated `assets/tailwind.css`, or a
+    /// component's own `style.css` declares it. Interpolated values (`{...}`) are skipped: they
+    /// are not literals and cannot be checked this way.
     #[test]
-    fn bespoke_onboarding_classes_are_defined_in_the_stylesheet() {
+    fn bespoke_screen_classes_are_defined() {
         const MAIN_CSS: &str = include_str!("../assets/main.css");
-        let mut used = std::collections::BTreeSet::new();
+        const TAILWIND_CSS: &str = include_str!("../assets/tailwind.css");
+
+        fn declares(css: &str, class: &str) -> bool {
+            // Match `.class` not followed by another class-name character, allowing for the
+            // backslash escaping Tailwind uses for `[`, `]`, `.`, `:` and `/`.
+            // Tailwind escapes every character that is not valid bare in an identifier, so
+            // escape anything outside [A-Za-z0-9_-] rather than a hand-picked set. Missing just
+            // `(`, `)` and `,` made this report three generated utilities as undefined.
+            let escaped: String = class
+                .chars()
+                .flat_map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        vec![c]
+                    } else {
+                        vec!['\\', c]
+                    }
+                })
+                .collect();
+            for needle in [format!(".{class}"), format!(".{escaped}")] {
+                let mut from = 0;
+                while let Some(at) = css[from..].find(&needle) {
+                    let at = from + at;
+                    let after = css[at + needle.len()..].chars().next();
+                    if !matches!(after, Some(c) if c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                    {
+                        return true;
+                    }
+                    from = at + 1;
+                }
+            }
+            false
+        }
+
+        let component_css: String = fs::read_dir(crate_src_dir().join("components"))
+            .expect("components directory")
+            .filter_map(Result::ok)
+            .filter_map(|entry| fs::read_to_string(entry.path().join("style.css")).ok())
+            .collect();
+
         let mut files = Vec::new();
         every_rust_file(&crate_src_dir().join("features"), &mut files);
+        every_rust_file(&crate_src_dir().join("components/compositions"), &mut files);
+
+        let mut undefined: Vec<String> = Vec::new();
         for path in files {
             let contents = fs::read_to_string(&path).expect("source file is valid UTF-8");
-            for (index, _) in contents.match_indices("onboarding-") {
-                let tail = &contents[index..];
-                let end = tail
-                    .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-                    .unwrap_or(tail.len());
-                used.insert(tail[..end].trim_end_matches('-').to_owned());
+            for (index, _) in contents.match_indices("class: \"") {
+                let rest = &contents[index + "class: \"".len()..];
+                let Some(end) = rest.find('"') else { continue };
+                let literal = &rest[..end];
+                if literal.contains('{') {
+                    continue; // interpolated at runtime
+                }
+                for class in literal.split_whitespace() {
+                    if class.is_empty()
+                        || declares(MAIN_CSS, class)
+                        || declares(TAILWIND_CSS, class)
+                        || declares(&component_css, class)
+                    {
+                        continue;
+                    }
+                    if !undefined.iter().any(|entry| entry == class) {
+                        undefined.push(class.to_owned());
+                    }
+                }
             }
         }
-        let undefined: Vec<_> = used
-            .iter()
-            .filter(|class| !MAIN_CSS.contains(&format!(".{class}")))
-            .collect();
+        undefined.sort();
         assert!(
             undefined.is_empty(),
-            "these classes are used by a screen but defined nowhere in main.css, so they render \
-             with no styling at all: {undefined:?}"
+            "these classes are referenced by a screen but declared in no stylesheet, so they \
+             render with no styling at all: {undefined:?}"
         );
     }
 

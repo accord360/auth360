@@ -18,6 +18,10 @@
   --danger-soft: light-dark(#fae9e8, #3c2020);
   --warning: light-dark(#895b08, #f1c66d);
   --warning-soft: light-dark(#fff3d4, #382e17);
+  /* Fixed like --danger/--warning above: "done" should read as green in every palette, not
+     shift hue with the chosen accent (Indigo, Amber, Slate all have a non-green accent). */
+  --success: light-dark(#176b46, #62d69a);
+  --success-soft: light-dark(#e2f3ea, #173728);
   --focus: light-dark(#176b46, #79dfa8);
   --shadow: 0 10px 30px rgba(10, 24, 16, 0.08);
   --radius-sm: 0.35rem;
@@ -362,13 +366,59 @@ button[role="tab"][data-state="active"] { color: var(--text); }
 .tenant-card-detail { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-top: auto; padding-top: .9rem; border-top: 1px solid var(--border); color: var(--text-muted); font-size: .75rem; }
 .tenant-card-detail strong { color: var(--text); font-size: .82rem; text-transform: capitalize; }
 .tenant-card > .button { width: 100%; margin-top: .25rem; }
+/* ---------------------------------------------------------------------------
+   Bespoke classes that screens reference. Every one of these was used by
+   `features/**` while being defined nowhere, so it rendered with no styling at
+   all: chips fell back to plain list items, checkbox rows lost their alignment,
+   and the "copy this client secret now" callout read as ordinary paragraph
+   text. `bespoke_screen_classes_are_defined` in `src/migration_guards.rs` now
+   fails the build when a screen references a class the stylesheet lacks.
+   --------------------------------------------------------------------------- */
+
+/* Small pills for groups, roles, and identifiers. Also used on `Link`, hence the
+   explicit text-decoration and hover treatment. */
+.chip-list { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.chip { display: inline-flex; max-width: 100%; align-items: center; gap: .35rem; padding: .2rem .55rem; overflow: hidden; border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); background: var(--surface-muted); font-size: .74rem; font-weight: 650; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+a.chip:hover { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-soft); }
+
+/* A checkbox or radio sitting beside its own label. */
+.field-inline { display: inline-flex; align-items: center; gap: .45rem; color: var(--text); font-size: .82rem; }
+.field-inline input { flex: 0 0 auto; margin: 0; accent-color: var(--accent); }
+
+/* A short form laid out on one line, wrapping rather than overflowing. */
+.inline-form { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.inline-form .field { flex: 1 1 14rem; min-width: 0; }
+
+.mono { font-family: var(--font-mono); }
+
+/* Callouts that need to be noticed — most importantly the one-time client
+   secret, which cannot be shown again once dismissed. */
+.notice { display: grid; gap: .45rem; padding: .85rem 1rem; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border)); border-radius: var(--radius); color: var(--text); background: var(--accent-soft); font-size: .84rem; }
+.notice p { margin: 0; }
+.notice code { overflow-wrap: anywhere; }
+
+/* Sidebar Realm selector, matching the Tenant picker above it. */
+.realm-picker-label { display: grid; gap: .3rem; color: var(--text-muted); font-size: .68rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.realm-picker { min-height: 2.3rem; padding-block: .38rem; font-size: .8rem; font-weight: 700; text-transform: none; letter-spacing: normal; }
+
+/* Read-only summary of what a Resource Set currently covers. */
+.resource-set-preview { display: grid; gap: .3rem; padding: .75rem .85rem; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-muted); background: var(--surface-muted); font-size: .8rem; }
+.resource-set-preview strong { color: var(--text); }
+
 /* Realm onboarding checklist. These class names were used by
    `features/realm/overview.rs` but had no rules at all, so each item's title and its state badge
    ran together as inline text ("Signing keyAction needed") with no spacing between items. */
 .onboarding-checklist { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .onboarding-checklist-item { display: grid; gap: .3rem; padding: var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-muted); }
-.onboarding-checklist-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem; }
+.onboarding-checklist-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
 .onboarding-checklist-heading strong { font-size: .92rem; }
+/* Status pill: a fixed-hue icon plus label, so "done" reads as green and "action needed" as amber
+   in every palette, not just the default. */
+.onboarding-checklist-status { display: inline-flex; align-items: center; gap: .3rem; color: var(--text-muted); font-size: .72rem; line-height: 1.4; }
+.onboarding-checklist-status svg { flex-shrink: 0; }
+.onboarding-checklist-status[data-state="complete"] { color: var(--success); }
+.onboarding-checklist-status[data-state="incomplete"] { color: var(--warning); }
+.onboarding-checklist-status[data-state="blocked"] { color: var(--danger); }
 .onboarding-checklist-item > p { margin: 0; color: var(--text-muted); font-size: .84rem; line-height: 1.55; }
 .onboarding-test-user { display: grid; gap: .5rem; justify-items: start; margin-top: .35rem; padding-top: .75rem; border-top: 1px solid var(--border); }
 .onboarding-test-user p { margin: 0; }

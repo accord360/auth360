@@ -273,6 +273,56 @@ mod palette_contract {
         );
     }
 
+    /// `--danger`/`--warning`/`--success` are deliberately shared across every palette - a
+    /// validation error, a "needs attention" state, or "done" should read as red/amber/green
+    /// regardless of the chosen accent, not shift hue with it. Because they are outside the
+    /// per-palette blocks, `AA_TEXT_PAIRS` above never exercises them, even though `.error-text`,
+    /// `.status[data-tone]`, `.alert[data-tone]` and the checklist status icons all use them as
+    /// foreground text/icon colour. Check the values `main.css`'s bare `:root` actually holds, in
+    /// both modes, against every surface they are rendered on.
+    #[test]
+    fn danger_warning_and_success_meet_aa_as_text_in_both_modes() {
+        let root = parse_block(MAIN_CSS, ":root {");
+        let get = |name: &str, mode: Mode| {
+            let (_, light, dark) = root
+                .iter()
+                .find(|(n, _, _)| n == name)
+                .unwrap_or_else(|| panic!(":root declares `--{name}`"));
+            match mode {
+                Mode::Light => light.clone(),
+                Mode::Dark => dark.clone(),
+            }
+        };
+        let mut failures = Vec::new();
+        for mode in MODES {
+            let surface = get("surface", mode);
+            for (fg, bg, bg_name) in [
+                ("danger", surface.clone(), "surface"),
+                ("danger", get("danger-soft", mode), "danger-soft"),
+                ("warning", surface.clone(), "surface"),
+                ("warning", get("warning-soft", mode), "warning-soft"),
+                // `--success` powers the checklist's "complete" icon and label; it is deliberately
+                // fixed like danger/warning, not per-palette (see `assets/main.css`).
+                ("success", surface, "surface"),
+                ("success", get("success-soft", mode), "success-soft"),
+            ] {
+                let ratio = contrast(&get(fg, mode), &bg);
+                if ratio < AA_NORMAL_TEXT {
+                    failures.push(format!(
+                        "{}: --{fg} ({}) on --{bg_name} ({bg}) = {ratio:.2}:1, below AA {AA_NORMAL_TEXT}",
+                        mode.label(),
+                        get(fg, mode),
+                    ));
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "contrast failures:\n{}",
+            failures.join("\n")
+        );
+    }
+
     /// Borders here are decorative separators, not the sole means of identifying a control, so
     /// they are held to a visible-separation floor rather than the 1.4.11 3:1 boundary rule.
     /// Every control also carries its own surface fill, which is what distinguishes it.
