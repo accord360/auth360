@@ -526,8 +526,8 @@ fn ClientRow(context: RealmContext, summary: OAuthClientOnboardingSummary) -> El
             }
             p { "{summary.callback_count} callback URI(s) · {summary.credential_count} active credential(s) · {summary.allowed_scope_count} allowed scope(s)" }
             match context.tenant_id.clone() {
-                Some(tenant_id) => rsx! { Link { to: Route::TenantRealmClient { tenant_id, realm_id: context.realm_id.clone(), client_id: summary.id.clone() }, "Manage" } },
-                None => rsx! { Link { to: Route::StandaloneRealmClient { realm_id: context.realm_id.clone(), client_id: summary.id.clone() }, "Manage" } },
+                Some(tenant_id) => rsx! { Link { class: "button", to: Route::TenantRealmClient { tenant_id, realm_id: context.realm_id.clone(), client_id: summary.id.clone() }, "Manage" } },
+                None => rsx! { Link { class: "button", to: Route::StandaloneRealmClient { realm_id: context.realm_id.clone(), client_id: summary.id.clone() }, "Manage" } },
             }
         }
     }
@@ -1812,6 +1812,13 @@ mod tests {
         assert!(client_row.contains("Route::TenantRealmClient"));
         assert!(client_row.contains("Route::StandaloneRealmClient"));
         assert!(client_row.contains("\"Manage\""));
+        // A bare `Link` with no class renders as unstyled text, not a button - it looked like a
+        // dead label sitting at the bottom of the card. `.button` is the shared class every other
+        // Link-as-action in this codebase uses (see `identity_console.rs`'s "Management Users").
+        assert!(
+            client_row.contains(r#"Link { class: "button""#),
+            "the Manage Link must carry the shared `.button` class or it renders as plain text"
+        );
     }
 
     #[test]

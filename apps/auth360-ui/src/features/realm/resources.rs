@@ -133,8 +133,8 @@ fn ResourceRow(context: RealmContext, resource: OnboardingResource) -> Element {
             p { class: "font-mono text-[0.76rem] text-text-muted leading-[1.4]", "{resource.audience}" }
             p { "{resource.scopes.len()} scope(s)" if resource.require_dpop { " · DPoP required" } }
             match context.tenant_id.clone() {
-                Some(tenant_id) => rsx! { Link { to: Route::TenantRealmResource { tenant_id, realm_id: context.realm_id.clone(), resource_id: resource.id.clone() }, "Manage" } },
-                None => rsx! { Link { to: Route::StandaloneRealmResource { realm_id: context.realm_id.clone(), resource_id: resource.id.clone() }, "Manage" } },
+                Some(tenant_id) => rsx! { Link { class: "button", to: Route::TenantRealmResource { tenant_id, realm_id: context.realm_id.clone(), resource_id: resource.id.clone() }, "Manage" } },
+                None => rsx! { Link { class: "button", to: Route::StandaloneRealmResource { realm_id: context.realm_id.clone(), resource_id: resource.id.clone() }, "Manage" } },
             }
         }
     }
@@ -525,6 +525,27 @@ mod tests {
     fn resource_status_label_maps_every_known_api_value() {
         assert_eq!(super::resource_status_label("active"), "Active");
         assert_eq!(super::resource_status_label("disabled"), "Disabled");
+    }
+
+    /// `ResourceRow` renders a router `Link` this SSR harness cannot resolve without a router
+    /// context, so its markup is pinned by source inspection instead - the same pattern
+    /// `overview.rs`'s `ClientRow` test uses for its own "Manage" link. A bare `Link` with no
+    /// class renders as unstyled text rather than a button.
+    #[test]
+    fn resource_row_manage_link_is_styled_as_a_button() {
+        const SOURCE: &str = include_str!("resources.rs");
+        let resource_row = SOURCE
+            .split("fn ResourceRow(")
+            .nth(1)
+            .and_then(|source| source.split("fn RealmResourceDetailPage").next())
+            .expect("ResourceRow exists");
+        assert!(resource_row.contains("Route::TenantRealmResource"));
+        assert!(resource_row.contains("Route::StandaloneRealmResource"));
+        assert!(resource_row.contains("\"Manage\""));
+        assert!(
+            resource_row.contains(r#"Link { class: "button""#),
+            "the Manage Link must carry the shared `.button` class or it renders as plain text"
+        );
     }
 
     #[test]
