@@ -1,0 +1,61 @@
+# Auth360 platform expansion
+
+These thirteen changes capture the dashboard-first roadmap agreed on 2026-10-20.
+Each directory contains its own proposal, design, spec deltas and unchecked
+implementation tasks. Planning completion does not mean a feature is implemented.
+
+## Delivery order
+
+Start with the dashboard resource experience, then operational dashboard content.
+Complete foundation work before exposing expanded authentication or external
+credentials in production. Independent branches below can be reviewed together;
+apply changes one at a time, respecting their explicit prerequisites.
+
+| Order | Change | Outcome |
+| --- | --- | --- |
+| 1 | [Dashboard resource experience](redesign-console-resource-experience/proposal.md) | Full-width shell, top-right breadcrumbs, tables, dedicated details and reusable create/edit forms |
+| 2 | [Console operations and notifications](add-console-operations-and-notifications/proposal.md) | Live summaries, audit history, session controls and persistent in-app notifications |
+| 3 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
+| 4 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
+| 5 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |
+| 6 | [Passkeys and MFA](add-passkeys-and-mfa/proposal.md) | WebAuthn, TOTP, recovery and assurance-aware step-up |
+| 7 | [Application Organizations](add-application-organizations/proposal.md) | Realm-local business membership, invitations and application context |
+| 8 | [Enterprise SSO and domain policy](add-enterprise-sso-and-domain-policy/proposal.md) | Organization federation, SAML service-provider login, verified routing domains and enforced SSO |
+| 9 | [Enterprise SCIM provisioning](add-enterprise-scim-provisioning/proposal.md) | Inbound Users/Groups and outbound assignment lifecycle with reconciliation |
+| 10 | [External provider catalog](add-external-provider-catalog/proposal.md) | Salesforce/Google/Microsoft/custom providers and managed/customer-owned registrations |
+| 11 | [Shared and personal connections](add-shared-and-personal-connections/proposal.md) | Per-account OAuth and static API-key/bearer/Basic connections |
+| 12 | [Agent credential broker](add-agent-credential-broker/proposal.md) | Authenticated workload grants, trusted external users, credentials or consent URLs and offline delegation |
+| 13 | [Enterprise access reviews](add-enterprise-access-reviews/proposal.md) | Review campaigns, decisions, safe enforcement and evidence |
+
+## Boundaries and dependencies
+
+- Managed and standalone deployment modes share the same Realm services.
+- Global management identities remain independent of Realm application identities.
+- Application Organizations are different from management Tenants.
+- Sign-in provider links are different from external API connections.
+- Shared/personal connection ownership is independent of the authentication method.
+- Provider API tokens are issued by the provider; Auth360 protects, refreshes and
+  brokers them. No provider refresh token is returned to a workload or browser.
+- Missing personal authorization never falls back to shared credentials.
+- An offline delegation can outlive a browser session, but not its own expiry,
+  revocation, applicable policy or upstream authorization.
+- The first production custody adapter is planned as AWS KMS behind replaceable
+  interfaces; creating these artifacts provisions no cloud resources.
+- Managed provider registration availability depends on actual vendor setup and
+  approvals. Customer-owned configurations remain a supported alternative.
+- Notifications are in-app initially. Email/push delivery, general downstream
+  SAML IdP issuance and a Workato-style business-action catalog are not implied.
+
+The catalog can follow production custody independently of enterprise federation.
+Connections require Organizations as well as the catalog and OIDC foundation.
+The broker adds externally verified subject ownership to existing connections;
+the earlier connection schema must not reference later broker tables.
+Access reviews require both provisioning and broker grant models.
+
+## Workflow
+
+Use `openspec status --change <name>` to inspect artifacts, `openspec validate
+<name> --strict` to validate a planning package, and the apply skill for its
+implementation. Tick a task only after its stated verification succeeds. Keep
+accepted specs unchanged until the sync/archive workflow incorporates an
+implemented change; preserve cross-change dependencies in each proposal.
