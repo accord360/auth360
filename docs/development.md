@@ -90,6 +90,20 @@ Run the API from the repository root:
 cargo run -p auth360-api
 ```
 
+For automatic rebuilds and restarts, install [Watchexec](https://github.com/watchexec/watchexec)
+once, then start the API watcher from the repository root:
+
+```sh
+cargo install --locked watchexec-cli
+vp run dev:api
+```
+
+The watcher runs the API immediately and restarts it when API source, migrations,
+Cargo manifests, the lockfile or the Rust toolchain file changes. Stop an existing
+API process first so port 3001 is available. PostgreSQL and the configured API
+`.env` are still required. Changes to `.env` require a manual restart. Each reload
+recompiles and restarts the process; connections and in-memory state reset.
+
 Run Start SSR and React with hot reload in another terminal:
 
 ```sh

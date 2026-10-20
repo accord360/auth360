@@ -26,6 +26,11 @@ bootstrap setup described in [deployment](../../docs/deployment.md#standalone).
 cargo run --locked -p auth360-api
 ```
 
+For automatic rebuilds and restarts on Rust or migration changes, install
+Watchexec once with `cargo install --locked watchexec-cli`, then run
+`vp run dev:api`. See the [development loop](../../docs/development.md#development-loop)
+for watched files and restart behavior.
+
 The default listener is `0.0.0.0:3001`. Debug builds load the API's local `.env`;
 release deployments supply environment variables or supported mounted secrets.
 Startup validates configuration, connects to PostgreSQL, applies embedded
