@@ -189,6 +189,7 @@ function GroupDetailContent({ data }: { data: Awaited<ReturnType<typeof getGroup
       <CopyValue value={data.group.id} label="Realm Group Identifier" />
       <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
         <h2 className="text-xl font-semibold">Group Settings</h2>
+        <p className="text-sm text-muted-foreground">Revision: {data.group.revision}</p>
         <GroupForm
           key={data.group.revision}
           initial={data.group}

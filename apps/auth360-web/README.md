@@ -105,3 +105,7 @@ docker build -f apps/auth360-web/Dockerfile -t auth360-web .
 See [deployment](../../docs/deployment.md) for TLS, origins, secure cookies,
 readiness and graceful shutdown. Production rollout is tracked in the
 [rollout checklist](../../docs/migrations/production-rollout.md).
+
+Scopes use dedicated directory, detail and create/edit pages under each Resource
+Server. Application Permissions have their own directory, definition and detail
+pages. Both route families share Realm feature components across deployment modes.

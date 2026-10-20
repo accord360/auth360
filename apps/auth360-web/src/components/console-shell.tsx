@@ -285,6 +285,9 @@ export function ConsoleShell({
                 <NavigationLink href={`${realmBase}/roles`} current={pathname} icon={Shield}>
                   Realm Roles
                 </NavigationLink>
+                <NavigationLink href={`${realmBase}/permissions`} current={pathname} icon={Shield}>
+                  Application Permissions
+                </NavigationLink>
               </section>
             )}
           </div>

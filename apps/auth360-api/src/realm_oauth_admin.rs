@@ -83,6 +83,14 @@ fn routes(prefix: &'static str) -> Router<AppState> {
                 .patch(update_resource)
                 .delete(delete_resource),
         )
+        .route(
+            &format!("{prefix}/resources/{{resource_id}}/summary"),
+            get(resource_summary),
+        )
+        .route(
+            &format!("{prefix}/resources/{{resource_id}}/scopes/directory"),
+            get(scope_directory),
+        )
         .route(&format!("{prefix}/signing-keys"), post(rotate_signing_key))
         .route(
             &format!("{prefix}/resources/{{resource_id}}/scopes"),
@@ -90,7 +98,7 @@ fn routes(prefix: &'static str) -> Router<AppState> {
         )
         .route(
             &format!("{prefix}/resources/{{resource_id}}/scopes/{{scope_id}}"),
-            patch(update_scope).delete(delete_scope),
+            get(read_scope).patch(update_scope).delete(delete_scope),
         )
         .route(
             &format!("{prefix}/oauth-clients/{{client_id}}/scopes/{{scope_id}}"),
@@ -297,6 +305,136 @@ async fn read_resource(
     };
     tx.commit().await?;
     Ok((no_store_headers(), Json(result)))
+}
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct ResourceMetadata {
+    id: String,
+    name: String,
+    audience: String,
+    status: String,
+    require_dpop: bool,
+    config_revision: i64,
+    scope_count: i64,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ScopeDirectory {
+    items: Vec<ScopeView>,
+    next_cursor: Option<String>,
+}
+
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/summary", operation_id = "realm_oauth_resource_summary", tag = "Realm resources",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)),
+ responses((status = 200, description = "Authorized resource projection", body = ResourceMetadata), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn resource_summary(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+) -> Result<(HeaderMap, Json<ResourceMetadata>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let item = sqlx::query_as::<_, ResourceMetadata>("SELECT id,name,audience,status,require_dpop,config_revision,(SELECT count(*) FROM scopes s WHERE s.realm_id=r.realm_id AND s.resource_server_id=r.id) AS scope_count FROM resource_servers r WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&resource_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("resource"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
+}
+
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/directory", operation_id = "realm_oauth_scope_directory", tag = "Realm resources",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), DirectoryQuery),
+ responses((status = 200, description = "Authorized resource projection", body = ScopeDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn scope_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ScopeDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    if !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM resource_servers WHERE realm_id=$1 AND id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        return Err(KernelError::not_found("resource"));
+    }
+    let page = query.validate("scopes", &format!("{realm_id}:{resource_id}"), &[])?;
+    let mut sql = sqlx::QueryBuilder::new("SELECT id,name,description FROM scopes WHERE realm_id=");
+    sql.push_bind(&realm_id)
+        .push(" AND resource_server_id=")
+        .push_bind(&resource_id);
+    page.append(&mut sql);
+    let mut items = sql
+        .build_query_as::<ScopeView>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.name, &item.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ScopeDirectory { items, next_cursor }),
+    ))
+}
+
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}", operation_id = "realm_oauth_read_scope", tag = "Realm resources",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), ("scope_id" = String, Path)),
+ responses((status = 200, description = "Authorized resource projection", body = ScopeView), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn read_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourceScopePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+        scope_id,
+    }): Path<ResourceScopePath>,
+) -> Result<(HeaderMap, Json<ScopeView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let item = sqlx::query_as::<_, ScopeView>("SELECT id,name,description FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3").bind(&realm_id).bind(&resource_id).bind(&scope_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("scope"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
 }
 #[derive(serde::Deserialize)]
 struct RealmPath {
@@ -1012,7 +1150,7 @@ struct CreateScope {
     name: String,
     description: String,
 }
-#[derive(serde::Serialize, utoipa::ToSchema)]
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct ScopeView {
     id: String,
     name: String,
@@ -2007,6 +2145,259 @@ mod tests {
         )
         .await;
         (session, tenant, created["id"].as_str().unwrap().to_owned())
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn scope_and_permission_pages_preserve_parent_boundaries_and_encoded_codes(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let router = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&router, &communication, "client-admin").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        let mut resources = Vec::new();
+        for index in 0..2 {
+            let created: Value = decode(send(&router, Method::POST, &format!("{base}/resources"), Some(&session), Some(json!({ "name": format!("Resource {index}"), "audience": format!("https://resource-{index}.example.test"), "require_dpop": false }))).await).await;
+            resources.push(created["id"].as_str().unwrap().to_owned());
+        }
+        let mut scope_ids = Vec::new();
+        for index in 0..30 {
+            let created: Value = decode(send(&router, Method::POST, &format!("{base}/resources/{}/scopes", resources[0]), Some(&session), Some(json!({ "name": format!("orders:read_{index:02}"), "description": format!("Scope {index}") }))).await).await;
+            scope_ids.push(created["id"].as_str().unwrap().to_owned());
+            assert_eq!(send(&router, Method::POST, &format!("{base}/permissions"), Some(&session), Some(json!({ "code": format!("orders:read_{index:02}"), "description": format!("Permission {index}") }))).await.status(), StatusCode::CREATED);
+        }
+        let summary: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/{}/summary", resources[0]),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(summary["scope_count"], 30);
+        assert!(summary.get("scopes").is_none());
+        let page: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?limit=25",
+                    resources[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(page["items"].as_array().unwrap().len(), 25);
+        let cursor = page["next_cursor"].as_str().unwrap();
+        let second: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?cursor={cursor}",
+                    resources[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second["items"].as_array().unwrap().len(), 5);
+        assert_eq!(second["items"][0]["id"], scope_ids[25]);
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?cursor={cursor}",
+                    resources[1]
+                ),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/{}/scopes/{}", resources[1], scope_ids[0]),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let filtered: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?q=READ_2&sort=name_desc",
+                    resources[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"][0]["name"], "orders:read_29");
+        let permissions: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/permissions/directory?limit=1&q=orders"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(permissions["items"][0]["code"], "orders:read_00");
+        let permission_cursor = permissions["next_cursor"].as_str().unwrap();
+        let next: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/permissions/directory?limit=1&q=orders&cursor={permission_cursor}"
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(next["items"][0]["code"], "orders:read_01");
+        let detail: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/permissions/orders%3Aread_00"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail["description"], "Permission 0");
+        assert_eq!(detail["role_count"], 0);
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/permissions/directory?status=active"),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let client: Value = decode(
+            send(
+                &router,
+                Method::POST,
+                &format!("{base}/oauth-clients"),
+                Some(&session),
+                Some(json!({ "name": "Scope consumer", "application_type": "machine_to_machine" })),
+            )
+            .await,
+        )
+        .await;
+        let client_id = client["id"].as_str().unwrap();
+        assert!(
+            send(
+                &router,
+                Method::POST,
+                &format!("{base}/oauth-clients/{client_id}/scopes/{}", scope_ids[0]),
+                Some(&session),
+                None
+            )
+            .await
+            .status()
+            .is_success()
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::DELETE,
+                &format!("{base}/resources/{}/scopes/{}", resources[0], scope_ids[0]),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
+        let (foreign_session, foreign_tenant, foreign_realm) =
+            realm(&router, &communication, "foreign-permission").await;
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/permissions/orders%3Aread_00"),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "/tenants/{foreign_tenant}/realms/{foreign_realm}/resources/{}/summary",
+                    resources[0]
+                ),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let user: String = sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id) VALUES('urm_scope_standalone',$1,'rol_builtin_realm_administrator',FALSE,$2)").bind(user).bind(&realm_id).execute(&pool).await.unwrap();
+        let standalone = standalone_app(pool, communication);
+        let direct: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!(
+                    "/realm/{realm_id}/resources/{}/scopes/{}",
+                    resources[0], scope_ids[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(direct["name"], "orders:read_00");
+        let permission: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!("/realm/{realm_id}/permissions/orders%3Aread_00"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(permission["code"], "orders:read_00");
     }
 
     #[sqlx::test(migrations = "./migrations")]

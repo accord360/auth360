@@ -118,32 +118,56 @@ impl DirectoryQuery {
 impl DirectoryPage {
     /// The caller starts with a context-scoped WHERE clause and authorizes independently.
     pub fn append(&self, query: &mut sqlx::QueryBuilder<'_, sqlx::Postgres>) {
+        self.append_columns(query, "name", "id");
+    }
+    /// Column names are trusted constants supplied by the owning handler, never query input.
+    pub fn append_columns(
+        &self,
+        query: &mut sqlx::QueryBuilder<'_, sqlx::Postgres>,
+        name: &'static str,
+        id: &'static str,
+    ) {
         if !self.context.q.is_empty() {
             query
-                .push(" AND strpos(lower(name), ")
+                .push(" AND strpos(lower(")
+                .push(name)
+                .push("), ")
                 .push_bind(self.context.q.clone())
                 .push(") > 0");
         }
         if let Some(status) = &self.context.status {
             query.push(" AND status = ").push_bind(status.clone());
         }
-        if let Some((name, id)) = &self.after {
-            query.push(if self.context.descending {
-                " AND (name,id) < ("
-            } else {
-                " AND (name,id) > ("
-            });
+        if let Some((last_name, last_id)) = &self.after {
             query
-                .push_bind(name.clone())
+                .push(" AND (")
+                .push(name)
                 .push(",")
-                .push_bind(id.clone())
+                .push(id)
+                .push(if self.context.descending {
+                    ") < ("
+                } else {
+                    ") > ("
+                });
+            query
+                .push_bind(last_name.clone())
+                .push(",")
+                .push_bind(last_id.clone())
                 .push(")");
         }
         query
+            .push(" ORDER BY ")
+            .push(name)
             .push(if self.context.descending {
-                " ORDER BY name DESC,id DESC LIMIT "
+                " DESC,"
             } else {
-                " ORDER BY name,id LIMIT "
+                ","
+            })
+            .push(id)
+            .push(if self.context.descending {
+                " DESC LIMIT "
+            } else {
+                " LIMIT "
             })
             .push_bind((self.limit + 1) as i64);
     }

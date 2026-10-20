@@ -174,10 +174,25 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     page.getByRole("heading", { name: "Browser Hello API", level: 1, exact: true }),
   ).toBeVisible();
   await verifyThemeMatrix(page);
+  await page.getByRole("link", { name: "Create Scope", exact: true }).click();
+  await expect(page.getByLabel("Scope Name", { exact: true })).toBeVisible();
+  await page.reload();
   await page.getByLabel("Scope Name", { exact: true }).fill(testScope);
   await page.getByLabel("Description", { exact: true }).fill("Read hello");
   await page.getByRole("button", { name: "Create Scope", exact: true }).click();
   await expect(page.getByRole("heading", { name: testScope, exact: true })).toBeVisible();
+  const scopeUrl = page.url();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: testScope, exact: true })).toBeVisible();
+  await page.goto(scopeUrl.slice(0, scopeUrl.lastIndexOf("/")));
+  await expect(page.getByRole("heading", { name: "Scopes", exact: true })).toBeVisible();
+  await page.getByLabel("Search by Name", { exact: true }).fill("missing-scope");
+  await page.getByRole("button", { name: "Apply Filters", exact: true }).click();
+  await expect(page.getByRole("cell", { name: /No matching resources/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Search by Name", { exact: true })).toHaveValue("missing-scope");
+  await page.getByRole("link", { name: "Clear Filters", exact: true }).click();
+  await expect(page.getByRole("link", { name: testScope, exact: true })).toBeVisible();
   await page.goto(`${realmUrl}/users`);
   const realmUserName = `Browser Realm User ${randomUUID().slice(0, 8)}`;
   const realmEmail = `realm-${randomUUID()}@example.test`;
@@ -485,14 +500,21 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       via_groups: [groupUrl.split("/").at(-1)],
     });
     await page.goto(groupUrl);
+    const groupRevision = page.getByText(/^Revision: \d+$/);
+    const disabledRevision = await groupRevision.textContent();
     await page.getByRole("combobox", { name: "Group Status", exact: true }).click();
     await page.getByRole("option", { name: "Disabled", exact: true }).click();
     await page.getByRole("button", { name: "Save Group", exact: true }).click();
     await expect.poll(async () => (await resolution()).has_access).toBe(false);
+    await expect(groupRevision).not.toHaveText(disabledRevision!);
+    const activeRevision = await groupRevision.textContent();
+    await expect(page.getByRole("button", { name: "Save Group", exact: true })).toBeEnabled();
     await page.getByRole("combobox", { name: "Group Status", exact: true }).click();
     await page.getByRole("option", { name: "Active", exact: true }).click();
     await page.getByRole("button", { name: "Save Group", exact: true }).click();
     await expect.poll(async () => (await resolution()).has_access).toBe(true);
+    await expect(groupRevision).not.toHaveText(activeRevision!);
+    await expect(page.getByRole("button", { name: "Save Group", exact: true })).toBeEnabled();
     await page.getByLabel("Group Name", { exact: true }).fill(updatedGroupName);
     await page.getByRole("button", { name: "Save Group", exact: true }).click();
     await expect(
@@ -502,10 +524,17 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await expect(
       page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }),
     ).toBeVisible();
-    await page.goto(`${realmUrl}/roles`);
+    await page.goto(`${realmUrl}/permissions`);
+    await page.getByRole("link", { name: "Define Permission", exact: true }).click();
+    await expect(page.getByLabel("Permission Code", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByLabel("Permission Code", { exact: true }).fill(permissionCode);
     await page.getByLabel("Permission Description", { exact: true }).fill("Read orders");
     await page.getByRole("button", { name: "Define Permission", exact: true }).click();
+    await expect(page.getByRole("heading", { name: permissionCode, exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: permissionCode, exact: true })).toBeVisible();
+    await page.goto(`${realmUrl}/roles`);
     await expect(page.getByRole("checkbox", { name: permissionCode, exact: true })).toBeVisible();
     await page.getByLabel("Role Code", { exact: true }).fill(roleCode);
     await page.getByLabel("Role Name", { exact: true }).fill(roleName);
@@ -587,22 +616,28 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(
     page.getByRole("heading", { name: "Updated Browser API", exact: true, level: 1 }),
   ).toBeVisible();
+  await page.goto(scopeUrl);
+  await page.getByRole("link", { name: "Edit Scope", exact: true }).click();
+  await expect(page.getByLabel("Edit Scope Description", { exact: true })).toBeVisible();
+  await page.reload();
   await page
     .getByLabel("Edit Scope Description", { exact: true })
     .fill("Updated scope description");
   await page.getByRole("button", { name: "Save Scope", exact: true }).click();
   await expect(page.getByText("Updated scope description", { exact: true })).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: `Delete ${testScope}`, exact: true }).click();
+  await page.getByRole("button", { name: "Delete Scope", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm Delete Scope", exact: true }).click();
   await expect(
-    page.getByRole("status").filter({ hasText: "revoke this scope from every client" }),
+    page.getByRole("alert").filter({ hasText: "revoke this scope from every client" }),
   ).toBeVisible();
   await page.goto(`${realmUrl}/clients/${spaId}`);
   await page.getByRole("button", { name: "Revoke Scope", exact: true }).click();
   await expect(page.getByRole("button", { name: "Revoke Scope", exact: true })).toHaveCount(0);
+  await page.goto(scopeUrl);
+  await page.getByRole("button", { name: "Delete Scope", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm Delete Scope", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Scopes", exact: true })).toBeVisible();
   await page.goto(resourceUrl);
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: `Delete ${testScope}`, exact: true }).click();
   await expect(page.getByText("No scopes defined.", { exact: true })).toBeVisible();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete Resource Server", exact: true }).click();

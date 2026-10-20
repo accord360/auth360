@@ -93,4 +93,40 @@ describe("console location", () => {
       { label: "Create" },
     ]);
   });
+  it("keeps Resource Server and Scope ancestors on a Scope editor", () => {
+    const result = consoleLocation({
+      ...context,
+      params: {
+        tenantId: "tnt_acme",
+        realmId: "rlm_production",
+        resourceId: "res_api",
+        scopeId: "scp_read",
+      },
+      routeId: "/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/$scopeId_/edit",
+      loaderData: {
+        ...context.loaderData,
+        resource: { id: "res_api", name: "Orders API" },
+        scope: { id: "scp_read", name: "Read Orders" },
+      },
+    });
+    expect(result.slice(-4)).toEqual([
+      { label: "Orders API", href: "/tenants/tnt_acme/realms/rlm_production/resources/res_api" },
+      { label: "Scopes", href: "/tenants/tnt_acme/realms/rlm_production/resources/res_api/scopes" },
+      {
+        label: "Read Orders",
+        href: "/tenants/tnt_acme/realms/rlm_production/resources/res_api/scopes/scp_read",
+      },
+      { label: "Edit" },
+    ]);
+  });
+  it("labels encoded permission codes from authorized metadata", () => {
+    const result = consoleLocation({
+      ...context,
+      params: { realmId: "rlm_production", permissionCode: "orders:read" },
+      mode: "standalone",
+      routeId: "/realm/$realmId/permissions/$permissionCode",
+      loaderData: { ...context.loaderData, permission: { code: "orders:read" } },
+    });
+    expect(result.at(-1)).toEqual({ label: "orders:read" });
+  });
 });

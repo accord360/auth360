@@ -519,6 +519,20 @@
       "handler": "define_permission"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions/directory",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "permission_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions/{permission_code}",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "read_permission"
+    },
+    {
       "method": "POST",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user",
       "module": "realm_identity",
@@ -575,6 +589,13 @@
       "handler": "create_scope"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/directory",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "scope_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
       "module": "realm_oauth_admin",
@@ -582,11 +603,25 @@
       "handler": "delete_scope"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "read_scope"
+    },
+    {
       "method": "PATCH",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
       "module": "realm_oauth_admin",
       "router": "router",
       "handler": "update_scope"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/summary",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "resource_summary"
     },
     {
       "method": "GET",
@@ -1117,6 +1152,20 @@
     },
     {
       "method": "GET",
+      "path": "/realm/{realm_id}/permissions/directory",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "permission_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/permissions/{permission_code}",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "read_permission"
+    },
+    {
+      "method": "GET",
       "path": "/realm/{realm_id}/resources",
       "module": "realm_oauth_admin",
       "router": "standalone_router",
@@ -1165,6 +1214,13 @@
       "handler": "create_scope"
     },
     {
+      "method": "GET",
+      "path": "/realm/{realm_id}/resources/{resource_id}/scopes/directory",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "scope_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
       "module": "realm_oauth_admin",
@@ -1172,11 +1228,25 @@
       "handler": "delete_scope"
     },
     {
+      "method": "GET",
+      "path": "/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "read_scope"
+    },
+    {
       "method": "PATCH",
       "path": "/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
       "module": "realm_oauth_admin",
       "router": "standalone_router",
       "handler": "update_scope"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/resources/{resource_id}/summary",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "resource_summary"
     },
     {
       "method": "GET",

@@ -136,3 +136,40 @@ Tasks 2.3 and 4.1 are complete (4/15 overall). Remaining directory APIs,
 management resources, Scopes, application Permissions and Realm identity/role
 pages remain pending. No Rust behavior changed after the previously verified
 API slice; the browser harness rebuilt and migrated only disposable fixtures.
+
+
+## Scope and application Permission pages — 2026-10-20
+
+Task 4.2 is complete (5/15 overall). Both deployment modes share dedicated Scope
+list/new/detail/edit pages and Permission list/new/detail pages. Permission codes
+are URL encoded. Resource details show a bounded linked Scope preview; Realm
+Roles link to the separate Permission directory. Existing API-supported operations
+are preserved without inventing Permission editing/deletion.
+
+Additive API projections include Resource metadata without an unbounded Scope
+array, parent-bound Scope pages/details and Realm-bound Permission pages/details.
+Existing composite Scope indexes and Permission keys cover these queries; no
+schema migration is needed. Legacy operations remain available.
+
+Validation performed for this slice:
+
+- `cargo fmt --all --check`, workspace Clippy with warnings denied, and workspace
+  tests passed: 229 API tests, 33 integration tests and 6 example tests.
+- The new HTTP regression covers 25+5 pagination, filters/sorting, encoded codes,
+  cross-resource cursors and reads, foreign Tenant isolation, standalone access
+  and the Scope-in-use deletion conflict.
+- `vp check`, `vp run typecheck`, `vp test run` (40 tests), and `vp build` passed.
+- Contract generation and drift/coverage passed: 124 managed / 84 standalone
+  operations; three Python contract guard tests passed.
+- Final production fixture browser run passed: managed 14 / 2 inapplicable
+  skipped; standalone 11 / 5 inapplicable skipped; one unavailable-service test
+  passed per mode. Every applicable route in the 53-page inventory was visited.
+  Scope directory filters survive SSR reloads; create/detail/edit and encoded
+  Permission details reload safely; a granted Scope reports its deletion conflict.
+- Initial canary build check found no server-only canary in 97 published files/maps.
+- Earlier browser attempts exposed a Group test racing refresh; the Group revision
+  is now visible and subsequent edits wait for the rendered revision. A later
+  attempt passed managed tests but lacked a Scope directory SSR visit; the final
+  run includes that visit and passes complete parity.
+- Updated documentation links, strict OpenSpec validation and `git diff --check`
+  passed. Management and Realm identity/role resource slices remain pending.

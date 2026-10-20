@@ -6,3 +6,7 @@ export const directorySearch = z.object({
   cursor: z.string().max(4096).optional(),
 });
 export type DirectorySearch = z.infer<typeof directorySearch>;
+
+export const namedDirectorySearch = directorySearch.extend({
+  status: z.literal("all").default("all"),
+});

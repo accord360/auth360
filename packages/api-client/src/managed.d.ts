@@ -1026,6 +1026,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/realms/{realm_id}/permissions/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_permission_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/realms/{realm_id}/permissions/{permission_code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_permission_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user": {
         parameters: {
             query?: never;
@@ -1110,6 +1142,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_oauth_scope_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}": {
         parameters: {
             query?: never;
@@ -1117,13 +1165,29 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["realm_oauth_read_scope"];
         put?: never;
         post?: never;
         delete: operations["delete_scope"];
         options?: never;
         head?: never;
         patch: operations["update_scope"];
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_oauth_resource_summary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/tenants/{tenant_id}/realms/{realm_id}/roles": {
@@ -1985,6 +2049,16 @@ export interface components {
             description: string;
             title: string;
         };
+        PermissionDetail: {
+            code: string;
+            description?: string | null;
+            /** Format: int64 */
+            role_count: number;
+        };
+        PermissionDirectory: {
+            items: components["schemas"]["RealmPermissionSummary"][];
+            next_cursor?: string | null;
+        };
         ProvisionManagementUserRequest: {
             user_id: string;
         };
@@ -2201,6 +2275,17 @@ export interface components {
             name: string;
             status: string;
         };
+        ResourceMetadata: {
+            audience: string;
+            /** Format: int64 */
+            config_revision: number;
+            id: string;
+            name: string;
+            require_dpop: boolean;
+            /** Format: int64 */
+            scope_count: number;
+            status: string;
+        };
         ResourceSelector: {
             client_id?: string | null;
             group_id?: string | null;
@@ -2241,6 +2326,10 @@ export interface components {
         };
         RotateCredentialRequest: {
             password: components["schemas"]["SecretInput"];
+        };
+        ScopeDirectory: {
+            items: components["schemas"]["ScopeView"][];
+            next_cursor?: string | null;
         };
         ScopeView: {
             description: string;
@@ -6217,6 +6306,107 @@ export interface operations {
             };
         };
     };
+    realm_permission_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Realm unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_permission_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                permission_code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized permission detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PermissionDetail"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Permission unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     realm_identity_provision_management_user: {
         parameters: {
             query?: never;
@@ -6635,6 +6825,118 @@ export interface operations {
             };
         };
     };
+    realm_oauth_scope_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized resource projection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Resource unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_oauth_read_scope: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                resource_id: string;
+                scope_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized resource projection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScopeView"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Resource unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     delete_scope: {
         parameters: {
             query?: never;
@@ -6683,6 +6985,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScopeView"];
+                };
+            };
+        };
+    };
+    realm_oauth_resource_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized resource projection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceMetadata"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Resource unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
                 };
             };
         };

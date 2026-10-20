@@ -18,7 +18,7 @@
 ## 4. Realm resource slices
 
 - [x] 4.1 Migrate OAuth Clients and Resource Servers to table/new/detail/edit pages using reusable resource-specific forms; verify immutable fields, callback rules and one-time secret behavior.
-- [ ] 4.2 Add Scope and application Permission entity pages with encoded identifiers; verify foreign-resource rejection and in-use deletion conflicts.
+- [x] 4.2 Add Scope and application Permission entity pages with encoded identifiers; verify foreign-resource rejection and in-use deletion conflicts.
 - [ ] 4.3 Migrate Realm Users, Groups and Roles; verify provisioning/recovery, direct/inherited access and focused relationship dialogs under both prefixes.
 
 ## 5. Integration and documentation

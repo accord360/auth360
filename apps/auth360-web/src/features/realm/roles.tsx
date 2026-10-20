@@ -1,3 +1,4 @@
+import { realmHref } from "@/lib/client-schema";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { useRouter } from "@tanstack/react-router";
@@ -7,17 +8,15 @@ import { CopyValue } from "@/components/copy-value";
 import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
 import { FieldGroup, FieldError } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
-import { PairForm } from "@/components/pair-form";
 import { type ClientScope } from "@/lib/client-schema";
 import { realmUserId } from "@/lib/resource-schema";
 import { groupId } from "@/lib/group-schema";
-import { permissionInput, roleInput } from "@/lib/role-schema";
+import { roleInput } from "@/lib/role-schema";
 import {
   getRoles,
   createRole,
   updateRole,
   deleteRole,
-  definePermission,
   grantUserRole,
   revokeUserRole,
   grantGroupRole,
@@ -306,34 +305,9 @@ function RolesContent({ data }: { data: Awaited<ReturnType<typeof getRoles>> }) 
         key={`${authorityRevision}:${data.roles.map((role) => `${role.id}:${role.revision}`).join(",")}`}
         scope={scope}
       />
-      <section className="space-y-5 rounded-xl border bg-card p-6">
-        <h2 className="text-xl font-semibold">Application Permissions</h2>
-        {data.permissions.length === 0 ? (
-          <p>No application permissions defined.</p>
-        ) : (
-          data.permissions.map((permission) => (
-            <p key={permission.code}>
-              {permission.code} · {permission.description}
-            </p>
-          ))
-        )}
-        <div className="max-w-xl">
-          <PairForm
-            nameLabel="Permission Code"
-            valueLabel="Permission Description"
-            nameSchema={permissionInput.shape.code}
-            valueSchema={permissionInput.shape.description}
-            submitLabel="Define Permission"
-            onSubmit={async ({ name, value }) => {
-              const result = await definePermission({
-                data: { scope, input: { code: name, description: value } },
-              });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
-        </div>
-      </section>
+      <a className="underline" href={`${realmHref(scope)}/permissions`}>
+        Manage Application Permissions
+      </a>
       <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
         <h2 className="text-xl font-semibold">Create Application Role</h2>
         <RoleForm

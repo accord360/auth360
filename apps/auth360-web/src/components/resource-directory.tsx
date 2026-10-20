@@ -16,6 +16,8 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
   columns,
   canCreate,
   createLabel,
+  statusFilter = true,
+  searchLabel = "Search by Name",
 }: {
   title: string;
   base: string;
@@ -25,6 +27,8 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
   columns: Array<{ label: string; cell: (item: T) => ReactNode }>;
   canCreate: boolean;
   createLabel: string;
+  statusFilter?: boolean;
+  searchLabel?: string;
 }) {
   const router = useRouter();
   const form = useForm({
@@ -55,7 +59,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
           <form.Field name="q">
             {(field) => (
               <TextField
-                label="Search by Name"
+                label={searchLabel}
                 value={field.state.value}
                 onChange={(event) => field.handleChange(event.target.value)}
                 onBlur={field.handleBlur}
@@ -64,20 +68,24 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
             )}
           </form.Field>
         </div>
-        <form.Field name="status">
-          {(field) => (
-            <ChoiceField
-              label="Status"
-              value={field.state.value}
-              onChange={(value) => field.handleChange(value as DirectorySearch["status"])}
-              options={[
-                ["all", "All Statuses"],
-                ["active", "Active"],
-                ["disabled", "Disabled"],
-              ]}
-            />
-          )}
-        </form.Field>
+        {statusFilter && (
+          <>
+            <form.Field name="status">
+              {(field) => (
+                <ChoiceField
+                  label="Status"
+                  value={field.state.value}
+                  onChange={(value) => field.handleChange(value as DirectorySearch["status"])}
+                  options={[
+                    ["all", "All Statuses"],
+                    ["active", "Active"],
+                    ["disabled", "Disabled"],
+                  ]}
+                />
+              )}
+            </form.Field>
+          </>
+        )}
         <form.Field name="sort">
           {(field) => (
             <ChoiceField
@@ -117,7 +125,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
                   <TableCell>
                     <Link
                       className="font-medium underline-offset-4 hover:underline"
-                      to={String(`${base}/${item.id}`)}
+                      to={String(`${base}/${encodeURIComponent(item.id)}`)}
                     >
                       {item.name}
                     </Link>

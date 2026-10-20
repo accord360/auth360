@@ -15,8 +15,7 @@
 //! held by active Groups the User belongs to, mirroring the management plane's rule without
 //! sharing a single row with it.
 //!
-//! This module is not yet routed: `unified_identity` remains authoritative until the cutover at
-//! section 12.2.
+//! Managed and standalone routes use the same Realm-local authorization services.
 #![allow(dead_code)]
 
 use std::collections::BTreeSet;
@@ -32,6 +31,7 @@ use axum::{
 use crate::{
     AppState,
     context::ManagementRequestContext,
+    directory::DirectoryQuery,
     domain::{new_id, validate_name},
     error::KernelError,
     management_identity::no_store_headers,
@@ -49,6 +49,14 @@ pub(crate) fn router() -> Router<AppState> {
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/permissions",
             get(list_permissions).post(define_permission),
+        )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/permissions/directory",
+            get(permission_directory),
+        )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/permissions/{permission_code}",
+            get(read_permission),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles",
@@ -85,6 +93,14 @@ pub(crate) fn standalone_router() -> Router<AppState> {
         .route(
             "/realm/{realm_id}/permissions",
             get(list_permissions).post(define_permission),
+        )
+        .route(
+            "/realm/{realm_id}/permissions/directory",
+            get(permission_directory),
+        )
+        .route(
+            "/realm/{realm_id}/permissions/{permission_code}",
+            get(read_permission),
         )
         .route("/realm/{realm_id}/roles", get(list_roles).post(create_role))
         .route(
@@ -153,10 +169,99 @@ struct DefinePermissionRequest {
     description: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct RealmPermissionSummary {
     code: String,
     description: Option<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct PermissionPath {
+    tenant_id: Option<String>,
+    realm_id: String,
+    permission_code: String,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct PermissionDirectory {
+    items: Vec<RealmPermissionSummary>,
+    next_cursor: Option<String>,
+}
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct PermissionDetail {
+    code: String,
+    description: Option<String>,
+    role_count: i64,
+}
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/permissions/directory", operation_id = "realm_permission_directory", tag = "Realm permissions",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), DirectoryQuery), responses((status = 200, description = "Authorized directory page", body = PermissionDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Realm unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn permission_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<PermissionDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let page = query.validate("permissions", &realm_id, &[])?;
+    let mut sql =
+        sqlx::QueryBuilder::new("SELECT code,description FROM realm_permissions WHERE realm_id=");
+    sql.push_bind(&realm_id);
+    page.append_columns(&mut sql, "code", "code");
+    let mut items = sql
+        .build_query_as::<RealmPermissionSummary>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.code, &item.code))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(PermissionDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/permissions/{permission_code}", operation_id = "realm_permission_read", tag = "Realm permissions",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("permission_code" = String, Path)), responses((status = 200, description = "Authorized permission detail", body = PermissionDetail), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Permission unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn read_permission(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(PermissionPath {
+        tenant_id,
+        realm_id,
+        permission_code,
+    }): Path<PermissionPath>,
+) -> Result<(HeaderMap, Json<PermissionDetail>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let code = RealmPermissionCode::parse(permission_code)
+        .map_err(|_| KernelError::not_found("permission"))?;
+    let item = sqlx::query_as::<_,PermissionDetail>("SELECT code,description,(SELECT count(*) FROM realm_role_permission_mappings m WHERE m.realm_id=p.realm_id AND m.permission_code=p.code) AS role_count FROM realm_permissions p WHERE realm_id=$1 AND code=$2").bind(&realm_id).bind(code.as_str()).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("permission"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
 }
 
 #[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/permissions", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = DefinePermissionRequest, responses((status = 201, description = "Success", body = RealmPermissionSummary)), security(("managementSession" = [])))]

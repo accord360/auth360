@@ -75,6 +75,15 @@ export function consoleLocation(context: LocationContext): ConsoleCrumb[] {
         href: `${href}/${encodeURIComponent(params[param]!)}`,
       });
     }
+    if (segment === "resources" && params.resourceId && routeId.split("/").includes("scopes")) {
+      const scopesHref = `${href}/${encodeURIComponent(params.resourceId)}/scopes`;
+      crumbs.push({ label: "Scopes", href: scopesHref });
+      if (params.scopeId)
+        crumbs.push({
+          label: entityName(data.scope, params.scopeId, "Scope"),
+          href: `${scopesHref}/${encodeURIComponent(params.scopeId)}`,
+        });
+    }
     break;
   }
   if (routeId.endsWith("/new")) crumbs.push({ label: "Create" });

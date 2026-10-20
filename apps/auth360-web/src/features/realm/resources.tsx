@@ -5,17 +5,16 @@ import { ResourceDirectory } from "@/components/resource-directory";
 import { Badge } from "@/components/ui/badge";
 import { ConsoleShell } from "@/components/console-shell";
 import { CopyValue } from "@/components/copy-value";
-import { PairForm } from "@/components/pair-form";
-import { realmHref } from "@/lib/client-schema";
-import { scopeInput } from "@/lib/resource-schema";
 import {
-  getResourceDirectory,
-  getResource,
-  createScope,
-  updateScope,
-  deleteScope,
-  deleteResource,
-} from "@/server/resource.functions";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { realmHref } from "@/lib/client-schema";
+import { getResourceDirectory, getResource, deleteResource } from "@/server/resource.functions";
 
 export function Resources({ data }: { data: Awaited<ReturnType<typeof getResourceDirectory>> }) {
   const scope = { tenantId: data.tenantId, realmId: data.summary.realm.id };
@@ -87,77 +86,51 @@ function ResourceDetailContent({ data }: { data: Awaited<ReturnType<typeof getRe
         </Button>
       )}
       <section className="space-y-4 rounded-xl border bg-card p-6">
-        <h2 className="text-xl font-semibold">Scopes</h2>
-        {data.resource.scopes.length === 0 ? (
+        <h2 className="text-xl font-semibold">Scopes ({data.resource.scope_count})</h2>
+        <div className="flex gap-3">
+          <Button asChild variant="outline">
+            <Link to={String(`${realmHref(scope)}/resources/${data.resource.id}/scopes`)}>
+              View All Scopes
+            </Link>
+          </Button>
+          {data.canManage && (
+            <Button asChild>
+              <Link to={String(`${realmHref(scope)}/resources/${data.resource.id}/scopes/new`)}>
+                Create Scope
+              </Link>
+            </Button>
+          )}
+        </div>
+        {data.scopeDirectory.items.length === 0 ? (
           <p>No scopes defined.</p>
         ) : (
-          data.resource.scopes.map((item) => (
-            <div key={item.id}>
-              <h3 className="font-medium">{item.name}</h3>
-              <p className="text-sm text-muted-foreground">{item.description}</p>
-              {data.canManage && (
-                <div className="mt-4 max-w-xl space-y-4">
-                  <PairForm
-                    key={`${item.name}:${item.description}`}
-                    nameLabel="Edit Scope Name"
-                    valueLabel="Edit Scope Description"
-                    nameSchema={scopeInput.shape.name}
-                    valueSchema={scopeInput.shape.description}
-                    initialValues={{ name: item.name, value: item.description }}
-                    submitLabel="Save Scope"
-                    onSubmit={async ({ name, value }) => {
-                      const result = await updateScope({
-                        data: {
-                          scope,
-                          resourceId: data.resource.id,
-                          scopeId: item.id,
-                          input: { name, description: value },
-                        },
-                      });
-                      if (!result.error) await router.invalidate();
-                      return result;
-                    }}
-                  />
-                  <Button
-                    variant="destructive"
-                    disabled={pending}
-                    onClick={() => {
-                      if (!window.confirm(`Delete ${item.name}? Revoke all Client grants first.`))
-                        return;
-                      void remove(() =>
-                        deleteScope({
-                          data: { scope, resourceId: data.resource.id, scopeId: item.id },
-                        }),
-                      );
-                    }}
-                  >
-                    Delete {item.name}
-                  </Button>
-                </div>
-              )}
-            </div>
-          ))
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Description</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.scopeDirectory.items.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell>
+                    <Link
+                      className="underline"
+                      to={String(
+                        `${realmHref(scope)}/resources/${data.resource.id}/scopes/${item.id}`,
+                      )}
+                    >
+                      {item.name}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{item.description}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </section>
-      {data.canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Scope</h2>
-          <PairForm
-            nameLabel="Scope Name"
-            valueLabel="Description"
-            nameSchema={scopeInput.shape.name}
-            valueSchema={scopeInput.shape.description}
-            submitLabel="Create Scope"
-            onSubmit={async ({ name, value }) => {
-              const result = await createScope({
-                data: { scope, resourceId: data.resource.id, input: { name, description: value } },
-              });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
-        </section>
-      )}
       {message && <p role="status">{message}</p>}
       {data.canManage && (
         <Button

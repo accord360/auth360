@@ -28,6 +28,7 @@ it("retains the draft's revision if newer props arrive and preserves inputs on c
     require_dpop: false,
     config_revision: 1,
     scopes: [],
+    scope_count: 0,
   };
   const scope = { realmId: "rlm_example" };
   const user = userEvent.setup();

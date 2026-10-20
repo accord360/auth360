@@ -85,8 +85,8 @@ no-store/security headers, safe correlation IDs and readiness forwarding.
 Run `vp check`, `vp run typecheck`, `vp test run`, `vp build`,
 `vp run contracts:check`, then the production browser/runtime harnesses in the
 [migration runbook](migrations/ui-migration.md). Generated contracts cover all
-119 managed and 79 standalone mounted API operations. Route parity checks cover
-39 maintained routes (the original 31 plus dedicated Client/Resource Server editors), including standalone redirects and not-found.
+124 managed and 84 standalone mounted API operations. Route parity checks cover
+53 maintained routes (including Client/Resource Server editors and Scope/Permission pages), including standalone redirects and not-found.
 
 OAuth Clients and Resource Servers use server-paginated tables with search, status and sort state
 in the URL. Create Resource Server opens a dedicated page; Edit Resource Server
@@ -94,7 +94,11 @@ opens the same form composition with current values and the expected revision.
 Cancel returns to the collection or details. Unsaved navigation asks whether to
 discard changes; stale revisions preserve inputs and show the server error.
 Client creation/editing follows the same pattern. Callback creation opens a focused
-shadcn dialog. Scope-related actions are still being migrated in the active change.
+shadcn dialog. Resource details show a bounded linked Scopes table. Scopes have
+their own searchable directory, detail and create/edit pages, with deletion
+confirmed in a dialog that explains in-use conflicts. Application Permissions
+have a separate directory, definition page and detail URLs with encoded codes;
+the API does not expose Permission edit/delete operations.
 
 Saved sidebar width and palette presentation apply before hydration. Select labels
 render in SSR, including the selected Realm on management pages, so refreshing
