@@ -1,8 +1,10 @@
 # Auth360 platform expansion
 
-These thirteen changes capture the dashboard-first roadmap agreed on 2026-10-20.
-Each directory contains its own proposal, design, spec deltas and unchecked
-implementation tasks. Planning completion does not mean a feature is implemented.
+These fourteen changes extend the dashboard-first roadmap agreed on 2026-10-20,
+including the scope entitlement foundation proposed on 2026-10-21.
+Each proposed change contains its own proposal, design, spec deltas and unchecked
+implementation tasks; completed changes are linked from the archive.
+Planning completion does not mean a feature is implemented.
 
 ## Delivery order
 
@@ -15,23 +17,29 @@ apply changes one at a time, respecting their explicit prerequisites.
 | --- | --- | --- |
 | 1 | [Dashboard resource experience](archive/2026-10-20-redesign-console-resource-experience/proposal.md) | Delivered (15/15): full-width shell, top-left breadcrumbs, tables, dedicated details and reusable create/edit forms |
 | 2 | [Console operations and notifications](add-console-operations-and-notifications/proposal.md) | Live summaries, audit history, session controls and persistent in-app notifications |
-| 3 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
-| 4 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
-| 5 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |
-| 6 | [Passkeys and MFA](add-passkeys-and-mfa/proposal.md) | WebAuthn, TOTP, recovery and assurance-aware step-up |
-| 7 | [Application Organizations](add-application-organizations/proposal.md) | Realm-local business membership, invitations and application context |
-| 8 | [Enterprise SSO and domain policy](add-enterprise-sso-and-domain-policy/proposal.md) | Organization federation, SAML service-provider login, verified routing domains and enforced SSO |
-| 9 | [Enterprise SCIM provisioning](add-enterprise-scim-provisioning/proposal.md) | Inbound Users/Groups and outbound assignment lifecycle with reconciliation |
-| 10 | [External provider catalog](add-external-provider-catalog/proposal.md) | Salesforce/Google/Microsoft/custom providers and managed/customer-owned registrations |
-| 11 | [Shared and personal connections](add-shared-and-personal-connections/proposal.md) | Per-account OAuth and static API-key/bearer/Basic connections |
-| 12 | [Agent credential broker](add-agent-credential-broker/proposal.md) | Authenticated workload grants, trusted external users, credentials or consent URLs and offline delegation |
-| 13 | [Enterprise access reviews](add-enterprise-access-reviews/proposal.md) | Review campaigns, decisions, safe enforcement and evidence |
+| 3 | [Realm Role scope entitlements](unify-realm-role-scope-entitlements/proposal.md) | Proposed foundation: replace Application Permissions with Resource Server-qualified scopes, bounded delegation and reviewed fresh-consent cutover |
+| 4 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
+| 5 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
+| 6 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |
+| 7 | [Passkeys and MFA](add-passkeys-and-mfa/proposal.md) | WebAuthn, TOTP, recovery and assurance-aware step-up |
+| 8 | [Application Organizations](add-application-organizations/proposal.md) | Realm-local business membership, invitations and application context |
+| 9 | [Enterprise SSO and domain policy](add-enterprise-sso-and-domain-policy/proposal.md) | Organization federation, SAML service-provider login, verified routing domains and enforced SSO |
+| 10 | [Enterprise SCIM provisioning](add-enterprise-scim-provisioning/proposal.md) | Inbound Users/Groups and outbound assignment lifecycle with reconciliation |
+| 11 | [External provider catalog](add-external-provider-catalog/proposal.md) | Salesforce/Google/Microsoft/custom providers and managed/customer-owned registrations |
+| 12 | [Shared and personal connections](add-shared-and-personal-connections/proposal.md) | Per-account OAuth and static API-key/bearer/Basic connections |
+| 13 | [Agent credential broker](add-agent-credential-broker/proposal.md) | Authenticated workload grants, trusted external users, credentials or consent URLs and offline delegation |
+| 14 | [Enterprise access reviews](add-enterprise-access-reviews/proposal.md) | Review campaigns, decisions, safe enforcement and evidence |
+
+The Realm Role scope entitlement change is a foundation prerequisite for expanded
+authentication and the later provisioning/broker authorization models. Its planning
+completion does not approve implementation or alter the completed dashboard milestone.
 
 ## Boundaries and dependencies
 
 - Managed and standalone deployment modes share the same Realm services.
 - Global management identities remain independent of Realm application identities.
 - Application Organizations are different from management Tenants.
+- Realm Roles bundle Resource Server scopes as User entitlements; Client grants and consent constrain delegated access. The proposed cutover removes the separate Application Permissions catalog.
 - Sign-in provider links are different from external API connections.
 - Shared/personal connection ownership is independent of the authentication method.
 - Provider API tokens are issued by the provider; Auth360 protects, refreshes and
