@@ -1,20 +1,23 @@
-import { useEffect, useState } from "react";
-import { Moon, Sun } from "lucide-react";
+import { useEffect } from "react";
+import { Moon, Sun, Palette as PaletteIcon } from "lucide-react";
+import { useConsoleStore } from "@/stores/console-store";
 import { Button } from "./ui/button";
 import { palettes, type Palette } from "../lib/theme";
 
 export function ThemeControls() {
-  const [dark, setDark] = useState(false);
-  const [palette, setPalette] = useState<Palette>("emerald");
+  const dark = useConsoleStore((state) => state.dark);
+  const palette = useConsoleStore((state) => state.palette);
+  const setAppearance = useConsoleStore((state) => state.setAppearance);
   useEffect(() => {
     const root = document.documentElement;
-    setDark(
-      root.dataset.theme === "dark" ||
+    setAppearance({
+      dark:
+        root.dataset.theme === "dark" ||
         (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches),
-    );
+    });
     const stored = root.dataset.palette;
-    if (palettes.includes(stored as Palette)) setPalette(stored as Palette);
-  }, []);
+    if (palettes.includes(stored as Palette)) setAppearance({ palette: stored as Palette });
+  }, [setAppearance]);
   return (
     <div className="flex items-center gap-2">
       <Button
@@ -29,7 +32,7 @@ export function ThemeControls() {
           } catch {
             /* Device preferences may be unavailable. */
           }
-          setDark(!dark);
+          setAppearance({ dark: !dark });
         }}
       >
         {dark ? <Sun /> : <Moon />}
@@ -45,9 +48,10 @@ export function ThemeControls() {
           } catch {
             /* Preferences are optional. */
           }
-          setPalette(next);
+          setAppearance({ palette: next });
         }}
       >
+        <PaletteIcon aria-hidden="true" />
         {palette[0].toUpperCase() + palette.slice(1)}
       </Button>
     </div>

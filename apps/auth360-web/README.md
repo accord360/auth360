@@ -40,13 +40,18 @@ port 3000 and standalone web traffic on port 3010.
   `src/features`. The API owns permission decisions.
 - Console home and resource pages use the full-width `ConsoleShell`, with sidebar
   context selectors, a responsive navigation dialog, an account menu and shared
-  top-right breadcrumbs. Breadcrumb names come from authorized route-loader data;
+  breadcrumbs at the top left of the main content area, with appearance and account
+  controls in the shadcn inset Sidebar footer. Breadcrumb names come from authorized route-loader data;
   resource identifiers from the URL are never used as display names.
 - Use shadcn controls and `Field` compositions for every visible form field,
   TanStack Form + Zod for interactive forms, Tailwind semantic tokens and Lucide.
 - Keep API calls and credentials in `src/server`. Loaders expose safe display
   projections. Recovery, verification and hosted-auth forms remain native,
   non-hydrated documents.
+- Shared console UI state uses a Zustand store created per router instance. Only
+  validated device preferences persist; active Realm keys include user and Tenant,
+  and authorized Realm choices validate restored selections. Sidebar links use
+  router navigation to retain state without a full document reload.
 - Keep router/query state request-scoped and cancel/clear prior-context state
   before switching Tenant or Realm.
 - Theme tokens live in `src/styles/app.css`; pre-paint preferences live in

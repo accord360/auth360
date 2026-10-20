@@ -27,3 +27,34 @@ route coverage, safe SSR, context isolation and synthetic secret canaries. No
 customer database was migrated. No Rust implementation changed in this slice;
 the harness built the API fixture binary. This is partial-change evidence, not a
 claim that all resource-page or future-platform tasks are complete.
+
+## Sidebar and retained context correction — 2026-10-20
+
+Replaced the custom navigation with the official shadcn inset Sidebar, Sheet,
+ScrollArea and Tooltip primitives. Breadcrumbs now sit at the top left of main
+content. Appearance/account controls live in the fixed sidebar footer, with a
+palette icon; collection-level Back to Realm links are removed. The sidebar
+supports collapse and pointer/keyboard resizing from 256 to 400px. Smooth scroll
+respects reduced motion. Managed context selectors stay visible on all pages.
+
+Shared UI preferences use a per-router Zustand store, not an SSR singleton.
+Active Realm preferences are keyed by user and Tenant, and restored identifiers
+are checked against authorized Realm choices. Sidebar links use router navigation
+to preserve state and avoid document reload flashes.
+
+Checks actually run on this slice:
+
+- `vp check --fix`: formatting, lint and type checks passed.
+- `vp run typecheck`: passed.
+- `vp test run`: 9 files, 37 tests passed, including request isolation and
+  independent user/Tenant Realm selections.
+- `vp build`: passed.
+- Fixture production browser harness: managed 14 passed/2 inapplicable skipped;
+  standalone 11 passed/5 inapplicable skipped; unavailable checks passed in both.
+- Browser regression verifies Realm selection survives management navigation
+  without document reload, remains after reload, and sidebar width persists.
+  Existing theme matrix now opens the mobile sidebar to exercise its controls.
+
+Earlier intermediate browser runs exposed header-based identity selectors and
+mobile tests trying to use hidden appearance controls. Those expectations were
+updated for the requested layout; the final full harness passed.

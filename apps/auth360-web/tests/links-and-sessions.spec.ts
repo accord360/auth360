@@ -43,7 +43,7 @@ test("verification links issued before Start launches retain success and indisti
   );
   await page.goto(`/signup?token=${encodeURIComponent(valid!)}`);
   await expect(page.getByRole("heading", { name: "Tenants", exact: true })).toBeVisible();
-  await expect(page.locator("header")).toContainText("valid-signup-");
+  await expect(page.locator("[data-console-footer]")).toContainText("valid-signup-");
   const locations = [];
   for (const token of [valid!, expired!, "malformed"]) {
     const response = await request.get(`/signup?token=${encodeURIComponent(token)}`, {

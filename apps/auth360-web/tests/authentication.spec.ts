@@ -80,7 +80,7 @@ test("signup verification, login, SSR identity, and logout use the existing API"
   expect(session?.httpOnly).toBe(true);
   await page.goto("/console");
   await expect(page.getByRole("heading", { name: "Management Console" })).toBeVisible();
-  await expect(page.locator("header")).toContainText(email);
+  await expect(page.locator("[data-console-footer]")).toContainText(email);
   const html = await (await context.request.get("/console")).text();
   expect(html).toContain("Web Migration User");
   expect(html).not.toContain(session!.value);

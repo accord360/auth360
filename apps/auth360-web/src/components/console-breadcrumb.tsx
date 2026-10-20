@@ -12,7 +12,7 @@ import {
 export function ConsoleBreadcrumb({ items }: { items: ConsoleCrumb[] }) {
   return (
     <Breadcrumb className="min-w-0">
-      <BreadcrumbList className="justify-end gap-y-1">
+      <BreadcrumbList className="justify-start gap-y-1">
         {items.map((item, index) => (
           <Fragment key={`${item.href ?? item.label}:${index}`}>
             {index > 0 && <BreadcrumbSeparator />}

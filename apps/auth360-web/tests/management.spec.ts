@@ -62,6 +62,28 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       page.getByRole("heading", { name: "Second Context Realm", exact: true }),
     ).toBeVisible();
     const secondRealmUrl = page.url();
+    const navigation = page.getByRole("navigation", { name: "Console", exact: true });
+    await page.evaluate(() => {
+      (window as Window & { consoleNavigationMarker?: string }).consoleNavigationMarker =
+        "retained";
+    });
+    await navigation.getByRole("link", { name: "Management Users", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "Active Realm", exact: true })).toContainText(
+      "Second Context Realm",
+    );
+    expect(
+      await page.evaluate(
+        () => (window as Window & { consoleNavigationMarker?: string }).consoleNavigationMarker,
+      ),
+    ).toBe("retained");
+    await page.reload();
+    await expect(page.getByRole("combobox", { name: "Active Realm", exact: true })).toContainText(
+      "Second Context Realm",
+    );
+    await navigation.getByRole("link", { name: "Realm Overview", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Second Context Realm", exact: true }),
+    ).toBeVisible();
     await page.goto(realmUrl);
     await expect(page.getByRole("combobox", { name: "Active Realm", exact: true })).toBeEnabled();
     let finishRealmNavigation!: () => void;
@@ -381,7 +403,7 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     await page.getByLabel("Email", { exact: true }).fill(member.email);
     await page.getByLabel("Password", { exact: true }).fill(member.password);
     await page.getByRole("button", { name: "Log In", exact: true }).click();
-    await expect(page.locator("header")).toContainText(member.email);
+    await expect(page.locator("[data-console-footer]")).toContainText(member.email);
     const switchedHtml = await (await page.context().request.get("/console")).text();
     expect(switchedHtml).not.toContain(owner.email);
     expect(switchedHtml).not.toContain("Management Owner Tenant");

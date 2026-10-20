@@ -4,7 +4,7 @@ The console mixes creation forms, editable settings and resource directories, us
 
 ## What Changes
 
-- Use one full-width responsive console shell with grouped navigation, one sidebar Tenant selector in managed mode, a Realm selector, account controls and top-right breadcrumbs.
+- Use one full-width responsive console shell with grouped navigation, one sidebar Tenant selector in managed mode, a Realm selector, account controls and top-left breadcrumbs.
 - Replace directory cards and inline creation forms with searchable, sortable, filterable tables, explicit Create/Invite actions and linked resource names.
 - Give every first-class entity dedicated list, detail, new and edit routes where the API supports those operations. Use one resource-specific form composition for creation and editing; do not invent unsupported operations.
 - Cover Tenants, Realms, management Users/Groups/Roles/Resource Sets, Realm Users/Groups/Roles/Permissions, OAuth Clients, Resource Servers and Scopes. Management membership creation remains an invitation rather than an administrator-created global identity.

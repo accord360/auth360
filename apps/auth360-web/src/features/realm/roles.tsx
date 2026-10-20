@@ -8,7 +8,7 @@ import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
 import { FieldGroup, FieldError } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { PairForm } from "@/components/pair-form";
-import { realmHref, type ClientScope } from "@/lib/client-schema";
+import { type ClientScope } from "@/lib/client-schema";
 import { realmUserId } from "@/lib/resource-schema";
 import { groupId } from "@/lib/group-schema";
 import { permissionInput, roleInput } from "@/lib/role-schema";
@@ -300,7 +300,6 @@ function RolesContent({ data }: { data: Awaited<ReturnType<typeof getRoles>> }) 
   const [authorityRevision, setAuthorityRevision] = useState(0);
   return (
     <ConsoleShell data={data.console}>
-      <a href={realmHref(scope)}>Back to Realm</a>
       <h1 className="text-3xl font-semibold">Realm Roles and Permissions</h1>
       <p>Application roles stay within this Realm and grant no management authority.</p>
       <AuthorityPreview

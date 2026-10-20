@@ -1,11 +1,11 @@
 ## MODIFIED Requirements
 
 ### Requirement: Present the current page location in the top bar
-The console top bar SHALL present a semantic breadcrumb aligned to the right on desktop, with linked authorized ancestors, separators and a non-linked current-page item. Managed hierarchy SHALL identify the Tenant, Realm when applicable, collection, resource and current operation. Standalone hierarchy SHALL omit Tenant concepts. Narrow layouts SHALL reflow or collapse ancestors accessibly without losing the current location or duplicating context selection.
+Managed console navigation SHALL always display Active Tenant and Active Realm selectors; unavailable contexts SHALL leave a visible disabled selector rather than hide it. The console main content area SHALL present a semantic breadcrumb aligned to the left on desktop, with linked authorized ancestors, separators and a non-linked current-page item. Managed hierarchy SHALL identify the Tenant, Realm when applicable, collection, resource and current operation. Standalone hierarchy SHALL omit Tenant concepts. Narrow layouts SHALL reflow or collapse ancestors accessibly without losing the current location or duplicating context selection.
 
 #### Scenario: Administrator navigates within the console
 - **WHEN** an administrator opens a Tenant, Realm or detail page
-- **THEN** the top-right breadcrumb identifies the actual authorized hierarchy and ancestor links navigate to the corresponding pages
+- **THEN** the top-left breadcrumb identifies the actual authorized hierarchy and ancestor links navigate to the corresponding pages
 
 #### Scenario: Administrator creates or edits a resource
 - **WHEN** an administrator opens a dedicated new or edit page
@@ -37,3 +37,7 @@ The console SHALL retain asynchronous page state across ordinary renders and fet
 #### Scenario: Administrator opens an edit route
 - **WHEN** an administrator opens a resource edit page
 - **THEN** the owning collection remains the active sidebar destination and directory query state is restored on return
+
+#### Scenario: Administrator navigates to management resources
+- **WHEN** an administrator with an active Realm opens a management menu destination in the same Tenant
+- **THEN** the selected Realm, sidebar width and appearance remain stable without a document reload, and the Realm navigation stays available

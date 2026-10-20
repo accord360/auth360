@@ -126,7 +126,6 @@ function GroupsContent({ data }: { data: Awaited<ReturnType<typeof getGroups>> }
   const base = realmHref(scope);
   return (
     <ConsoleShell data={data.console}>
-      <a href={base}>Back to Realm</a>
       <h1 className="text-3xl font-semibold">Realm Groups</h1>
       <p>
         Realm Groups grant application access within this Realm. They carry no management authority.

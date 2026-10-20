@@ -3,6 +3,9 @@ import { expect, type Page } from "@playwright/test";
 export async function verifyThemeMatrix(page: Page) {
   for (const width of [375, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
+    const sidebarToggle = page.getByRole("button", { name: "Toggle Navigation", exact: true });
+    const mobileSidebar = width < 768 && (await sidebarToggle.count()) > 0;
+    if (mobileSidebar) await sidebarToggle.click();
     for (const mode of ["dark", "light"]) {
       const toggle = page.getByRole("button", {
         name: mode === "dark" ? "Use Dark Mode" : "Use Light Mode",
@@ -14,6 +17,7 @@ export async function verifyThemeMatrix(page: Page) {
         await page.getByRole("button", { name: /^Palette:/ }).click();
       }
     }
+    if (mobileSidebar) await page.keyboard.press("Escape");
   }
   await page.setViewportSize({ width: 1280, height: 900 });
 }

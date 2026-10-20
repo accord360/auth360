@@ -1,7 +1,7 @@
 ## 1. Full-width shell and navigation
 
 - [x] 1.1 Unify console home and resource shells, remove outer width caps, and restore sidebar context controls; verify 375/768/1440/1920-width renders in both modes.
-- [ ] 1.2 Add route-derived top-right breadcrumb metadata, account menu and active collection navigation; verify direct detail/new/edit links, keyboard access and inaccessible-ancestor suppression.
+- [ ] 1.2 Add route-derived top-left breadcrumb metadata, account menu and active collection navigation; verify direct detail/new/edit links, keyboard access and inaccessible-ancestor suppression.
 
 ## 2. Directory and lifecycle infrastructure
 

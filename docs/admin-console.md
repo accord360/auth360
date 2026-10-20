@@ -20,8 +20,16 @@ Resources, OAuth Clients and application roles. Tenant/Realm switches unmount ol
 forms and transient secrets before navigation, cancel queries and refresh context.
 The console home and resource pages share a viewport-width shell with responsive
 gutters. Tenant/Realm controls live in the sidebar, which becomes an accessible
-navigation dialog on narrow screens. The top bar includes theme/account controls
-and right-aligned shadcn breadcrumbs derived from authorized route-loader data.
+navigation dialog on narrow screens. Managed mode always shows Active Tenant and Active Realm selectors, including
+on Overview and Tenant pages. With no Tenant or Realm available, the corresponding
+selector remains visible and disabled.
+
+The shadcn inset sidebar footer contains appearance controls and the account menu.
+Its navigation uses ScrollArea; the main-pane toggle collapses or expands it. Drag
+the right edge to resize between 256 and 400px, or focus the edge and use arrow
+keys, Home or End. Width preferences persist on the device. Smooth scrolling
+respects reduced-motion preferences. Left-aligned
+shadcn breadcrumbs sit at the top of the main content area and use authorized route-loader data.
 Ancestor links identify the actual Tenant, Realm and resource hierarchy; the
 current page is non-linked. Stored credentials remain absent from these labels.
 

@@ -30,9 +30,6 @@ function ResourcesContent({ data }: { data: Awaited<ReturnType<typeof getResourc
   const base = realmHref(scope);
   return (
     <ConsoleShell data={data.console}>
-      <a href={base} className="text-sm text-muted-foreground">
-        Back to Realm
-      </a>
       <h1 className="text-3xl font-semibold">Resource Servers</h1>
       {data.resources.length === 0 ? (
         <p>No Resource Servers yet.</p>

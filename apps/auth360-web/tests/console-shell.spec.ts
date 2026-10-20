@@ -45,36 +45,70 @@ test("console shell uses the viewport and preserves accessible context navigatio
   for (const width of [375, 768, 1440, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     await expect(page.getByRole("navigation", { name: "breadcrumb", exact: true })).toBeVisible();
+    await expect(
+      page.locator("#console-content").getByRole("navigation", { name: "breadcrumb", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.locator("header").getByRole("button", { name: "Account Menu", exact: true }),
+    ).toHaveCount(0);
     const bounds = await page.locator("#console-content").evaluate((element) => {
       const rect = element.getBoundingClientRect();
       return {
         right: rect.right,
+        breadcrumbLeft: element
+          .querySelector("[data-console-location] nav")!
+          .getBoundingClientRect().left,
+        contentLeft: rect.left + parseFloat(getComputedStyle(element).paddingLeft),
         viewport: innerWidth,
         overflow: document.documentElement.scrollWidth > innerWidth,
       };
     });
-    expect(Math.abs(bounds.right - bounds.viewport)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bounds.right - bounds.viewport)).toBeLessThanOrEqual(width >= 768 ? 8 : 1);
     expect(bounds.overflow).toBe(false);
+    expect(Math.abs(bounds.breadcrumbLeft - bounds.contentLeft)).toBeLessThanOrEqual(1);
     if (width === 375) {
-      await page.getByRole("button", { name: "Open Navigation", exact: true }).click();
+      await page.getByRole("button", { name: "Toggle Navigation", exact: true }).click();
       const navigation = page.getByRole("dialog");
       await expect(
         navigation.getByRole("navigation", { name: "Console", exact: true }),
       ).toBeVisible();
       await expect(navigation.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
-      if (!standalone)
+      if (!standalone) {
         await expect(
           navigation.getByRole("combobox", { name: "Active Tenant", exact: true }),
         ).toBeVisible();
+        await expect(
+          navigation.getByRole("combobox", { name: "Active Realm", exact: true }),
+        ).toBeVisible();
+      }
+      await expect(
+        navigation
+          .locator("[data-console-footer]")
+          .getByRole("button", { name: "Account Menu", exact: true }),
+      ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(navigation).toHaveCount(0);
       await expect(
-        page.getByRole("button", { name: "Open Navigation", exact: true }),
+        page.getByRole("button", { name: "Toggle Navigation", exact: true }),
       ).toBeFocused();
     }
     if ([375, 1440].includes(width))
       await page.screenshot({ path: testInfo.outputPath(`console-${width}.png`), fullPage: true });
   }
+  await expect(
+    page
+      .locator('[data-slot="sidebar-container"] [data-console-footer]')
+      .getByRole("button", { name: "Account Menu", exact: true }),
+  ).toBeVisible();
+  const resize = page.getByRole("separator", { name: "Resize Sidebar", exact: true });
+  await resize.focus();
+  await page.keyboard.press("End");
+  await expect(resize).toHaveAttribute("aria-valuenow", "400");
+  await page.reload();
+  await expect(resize).toHaveAttribute("aria-valuenow", "400");
+  await resize.focus();
+  await page.keyboard.press("Home");
+  await expect(resize).toHaveAttribute("aria-valuenow", "256");
   await page.getByRole("button", { name: "Account Menu", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Log Out", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");

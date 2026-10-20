@@ -26,9 +26,6 @@ function RealmUsersContent({ data }: { data: Awaited<ReturnType<typeof getRealmU
   const base = realmHref(scope);
   return (
     <ConsoleShell data={data.console}>
-      <a href={base} className="text-sm text-muted-foreground">
-        Back to Realm
-      </a>
       <h1 className="text-3xl font-semibold">Realm Users</h1>
       <p className="text-muted-foreground">
         Application identities belonging only to {data.summary.realm.name}.
