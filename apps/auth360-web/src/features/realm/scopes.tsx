@@ -57,7 +57,8 @@ export function ScopeEditor({
       <section className="max-w-2xl rounded-xl border bg-card p-6">
         <PairForm
           key={`${data.resource.id}:${entity?.id ?? "new"}`}
-          nameLabel={mode === "create" ? "Scope Name" : "Edit Scope Name"}
+          nameLabel="Scope Name"
+          nameReadOnly={mode === "edit"}
           valueLabel={mode === "create" ? "Description" : "Edit Scope Description"}
           nameSchema={scopeInput.shape.name}
           valueSchema={scopeInput.shape.description}
@@ -68,7 +69,12 @@ export function ScopeEditor({
             const input = { name, description: value };
             if (mode === "edit")
               return updateScope({
-                data: { scope: context, resourceId: data.resource.id, scopeId: entity!.id, input },
+                data: {
+                  scope: context,
+                  resourceId: data.resource.id,
+                  scopeId: entity!.id,
+                  input: { description: value },
+                },
               });
             const result = await createScope({
               data: { scope: context, resourceId: data.resource.id, input },
@@ -100,6 +106,9 @@ function ScopeDetailContent({ data }: { data: Awaited<ReturnType<typeof getScope
       <h1 className="text-3xl font-semibold">{data.scope.name}</h1>
       <p>{data.scope.description}</p>
       <CopyValue value={data.scope.id} label="Scope ID" />
+      {data.scope.qualified_name && (
+        <CopyValue value={data.scope.qualified_name} label="Qualified Scope" />
+      )}
       <p className="text-muted-foreground">
         Resource Server:{" "}
         <Link className="underline" to={resourceHref}>
@@ -114,7 +123,7 @@ function ScopeDetailContent({ data }: { data: Awaited<ReturnType<typeof getScope
           <DetailActionDialog
             action="Delete Scope"
             title="Delete Scope"
-            description={`Delete ${data.scope.name}? Revoke all Client grants first.`}
+            description={`Delete ${data.scope.name}? Remove all Client and Role memberships first.`}
           >
             {(close) => (
               <>

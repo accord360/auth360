@@ -63,7 +63,6 @@ export function consoleLocation(context: LocationContext): ConsoleCrumb[] {
     ["groups", realmId ? "Realm Groups" : "Management Groups", "group", "groupId", "Group"],
     ["roles", realmId ? "Realm Roles" : "Management Roles", "role", "roleId", "Role"],
     ["resource-sets", "Resource Sets", "set", "setId", "Resource Set"],
-    ["permissions", "Application Permissions", "permission", "permissionCode", "Permission"],
   ] as const;
   for (const [segment, label, key, param, singular] of collections) {
     if (!routeId.split("/").includes(segment)) continue;

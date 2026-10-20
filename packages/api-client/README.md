@@ -47,3 +47,10 @@ API adapter. Runtime configuration, management-session forwarding and safe
 response projections belong to that adapter, outside this package. See
 [architecture](../../docs/architecture.md) and
 [the web README](../../apps/auth360-web/README.md).
+
+Realm Role contracts use `scope_ids` and owned scope summaries; Resource Server
+creation requires `slug`, and API scopes expose `qualified_name`. The two
+inventories cover 133 managed and 85 standalone operations, including the
+Role-read scope catalog and excluding retired Application Permission endpoints.
+See the [scope cutover guide](../../docs/migrations/scope-entitlements.md) before
+upgrading existing integrations or databases.

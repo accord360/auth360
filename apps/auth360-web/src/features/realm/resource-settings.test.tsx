@@ -22,6 +22,7 @@ it("retains the draft's revision if newer props arrive and preserves inputs on c
   const store = createConsoleStore();
   const resource = {
     id: "res_example",
+    slug: "example",
     name: "Original",
     audience: "https://api.example.test",
     status: "active",

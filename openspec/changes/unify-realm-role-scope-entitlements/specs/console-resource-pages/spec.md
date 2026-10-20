@@ -30,3 +30,7 @@ Resource Server create forms SHALL request a slug and detail/edit pages SHALL pr
 - **WHEN** an administrator opens Resource Server or Scope edit
 - **THEN** slug and local scope name are read-only and supported descriptive fields remain editable
 
+
+#### Scenario: Existing Realm awaits scope migration
+- **WHEN** an administrator opens the Role editor before reviewed scope cutover
+- **THEN** the editor explains the pending migration, links to Resource Servers, disables saving and does not mistake existing unmapped scopes for an empty catalog or show a raw array-validation error

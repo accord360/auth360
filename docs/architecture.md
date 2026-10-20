@@ -126,7 +126,7 @@ escalation is rejected before any row changes and every refusal reads
 identically.
 
 Realm-plane authorization is the same shape, one level down: a Realm
-application role is composed only from that Realm's own defined permissions
+application Role bundles Resource Server scope IDs from the same Realm
 (never a management `ConsolePermission`), mapped directly to Realm Users or
 Realm Groups, and resolved as the union of active direct and Group-derived
 mappings (`realm_roles.rs::resolve`) — the same function issued access
@@ -155,8 +155,14 @@ mandatory S256 PKCE challenge into a server-controlled interaction; hosted
 login and consent authenticate only against that Realm's own Realm Users and
 preserve the original request rather than trusting anything the browser
 resubmits. Access tokens are short-lived Realm-signed JWTs carrying only
-approved Realm, subject, Client, audience, scope, and resolved application
-role/permission claims — never a Tenant mapping or a management permission.
+approved Realm, subject, Client, audience and qualified scope claims, plus
+`authz_model: "resource_scopes_v1"` — never a Tenant mapping or management
+authority. Roles establish User entitlements; Client scope grants and consent
+constrain delegation. The separate Application Permissions catalog and token
+`roles`/`permissions` claims are retired. Resource Server slugs and local scope
+names are immutable; OAuth names use `<resource-slug>:<local-name>`. Existing
+databases require the [reviewed scope cutover](migrations/scope-entitlements.md)
+before issuance readiness, with explicit mappings and fresh consent.
 Refresh tokens are opaque, rotate on use, and a replayed refresh revokes the
 whole token family. Authorization-server metadata activates only after
 protocol readiness (an active Realm, a usable signing key, a supported Client

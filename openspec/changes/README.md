@@ -8,7 +8,8 @@ Planning completion does not mean a feature is implemented.
 
 ## Delivery order
 
-Start with the dashboard resource experience, then operational dashboard content.
+The dashboard resource experience is delivered. Implement the scope entitlement
+foundation next, then operational dashboard content.
 Complete foundation work before exposing expanded authentication or external
 credentials in production. Independent branches below can be reviewed together;
 apply changes one at a time, respecting their explicit prerequisites.
@@ -16,8 +17,8 @@ apply changes one at a time, respecting their explicit prerequisites.
 | Order | Change | Outcome |
 | --- | --- | --- |
 | 1 | [Dashboard resource experience](archive/2026-10-20-redesign-console-resource-experience/proposal.md) | Delivered (15/15): full-width shell, top-left breadcrumbs, tables, dedicated details and reusable create/edit forms |
-| 2 | [Console operations and notifications](add-console-operations-and-notifications/proposal.md) | Live summaries, audit history, session controls and persistent in-app notifications |
-| 3 | [Realm Role scope entitlements](unify-realm-role-scope-entitlements/proposal.md) | Proposed foundation: replace Application Permissions with Resource Server-qualified scopes, bounded delegation and reviewed fresh-consent cutover |
+| 2 | [Realm Role scope entitlements](unify-realm-role-scope-entitlements/proposal.md) | Implemented; acceptance pending: Resource Server-qualified Role scopes, bounded delegation and reviewed fresh-consent cutover |
+| 3 | [Console operations and notifications](add-console-operations-and-notifications/proposal.md) | Live summaries, audit history, session controls and persistent in-app notifications |
 | 4 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
 | 5 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
 | 6 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |

@@ -16,8 +16,8 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 
 from journey_support import (
-    ROOT,
     PASSWORD,
+    ROOT,
     Client,
     Suite,
     basic,
@@ -61,7 +61,12 @@ def onboarding(client, suite, log):
         auth.request(
             "POST",
             prefix + "/resources",
-            {"name": "Hello API", "audience": audience, "require_dpop": False},
+            {
+                "name": "Hello API",
+                "slug": "hello",
+                "audience": audience,
+                "require_dpop": False,
+            },
         ),
         201,
     )
@@ -70,7 +75,7 @@ def onboarding(client, suite, log):
         auth.request(
             "POST",
             f"{prefix}/resources/{resource['id']}/scopes",
-            {"name": "hello:read", "description": "Read hello"},
+            {"name": "read", "description": "Read hello"},
         ),
         201,
     )
@@ -81,7 +86,7 @@ def onboarding(client, suite, log):
         "scope appears on Resource Server",
         any(
             item["id"] == resource["id"]
-            and any(s["name"] == "hello:read" for s in item["scopes"])
+            and any(s["qualified_name"] == "hello:read" for s in item["scopes"])
             for item in resources
         ),
     )
@@ -172,6 +177,28 @@ def onboarding(client, suite, log):
             {"email": email, "password": PASSWORD},
         ),
         200,
+    )
+    role = suite.status(
+        "create API entitlement Role",
+        auth.request(
+            "POST",
+            prefix + "/roles",
+            {
+                "code": "hello_reader",
+                "name": "Hello Reader",
+                "scope_ids": [scope["id"]],
+            },
+        ),
+        201,
+    )
+    suite.status(
+        "grant User API entitlement",
+        auth.request(
+            "POST",
+            f"{prefix}/roles/{role['id']}/users",
+            {"realm_user_id": provisioned["id"]},
+        ),
+        201,
     )
     suite.status(
         "grant Client access",

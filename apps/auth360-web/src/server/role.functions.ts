@@ -6,7 +6,7 @@ import { z } from "zod";
 import { clientScope } from "@/lib/client-schema";
 import { groupId } from "@/lib/group-schema";
 import { realmUserId } from "@/lib/resource-schema";
-import { roleId, roleInput, permissionInput } from "@/lib/role-schema";
+import { roleId, roleInput } from "@/lib/role-schema";
 import { clientContext, clientError } from "./client-context.server";
 import { managementApi, standaloneApi, unwrap } from "./api.server";
 
@@ -28,45 +28,30 @@ export const getRoles = createServerFn({ method: "GET" })
               params: { path },
             }),
           );
-    const permissions =
-      config.mode === "management"
-        ? unwrap(
-            await managementApi(config, session).GET(
-              "/tenants/{tenant_id}/realms/{realm_id}/permissions",
-              { params: { path } },
-            ),
-          )
-        : unwrap(
-            await standaloneApi(config, session).GET("/realm/{realm_id}/permissions", {
-              params: { path },
-            }),
-          );
-    return { ...realm, roles, permissions };
-  });
-export const definePermission = createServerFn({ method: "POST" })
-  .validator(z.object({ scope: clientScope, input: permissionInput }))
-  .handler(async ({ data }) => {
-    try {
-      const { config, session, path } = clientContext(data.scope);
-      const params = { path: { ...path } };
-      const result =
+    const scopes: import("@auth360/api-client/managed").components["schemas"]["ResourceScopeSummary"][] =
+      [];
+    let cursor: string | undefined;
+    let requiresScopeCutover = false;
+    do {
+      const params = { path, query: { cursor, limit: 100 } };
+      const page =
         config.mode === "management"
           ? unwrap(
-              await managementApi(config, session).POST(
-                "/tenants/{tenant_id}/realms/{realm_id}/permissions",
-                { params, body: data.input },
+              await managementApi(config, session).GET(
+                "/tenants/{tenant_id}/realms/{realm_id}/roles/scope-catalog",
+                { params },
               ),
             )
           : unwrap(
-              await standaloneApi(config, session).POST("/realm/{realm_id}/permissions", {
+              await standaloneApi(config, session).GET("/realm/{realm_id}/roles/scope-catalog", {
                 params,
-                body: data.input,
               }),
             );
-      return { result, error: null };
-    } catch (error) {
-      return { result: null, error: clientError(error) };
-    }
+      scopes.push(...page.items);
+      requiresScopeCutover ||= page.requires_scope_cutover;
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+    return { ...realm, roles, scopes, requiresScopeCutover };
   });
 export const createRole = createServerFn({ method: "POST" })
   .validator(z.object({ scope: clientScope, input: roleInput }))

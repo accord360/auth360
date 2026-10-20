@@ -73,6 +73,7 @@ function ResourceDetailContent({ data }: { data: Awaited<ReturnType<typeof getRe
       </a>
       <h1 className="text-3xl font-semibold">{data.resource.name}</h1>
       <CopyValue value={data.resource.audience} label="Audience" />
+      <p>Resource Slug: {data.resource.slug ?? "Awaiting reviewed cutover"}</p>
       <CopyValue value={data.resource.id} label="Resource Server ID" />
       <p className="text-sm text-muted-foreground">
         Status: {data.resource.status} · DPoP:{" "}

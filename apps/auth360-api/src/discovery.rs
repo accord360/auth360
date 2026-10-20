@@ -117,18 +117,26 @@ async fn scopes_supported(
     if !issuance_ready {
         return Ok(Vec::new());
     }
-    sqlx::query_scalar(
-        "SELECT DISTINCT s.name
+    let mut scopes: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT r.slug || ':' || s.name AS name
          FROM scopes s
          JOIN resource_servers r
            ON r.realm_id = s.realm_id AND r.id = s.resource_server_id AND r.status = 'active'
-         WHERE s.realm_id = $1
-         ORDER BY s.name",
+         WHERE s.realm_id = $1 AND r.slug IS NOT NULL
+         ORDER BY name",
     )
     .bind(realm_id)
     .fetch_all(state.db())
     .await
-    .map_err(Into::into)
+    .map_err(KernelError::from)?;
+    scopes.extend(
+        crate::contracts::scopes::INTRINSIC_OIDC_SCOPES
+            .iter()
+            .map(|scope| (*scope).to_owned()),
+    );
+    scopes.sort();
+    scopes.dedup();
+    Ok(scopes)
 }
 
 /// One conservative Realm-scoped predicate used by both public discovery and the administrator's
@@ -145,7 +153,7 @@ pub(crate) async fn protocol_issuance_ready<'e>(
                 SELECT 1 FROM identity_plane_migration_gate
                 WHERE singleton=TRUE AND phase IN ('cutover', 'cleaned')
             )
-            AND EXISTS(SELECT 1 FROM realms WHERE id=$1 AND status='active')
+            AND EXISTS(SELECT 1 FROM realms WHERE id=$1 AND status='active' AND scope_authorization_model='active')
             AND EXISTS(
                 SELECT 1 FROM signing_keys
                 WHERE realm_id=$1 AND status='active' AND not_before<=NOW()

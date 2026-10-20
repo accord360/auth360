@@ -259,3 +259,12 @@ Keep migrations forward-only once they have been shared. Add a corrective
 migration rather than editing one that may already have run — that is why the
 retired Todo scaffolding was dropped by a new migration instead of by deleting
 the one that created it.
+
+## Scope entitlement fixtures
+
+Resource Server fixtures must supply an immutable slug; Scope creation takes a
+local name, while OAuth uses `<resource-slug>:<local-name>`. Delegated token
+fixtures also need a direct or Group Role granting the requested scope IDs.
+Role bodies use `scope_ids`; the Application Permissions endpoints are retired.
+See the [scope cutover guide](migrations/scope-entitlements.md) for existing
+databases and the isolated Python migration test command.

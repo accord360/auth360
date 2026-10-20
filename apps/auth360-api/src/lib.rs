@@ -28,6 +28,7 @@ mod realm_oauth_admin;
 #[cfg(test)]
 mod realm_plane_tests;
 mod realm_roles;
+mod scope_authority;
 mod signing;
 mod tenant_directory;
 mod tenant_groups;
@@ -472,8 +473,8 @@ mod router_tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO resource_servers(id, realm_id, name, audience)
-             VALUES('res_ready', 'rlm_ready', 'Ready API', 'https://api.example.test')",
+            "INSERT INTO resource_servers(id, realm_id, name, audience,slug)
+             VALUES('res_ready', 'rlm_ready', 'Ready API', 'https://api.example.test','api')",
         )
         .execute(&pool)
         .await

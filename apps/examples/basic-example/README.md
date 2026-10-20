@@ -17,7 +17,7 @@ then configure the **Finsnap** Realm:
 
 1. Ensure the Realm is active and has a usable signing key.
 2. Create a Resource Server named **Basic Example API**, with audience
-   `https://hello-api.local`, and a scope named `hello:read`.
+   `https://hello-api.local`, Resource Server slug `hello`, and a local scope named `read` (OAuth name `hello:read`).
 3. Create a **Machine-to-Machine** Client named **Basic Example**, allow that
    scope, and create a credential. The credential is shown only once.
 4. Copy the example environment file and enter the Client ID, credential and
@@ -115,3 +115,9 @@ and prints development exchange inputs. It is separate from the Finsnap setup
 above and must not run against shared or production data. Its seeded audience
 is the opaque `hello-api`, rather than the console-created `https://hello-api.local`.
 Read its [source](../../auth360-api/src/bin/seed_hello_oauth.rs) before use.
+
+The verifier requires access-token claim `authz_model: "resource_scopes_v1"`,
+including when optional scope enforcement is disabled. It never treats Role or
+permission claims as API authority. Existing deployments must follow the
+[scope entitlement cutover](../../../docs/migrations/scope-entitlements.md)
+before accepting the new token model.

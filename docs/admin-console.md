@@ -42,16 +42,21 @@ current page is non-linked. Stored credentials remain absent from these labels.
 | Management Groups | `src/features/management/groups.tsx` | Lifecycle, membership and scoped role grants |
 | Resource sets and custom roles | `src/features/management/resource-sets.tsx`, `roles.tsx`, `custom-role.tsx` | Explicit exact/all-of-kind selectors, resolved coverage and widening previews, permission catalog and guarded assignments |
 | Realm overview | `src/features/realm/overview.tsx` | Trusted connection details, API readiness checklist and token/security settings |
-| Resources/scopes | `src/features/realm/resources.tsx` | Audience/scope creation and revision-safe editing; API-guarded deletion |
+| Resources/scopes | `src/features/realm/resources.tsx` | Immutable Resource Server slug and local Scope name, qualified OAuth names, revision-safe metadata editing and reference-protected deletion |
 | OAuth Clients | `src/features/realm/clients.tsx`, `client-detail.tsx` | Four application types, exact callbacks, configuration, scope/access grants and one-time credential create/revoke |
 | Integration examples | `src/features/realm/client-quickstart.tsx` | Copyable Python machine-token or S256 PKCE walkthrough from permitted public metadata; no stored secret retrieval |
 | Realm Users | `src/features/realm/users.tsx` | Provisioning, identifiers, lifecycle and own-address recovery; no administrator password-setting control |
 | Realm Groups | `src/features/realm/groups.tsx` | Lifecycle/membership and inherited application access |
-| Realm roles | `src/features/realm/roles.tsx` | Realm permission/role definition, direct/group grants and API effective-authority previews |
+| Realm roles | `src/features/realm/roles.tsx` | Resource Server-grouped Role scope selection, direct/group grants and API effective-scope previews |
 
 Effective-authority displays read the API resolver used by issuance. The UI does
 not duplicate escalation or cross-Realm checks. Audit events are transactionally
 committed by the API; the console does not invent an audit-history feature.
+
+For upgraded Realms awaiting reviewed scope cutover, the Role editor explains
+the pending migration and disables saving. Existing unmapped scopes are not
+presented as a missing Resource Server. See the
+[scope cutover guide](migrations/scope-entitlements.md) before activating them.
 
 ## Authentication and sensitive documents
 
@@ -85,8 +90,8 @@ no-store/security headers, safe correlation IDs and readiness forwarding.
 Run `vp check`, `vp run typecheck`, `vp test run`, `vp build`,
 `vp run contracts:check`, then the production browser/runtime harnesses in the
 [migration runbook](migrations/ui-migration.md). Generated contracts cover all
-136 managed and 88 standalone mounted API operations. Route parity checks cover
-79 maintained routes (including all dedicated resource lifecycle pages), including standalone redirects and not-found.
+133 managed and 85 standalone mounted API operations. Route parity checks cover
+73 maintained routes (including all dedicated resource lifecycle pages), including standalone redirects and not-found.
 
 OAuth Clients and Resource Servers use server-paginated tables with search, status and sort state
 in the URL. Create Resource Server opens a dedicated page; Edit Resource Server
@@ -96,9 +101,10 @@ discard changes; stale revisions preserve inputs and show the server error.
 Client creation/editing follows the same pattern. Callback creation opens a focused
 shadcn dialog. Resource details show a bounded linked Scopes table. Scopes have
 their own searchable directory, detail and create/edit pages, with deletion
-confirmed in a dialog that explains in-use conflicts. Application Permissions
-have a separate directory, definition page and detail URLs with encoded codes;
-the API does not expose Permission edit/delete operations.
+confirmed in a dialog that explains Role/Client reference conflicts. Realm Roles
+select scopes grouped by Resource Server; Application Permissions pages and API
+operations are retired. Qualified OAuth names include the immutable resource
+slug, while local Scope names remain immutable and descriptions stay editable.
 
 Saved sidebar width and palette presentation apply before hydration. Select labels
 render in SSR, including the selected Realm on management pages, so refreshing
@@ -113,6 +119,6 @@ All resource collections now use tables and validated URL filters with bounded
 server pagination. Supported creation and editing use dedicated pages; details
 remain informational, with focused dialogs for grants, memberships, identifiers,
 callbacks and credential creation. Built-in management Roles and Resource Sets
-have detail pages without edit actions. Application Permissions retain create/read
-semantics; no unsupported edit/delete operation is presented. Saves show transient
+have detail pages without edit actions. Realm Role details show owned scopes and
+effective-authority previews; no separate permission definition is needed. Saves show transient
 confirmations, while revision conflicts retain the draft and offer explicit reload.

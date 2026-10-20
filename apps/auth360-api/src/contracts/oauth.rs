@@ -114,6 +114,9 @@ pub struct TokenRevocationRequest {
 /// existed" by which fields happen to be present.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 pub struct TokenIntrospectionResponse {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    pub authz_model: Option<String>,
     pub active: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
@@ -250,6 +253,7 @@ mod tests {
         );
 
         let inactive = TokenIntrospectionResponse {
+            authz_model: None,
             active: false,
             scope: None,
             client_id: None,
@@ -266,6 +270,7 @@ mod tests {
         );
 
         let active = TokenIntrospectionResponse {
+            authz_model: Some("resource_scopes_v1".into()),
             active: true,
             scope: Some("api:read".into()),
             client_id: Some("cli_example".into()),

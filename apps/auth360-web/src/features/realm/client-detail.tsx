@@ -211,7 +211,8 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
           client.allowed_scopes.map((item) => (
             <div key={item.scope_id} className="flex flex-wrap items-center justify-between gap-3">
               <p>
-                {item.name} <span className="text-muted-foreground">{item.audience}</span>
+                {item.qualified_name ?? "Awaiting scope cutover"}{" "}
+                <span className="text-muted-foreground">{item.audience}</span>
               </p>
               {data.canManage && (
                 <Button

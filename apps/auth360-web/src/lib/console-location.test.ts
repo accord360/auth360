@@ -119,16 +119,6 @@ describe("console location", () => {
       { label: "Edit" },
     ]);
   });
-  it("labels encoded permission codes from authorized metadata", () => {
-    const result = consoleLocation({
-      ...context,
-      params: { realmId: "rlm_production", permissionCode: "orders:read" },
-      mode: "standalone",
-      routeId: "/realm/$realmId/permissions/$permissionCode",
-      loaderData: { ...context.loaderData, permission: { code: "orders:read" } },
-    });
-    expect(result.at(-1)).toEqual({ label: "orders:read" });
-  });
   it("links the Realm directory on its dedicated creation page", () => {
     expect(
       consoleLocation({

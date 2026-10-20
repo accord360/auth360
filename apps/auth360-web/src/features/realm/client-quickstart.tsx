@@ -54,7 +54,7 @@ export function ClientQuickstart({ data }: { data: Awaited<ReturnType<typeof get
           <SelectContent>
             {client.allowed_scopes.map((item) => (
               <SelectItem key={item.scope_id} value={item.scope_id}>
-                {item.name} · {item.audience}
+                {item.qualified_name ?? "Awaiting scope cutover"} · {item.audience}
               </SelectItem>
             ))}
           </SelectContent>
@@ -105,7 +105,7 @@ export function ClientQuickstart({ data }: { data: Awaited<ReturnType<typeof get
             confidential: client.client_type === "confidential",
             machine,
             audience: scope.audience,
-            scope: scope.name,
+            scope: scope.qualified_name ?? "",
             callback: machine ? undefined : selectedCallback,
           })}
         />

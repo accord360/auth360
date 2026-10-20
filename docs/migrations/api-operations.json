@@ -533,34 +533,6 @@
       "handler": "onboarding"
     },
     {
-      "method": "GET",
-      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions",
-      "module": "realm_roles",
-      "router": "router",
-      "handler": "list_permissions"
-    },
-    {
-      "method": "POST",
-      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions",
-      "module": "realm_roles",
-      "router": "router",
-      "handler": "define_permission"
-    },
-    {
-      "method": "GET",
-      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions/directory",
-      "module": "realm_roles",
-      "router": "router",
-      "handler": "permission_directory"
-    },
-    {
-      "method": "GET",
-      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions/{permission_code}",
-      "module": "realm_roles",
-      "router": "router",
-      "handler": "read_permission"
-    },
-    {
       "method": "POST",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user",
       "module": "realm_identity",
@@ -671,6 +643,13 @@
       "module": "realm_roles",
       "router": "router",
       "handler": "role_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/scope-catalog",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "scope_catalog"
     },
     {
       "method": "DELETE",
@@ -1229,34 +1208,6 @@
     },
     {
       "method": "GET",
-      "path": "/realm/{realm_id}/permissions",
-      "module": "realm_roles",
-      "router": "standalone_router",
-      "handler": "list_permissions"
-    },
-    {
-      "method": "POST",
-      "path": "/realm/{realm_id}/permissions",
-      "module": "realm_roles",
-      "router": "standalone_router",
-      "handler": "define_permission"
-    },
-    {
-      "method": "GET",
-      "path": "/realm/{realm_id}/permissions/directory",
-      "module": "realm_roles",
-      "router": "standalone_router",
-      "handler": "permission_directory"
-    },
-    {
-      "method": "GET",
-      "path": "/realm/{realm_id}/permissions/{permission_code}",
-      "module": "realm_roles",
-      "router": "standalone_router",
-      "handler": "read_permission"
-    },
-    {
-      "method": "GET",
       "path": "/realm/{realm_id}/resources",
       "module": "realm_oauth_admin",
       "router": "standalone_router",
@@ -1359,6 +1310,13 @@
       "module": "realm_roles",
       "router": "standalone_router",
       "handler": "role_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/roles/scope-catalog",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "scope_catalog"
     },
     {
       "method": "DELETE",

@@ -32,7 +32,7 @@ Realm Roles currently grant a separate Application Permission vocabulary while R
 
 ## Impact
 
-- API/contracts: Add Resource Server `slug` and Scope `qualified_name`; replace Role `permissions` with `scope_ids` and resolved scope summaries; replace effective permission projections with scopes. Remove both deployment modes' permission routes and generated operations. Qualified scope strings and removed claims are intentional protocol compatibility breaks.
+- API/contracts: Add Resource Server `slug` and Scope `qualified_name`; replace Role `permissions` with `scope_ids` and resolved scope summaries; replace effective permission projections with scopes and expose a paginated Role-read scope catalog for composition. Remove both deployment modes' permission routes and generated operations. Qualified scope strings and removed claims are intentional protocol compatibility breaks.
 - Persistence: Forward-only staged migrations add slugs, Realm-bound Role/scope memberships, scope-ID grant evidence, and cutover state. Existing migrations remain unchanged. Legacy data is removed only after reviewed mapping and successful cutover.
 - Web: Shared managed/standalone Role and resource editors retain SSR, shadcn Field/TanStack Form, optimistic Role revisions, and safe server-function projections. API authorization remains authoritative.
 - Tooling/deployment: Add a Python preflight/cutover utility consuming an explicit reviewed mapping manifest, update generated contracts, the independent resource-server verifier, guides, and the roadmap. Coordinated maintenance and fresh consent replace legacy aliases; no cloud resources are provisioned.

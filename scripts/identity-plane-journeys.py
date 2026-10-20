@@ -13,17 +13,17 @@ import os
 import uuid
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlencode
 
 from journey_support import (
     PASSWORD,
     Client,
     Suite,
-    signup,
-    token_for,
     pkce,
     query_value,
+    signup,
+    token_for,
 )
-from urllib.parse import urlencode
 
 
 def load_onboarding():
@@ -273,24 +273,32 @@ def main():
         ),
         201,
     )
-    suite.status(
-        "define application permission",
+    resource = suite.status(
+        "create Widgets Resource Server",
         auth.request(
             "POST",
-            prefix + "/permissions",
-            {"code": "widgets:read", "description": "Read widgets"},
+            prefix + "/resources",
+            {
+                "slug": "widgets",
+                "name": "Widgets",
+                "audience": f"https://widgets-{realm_user['id']}.example.test",
+            },
+        ),
+        201,
+    )
+    scope = suite.status(
+        "create owned API scope",
+        auth.request(
+            "POST",
+            f"{prefix}/resources/{resource['id']}/scopes",
+            {"name": "read", "description": "Read widgets"},
         ),
         201,
     )
     suite.status(
-        "management code refused as Realm permission",
-        auth.request(
-            "POST",
-            prefix + "/permissions",
-            {"code": "platform:write", "description": "nope"},
-        ),
-        400,
-        422,
+        "retired Application Permission route is unavailable",
+        auth.request("POST", prefix + "/permissions", {"code": "platform:write"}),
+        404,
     )
     role = suite.status(
         "create application role",
@@ -300,7 +308,7 @@ def main():
             {
                 "code": "widget_reader",
                 "name": "Widget Reader",
-                "permissions": ["widgets:read"],
+                "scope_ids": [scope["id"]],
             },
         ),
         201,
@@ -322,9 +330,11 @@ def main():
         200,
     )
     suite.check(
-        "Group-derived permission is explicit",
+        "Group-derived API scope is explicit",
         role["code"] in authority["group_roles"]
-        and "widgets:read" in authority["permissions"]
+        and any(
+            item["qualified_name"] == "widgets:read" for item in authority["scopes"]
+        )
         and not authority["direct_roles"],
     )
     suite.status(

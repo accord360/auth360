@@ -95,3 +95,17 @@ docker build -f apps/auth360-api/Dockerfile -t auth360-api .
 
 See [deployment](../../docs/deployment.md) and [CI/CD](../../docs/ci-cd.md) for
 runtime configuration, supported signing backends, image publishing and rollout.
+
+## Resource scope entitlements
+
+Realm Roles now contain Resource Server scope IDs rather than Application
+Permissions. Resource Server creation requires an immutable `slug`; OAuth API
+scopes use `<slug>:<local-name>`. Role bodies use `scope_ids`, and the paginated
+`/roles/scope-catalog` operation supplies choices with Role-read authorization.
+Scope descriptions remain editable; local names are immutable. Both deployment
+modes share the same resolver and issuance checks.
+
+Existing databases require an explicit reviewed mapping and fresh-consent
+cutover before protocol readiness. Follow the [scope entitlement migration
+guide](../../docs/migrations/scope-entitlements.md); startup never automatically
+drops legacy permission data or bypasses pending migration state.

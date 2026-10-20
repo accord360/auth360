@@ -2,8 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-const MAX_PERMISSION_CODE_LEN: usize = 128;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConsolePermission {
     PlatformManage,
@@ -427,112 +425,6 @@ impl BuiltInRole {
     }
 }
 
-/// A Realm-defined application permission code.
-///
-/// Realm roles may be composed only from application permissions, so this type
-/// rejects anything that collides with the Auth360 management vocabulary. That
-/// makes "a management permission was added to a Realm role" fail at the wire
-/// boundary rather than depending on every handler remembering to check.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(transparent)]
-#[derive(utoipa::ToSchema)]
-pub struct RealmPermissionCode(String);
-
-impl RealmPermissionCode {
-    pub fn parse(value: impl Into<String>) -> Result<Self, RealmPermissionCodeError> {
-        let value = value.into();
-
-        if value.len() > MAX_PERMISSION_CODE_LEN {
-            return Err(RealmPermissionCodeError::Malformed);
-        }
-        let Some((resource, action)) = value.split_once(':') else {
-            return Err(RealmPermissionCodeError::Malformed);
-        };
-        for segment in [resource, action] {
-            let mut bytes = segment.bytes();
-            let starts_valid = bytes.next().is_some_and(|byte| byte.is_ascii_lowercase());
-            if !starts_valid
-                || !bytes
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-            {
-                return Err(RealmPermissionCodeError::Malformed);
-            }
-        }
-
-        // The management vocabulary is reserved in both its canonical and its
-        // legacy spelling, so neither can be smuggled into a Realm role.
-        if ConsolePermission::from_compatible_code(&value).is_some() {
-            return Err(RealmPermissionCodeError::ManagementPermission);
-        }
-
-        Ok(Self(value))
-    }
-
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub fn into_string(self) -> String {
-        self.0
-    }
-}
-
-impl AsRef<str> for RealmPermissionCode {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::fmt::Display for RealmPermissionCode {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::str::FromStr for RealmPermissionCode {
-    type Err = RealmPermissionCodeError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        Self::parse(value)
-    }
-}
-
-impl<'de> Deserialize<'de> for RealmPermissionCode {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let value = String::deserialize(deserializer)?;
-        Self::parse(value).map_err(serde::de::Error::custom)
-    }
-}
-
-/// Why a Realm permission code was rejected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RealmPermissionCodeError {
-    /// Not of the form `resource:action` with lowercase ASCII segments.
-    Malformed,
-    /// Reserved: this code names an Auth360 management permission.
-    ManagementPermission,
-}
-
-impl std::fmt::Display for RealmPermissionCodeError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Malformed => formatter.write_str(
-                "application permission codes must look like `resource:action` \
-                 using lowercase letters, digits, and underscores",
-            ),
-            Self::ManagementPermission => formatter.write_str(
-                "this code names an Auth360 management permission and cannot be \
-                 part of a Realm application role",
-            ),
-        }
-    }
-}
-
-impl std::error::Error for RealmPermissionCodeError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -688,62 +580,5 @@ mod tests {
         // Role codes are stored, so their spelling is a contract.
         assert_eq!(BuiltInRole::PlatformOperator.code(), "platform_operator");
         assert_eq!(BuiltInRole::TenantOwner.code(), "tenant_owner");
-    }
-
-    #[test]
-    fn management_permission_codes_cannot_become_application_permissions() {
-        for permission in ConsolePermission::ALL {
-            for code in [permission.code(), permission.canonical_code()] {
-                // The legacy spelling has no colon, so it fails as malformed;
-                // the canonical one is explicitly reserved. Either way it is
-                // rejected, which is the property that matters.
-                let error = RealmPermissionCode::parse(code)
-                    .expect_err("management codes must be unusable in a Realm role");
-                if code.contains(':') {
-                    assert_eq!(
-                        error,
-                        RealmPermissionCodeError::ManagementPermission,
-                        "{code} must be reserved, not merely malformed"
-                    );
-                }
-            }
-        }
-
-        // A Realm's own vocabulary is unaffected.
-        for accepted in ["invoices:read", "invoices:write", "report_v2:export"] {
-            assert_eq!(
-                RealmPermissionCode::parse(accepted)
-                    .expect("an application code is accepted")
-                    .as_str(),
-                accepted
-            );
-        }
-    }
-
-    #[test]
-    fn malformed_application_permission_codes_fail_closed() {
-        for rejected in [
-            "",
-            "invoices",
-            "invoices:",
-            ":read",
-            "Invoices:read",
-            "invoices:Read",
-            "invoices read",
-            "invoices:read:write",
-            "1invoices:read",
-        ] {
-            assert_eq!(
-                RealmPermissionCode::parse(rejected),
-                Err(RealmPermissionCodeError::Malformed),
-                "`{rejected}` must be rejected"
-            );
-        }
-        assert!(RealmPermissionCode::parse("a".repeat(129) + ":read").is_err());
-
-        // Deserialization enforces the same rule, so a role cannot be created
-        // with a reserved code by posting JSON directly.
-        assert!(serde_json::from_str::<RealmPermissionCode>(r#""realm:write""#).is_err());
-        assert!(serde_json::from_str::<RealmPermissionCode>(r#""invoices:read""#).is_ok());
     }
 }

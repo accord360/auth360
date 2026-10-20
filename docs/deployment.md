@@ -269,3 +269,12 @@ for the current, local-only workaround.
 
 The UI repository cutover is complete. Track external deployment and observation
 with the [production rollout checklist](migrations/production-rollout.md).
+
+## Resource scope entitlement upgrade
+
+Upgraded Realms fail protocol readiness until their reviewed scope entitlement
+cutover completes. Drain old issuers, coordinate downstream model-marker
+validation, preserve existing assignments and require fresh consent using the
+[scope entitlement migration procedure](migrations/scope-entitlements.md).
+Preparation is automatic on startup; destructive finalization is a separate
+operator action after all Realms are migrated.

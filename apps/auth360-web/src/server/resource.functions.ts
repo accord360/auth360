@@ -248,7 +248,9 @@ export const deleteResource = createServerFn({ method: "POST" })
   });
 
 export const updateScope = createServerFn({ method: "POST" })
-  .validator(z.object({ scope: clientScope, resourceId, scopeId, input: scopeInput }))
+  .validator(
+    z.object({ scope: clientScope, resourceId, scopeId, input: scopeInput.omit({ name: true }) }),
+  )
   .handler(async ({ data }) => {
     try {
       const { config, session, path } = clientContext(data.scope);

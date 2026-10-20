@@ -411,6 +411,7 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     await page.reload();
     await page.getByLabel("Invitation Email", { exact: true }).fill(invitedEmail);
     await page.getByRole("button", { name: "Invite Management User", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Invitation created." })).toBeVisible();
     await page.getByRole("link", { name: "View Management Users", exact: true }).click();
     const invitation = page
       .getByRole("heading", { name: invitedEmail, exact: true })

@@ -61,3 +61,14 @@ Auth360 SHALL remove standalone Application Permission collection, directory and
 - **WHEN** an authorized administrator previews an active User with overlapping direct and Group Role scopes
 - **THEN** the response lists each effective scope once with its owning Resource Server and matches the resolver used for issuance
 
+
+### Requirement: Browse scopes for Role composition
+Auth360 SHALL expose a bounded, cursor-paginated `/roles/scope-catalog` operation in both deployment modes guarded by Realm Role-read authority. It SHALL return same-Realm scope summaries with their Resource Server identity, qualified name and resource status without requiring separate Resource Server-management authority. The response SHALL identify pending scope cutover so editors can distinguish migration from an empty catalog.
+
+#### Scenario: Role administrator browses scope choices
+- **WHEN** an authorized Role reader requests scope choices with a valid cursor
+- **THEN** Auth360 returns only that Realm's scope summaries in stable qualified-name order with a next cursor when applicable
+
+#### Scenario: Caller requests foreign Realm choices
+- **WHEN** a caller lacks Role-read authority in the resolved Realm
+- **THEN** Auth360 returns its existing non-disclosing authorization failure and no scope metadata

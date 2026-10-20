@@ -278,98 +278,56 @@
       "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes",
       "mode": "managed",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/new",
       "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/new",
       "mode": "managed",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id",
       "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id",
       "mode": "managed",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
       "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
       "mode": "managed",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
-    },
-    {
-      "path": "/tenants/:tenant_id/realms/:realm_id/permissions",
-      "replacement": "/tenants/:tenant_id/realms/:realm_id/permissions",
-      "mode": "managed",
-      "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
-    },
-    {
-      "path": "/tenants/:tenant_id/realms/:realm_id/permissions/new",
-      "replacement": "/tenants/:tenant_id/realms/:realm_id/permissions/new",
-      "mode": "managed",
-      "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
-    },
-    {
-      "path": "/tenants/:tenant_id/realms/:realm_id/permissions/:permission_code",
-      "replacement": "/tenants/:tenant_id/realms/:realm_id/permissions/:permission_code",
-      "mode": "managed",
-      "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/realm/:realm_id/resources/:resource_id/scopes",
       "replacement": "/realm/:realm_id/resources/:resource_id/scopes",
       "mode": "standalone",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/realm/:realm_id/resources/:resource_id/scopes/new",
       "replacement": "/realm/:realm_id/resources/:resource_id/scopes/new",
       "mode": "standalone",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id",
       "replacement": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id",
       "mode": "standalone",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
       "replacement": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
       "mode": "standalone",
       "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
-    },
-    {
-      "path": "/realm/:realm_id/permissions",
-      "replacement": "/realm/:realm_id/permissions",
-      "mode": "standalone",
-      "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
-    },
-    {
-      "path": "/realm/:realm_id/permissions/new",
-      "replacement": "/realm/:realm_id/permissions/new",
-      "mode": "standalone",
-      "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
-    },
-    {
-      "path": "/realm/:realm_id/permissions/:permission_code",
-      "replacement": "/realm/:realm_id/permissions/:permission_code",
-      "mode": "standalone",
-      "journey": "client-onboarding",
-      "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
     },
     {
       "path": "/tenants/:tenant_id/realms",

@@ -10,6 +10,7 @@ import { Button } from "./ui/button";
 
 export function PairForm({
   nameLabel,
+  nameReadOnly = false,
   valueLabel,
   nameSchema,
   valueSchema,
@@ -20,6 +21,7 @@ export function PairForm({
   cancelHref,
 }: {
   nameLabel: string;
+  nameReadOnly?: boolean;
   valueLabel: string;
   nameSchema: z.ZodType<string, string>;
   valueSchema: z.ZodType<string, string>;
@@ -66,6 +68,7 @@ export function PairForm({
               {(field) => (
                 <TextField
                   label={name === "name" ? nameLabel : valueLabel}
+                  readOnly={name === "name" && nameReadOnly}
                   value={field.state.value}
                   onChange={(event) => field.handleChange(event.target.value)}
                   onBlur={field.handleBlur}

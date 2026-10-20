@@ -2776,260 +2776,6 @@
         ]
       }
     },
-    "/realm/{realm_id}/permissions": {
-      "get": {
-        "tags": [
-          "crate::realm_roles"
-        ],
-        "operationId": "list_permissions",
-        "parameters": [
-          {
-            "name": "realm_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/RealmPermissionSummary"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "managementSession": []
-          }
-        ]
-      },
-      "post": {
-        "tags": [
-          "crate::realm_roles"
-        ],
-        "operationId": "define_permission",
-        "parameters": [
-          {
-            "name": "realm_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DefineRealmPermissionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Success",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RealmPermissionSummary"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "managementSession": []
-          }
-        ]
-      }
-    },
-    "/realm/{realm_id}/permissions/directory": {
-      "get": {
-        "tags": [
-          "Realm permissions"
-        ],
-        "operationId": "realm_permission_directory",
-        "parameters": [
-          {
-            "name": "realm_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "description": "Literal, case-insensitive name search (at most 200 characters).",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "sort",
-            "in": "query",
-            "description": "name_asc (default) or name_desc.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Defaults to 25; maximum 100.",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Authorized directory page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PermissionDirectory"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Invalid query",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ControlErrorResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Session required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ControlErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Realm unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ControlErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "managementSession": []
-          }
-        ]
-      }
-    },
-    "/realm/{realm_id}/permissions/{permission_code}": {
-      "get": {
-        "tags": [
-          "Realm permissions"
-        ],
-        "operationId": "realm_permission_read",
-        "parameters": [
-          {
-            "name": "realm_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "permission_code",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Authorized permission detail",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PermissionDetail"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Session required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ControlErrorResponse"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Permission unavailable",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ControlErrorResponse"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "managementSession": []
-          }
-        ]
-      }
-    },
     "/realm/{realm_id}/resources": {
       "get": {
         "tags": [
@@ -4104,6 +3850,86 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      }
+    },
+    "/realm/{realm_id}/roles/scope-catalog": {
+      "get": {
+        "tags": [
+          "crate::realm_roles"
+        ],
+        "operationId": "realm_role_scope_catalog",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Literal, case-insensitive name search (at most 200 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "name_asc (default) or name_desc.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Defaults to 25; maximum 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Realm Role scope choices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleScopeCatalog"
                 }
               }
             }
@@ -6089,6 +5915,12 @@
           "name": {
             "type": "string"
           },
+          "qualified_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "resource_server_id": {
             "type": "string"
           },
@@ -6503,7 +6335,7 @@
         "required": [
           "code",
           "name",
-          "permissions"
+          "scope_ids"
         ],
         "properties": {
           "code": {
@@ -6518,10 +6350,10 @@
           "name": {
             "type": "string"
           },
-          "permissions": {
+          "scope_ids": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RealmPermissionCode"
+              "type": "string"
             }
           }
         },
@@ -6546,6 +6378,7 @@
       "CreateResource": {
         "type": "object",
         "required": [
+          "slug",
           "name",
           "audience"
         ],
@@ -6558,8 +6391,12 @@
           },
           "require_dpop": {
             "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateScope": {
         "type": "object",
@@ -6639,25 +6476,6 @@
           }
         }
       },
-      "DefineRealmPermissionRequest": {
-        "type": "object",
-        "required": [
-          "code"
-        ],
-        "properties": {
-          "code": {
-            "$ref": "#/components/schemas/RealmPermissionCode",
-            "description": "Parsed by `RealmPermissionCode`, so a management code is refused before any handler logic\nruns and the response says which rule it broke."
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "DeliveryStatus": {
         "type": "string",
         "enum": [
@@ -6704,7 +6522,7 @@
           "realm_user_id",
           "direct_roles",
           "group_roles",
-          "permissions"
+          "scopes"
         ],
         "properties": {
           "direct_roles": {
@@ -6720,18 +6538,18 @@
               "type": "string"
             }
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The union of the permissions those roles confer. These are the codes that become token\nclaims at 8.7, and they can never be management permissions."
-          },
           "realm_id": {
             "type": "string"
           },
           "realm_user_id": {
             "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceScopeSummary"
+            },
+            "description": "Effective same-Realm API scope entitlements, with exact resource ownership."
           }
         }
       },
@@ -7235,48 +7053,6 @@
           }
         }
       },
-      "PermissionDetail": {
-        "type": "object",
-        "required": [
-          "code",
-          "role_count"
-        ],
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "role_count": {
-            "type": "integer",
-            "format": "int64"
-          }
-        }
-      },
-      "PermissionDirectory": {
-        "type": "object",
-        "required": [
-          "items"
-        ],
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RealmPermissionSummary"
-            }
-          },
-          "next_cursor": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
       "RealmAuthenticationResult": {
         "type": "object",
         "required": [
@@ -7580,27 +7356,6 @@
           }
         }
       },
-      "RealmPermissionCode": {
-        "type": "string",
-        "description": "A Realm-defined application permission code.\n\nRealm roles may be composed only from application permissions, so this type\nrejects anything that collides with the Auth360 management vocabulary. That\nmakes \"a management permission was added to a Realm role\" fail at the wire\nboundary rather than depending on every handler remembering to check."
-      },
-      "RealmPermissionSummary": {
-        "type": "object",
-        "required": [
-          "code"
-        ],
-        "properties": {
-          "code": {
-            "type": "string"
-          },
-          "description": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
       "RealmProtocolEndpoint": {
         "type": "object",
         "required": [
@@ -7684,7 +7439,7 @@
           "code",
           "name",
           "revision",
-          "permissions"
+          "scopes"
         ],
         "properties": {
           "code": {
@@ -7702,18 +7457,18 @@
           "name": {
             "type": "string"
           },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "realm_id": {
             "type": "string"
           },
           "revision": {
             "type": "integer",
             "format": "int64"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceScopeSummary"
+            }
           }
         }
       },
@@ -7958,6 +7713,12 @@
           "name": {
             "type": "string"
           },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "string"
           }
@@ -7995,7 +7756,48 @@
             "type": "integer",
             "format": "int64"
           },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ResourceScopeSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "resource_server_id",
+          "resource_server_slug",
+          "name",
+          "qualified_name",
+          "description",
+          "resource_status"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "qualified_name": {
+            "type": "string"
+          },
+          "resource_server_id": {
+            "type": "string"
+          },
+          "resource_server_slug": {
+            "type": "string"
+          },
+          "resource_status": {
             "type": "string"
           }
         }
@@ -8034,8 +7836,38 @@
               "$ref": "#/components/schemas/ScopeView"
             }
           },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "string"
+          }
+        }
+      },
+      "RoleScopeCatalog": {
+        "type": "object",
+        "required": [
+          "items",
+          "requires_scope_cutover"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResourceScopeSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requires_scope_cutover": {
+            "type": "boolean"
           }
         }
       },
@@ -8087,6 +7919,12 @@
           },
           "name": {
             "type": "string"
+          },
+          "qualified_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -8226,6 +8064,9 @@
           "aud": {
             "type": "string"
           },
+          "authz_model": {
+            "type": "string"
+          },
           "client_id": {
             "type": "string"
           },
@@ -8353,7 +8194,7 @@
         "type": "object",
         "required": [
           "expected_revision",
-          "permissions"
+          "scope_ids"
         ],
         "properties": {
           "description": {
@@ -8372,10 +8213,10 @@
               "null"
             ]
           },
-          "permissions": {
+          "scope_ids": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RealmPermissionCode"
+              "type": "string"
             }
           }
         },
@@ -8438,14 +8279,10 @@
       "UpdateScope": {
         "type": "object",
         "required": [
-          "name",
           "description"
         ],
         "properties": {
           "description": {
-            "type": "string"
-          },
-          "name": {
             "type": "string"
           }
         },

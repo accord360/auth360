@@ -32,14 +32,16 @@ import {
 } from "@/server/role.functions";
 
 type Role = Awaited<ReturnType<typeof getRoles>>["roles"][number];
-function RoleForm({
+export function RoleForm({
   scope,
-  permissions,
+  scopes,
   role,
+  requiresScopeCutover = false,
 }: {
   scope: ClientScope;
-  permissions: string[];
+  scopes: Awaited<ReturnType<typeof getRoles>>["scopes"];
   role?: Role;
+  requiresScopeCutover?: boolean;
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
@@ -50,7 +52,7 @@ function RoleForm({
       code: role?.code ?? "",
       name: role?.name ?? "",
       description: role?.description ?? "",
-      permissions: role?.permissions ?? ([] as string[]),
+      scope_ids: role?.scopes.map((s) => s.id) ?? ([] as string[]),
     },
     validators: { onChange: roleInput },
     onSubmit: async ({ value }) => {
@@ -64,7 +66,7 @@ function RoleForm({
                 input: {
                   name: value.name,
                   description: value.description,
-                  permissions: value.permissions,
+                  scope_ids: value.scope_ids,
                   expected_revision: revision!,
                 },
               },
@@ -116,27 +118,54 @@ function RoleForm({
               )}
             </form.Field>
           ))}
-          <fieldset className="space-y-3">
-            <legend className="mb-3 font-medium">Application Permissions</legend>
-            {permissions.length === 0 && <p>Define an application permission first.</p>}
-            <form.Field name="permissions">
+          <fieldset>
+            <legend className="mb-3 font-medium">Resource Server Scopes</legend>
+            {requiresScopeCutover ? (
+              <p role="status" className="mb-3 text-sm text-muted-foreground">
+                This Realm needs its scope migration completed before Roles can be saved. Ask your
+                deployment administrator to review Resource Server slugs and existing Role mappings.
+                Existing scopes will appear after migration.
+              </p>
+            ) : scopes.length === 0 ? (
+              <p className="mb-3 text-sm text-muted-foreground">
+                No scopes are available. Add a scope to a Resource Server before creating a Role.
+              </p>
+            ) : null}
+            {(requiresScopeCutover || scopes.length === 0) && (
+              <Link
+                className="mb-3 inline-block underline"
+                to={String(`${realmHref(scope)}/resources`)}
+              >
+                View Resource Servers
+              </Link>
+            )}
+            <form.Field name="scope_ids">
               {(field) => (
                 <>
-                  {permissions.map((permission) => (
-                    <BooleanField
-                      key={permission}
-                      label={permission}
-                      value={field.state.value.includes(permission)}
-                      onChange={(checked) =>
-                        field.handleChange(
-                          checked
-                            ? [...field.state.value, permission]
-                            : field.state.value.filter((value) => value !== permission),
-                        )
-                      }
-                    />
+                  {[...new Set(scopes.map((s) => s.resource_server_slug))].map((slug) => (
+                    <section key={slug} className="mb-4 space-y-2">
+                      <h3 className="font-medium">{slug}</h3>
+                      {scopes
+                        .filter((s) => s.resource_server_slug === slug)
+                        .map((scope) => (
+                          <BooleanField
+                            key={scope.id}
+                            label={`${scope.qualified_name}${scope.resource_status === "active" ? "" : " (Resource Server disabled)"}`}
+                            value={field.state.value.includes(scope.id)}
+                            onChange={(checked) =>
+                              field.handleChange(
+                                checked
+                                  ? [...field.state.value, scope.id]
+                                  : field.state.value.filter((id) => id !== scope.id),
+                              )
+                            }
+                          />
+                        ))}
+                    </section>
                   ))}
-                  <FieldError errors={field.state.meta.errors} />
+                  {scopes.length > 0 && !requiresScopeCutover && (
+                    <FieldError errors={field.state.meta.errors} />
+                  )}
                 </>
               )}
             </form.Field>
@@ -152,7 +181,10 @@ function RoleForm({
         />
         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, pending]) => (
-            <Button type="submit" disabled={!canSubmit || pending}>
+            <Button
+              type="submit"
+              disabled={!canSubmit || pending || requiresScopeCutover || scopes.length === 0}
+            >
               {pending ? "Saving…" : role ? "Save Role" : "Create Role"}
             </Button>
           )}
@@ -311,7 +343,9 @@ function AuthorityPreview({ scope }: { scope: ClientScope }) {
           <p>Realm User: {authority.realm_user_id}</p>
           <p>Direct roles: {authority.direct_roles.join(", ") || "None"}</p>
           <p>Group-derived roles: {authority.group_roles.join(", ") || "None"}</p>
-          <p>Effective permissions: {authority.permissions.join(", ") || "None"}</p>
+          <p>
+            Effective scopes: {authority.scopes.map((s) => s.qualified_name).join(", ") || "None"}
+          </p>
         </div>
       )}
     </section>
@@ -339,8 +373,8 @@ function RolesContent({ data }: { data: Awaited<ReturnType<typeof getRole>> }) {
         key={`${authorityRevision}:${`${data.role.id}:${data.role.revision}`}`}
         scope={scope}
       />
-      <a className="underline" href={`${realmHref(scope)}/permissions`}>
-        Manage Application Permissions
+      <a className="underline" href={`${realmHref(scope)}/resources`}>
+        Manage Resource Server Scopes
       </a>
       {[data.role].map((role) => (
         <section key={role.id} className="space-y-6 rounded-xl border bg-card p-6">
@@ -348,8 +382,13 @@ function RolesContent({ data }: { data: Awaited<ReturnType<typeof getRole>> }) {
           <CopyValue value={role.id} label={`${role.name} Role ID`} />
           <p>{role.description}</p>
           <ul>
-            {role.permissions.map((code) => (
-              <li key={code}>{code}</li>
+            {role.scopes.map((scope) => (
+              <li key={scope.id}>
+                {scope.qualified_name} ({scope.resource_server_slug})
+                {scope.resource_status !== "active"
+                  ? " — Resource Server disabled; no current authority"
+                  : ""}
+              </li>
             ))}
           </ul>
           {data.canManage && (
@@ -438,16 +477,16 @@ export function Roles({ data }: { data: Awaited<ReturnType<typeof getRoleDirecto
         statusFilter={false}
         columns={[
           { label: "Code", cell: (role) => role.code },
-          { label: "Permissions", cell: (role) => role.permissions.length },
+          { label: "Scopes", cell: (role) => role.scopes.length },
         ]}
       />
       <Link
         className="underline"
         to={String(
-          `${realmHref({ tenantId: data.tenantId, realmId: data.summary.realm.id })}/permissions`,
+          `${realmHref({ tenantId: data.tenantId, realmId: data.summary.realm.id })}/resources`,
         )}
       >
-        Manage Application Permissions
+        Manage Resource Server Scopes
       </Link>
     </ConsoleShell>
   );
@@ -469,7 +508,8 @@ export function RoleEditor({
           key={`${scope.realmId}:${role?.id ?? "new"}`}
           scope={scope}
           role={role}
-          permissions={data.permissions.map((p) => p.code)}
+          scopes={data.scopes}
+          requiresScopeCutover={data.requiresScopeCutover}
         />
       </section>
     </ConsoleShell>

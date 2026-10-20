@@ -20,6 +20,8 @@ component-specific commands.
 
 ## Migration and release records
 
+- [Resource scope entitlement cutover](migrations/scope-entitlements.md): reviewed legacy mappings, qualified scopes, model-version enforcement and fresh consent.
+
 - [Identity-plane migration](identity-plane-migration.md): database cutover and recovery history.
 - [UI migration runbook](migrations/ui-migration.md): repository/Compose cutover and retained-image rollback.
 - [UI verification evidence](migrations/verification.md): checks actually run during migration.

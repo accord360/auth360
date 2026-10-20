@@ -535,54 +535,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/realm/{realm_id}/permissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["list_permissions"];
-        put?: never;
-        post: operations["define_permission"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/realm/{realm_id}/permissions/directory": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["realm_permission_directory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/realm/{realm_id}/permissions/{permission_code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["realm_permission_read"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/realm/{realm_id}/resources": {
         parameters: {
             query?: never;
@@ -719,6 +671,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["realm_role_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/realm/{realm_id}/roles/scope-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_role_scope_catalog"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1188,6 +1156,7 @@ export interface components {
         AllowedScopeView: {
             audience: string;
             name: string;
+            qualified_name?: string | null;
             resource_server_id: string;
             scope_id: string;
         };
@@ -1290,7 +1259,7 @@ export interface components {
             code: string;
             description?: string | null;
             name: string;
-            permissions: components["schemas"]["RealmPermissionCode"][];
+            scope_ids: string[];
         };
         CreateRealmUserRequest: {
             display_name: string;
@@ -1300,6 +1269,7 @@ export interface components {
             audience: string;
             name: string;
             require_dpop?: boolean;
+            slug: string;
         };
         CreateScope: {
             description: string;
@@ -1320,14 +1290,6 @@ export interface components {
             revoked_at?: string | null;
             status: string;
         };
-        DefineRealmPermissionRequest: {
-            /**
-             * @description Parsed by `RealmPermissionCode`, so a management code is refused before any handler logic
-             *     runs and the response says which rule it broke.
-             */
-            code: components["schemas"]["RealmPermissionCode"];
-            description?: string | null;
-        };
         /** @enum {string} */
         DeliveryStatus: "sent" | "failed";
         DirectAccess: {
@@ -1346,13 +1308,10 @@ export interface components {
              */
             direct_roles: string[];
             group_roles: string[];
-            /**
-             * @description The union of the permissions those roles confer. These are the codes that become token
-             *     claims at 8.7, and they can never be management permissions.
-             */
-            permissions: string[];
             realm_id: string;
             realm_user_id: string;
+            /** @description Effective same-Realm API scope entitlements, with exact resource ownership. */
+            scopes: components["schemas"]["ResourceScopeSummary"][];
         };
         FieldError: {
             code: string;
@@ -1496,16 +1455,6 @@ export interface components {
             token_endpoint: string;
             userinfo_endpoint: string;
         };
-        PermissionDetail: {
-            code: string;
-            description?: string | null;
-            /** Format: int64 */
-            role_count: number;
-        };
-        PermissionDirectory: {
-            items: components["schemas"]["RealmPermissionSummary"][];
-            next_cursor?: string | null;
-        };
         RealmAuthenticationResult: {
             realm_id: string;
             realm_user_id: string;
@@ -1585,19 +1534,6 @@ export interface components {
             /** Format: int32 */
             usable_realm_user_count: number;
         };
-        /**
-         * @description A Realm-defined application permission code.
-         *
-         *     Realm roles may be composed only from application permissions, so this type
-         *     rejects anything that collides with the Auth360 management vocabulary. That
-         *     makes "a management permission was added to a Realm role" fail at the wire
-         *     boundary rather than depending on every handler remembering to check.
-         */
-        RealmPermissionCode: string;
-        RealmPermissionSummary: {
-            code: string;
-            description?: string | null;
-        };
         RealmProtocolEndpoint: {
             available: boolean;
             code: string;
@@ -1621,10 +1557,10 @@ export interface components {
             description?: string | null;
             id: string;
             name: string;
-            permissions: string[];
             realm_id: string;
             /** Format: int64 */
             revision: number;
+            scopes: components["schemas"]["ResourceScopeSummary"][];
         };
         RealmSecurityConfig: {
             /**
@@ -1711,6 +1647,7 @@ export interface components {
             audience: string;
             id: string;
             name: string;
+            slug?: string | null;
             status: string;
         };
         ResourceMetadata: {
@@ -1722,7 +1659,17 @@ export interface components {
             require_dpop: boolean;
             /** Format: int64 */
             scope_count: number;
+            slug?: string | null;
             status: string;
+        };
+        ResourceScopeSummary: {
+            description: string;
+            id: string;
+            name: string;
+            qualified_name: string;
+            resource_server_id: string;
+            resource_server_slug: string;
+            resource_status: string;
         };
         ResourceView: {
             audience: string;
@@ -1732,7 +1679,13 @@ export interface components {
             name: string;
             require_dpop: boolean;
             scopes: components["schemas"]["ScopeView"][];
+            slug?: string | null;
             status: string;
+        };
+        RoleScopeCatalog: {
+            items: components["schemas"]["ResourceScopeSummary"][];
+            next_cursor?: string | null;
+            requires_scope_cutover: boolean;
         };
         RotateCredentialRequest: {
             password: components["schemas"]["SecretInput"];
@@ -1745,6 +1698,7 @@ export interface components {
             description: string;
             id: string;
             name: string;
+            qualified_name?: string | null;
         };
         SecretInput: string;
         SecurityUpdate: {
@@ -1787,6 +1741,7 @@ export interface components {
         TokenIntrospectionResponse: {
             active: boolean;
             aud?: string;
+            authz_model?: string;
             client_id?: string;
             /** Format: int64 */
             exp?: number;
@@ -1832,7 +1787,7 @@ export interface components {
             /** Format: int64 */
             expected_revision: number;
             name?: string | null;
-            permissions: components["schemas"]["RealmPermissionCode"][];
+            scope_ids: string[];
         };
         UpdateRealmUserRequest: {
             display_name?: string | null;
@@ -1850,7 +1805,6 @@ export interface components {
         };
         UpdateScope: {
             description: string;
-            name: string;
         };
         /**
          * @description Claims returned by the UserInfo endpoint, filtered to what the presented token's granted
@@ -3790,153 +3744,6 @@ export interface operations {
             };
         };
     };
-    list_permissions: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                realm_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RealmPermissionSummary"][];
-                };
-            };
-        };
-    };
-    define_permission: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                realm_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["DefineRealmPermissionRequest"];
-            };
-        };
-        responses: {
-            /** @description Success */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RealmPermissionSummary"];
-                };
-            };
-        };
-    };
-    realm_permission_directory: {
-        parameters: {
-            query?: {
-                /** @description Literal, case-insensitive name search (at most 200 characters). */
-                q?: string;
-                status?: string;
-                /** @description name_asc (default) or name_desc. */
-                sort?: string;
-                cursor?: string;
-                /** @description Defaults to 25; maximum 100. */
-                limit?: number;
-            };
-            header?: never;
-            path: {
-                realm_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Authorized directory page */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PermissionDirectory"];
-                };
-            };
-            /** @description Invalid query */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ControlErrorResponse"];
-                };
-            };
-            /** @description Session required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ControlErrorResponse"];
-                };
-            };
-            /** @description Realm unavailable */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ControlErrorResponse"];
-                };
-            };
-        };
-    };
-    realm_permission_read: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                realm_id: string;
-                permission_code: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Authorized permission detail */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PermissionDetail"];
-                };
-            };
-            /** @description Session required */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ControlErrorResponse"];
-                };
-            };
-            /** @description Permission unavailable */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ControlErrorResponse"];
-                };
-            };
-        };
-    };
     realm_oauth_admin_list_resources: {
         parameters: {
             query?: never;
@@ -4588,6 +4395,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_role_scope_catalog: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Realm Role scope choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleScopeCatalog"];
                 };
             };
         };
