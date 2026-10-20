@@ -150,7 +150,7 @@ export function ConsoleShell({
   const navigation = (id: string) => (
     <nav aria-label="Console" className="flex min-h-0 flex-1 flex-col p-4 text-sm">
       <SidebarContent className="overflow-hidden">
-        <ScrollArea className="min-h-0 flex-1 pr-3">
+        <ScrollArea className="min-h-0 flex-1 pr-3 [&_[data-slot=scroll-area-scrollbar]]:w-1 [&_[data-slot=scroll-area-scrollbar]]:border-0">
           <div className="space-y-6 pb-4">
             <div className="space-y-4 border-b pb-5">
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
@@ -398,7 +398,7 @@ export function ConsoleShell({
             aria-valuemax={400}
             aria-valuenow={sidebarWidth}
             tabIndex={0}
-            className="absolute inset-y-0 -right-1 z-20 hidden w-2 md:block touch-none cursor-col-resize rounded-sm hover:bg-primary/20 focus-visible:bg-primary/20 focus-visible:outline focus-visible:outline-ring"
+            className="absolute top-[calc(var(--topbar-height)+0.5rem)] right-0 bottom-2 z-20 hidden w-1 touch-none cursor-col-resize md:block after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-transparent hover:after:bg-border focus-visible:after:bg-ring focus-visible:outline-none"
             onKeyDown={(event) => {
               const next =
                 event.key === "ArrowLeft"

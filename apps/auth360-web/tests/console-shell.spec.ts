@@ -100,7 +100,34 @@ test("console shell uses the viewport and preserves accessible context navigatio
       .locator('[data-slot="sidebar-container"] [data-console-footer]')
       .getByRole("button", { name: "Account Menu", exact: true }),
   ).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 400 });
+  const sidebarScroll = page.locator('[data-slot="sidebar-container"] [data-slot="scroll-area"]');
+  await sidebarScroll.hover();
+  const scrollbar = sidebarScroll.locator('[data-slot="scroll-area-scrollbar"]');
+  await expect(scrollbar).toBeVisible();
+  await expect(scrollbar).toHaveCSS("width", "4px");
+  await expect(scrollbar.locator('[data-slot="scroll-area-thumb"]')).toHaveCSS("width", "2px");
+  await page.mouse.wheel(0, 300);
+  await expect
+    .poll(() =>
+      sidebarScroll
+        .locator('[data-slot="scroll-area-viewport"]')
+        .evaluate((element) => element.scrollTop),
+    )
+    .toBeGreaterThan(0);
+  await page.setViewportSize({ width: 1920, height: 900 });
   const resize = page.getByRole("separator", { name: "Resize Sidebar", exact: true });
+  const handleBounds = await resize.boundingBox();
+  const headerBounds = await page.locator('[data-slot="sidebar-inset"] > header').boundingBox();
+  expect(handleBounds).not.toBeNull();
+  expect(headerBounds).not.toBeNull();
+  expect(handleBounds!.width).toBeLessThanOrEqual(4);
+  expect(handleBounds!.y).toBeGreaterThanOrEqual(headerBounds!.y + headerBounds!.height);
+  await resize.hover();
+  await expect(resize).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  expect(await resize.evaluate((element) => getComputedStyle(element, "::after").width)).toBe(
+    "1px",
+  );
   await resize.focus();
   await page.keyboard.press("End");
   await expect(resize).toHaveAttribute("aria-valuenow", "400");
