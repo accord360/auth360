@@ -1,172 +1,117 @@
 # Auth360 Hello Resource Server
 
-A minimal Rust/Axum OAuth resource server that verifies Auth360 ES256 access
-tokens against the Realm JWKS, then returns `Hello, {name}` from
-`GET /hello/:name`.
+Independent Rust/Axum OAuth resource server (`auth360-hello-resource-server`).
+It verifies Auth360 ES256 access tokens using the Realm's JWKS and serves
+`GET /hello/{name}` on `127.0.0.1:4010`. It has no dependency on the API crate
+or database.
 
-It checks the JWT signature, `alg`, signing-key id, issuer, audience, and expiry
-before using any claim. Set `AUTH360_REQUIRED_SCOPE` to additionally require one
-scope (for example, `hello:read`). It has no dependency on an Auth360 crate or
-database.
+The server checks signature, algorithm, signing-key ID, issuer, audience and
+expiry before trusting claims. `AUTH360_REQUIRED_SCOPE` optionally requires a
+scope; the Python machine-token runner requires it to be configured.
 
-## Configure and run
+## Configure Finsnap
 
-### Finsnap machine-to-machine example
+Commands below run from the repository root. Start the
+[API](../../auth360-api/README.md) and [web console](../../auth360-web/README.md),
+then configure the **Finsnap** Realm:
 
-In the **Finsnap** Realm, register a Resource Server named **Basic Example API**
-with audience `https://hello-api.local` and scope `hello:read`. Register a
-**Machine-to-Machine** Client named **Basic Example**, allow that scope on the
-Client, and create a credential. This flow authenticates the application itself;
-it does not sign in a Realm User or return an ID token.
+1. Ensure the Realm is active and has a usable signing key.
+2. Create a Resource Server named **Basic Example API**, with audience
+   `https://hello-api.local`, and a scope named `hello:read`.
+3. Create a **Machine-to-Machine** Client named **Basic Example**, allow that
+   scope, and create a credential. The credential is shown only once.
+4. Copy the example environment file and enter the Client ID, credential and
+   exact Realm issuer advertised by Auth360:
 
-Copy `.env.example` to `.env` in this directory, restrict the file to your user
-(`chmod 600 apps/examples/basic-example/.env` from the repository root), and
-fill in `AUTH360_CLIENT_ID` and `AUTH360_CLIENT_SECRET`. The file is ignored by
-Git. Keep the Finsnap issuer exactly as advertised by your local server.
+```sh
+cp apps/examples/basic-example/.env.example apps/examples/basic-example/.env
+chmod 600 apps/examples/basic-example/.env
+```
 
-From the repository root, run the protected API in one terminal:
+The local file is ignored by Git. Do not commit it or print its credential.
+The audience is an opaque token identifier, not a URL the example fetches;
+use the HTTPS-shaped value above because the console validates that format.
+
+## Run the machine-to-machine flow
+
+Start the resource server in one terminal:
 
 ```sh
 python3 scripts/basic-example.py --serve
 ```
 
-In another terminal, request a real Auth360 access token and call the API:
+In another terminal, mint an access token and call the protected endpoint:
 
 ```sh
 python3 scripts/basic-example.py --name Finsnap
 ```
 
-Successful output confirms token validation and ends with `Hello, Finsnap`.
-The runner keeps tokens in memory, does not print credentials, refuses HTTP
-outside loopback, and does not follow redirects carrying credentials or tokens.
-Revoke the Client credential in Auth360 when the local integration is no longer
-needed. The commands below remain available for manual interactive flows.
+The runner reads the example's `.env` as data, with process environment values
+taking precedence. It authenticates the Client at the Realm token endpoint and
+calls `/hello/Finsnap`. Successful output confirms validation and ends with
+`Hello, Finsnap`. Tokens remain in memory; credentials and tokens are not printed.
+The server process receives no Client credential from the runner.
 
-Copy [`.env.example`](.env.example) to a local, uncommitted environment file and
-export its values. `AUTH360_ISSUER` must exactly match the Realm's access-token
-issuer; `AUTH360_JWKS_URL` is optional and otherwise derives as
-`$AUTH360_ISSUER/jwks.json`. `AUTH360_AUDIENCE` is the Resource Server
-audience — an opaque identifier string, never dereferenced as a URL, but the
-console's Create Resource Server form requires an HTTPS-shaped value for
-every audience it creates, so use one here too even though nothing resolves
-it. `AUTH360_REQUIRED_SCOPE` is optional.
+Machine-to-machine authenticates the application itself. It does not sign in a
+Realm User or return an ID token. Revoke the credential in Auth360 when the local
+integration is no longer needed.
 
-```sh
-AUTH360_ISSUER=http://localhost:3001/realms/demo \
-AUTH360_JWKS_URL=http://localhost:3001/realms/demo/jwks.json \
-AUTH360_AUDIENCE=https://hello-api.local \
-AUTH360_REQUIRED_SCOPE=hello:read \
-cargo run -p auth360-hello-resource-server
-```
+## Configuration
 
-The fastest way to get a token is the admin console itself: open a Client on
-its **Realm Clients** page (`/tenants/:tenant_id/realms/:realm_id/clients` in
-managed mode, `/realm/:realm_id/clients` in standalone) and copy its "Run
-this flow" snippet. It is generated from that Client's real ID, callback,
-scope, and this Realm's real endpoints — every value is shell-quoted and
-percent-encoded, and codes, verifiers, secrets, and tokens are always shell
-variable names, never literal values in the rendered page. For an interactive
-Client it walks through generating an S256 PKCE verifier/challenge,
-constructing the authorization URL, exchanging the code you paste back in,
-and exporting `$ACCESS_TOKEN` from the token response; for a
-Machine-to-Machine Client it does the equivalent for `client_credentials`.
-The same panel includes a matching Bearer call against this example's
-`/hello/:name` route, using this example's own environment variable names.
+| Variable | Used for |
+| --- | --- |
+| `AUTH360_ISSUER` | Exact Realm issuer, matching the token's `iss` |
+| `AUTH360_JWKS_URL` | Optional override; otherwise `<issuer>/jwks.json` |
+| `AUTH360_AUDIENCE` | Resource-server audience expected in the token |
+| `AUTH360_REQUIRED_SCOPE` | Scope required by the server; required by the Python runner |
+| `HELLO_SERVER_ADDR` | Server bind address; default `127.0.0.1:4010` |
+| `AUTH360_CLIENT_ID`, `AUTH360_CLIENT_SECRET` | Python token runner only |
+| `HELLO_BASE_URL` | Runner's resource-server URL; default `http://127.0.0.1:4010` |
 
-Manually, an authorization-code exchange for a Client allowed to request
-`hello:read` and a resource server with audience `hello-api` looks like:
+Use `--env-file <path>` with the runner to select another local configuration.
+The runner accepts HTTPS endpoints or HTTP on loopback and refuses redirects
+carrying credentials/tokens. The example fetches JWKS on each request for
+clarity; a production resource server should use an appropriate JWKS cache and
+HTTPS transport.
 
-```sh
-curl --fail --silent --show-error \
-  --data-urlencode grant_type=authorization_code \
-  --data-urlencode "client_id=$CLIENT_ID" \
-  --data-urlencode "code=$AUTHORIZATION_CODE" \
-  --data-urlencode "code_verifier=$PKCE_VERIFIER" \
-  --data-urlencode "redirect_uri=$REDIRECT_URI" \
-  "$AUTH360_ISSUER/oauth/token" | jq -r .access_token
-```
+## Interactive applications
 
-A public Client (Native or SPA) has no secret, so `client_id` in the body is
-how the token endpoint identifies it; a confidential Client (Regular Web)
-additionally authenticates with `--user "$CLIENT_ID:$CLIENT_SECRET"`.
-`$PKCE_VERIFIER` is the same value used to derive the `code_challenge` on the
-authorization request that produced `$AUTHORIZATION_CODE` — see the console
-snippet above for the exact commands to generate and use it. For a
-Machine-to-Machine Client, create a one-time credential on the **Realm
-Clients** page and keep it in an environment variable. Do not paste the
-returned access token into the console or commit the secret:
+Open an OAuth Client's detail page from **OAuth Clients** in the console. The
+**Run This Flow** panel generates a Python walkthrough from the Client's real
+endpoints, selected allowed scope and exact callback URI. Configure the resource
+server with the matching public issuer/audience/scope values first.
+
+For an interactive Client, save the Python body as a local file and run it with
+`python3` so the callback prompt can read from the terminal. The walkthrough
+generates an S256 PKCE verifier/challenge, prints an authorization URL for you to
+visit, validates the returned callback location and state, exchanges its code,
+and calls the protected greeting endpoint. Set `CLIENT_SECRET` in the local
+process environment for a confidential Client; public Clients have no secret.
+Tokens, credentials, codes and verifiers remain in memory rather than being
+exported or printed. Follow readiness guidance shown by the console for Client
+configurations the example cannot run.
+
+OIDC additionally requires the Realm's OIDC configuration to be enabled. An
+interactive authorization requesting `openid` receives an ID token when issuance
+is ready; the Realm's `/oidc/userinfo` endpoint accepts the access token. UserInfo
+always returns `sub` and includes optional profile/email fields only when the
+corresponding scopes were granted. See [protocol coverage](../../../docs/standards.md).
+
+## Verify and development fixtures
 
 ```sh
-curl --fail --silent --show-error \
-  --user "$CLIENT_ID:$CLIENT_SECRET" \
-  --data-urlencode grant_type=client_credentials \
-  --data-urlencode "scope=$AUTH360_REQUIRED_SCOPE" \
-  "$AUTH360_ISSUER/oauth/token" | jq -r .access_token
+cargo test --locked -p auth360-hello-resource-server
 ```
 
-Store the returned `access_token` only in your shell session, then call the
-single protected route:
+These JWT verification tests do not require PostgreSQL. Real token minting and
+resource-server integration are also exercised by
+`scripts/realm-oauth-onboarding-journey.py`; see the
+[development guide](../../../docs/development.md#end-to-end-journeys-and-security-checks).
 
-```sh
-curl -i http://127.0.0.1:4010/hello/Ada \
-  -H "Authorization: Bearer $ACCESS_TOKEN"
-```
-
-The example fetches JWKS on each request to keep the code transparent. Production
-resource servers should cache by key-set revision and use HTTPS for both issuer
-and JWKS URLs.
-
-### Requesting the `openid` scope and calling UserInfo
-
-`openid` needs no separate Client registration — every Client may request it. Add
-it alongside `hello:read` in the authorization request's `scope` parameter to get
-an `id_token` back from the token endpoint too, then call this Realm's UserInfo
-endpoint with the same access token to fetch the authenticated subject's claims:
-
-```sh
-curl -i "$AUTH360_ISSUER/oidc/userinfo" \
-  -H "Authorization: Bearer $ACCESS_TOKEN"
-```
-
-UserInfo returns `sub` unconditionally, and `name`/`email`/`email_verified` only
-when the corresponding `profile`/`email` scope was also requested and granted.
-
-## Local Auth360 integration
-
-The API mounts OAuth after the identity-plane cutover migration records passing
-parity evidence. Discovery and the authorization/token endpoints additionally
-require an active signing key and a compatible active Client for the Realm. Once
-those Realm prerequisites are configured, this example can validate an access
-token issued by the running Auth360 API.
-
-For a disposable local smoke test, the API package includes a development-only
-fixture utility (`cargo run -p auth360-api --bin seed_hello_oauth`, same
-environment as the API). It writes a clearly named `hello-e2e` Realm and a
-one-time authorization code directly to the local development database,
-printing the `client_id`, `authorization_code`, `code_verifier`, and
-`redirect_uri` it used; it deliberately does **not** expose a token-minting
-HTTP endpoint and must never run against shared or production data. Its
-Client is public (no secret), so exchange the printed values exactly as
-shown in "Configure and run" above, including `client_id` in the body:
-
-```sh
-curl --fail --silent --show-error \
-  --data-urlencode grant_type=authorization_code \
-  --data-urlencode "client_id=$CLIENT_ID" \
-  --data-urlencode "code=$AUTHORIZATION_CODE" \
-  --data-urlencode "code_verifier=$CODE_VERIFIER" \
-  --data-urlencode "redirect_uri=$REDIRECT_URI" \
-  "http://localhost:3001/realms/hello-e2e/oauth/token" | jq -r .access_token
-```
-
-Configure this server with `AUTH360_ISSUER=http://localhost:3001/realms/hello-e2e`,
-`AUTH360_AUDIENCE=hello-api`, and `AUTH360_REQUIRED_SCOPE=hello:read`. Unlike
-the console-created example above, the fixture inserts its resource server's
-audience directly into the database, bypassing the HTTPS-URL validation the
-console's Create Resource Server form enforces — `hello-api` only works
-because nothing here dereferences it, but it would be rejected if you tried
-to create it through the console.
-
-The seeded code's approved scopes are `hello:read openid`, so the token response
-also includes an `id_token`, and the same access token works against
-`http://localhost:3001/realms/hello-e2e/oidc/userinfo`.
+The API's `seed_hello_oauth` binary is an optional disposable-development
+fixture. It requires an already migrated local database and exported API
+configuration, writes a `hello-e2e` Realm and one-time authorization-code fixture,
+and prints development exchange inputs. It is separate from the Finsnap setup
+above and must not run against shared or production data. Its seeded audience
+is the opaque `hello-api`, rather than the console-created `https://hello-api.local`.
+Read its [source](../../auth360-api/src/bin/seed_hello_oauth.rs) before use.

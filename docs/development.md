@@ -4,6 +4,8 @@ Rust transport values and permission definitions belong to the API's
 `src/contracts` modules; handler-specific DTOs stay beside their handlers.
 Exported OpenAPI and generated TypeScript in `packages/api-client` are the web
 contract boundary. The basic example remains an independent HTTP/JWT consumer.
+Use the [app index](../apps/README.md) and [package index](../packages/README.md)
+for component-specific setup; commands below run from the repository root.
 
 ## First-time setup
 
@@ -157,8 +159,8 @@ permission to create databases.
 
 ### End-to-end journeys and security checks
 
-Scripts under `scripts/` exercise a running stack rather than a test harness.
-Start the API on 3001 and the replacement SSR UI on 3002 first, and pass the path to the file
+The following Python journey scripts exercise a running disposable local stack.
+Start the API on 3001 and Start SSR on 3002 first, and pass the path to the file
 capturing the API's stderr — local mode writes one-time verification and
 recovery links there automatically (`[auth360-development-communication]
 kind=... recipient=... action_url=...`; the token is a query parameter on

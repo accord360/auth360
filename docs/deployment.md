@@ -1,5 +1,10 @@
 # Containers and deployment
 
+The [API](../apps/auth360-api/README.md) and
+[web](../apps/auth360-web/README.md) READMEs describe each deployable. This guide
+owns environment, bootstrap, readiness and deployment procedures; see the
+[docs index](README.md) for other operational references.
+
 ## Images
 
 Use the repository root as the build context. The Start SSR image is independent
@@ -34,7 +39,7 @@ Both modes require the same fail-closed key material:
 
 | Variable | Purpose |
 | --- | --- |
-| `AUTH360_CLIENT_SECRET_KEY` | Encrypts stored OAuth Client secrets |
+| `AUTH360_CLIENT_SECRET_KEY` | Keys HMAC verifiers for OAuth Client secrets; plaintext secrets are not stored |
 | `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` | Management-plane password pepper |
 | `AUTH360_ACCOUNT_SESSION_KEY` | Management-plane session verifier key |
 | `AUTH360_REALM_CREDENTIAL_PEPPER` | Realm-plane password pepper |
@@ -205,7 +210,7 @@ docker compose down --volumes
 ## Secret generation and rotation
 
 Generate each key as 32 random bytes, unpadded base64url-encoded — e.g.
-`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. Never reuse a value
+`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Never reuse a value
 across the management/Realm pair or across environments.
 
 | Rotating this... | ...does this |
@@ -213,7 +218,7 @@ across the management/Realm pair or across environments.
 | `AUTH360_ACCOUNT_SESSION_KEY` | Invalidates every outstanding management session handle deployment-wide. Prefer exact per-User session revocation for an ordinary incident response; treat a full key rotation as a blunt, deployment-wide action. |
 | `AUTH360_REALM_SESSION_KEY` | Same, scoped to Realm-plane application sessions only — management sessions are unaffected, and vice versa. |
 | `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` / `AUTH360_REALM_CREDENTIAL_PEPPER` | Invalidates every stored password verifier in that plane. This is not an online recovery action — it requires a planned credential-reprovisioning path for every affected User. |
-| `AUTH360_CLIENT_SECRET_KEY` | Breaks decryption of every stored Client secret. Requires reissuing Client secrets. |
+| `AUTH360_CLIENT_SECRET_KEY` | Invalidates stored Client-secret HMAC verifiers. Requires reissuing Client secrets. |
 | `AUTH360_DEV_KEY_ENCRYPTION_KEY` | Local-only. If lost, every `local_dev`-encrypted signing key becomes unrecoverable — generate and seed a new one (see "Standalone" above); do not change or reuse the Realm's issuer while doing so. |
 
 All API replicas sharing one database must use identical values for every

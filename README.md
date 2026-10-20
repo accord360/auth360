@@ -1,15 +1,15 @@
 # Auth360
 
 Auth360 provides a management console and Realm-local OAuth 2.1 identity services.
-The web console uses TanStack Start, React, TypeScript and SSR. The existing Rust
+The web console uses TanStack Start, React, TypeScript and SSR. The Rust
 API owns authentication, authorization, protocol issuance and persistence.
 
 | Path | Purpose |
 | --- | --- |
-| `apps/auth360-web` | Start SSR web console and server-only BFF |
-| `apps/auth360-api` | Axum API, Rust contracts, domain services and SQLx migrations |
-| `packages/api-client` | Mode-specific OpenAPI documents and generated TypeScript |
-| `apps/examples/basic-example` | Independent JWT-verifying resource server |
+| [`apps/auth360-web`](apps/auth360-web/README.md) | Start SSR web console and server-only BFF |
+| [`apps/auth360-api`](apps/auth360-api/README.md) | Axum API, Rust contracts, domain services and SQLx migrations |
+| [`packages/api-client`](packages/api-client/README.md) | Mode-specific OpenAPI documents and generated TypeScript |
+| [`apps/examples/basic-example`](apps/examples/basic-example/README.md) | Independent JWT-verifying resource server |
 | `scripts` | Python contract, journey, security and runtime verification |
 
 ## Develop locally
@@ -23,10 +23,16 @@ vp install --frozen-lockfile
 docker compose --profile app_deps up -d postgres
 cp apps/auth360-api/.env.example apps/auth360-api/.env
 cp apps/auth360-web/.env.example apps/auth360-web/.env
-cargo run -p auth360-api
 ```
 
-Use distinct random API keys as described in [development](docs/development.md).
+Configure the copied API environment file with distinct random keys/peppers and
+matching UI/protocol origins before starting; see
+[development](docs/development.md#local-deployment-mode-configuration). Then run:
+
+```sh
+cargo run --locked -p auth360-api
+```
+
 In another terminal from the repository root:
 
 ```sh
@@ -88,6 +94,8 @@ Local credentials belong only in the example's ignored `.env`.
 ## Contributing and specifications
 
 Read [AGENTS.md](AGENTS.md) and repository skills under `.agents/skills`.
+Use the [documentation index](docs/README.md), [application index](apps/README.md)
+and [package index](packages/README.md) to find component-specific guidance.
 Behavioral and architectural work follows OpenSpec: propose, review, apply,
 validate, sync, then archive. Use `openspec list` to inspect active changes.
 

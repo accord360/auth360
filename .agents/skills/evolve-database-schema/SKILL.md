@@ -6,7 +6,9 @@ description: Plan, implement, and validate PostgreSQL schema changes and their S
 # Evolve the database schema
 
 Make schema changes forward-only and keep migrations, SQLx row mappings,
-queries, API contracts, and tests consistent.
+queries, API contracts, and tests consistent. The API README describes startup
+and contract ownership; `docs/development.md` and `docs/deployment.md` own
+database setup and operational procedures.
 
 ## Workflow
 
@@ -28,7 +30,9 @@ queries, API contracts, and tests consistent.
    API-owned `src/contracts` definitions when serialized HTTP contracts change.
 8. Add or update `#[sqlx::test(migrations = "./migrations")]` coverage. Test the
    behavior that depends on the new schema, not merely that the migration runs.
-9. Run the database checks from
+9. Update the API README and relevant development/deployment guidance when
+   database setup, migration execution or bootstrap prerequisites change.
+10. Run the database checks from
    `../validate-fullstack-project/SKILL.md`.
 
 ## Migration policy

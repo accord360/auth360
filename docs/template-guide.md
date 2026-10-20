@@ -27,6 +27,15 @@ A feature is a vertical slice. The order that keeps each boundary compiling:
 The Todo example the template shipped with has been removed; see
 `openspec/changes/archive/` for that change.
 
+## Document each app and package
+
+Each application and package has a `README.md` describing its purpose, ownership,
+setup/configuration, root-relative commands and relevant checks. Keep the
+[app index](../apps/README.md), [package index](../packages/README.md) and
+[root README](../README.md) linked to these entry points. Put detailed shared
+procedures in [docs](README.md) and link to them instead of copying settings
+and migration history into every README.
+
 ## Keep the template small
 
 For a mostly solo project, add abstractions in response to actual pressure:

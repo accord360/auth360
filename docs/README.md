@@ -1,0 +1,31 @@
+# Auth360 documentation
+
+Start with the [repository README](../README.md) for local setup and the
+[application](../apps/README.md) and [package](../packages/README.md) indexes for
+component-specific commands.
+
+| Guide | Use it for |
+| --- | --- |
+| [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |
+| [Development](development.md) | Environment configuration, local workflow, tests and fixtures |
+| [Management authorization](management-authorization.md) | Permissions, roles, resource sets and resolution |
+| [Admin console](admin-console.md) | Console navigation and administration behavior |
+| [Customer onboarding](customer-onboarding.md) | Signup, verification, Tenant creation and invitations |
+| [Protocol standards](standards.md) | Implemented OAuth/OIDC behavior and verification coverage |
+| [Threat model](threat-model.md) | Trust boundaries and security properties |
+| [Deployment](deployment.md) | Containers, managed/standalone setup, readiness and runtime limits |
+| [CI/CD](ci-cd.md) | Verification gates, image publication and deployment proposals |
+| [Development key rotation](runbooks/development-key-rotation.md) | Local signing-key rotation |
+| [Template guide](template-guide.md) | Adapting the repository and adding features |
+
+## Migration and release records
+
+- [Identity-plane migration](identity-plane-migration.md): database cutover and recovery history.
+- [UI migration runbook](migrations/ui-migration.md): repository/Compose cutover and retained-image rollback.
+- [UI verification evidence](migrations/verification.md): checks actually run during migration.
+- [Production rollout checklist](migrations/production-rollout.md): separate operational rollout, not evidence of a deployed release.
+
+Accepted behavior lives in [OpenSpec specifications](../openspec/specs).
+[Changes](../openspec/changes) hold proposals, designs, tasks and verification
+notes. Historical migration records describe their original implementation;
+current ownership and commands are documented in the guides above.

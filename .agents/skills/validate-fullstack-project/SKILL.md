@@ -6,7 +6,14 @@ description: Validate Auth360 Rust API/contracts/example code, Start SSR fronten
 # Validate the full-stack project
 
 Select checks for the changed boundary and report only commands actually run.
-Use `vp` for frontend tools and Python for repository orchestration.
+Use `vp` for frontend tools and Python for repository orchestration. Commands
+below run from the repository root. App/package READMEs describe local setup;
+`docs/README.md` links the detailed operational guides.
+
+For documentation/skill-only changes, check relative links, app/package README
+coverage, referenced commands against manifests, `git diff --check`, and changed
+skills with the skill-creator `quick_validate.py` helper. Do not report old test
+evidence as a new run or rerun unrelated application suites for prose edits.
 
 ## Frontend and contracts
 

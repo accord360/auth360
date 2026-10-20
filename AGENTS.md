@@ -4,6 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 The repo's Agent Skills (`.agents/skills/*/SKILL.md`) cover the OpenSpec spec-driven workflow plus feature work, schema/migration work, and pre-handoff validation — load the matching skill for the task at hand. This file adds the concrete commands and the architecture picture that spans multiple files.
 
+Each app/package README describes its purpose, setup and checks. Start with
+[apps](apps/README.md), [packages](packages/README.md) and the
+[documentation index](docs/README.md). Keep affected READMEs and guides current
+when ownership, setup, configuration or commands change; link shared procedures
+instead of duplicating them. Commands run from the repository root unless stated.
+
 For questions about this codebase's architecture, file relationships, or "where does X live" style queries, use the [Understand Anything](https://github.com/Egonex-AI/Understand-Anything) plugin instead of re-deriving structure from scratch: `/understand` builds/refreshes the knowledge graph at `.ua/knowledge-graph.json` (run it first if that file is missing or stale), `/understand-chat` and `/understand-explain` query it, `/understand-diff` explains what a change actually touches, and `/understand-dashboard` opens the interactive visualization. If the plugin isn't installed in the current session, install it with `/plugin marketplace add Egonex-AI/Understand-Anything` then `/plugin install understand-anything@understand-anything`.
 
 ## Commands

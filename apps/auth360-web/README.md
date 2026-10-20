@@ -1,0 +1,90 @@
+# Auth360 web console
+
+TanStack Start with React, TypeScript and SSR, built with Vite+. The Node server
+renders the console and provides a server-only backend-for-frontend (BFF).
+Authentication, authorization, OAuth and persistence remain in the
+[Rust API](../auth360-api/README.md).
+
+## Run locally
+
+From the repository root, install the pinned Node/pnpm workspace through `vp`,
+configure the app, and start the API using its README:
+
+```sh
+vp install --frozen-lockfile
+cp apps/auth360-web/.env.example apps/auth360-web/.env
+vp dev
+```
+
+Open `http://127.0.0.1:3002`. Keep that origin consistent with the API's
+`AUTH360_PUBLIC_UI_ORIGIN`. The app-local environment file supplies development
+configuration; production supplies configuration to the Node process at runtime.
+
+| Setting | Meaning |
+| --- | --- |
+| `API_URL` | Private API base URL; never a browser build variable |
+| `AUTH360_UI_ACCESS_MODE` | `management` for API mode `managed`; `standalone` for API mode `standalone` |
+| `AUTH360_PUBLIC_UI_ORIGIN` | Trusted public console origin |
+| `AUTH360_UI_SECURE_COOKIES` | `true` for HTTPS; local loopback development may use `false` |
+| `AUTH360_UI_STANDALONE_REALM_ID` | Required resolved Realm ID in standalone mode |
+| `ENVIRONMENT` | Runtime environment; use `local` for development |
+
+The full settings and readiness rules are in
+[development](../../docs/development.md#development-loop) and
+[deployment](../../docs/deployment.md). Compose serves managed web traffic on
+port 3000 and standalone web traffic on port 3010.
+
+## Extend the console
+
+- Thin file routes in `src/routes` load shared management/Realm features from
+  `src/features`. The API owns permission decisions.
+- Use shadcn controls and `Field` compositions for every visible form field,
+  TanStack Form + Zod for interactive forms, Tailwind semantic tokens and Lucide.
+- Keep API calls and credentials in `src/server`. Loaders expose safe display
+  projections. Recovery, verification and hosted-auth forms remain native,
+  non-hydrated documents.
+- Keep router/query state request-scoped and cancel/clear prior-context state
+  before switching Tenant or Realm.
+- Theme tokens live in `src/styles/app.css`; pre-paint preferences live in
+  `src/lib/theme.ts`. Preserve both modes and all four palettes.
+
+Use generated declarations from
+[`@auth360/api-client`](../../packages/api-client/README.md) in typed server-side
+API calls. Never import Rust implementation code or connect the web app to SQL.
+
+## Verify and build
+
+Run from the repository root:
+
+```sh
+vp check
+vp run typecheck
+vp test run
+vp run contracts:check
+vp build
+```
+
+Vitest/React Testing Library cover unit and component behavior; Playwright covers
+production SSR journeys. For both deployment modes with isolated real-API fixtures:
+
+```sh
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
+  uv run scripts/web-browser-journey.py --verify-build-secrets
+```
+
+This requires a local PostgreSQL role with `CREATEDB`; the runner creates and
+removes its own fixture databases. See [development](../../docs/development.md#production-browser-verification)
+for browser prerequisites and [migration evidence](../../docs/migrations/verification.md)
+for recorded coverage. Existing evidence is separate from checks run for a new change.
+
+The production build produces `.output/server/index.mjs` and browser assets.
+With production runtime configuration supplied, start it from the root with
+`vp run --filter @auth360/web start`, or build its container:
+
+```sh
+docker build -f apps/auth360-web/Dockerfile -t auth360-web .
+```
+
+See [deployment](../../docs/deployment.md) for TLS, origins, secure cookies,
+readiness and graceful shutdown. Production rollout is tracked in the
+[rollout checklist](../../docs/migrations/production-rollout.md).

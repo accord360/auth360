@@ -5,12 +5,14 @@ description: Build or modify Auth360 web console routes, shared React features, 
 
 # Build or modify a web UI feature
 
-Use `apps/auth360-web`. Thin routes in `src/routes` resolve loaders into shared
+Use `apps/auth360-web`; its `README.md` describes setup, runtime modes and checks.
+Thin routes in `src/routes` resolve loaders into shared
 Realm or management features in `src/features`. Preserve the same Realm behavior
 under managed and standalone prefixes; API authorization remains authoritative.
 
 - Use shadcn controls, Tailwind semantic tokens and Lucide icons.
-- Every visible field uses shadcn Field/Label/Description/Error. Interactive forms
+- Every visible field uses shadcn Field with FieldLabel/FieldDescription/FieldError
+  as appropriate. Interactive forms
   use TanStack Form + Zod. Revalidate server-function input. Do not use React Hook Form.
 - Preserve SSR and hydration: browser APIs belong in effects/event handlers or
   the validated pre-paint theme bootstrap, never unguarded server rendering.
@@ -30,4 +32,5 @@ Run `vp dev` from the root (default port 3002), or use `vp dev --host 127.0.0.1
 Use `vp check`, `vp run typecheck`, `vp test run` and a production-built browser
 check for affected behavior. The full real-API harness is documented in
 `docs/migrations/ui-migration.md`; never use customer databases as test fixtures.
-For new behavior, follow the repository OpenSpec workflow first.
+Update the web README and relevant docs when configuration, setup or user flows
+change. For new behavior, follow the repository OpenSpec workflow first.

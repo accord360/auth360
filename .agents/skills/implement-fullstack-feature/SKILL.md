@@ -1,13 +1,14 @@
 ---
 name: implement-fullstack-feature
-description: Implement or change an end-to-end feature across API contracts, the Axum API, PostgreSQL persistence, Start server functions, and UI state. Use for new product behavior, extending or replacing the Todo example, adding API operations, or any change that crosses two or more application boundaries.
+description: Implement or change an end-to-end feature across API contracts, the Axum API, PostgreSQL persistence, Start server functions, and UI state. Use for new product behavior, changing integration examples, adding API operations, or changes crossing application boundaries.
 ---
 
 # Implement a full-stack feature
 
 Deliver the smallest complete vertical slice. Preserve the dependency rules in
 `docs/architecture.md` and follow an existing operation through the stack before
-creating a new pattern.
+creating a new pattern. Start with the relevant app/package README for setup and
+commands; all documented commands run from the repository root unless stated.
 
 ## Workflow
 
@@ -45,3 +46,6 @@ creating a new pattern.
   ownership boundary.
 - Update API and UI health behavior only when deployment checks are updated too.
 - Update `docs/architecture.md` when a dependency or runtime boundary changes.
+- Keep affected app/package READMEs current when setup, contracts, configuration
+  or commands change. Link shared procedures from `docs/README.md`; keep generated
+  API declarations and their package README aligned with the Rust source.

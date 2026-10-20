@@ -2,6 +2,10 @@
 
 Auth360 has two deployables: a Rust/Axum domain API and a TanStack Start
 React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
+The [API README](../apps/auth360-api/README.md),
+[web README](../apps/auth360-web/README.md) and
+[contract package README](../packages/api-client/README.md) contain focused
+setup, ownership and verification instructions.
 
 ```text
 browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL

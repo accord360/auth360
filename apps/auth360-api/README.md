@@ -1,0 +1,82 @@
+# Auth360 API
+
+Rust/Axum HTTP API backed by PostgreSQL and SQLx. It owns management and
+Realm-local identities, authorization, OAuth/OIDC issuance, signing, audit
+events and persistence. The web console is a separate server that calls this
+API; the API does not depend on the web app.
+
+## Run locally
+
+Run these commands from the repository root, using the pinned Rust toolchain:
+
+```sh
+docker compose --profile app_deps up -d postgres
+cp apps/auth360-api/.env.example apps/auth360-api/.env
+```
+
+Configure the copied file before starting: select `AUTH360_DEPLOYMENT_MODE`,
+set distinct random 32-byte base64url keys/peppers, and use the public origins
+matching your local web and protocol addresses. See the
+[development guide](../../docs/development.md#local-deployment-mode-configuration)
+for all settings. Signing-key generation uses `AUTH360_SIGNING_BACKEND=local_dev`
+only in the local environment. Standalone requires a preconfigured Realm and
+bootstrap setup described in [deployment](../../docs/deployment.md#standalone).
+
+```sh
+cargo run --locked -p auth360-api
+```
+
+The default listener is `0.0.0.0:3001`. Debug builds load the API's local `.env`;
+release deployments supply environment variables or supported mounted secrets.
+Startup validates configuration, connects to PostgreSQL, applies embedded
+forward-only migrations, and initializes bootstrap before listening.
+
+`GET /health` checks database reachability. `GET /ready` also checks deployment
+prerequisites; see [readiness diagnostics](../../docs/deployment.md#readiness-diagnostics).
+
+## Code ownership
+
+- `src/main.rs`: process startup; `src/lib.rs`: application state and routing.
+- Feature modules: handlers, local DTOs, validation, SQLx queries and tests.
+- `src/contracts`: cross-cutting errors, redacted secrets, permissions, Realm
+  settings, OAuth/discovery and safe onboarding projections.
+- `src/openapi.rs`: mode-specific schema composition; `migrations`: embedded
+  schema history; `tests`: database and identity-plane integration coverage.
+
+Management Users administer Tenants and Realms. Realm Users authenticate to
+applications in exactly one Realm. Their sessions, credentials and authority
+remain separate. Managed and standalone routes use the same Realm core.
+Read [architecture](../../docs/architecture.md) and
+[authorization](../../docs/management-authorization.md) before extending either.
+
+## Contracts and checks
+
+Annotate API-owned DTOs and handlers, then generate or verify from the root:
+
+```sh
+vp run contracts:generate
+vp run contracts:check
+uv run scripts/test-api-contracts.py
+```
+
+Export/generation requires Rust, Vite+ and Python/uv, but no running database or
+API. Output lives in [the API client package](../../packages/api-client/README.md).
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked -p auth360-api
+```
+
+Database tests require `DATABASE_URL` pointing to a disposable local PostgreSQL
+administrative database and a role with `CREATEDB`. SQLx creates isolated test
+databases. The full Cargo workspace also tests the independent resource server.
+
+Build the deployable from the root:
+
+```sh
+docker build -f apps/auth360-api/Dockerfile -t auth360-api .
+```
+
+See [deployment](../../docs/deployment.md) and [CI/CD](../../docs/ci-cd.md) for
+runtime configuration, supported signing backends, image publishing and rollout.
