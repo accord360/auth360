@@ -1,132 +1,102 @@
 # Auth360
 
-A deliberately small Rust monorepo for starting a full-stack application:
+Auth360 provides a management console and Realm-local OAuth 2.1 identity services.
+The web console uses TanStack Start, React, TypeScript and SSR. The existing Rust
+API owns authentication, authorization, protocol issuance and persistence.
 
 | Path | Purpose |
 | --- | --- |
-| `apps/auth360-api` | Axum HTTP API |
-| `apps/auth360-ui` | Dioxus full-stack UI with its own SSR server and mobile clients |
-| `packages/shared` | Types shared by the API and UI |
+| `apps/auth360-web` | Start SSR web console and server-only BFF |
+| `apps/auth360-api` | Axum API, domain services and SQLx migrations |
+| `packages/api-client` | Mode-specific OpenAPI documents and generated TypeScript |
+| `packages/shared` | Shared Rust transport contracts and value types |
+| `apps/examples/basic-example` | Independent JWT-verifying resource server |
+| `scripts` | Python contract, journey, security and runtime verification |
 
-Auth360 is an identity product: Accounts and Workspace Users, Realms as issuer
-boundaries, OAuth 2.1 Clients, and Groups for granting Client access at team
-scale. It uses PostgreSQL through SQLx with embedded, forward-only migrations.
+## Develop locally
 
-## Prerequisites
-
-- Rust stable
-- The Dioxus CLI 0.7: `cargo install dioxus-cli@0.7.9 --locked`
-- PostgreSQL, or Docker for the included local stack
-
-The included toolchain file installs the WebAssembly target automatically.
-
-## Run locally
-
-Start PostgreSQL:
+Install the Rust toolchain from `rust-toolchain.toml`, the Vite+ `vp` CLI, Python
+3.11+, `uv`, and Docker. Node and pnpm are repository-pinned and managed through
+`vp`; no Rust/WASM frontend toolchain is required.
 
 ```sh
-docker compose up -d postgres
-```
-
-Start the API (it runs pending migrations on startup):
-
-```sh
+vp install --frozen-lockfile
+docker compose --profile app_deps up -d postgres
 cp apps/auth360-api/.env.example apps/auth360-api/.env
+cp apps/auth360-web/.env.example apps/auth360-web/.env
 cargo run -p auth360-api
 ```
 
-In a second terminal, start the UI server and web client together:
+Use distinct random API keys as described in [development](docs/development.md).
+In another terminal from the repository root:
 
 ```sh
-cd apps/auth360-ui
-dx serve --web --port 3000
+vp dev
 ```
 
-Open the public landing page at <http://localhost:3000>. Its `Log in` action
-signs in against an Account, and `Sign up` opens customer onboarding when that
-fail-closed API capability is enabled. The console remains at
-<http://localhost:3000/console>. The first response is rendered by the
-Dioxus UI server and then hydrated in the browser. The API listens separately on
-<http://localhost:3001>.
+Open <http://127.0.0.1:3002>. The API uses <http://localhost:3001>. The UI renders
+initial HTML, hydrates interactions, and forwards authenticated operations from
+its server. `API_URL` is private runtime configuration. Management Users and
+Realm Users have separate identities, sessions and authorization.
 
-The UI server reads the backend API address at runtime:
-
-```sh
-API_URL=https://api.example.com dx serve --web
-```
-
-For native development, set the public URL of the Dioxus UI server. Native apps
-call its server-function endpoints but do not use SSR:
-
-```sh
-SERVER_URL=http://192.168.1.10:8080 dx serve --android
-SERVER_URL=http://192.168.1.10:8080 dx serve --ios
-```
-
-## Run with Docker
-
-Build and start PostgreSQL, the API, and the web UI:
+## Containers
 
 ```sh
 docker compose --profile apps up --build
 ```
 
-Open <http://localhost:8080>. The Dioxus server renders HTML, serves the hydrated
-web client, and exposes same-origin server functions that call the API service.
+Open <http://localhost:3000>. The `web` profile is an alias for the managed Start
+stack. Standalone deployments use `--profile standalone` (alias `standalone-web`),
+a separate database, the existing Realm/bootstrap prerequisites, and an explicit
+`AUTH360_UI_STANDALONE_REALM_ID`. See [deployment](docs/deployment.md).
 
-Run the full test suite in Docker against a dedicated test database:
-
-```sh
-docker compose --profile test run --rm test
-```
-
-## Quality checks
+## Verify
 
 ```sh
+vp check
+vp run typecheck
+vp test run
+vp build
+vp run contracts:check
 cargo fmt --all --check
-cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/auth360 cargo test --locked --workspace --exclude auth360-ui
-cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
-cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
 
-## Turn this into a new app
-
-1. Rename the package names if desired.
-2. Keep transport-safe request/response types in `packages/shared` so the UI server, native clients, and API stay aligned.
-5. Add authentication, tracing exporters, and deployment manifests when the app requires them.
-
-## AI coding agents
-
-The repository is developed with [Claude Code](https://claude.ai/code).
-Instructions live in [`CLAUDE.md`](CLAUDE.md), and its Agent Skills live under
-`.claude/skills/`, both discovered automatically.
-
-### Spec-driven development with OpenSpec
-
-The template is initialized with the OpenSpec `spec-driven` schema, project
-context, baseline capability specs, and Claude Code workflow skills under
-`.claude/skills/`. OpenSpec requires Node.js 20.19 or newer:
+Rust tests require `DATABASE_URL` pointing to PostgreSQL with `CREATEDB`. For the
+production browser suite in both modes, use a disposable administrative database:
 
 ```sh
-npm install -g @fission-ai/openspec@latest
-openspec list
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
+  uv run scripts/web-browser-journey.py --verify-build-secrets
 ```
 
-Start a behavioral or architectural change with `/openspec-propose "your idea"`
-in agents that expose skill commands, or ask another agent to use the
-`openspec-propose` skill. Review the generated proposal, design, spec deltas, and
-tasks before using `openspec-apply-change` to implement them. Run
-`openspec update` after upgrading the CLI to refresh the managed workflow skills.
+The runner creates and removes only its own randomly named databases. Container
+runtime checks cover TLS, origins, cookies, readiness and graceful shutdown:
 
-## Documentation
+```sh
+docker build -f apps/auth360-web/Dockerfile -t auth360-web-migration-check .
+python3 scripts/web-runtime-checks.py
+```
 
-- [`docs/architecture.md`](docs/architecture.md): boundaries and dependency rules
-- [`docs/management-authorization.md`](docs/management-authorization.md): permissions, roles, resource sets, and how a request is authorized
-- [`docs/development.md`](docs/development.md): local setup, checks, and migrations
-- [`docs/deployment.md`](docs/deployment.md): images, Compose, and production notes
-- [`docs/ci-cd.md`](docs/ci-cd.md): CI checks, GHCR publishing, and optional GitOps delivery
-- [`docs/template-guide.md`](docs/template-guide.md): renaming packages and keeping the codebase small
+## Example integration
 
-The root `scripts/` directory is intentionally empty (apart from `.gitkeep`) and
-reserved for project automation added later.
+The [basic example](apps/examples/basic-example/README.md) accepts tokens minted
+by Auth360 and verifies their signature, issuer, audience, expiry and scope. Its
+Python runner obtains a machine token and calls the protected greeting endpoint.
+Local credentials belong only in the example's ignored `.env`.
+
+## Contributing and specifications
+
+Read [AGENTS.md](AGENTS.md) and repository skills under `.agents/skills`.
+Behavioral and architectural work follows OpenSpec: propose, review, apply,
+validate, sync, then archive. Use `openspec list` to inspect active changes.
+
+- [Architecture](docs/architecture.md)
+- [Development and checks](docs/development.md)
+- [Management authorization](docs/management-authorization.md)
+- [Containers and deployment](docs/deployment.md)
+- [CI/CD](docs/ci-cd.md)
+- [Migration evidence and rollback](docs/migrations/ui-migration.md)
+- [Production rollout checklist](docs/migrations/production-rollout.md)
+- [Template guide](docs/template-guide.md)

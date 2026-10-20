@@ -2,12 +2,17 @@
 /target/
 **/target/
 
-# Dioxus and frontend build output
+# Frontend build output
 **/dist/
-**/.dioxus/
 
-# Tailwind CLI toolchain (Node) - only the generated assets/tailwind.css is committed
+# Node and Start build/test output
 **/node_modules/
+**/.output/
+**/.tanstack/
+**/.vite/
+**/.nitro/
+**/test-results/
+**/playwright-report/
 
 # Claude Code runtime lock file
 **/.claude/scheduled_tasks.lock
@@ -27,6 +32,9 @@ Thumbs.db
 *.swo
 
 # Local tooling and coverage
+__pycache__/
+*.py[cod]
+.venv/
 .direnv/
 .envrc
 coverage/

@@ -132,7 +132,7 @@ struct ResourceScopePath {
     scope_id: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct SigningKeyView {
     id: String,
     kid: String,
@@ -163,7 +163,7 @@ async fn realm_exists(
         .map(|_| ())
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateClient {
     name: String,
@@ -173,13 +173,13 @@ struct CreateClient {
     #[serde(default)]
     require_dpop: bool,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct CallbackView {
     id: String,
     redirect_uri: String,
     created_at: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct CredentialView {
     id: String,
     status: String,
@@ -187,14 +187,14 @@ struct CredentialView {
     expires_at: Option<String>,
     revoked_at: Option<String>,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct AllowedScopeView {
     scope_id: String,
     name: String,
     resource_server_id: String,
     audience: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct ClientView {
     id: String,
     name: String,
@@ -306,6 +306,18 @@ async fn client_view(
         allowed_scopes,
     })
 }
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients", operation_id = "realm_oauth_list_clients", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<ClientView>),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_clients(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -332,6 +344,19 @@ async fn list_clients(
     tx.commit().await?;
     Ok((no_store_headers(), Json(result)))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients", operation_id = "realm_oauth_create_client", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    request_body = CreateClient,
+    responses(
+        (status = 201, description = "Success", body = ClientView),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_client(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -372,7 +397,7 @@ async fn create_client(
     Ok((StatusCode::CREATED, no_store_headers(), Json(view)))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateClient {
     expected_revision: i64,
@@ -385,6 +410,19 @@ struct UpdateClient {
     require_pkce: bool,
     require_dpop: bool,
 }
+#[utoipa::path(
+    patch, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}", operation_id = "realm_oauth_update_client", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = UpdateClient,
+    responses(
+        (status = 200, description = "Success", body = ClientView),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn update_client(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -437,10 +475,23 @@ async fn update_client(
     Ok((no_store_headers(), Json(view)))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct RedirectInput {
     redirect_uri: String,
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris", operation_id = "realm_oauth_add_redirect_uri", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = RedirectInput,
+    responses(
+        (status = 201, description = "Callback registered; empty response body"),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn add_redirect_uri(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -469,6 +520,18 @@ async fn add_redirect_uri(
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers()))
 }
+#[utoipa::path(
+    delete, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris/{redirect_uri_id}", operation_id = "realm_oauth_remove_redirect_uri", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("redirect_uri_id" = String, Path)),
+    responses(
+        (status = 200, description = "Updated Client", body = ClientView),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn remove_redirect_uri(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -509,16 +572,29 @@ async fn remove_redirect_uri(
     tx.commit().await?;
     Ok((no_store_headers(), Json(view)))
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct CredentialInput {
     expires_at: Option<String>,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct CreatedCredential {
     id: String,
     secret: String,
     expires_at: Option<String>,
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials", operation_id = "realm_oauth_create_credential", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = CredentialInput,
+    responses(
+        (status = 201, description = "Success", body = CreatedCredential),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -606,6 +682,18 @@ fn credential_view(
         revoked_at: revoked_at.map(|value| value.to_rfc3339()),
     }
 }
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials", operation_id = "realm_oauth_list_credentials", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<CredentialView>),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_credentials(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -646,6 +734,18 @@ async fn list_credentials(
         Json(rows.into_iter().map(credential_view).collect()),
     ))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke", operation_id = "realm_oauth_revoke_credential", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("credential_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = CredentialView),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn revoke_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -682,25 +782,31 @@ async fn revoke_credential(
     Ok((no_store_headers(), Json(credential_view(row))))
 }
 
-#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+#[derive(utoipa::ToSchema)]
+struct OAuthCreatedId {
+    id: String,
+}
+
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct CreateResource {
     name: String,
     audience: String,
     #[serde(default)]
     require_dpop: bool,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct CreateScope {
     name: String,
     description: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct ScopeView {
     id: String,
     name: String,
     description: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct ResourceView {
     id: String,
     name: String,
@@ -731,6 +837,18 @@ async fn resource_scopes(
         })
         .collect())
 }
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources", operation_id = "realm_oauth_admin_list_resources", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<ResourceView>),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_resources(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -771,6 +889,19 @@ async fn list_resources(
     tx.commit().await?;
     Ok((no_store_headers(), Json(result)))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/resources", operation_id = "realm_oauth_admin_create_resource", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    request_body = CreateResource,
+    responses(
+        (status = 201, description = "Success", body = OAuthCreatedId),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_resource(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -800,7 +931,7 @@ async fn create_resource(
         Json(serde_json::json!({"id":id})),
     ))
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateResource {
     expected_revision: i64,
@@ -809,6 +940,7 @@ struct UpdateResource {
     require_dpop: bool,
     status: LifecycleStatus,
 }
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)), request_body = UpdateResource, responses((status = 200, description = "Success", body = ResourceView)), security(("managementSession" = [])))]
 async fn update_resource(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -869,6 +1001,7 @@ async fn update_resource(
         }),
     ))
 }
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn delete_resource(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -922,6 +1055,17 @@ async fn delete_resource(
 /// no permissive fallback: a missing/unsupported backend is a configuration error, not a weaker
 /// key or a key written to application logs. The previous active key becomes retiring and remains
 /// publishable through its bounded verify window.
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/signing-keys", operation_id = "realm_rotate_signing_key", tag = "Realm Signing Keys",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 201, description = "Activated public signing-key metadata", body = SigningKeyView),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Realm unavailable", body = shared::ControlErrorResponse),
+        (status = 503, description = "Signing backend configuration required", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn rotate_signing_key(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -978,6 +1122,19 @@ async fn rotate_signing_key(
         }),
     ))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes", operation_id = "realm_oauth_admin_create_scope", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)),
+    request_body = CreateScope,
+    responses(
+        (status = 201, description = "Success", body = OAuthCreatedId),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1011,12 +1168,13 @@ async fn create_scope(
         Json(serde_json::json!({"id":id})),
     ))
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateScope {
     name: String,
     description: String,
 }
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), ("scope_id" = String, Path)), request_body = UpdateScope, responses((status = 200, description = "Success", body = ScopeView)), security(("managementSession" = [])))]
 async fn update_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1065,6 +1223,7 @@ async fn update_scope(
         }),
     ))
 }
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), ("scope_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn delete_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1116,6 +1275,18 @@ async fn delete_scope(
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}", operation_id = "realm_oauth_admin_allow_scope", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("scope_id" = String, Path)),
+    responses(
+        (status = 201, description = "Success"),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn allow_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1145,6 +1316,18 @@ async fn allow_scope(
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers()))
 }
+#[utoipa::path(
+    delete, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}", operation_id = "realm_oauth_admin_revoke_scope", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("scope_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = ClientView),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn revoke_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1188,11 +1371,12 @@ async fn revoke_scope(
     Ok((no_store_headers(), Json(view)))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct SecurityUpdate {
     expected_revision: i64,
     security: RealmSecurityConfig,
 }
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/security", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = SecurityUpdate, responses((status = 200, description = "Success", body = RealmSecurityConfig)), security(("managementSession" = [])))]
 async fn update_security(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1224,6 +1408,18 @@ async fn update_security(
     Ok((no_store_headers(), Json(input.security)))
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/onboarding", operation_id = "realm_oauth_admin_onboarding", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = RealmOnboardingSummary),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn onboarding(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

@@ -1,0 +1,155 @@
+import { useState } from "react";
+import { useForm } from "@tanstack/react-form";
+import { useRouter } from "@tanstack/react-router";
+import { TextField, ChoiceField } from "@/components/form-fields";
+import { FieldGroup } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import type { ClientScope } from "@/lib/client-schema";
+import { realmUserSettings, realmIdentifierInput } from "@/lib/resource-schema";
+import { updateRealmUser, addRealmIdentifier } from "@/server/realm-user.functions";
+
+export function UserSettings({
+  scope,
+  user,
+}: {
+  scope: ClientScope;
+  user: { id: string; display_name: string; status: string; revision: number };
+}) {
+  const router = useRouter();
+  const [message, setMessage] = useState<string | null>(null);
+  const form = useForm({
+    defaultValues: {
+      display_name: user.display_name,
+      status: "unchanged" as "unchanged" | "active" | "disabled",
+    },
+    validators: { onChange: realmUserSettings },
+    onSubmit: async ({ value }) => {
+      setMessage(null);
+      try {
+        const result = await updateRealmUser({
+          data: { scope, userId: user.id, revision: user.revision, input: value },
+        });
+        setMessage(result.error ?? "Saved.");
+        if (!result.error) await router.invalidate();
+      } catch {
+        setMessage("Unable to save. Try again.");
+      }
+    },
+  });
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void form.handleSubmit();
+      }}
+    >
+      <FieldGroup>
+        <form.Field name="display_name">
+          {(field) => (
+            <TextField
+              label="Display Name"
+              value={field.state.value}
+              onChange={(event) => field.handleChange(event.target.value)}
+              onBlur={field.handleBlur}
+              errors={field.state.meta.errors}
+            />
+          )}
+        </form.Field>
+        <form.Field name="status">
+          {(field) => (
+            <ChoiceField
+              label="User Status"
+              value={field.state.value}
+              onChange={(value) => field.handleChange(value as "unchanged" | "active" | "disabled")}
+              options={[
+                ["unchanged", `Keep current (${user.status})`],
+                ["active", "Active"],
+                ["disabled", "Disabled"],
+              ]}
+              errors={field.state.meta.errors}
+            />
+          )}
+        </form.Field>
+      </FieldGroup>
+      <p className="text-sm text-muted-foreground">
+        Disabling this Realm User ends their Realm sessions. Re-enabling does not restore old
+        sessions.
+      </p>
+      {message && <p role="status">{message}</p>}
+      <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
+        {([canSubmit, pending]) => (
+          <Button disabled={!canSubmit || pending} type="submit">
+            {pending ? "Saving…" : "Save Realm User"}
+          </Button>
+        )}
+      </form.Subscribe>
+    </form>
+  );
+}
+export function IdentifierForm({ scope, userId }: { scope: ClientScope; userId: string }) {
+  const router = useRouter();
+  const [message, setMessage] = useState<string | null>(null);
+  const form = useForm({
+    defaultValues: { kind: "email" as "email" | "username", value: "" },
+    validators: { onChange: realmIdentifierInput },
+    onSubmit: async ({ value }) => {
+      setMessage(null);
+      try {
+        const result = await addRealmIdentifier({ data: { scope, userId, input: value } });
+        setMessage(result.error ?? "Identifier added.");
+        if (!result.error) {
+          form.reset();
+          await router.invalidate();
+        }
+      } catch {
+        setMessage("Unable to add this identifier. Try again.");
+      }
+    },
+  });
+  return (
+    <form
+      className="space-y-5"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void form.handleSubmit();
+      }}
+    >
+      <FieldGroup>
+        <form.Field name="kind">
+          {(field) => (
+            <ChoiceField
+              label="Identifier Type"
+              value={field.state.value}
+              onChange={(value) => field.handleChange(value as "email" | "username")}
+              options={[
+                ["email", "Email"],
+                ["username", "Username"],
+              ]}
+              errors={field.state.meta.errors}
+            />
+          )}
+        </form.Field>
+        <form.Field name="value">
+          {(field) => (
+            <TextField
+              label="Identifier Value"
+              value={field.state.value}
+              onChange={(event) => field.handleChange(event.target.value)}
+              onBlur={field.handleBlur}
+              errors={field.state.meta.errors}
+            />
+          )}
+        </form.Field>
+      </FieldGroup>
+      {message && <p role="status">{message}</p>}
+      <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
+        {([canSubmit, pending]) => (
+          <Button variant="outline" disabled={!canSubmit || pending} type="submit">
+            {pending ? "Adding…" : "Add Identifier"}
+          </Button>
+        )}
+      </form.Subscribe>
+    </form>
+  );
+}

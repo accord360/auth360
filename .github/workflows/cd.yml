@@ -37,11 +37,14 @@ jobs:
     outputs:
       short_sha: ${{ steps.refs.outputs.short_sha }}
       api_image: ${{ steps.names.outputs.api }}
-      ui_image: ${{ steps.names.outputs.ui }}
+      ui_image: ${{ steps.names.outputs.web }}
+      web_image: ${{ steps.names.outputs.web }}
       api_digest: ${{ steps.api-build.outputs.digest }}
-      ui_digest: ${{ steps.ui-build.outputs.digest }}
+      ui_digest: ${{ steps.web-build.outputs.digest }}
+      web_digest: ${{ steps.web-build.outputs.digest }}
       api_digest_ref: ${{ steps.refs.outputs.api_digest_ref }}
-      ui_digest_ref: ${{ steps.refs.outputs.ui_digest_ref }}
+      ui_digest_ref: ${{ steps.refs.outputs.web_digest_ref }}
+      web_digest_ref: ${{ steps.refs.outputs.web_digest_ref }}
 
     steps:
       - name: Checkout release source
@@ -66,11 +69,14 @@ jobs:
 
       - name: Resolve lowercase image names
         id: names
-        shell: bash
+        shell: python
         run: |
-          repository="${GITHUB_REPOSITORY,,}"
-          echo "auth360_api=${REGISTRY}/${repository}-api" >> "${GITHUB_OUTPUT}"
-          echo "ui=${REGISTRY}/${repository}-ui" >> "${GITHUB_OUTPUT}"
+          import os
+          repository = os.environ["GITHUB_REPOSITORY"].lower()
+          registry = os.environ["REGISTRY"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              for component in ("api", "web"):
+                  output.write(f"{component}={registry}/{repository}-{component}\n")
 
       - name: API image metadata
         id: api-meta
@@ -87,14 +93,14 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' }}
             type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
 
-      - name: UI image metadata
-        id: ui-meta
+      - name: Start SSR image metadata
+        id: web-meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ steps.names.outputs.ui }}
+          images: ${{ steps.names.outputs.web }}
           labels: |
-            org.opencontainers.image.title=${{ github.event.repository.name }} UI
-            org.opencontainers.image.description=Dioxus SSR server and hydrated web client
+            org.opencontainers.image.title=${{ github.event.repository.name }} Start SSR
+            org.opencontainers.image.description=TanStack Start SSR web console
             org.opencontainers.image.licenses=MIT OR Apache-2.0
           tags: |
             type=sha,format=long,prefix=sha-
@@ -117,20 +123,27 @@ jobs:
           provenance: mode=max
           sbom: true
 
-      - name: Build and push UI image
-        id: ui-build
+      - name: Build and push Start SSR image
+        id: web-build
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: apps/auth360-ui/Dockerfile
+          file: apps/auth360-web/Dockerfile
           platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
           push: true
-          tags: ${{ steps.ui-meta.outputs.tags }}
-          labels: ${{ steps.ui-meta.outputs.labels }}
-          cache-from: type=gha,scope=ui
-          cache-to: type=gha,scope=ui,mode=max
+          tags: ${{ steps.web-meta.outputs.tags }}
+          labels: ${{ steps.web-meta.outputs.labels }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
           provenance: mode=max
           sbom: true
+
+      - name: Attest Start SSR image
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.names.outputs.web }}
+          subject-digest: ${{ steps.web-build.outputs.digest }}
+          push-to-registry: true
 
       - name: Attest API image
         uses: actions/attest@v4
@@ -139,41 +152,29 @@ jobs:
           subject-digest: ${{ steps.api-build.outputs.digest }}
           push-to-registry: true
 
-      - name: Attest UI image
-        uses: actions/attest@v4
-        with:
-          subject-name: ${{ steps.names.outputs.ui }}
-          subject-digest: ${{ steps.ui-build.outputs.digest }}
-          push-to-registry: true
-
       - name: Record immutable image references
         id: refs
         env:
           API_IMAGE: ${{ steps.names.outputs.api }}
-          UI_IMAGE: ${{ steps.names.outputs.ui }}
+          WEB_IMAGE: ${{ steps.names.outputs.web }}
           API_DIGEST: ${{ steps.api-build.outputs.digest }}
-          UI_DIGEST: ${{ steps.ui-build.outputs.digest }}
+          WEB_DIGEST: ${{ steps.web-build.outputs.digest }}
+        shell: python
         run: |
-          short_sha="${GITHUB_SHA::12}"
-          api_digest_ref="${API_IMAGE}@${API_DIGEST}"
-          ui_digest_ref="${UI_IMAGE}@${UI_DIGEST}"
-
-          {
-            echo "short_sha=${short_sha}"
-            echo "api_digest_ref=${api_digest_ref}"
-            echo "ui_digest_ref=${ui_digest_ref}"
-          } >> "${GITHUB_OUTPUT}"
-
-          {
-            echo "## Published images"
-            echo
-            echo "| Component | Immutable reference |"
-            echo "| --- | --- |"
-            echo "| API | \`${api_digest_ref}\` |"
-            echo "| UI | \`${ui_digest_ref}\` |"
-            echo
-            echo "Both images include BuildKit provenance and SBOM attestations."
-          } >> "${GITHUB_STEP_SUMMARY}"
+          import os
+          references = {
+              "api": f"{os.environ['API_IMAGE']}@{os.environ['API_DIGEST']}",
+              "web": f"{os.environ['WEB_IMAGE']}@{os.environ['WEB_DIGEST']}",
+          }
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"short_sha={os.environ['GITHUB_SHA'][:12]}\n")
+              for component, reference in references.items():
+                  output.write(f"{component}_digest_ref={reference}\n")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write("## Published images\n\n| Component | Immutable reference |\n| --- | --- |\n")
+              for component, reference in references.items():
+                  summary.write(f"| {component} | `{reference}` |\n")
+              summary.write("\nBoth images include provenance and SBOM attestations.\n")
 
   propose:
     name: Propose production deployment
@@ -192,9 +193,9 @@ jobs:
       API_KUSTOMIZE_NAME: ${{ vars.API_KUSTOMIZE_NAME || 'api' }}
       UI_KUSTOMIZE_NAME: ${{ vars.UI_KUSTOMIZE_NAME || 'ui' }}
       API_IMAGE: ${{ needs.publish.outputs.api_image }}
-      UI_IMAGE: ${{ needs.publish.outputs.ui_image }}
+      UI_IMAGE: ${{ needs.publish.outputs.web_image }}
       API_DIGEST: ${{ needs.publish.outputs.api_digest }}
-      UI_DIGEST: ${{ needs.publish.outputs.ui_digest }}
+      UI_DIGEST: ${{ needs.publish.outputs.web_digest }}
       SHORT_SHA: ${{ needs.publish.outputs.short_sha }}
 
     steps:
@@ -242,7 +243,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.INFRA_REPO_TOKEN }}
           API_DIGEST_REF: ${{ needs.publish.outputs.api_digest_ref }}
-          UI_DIGEST_REF: ${{ needs.publish.outputs.ui_digest_ref }}
+          UI_DIGEST_REF: ${{ needs.publish.outputs.web_digest_ref }}
         run: |
           branch="deploy/production-${SHORT_SHA}"
           title="deploy(production): application ${SHORT_SHA}"

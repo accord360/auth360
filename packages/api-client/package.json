@@ -1,0 +1,9 @@
+{
+  "name": "@auth360/api-client",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./managed": "./src/managed.d.ts",
+    "./standalone": "./src/standalone.d.ts"
+  }
+}

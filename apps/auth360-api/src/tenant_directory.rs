@@ -72,7 +72,7 @@ async fn require_tenant_member(
 // List
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct TenantMembership {
     mapping_id: String,
     tenant_id: String,
@@ -95,6 +95,18 @@ struct MembershipRow {
 ///
 /// Scoped to the caller's own mappings, never to the deployment's Tenants: this is the console's
 /// Tenant switcher, and it must not become a way to enumerate other customers.
+#[utoipa::path(
+    get, path = "/tenants", operation_id = "list_tenants", tag = "Tenant Directory",
+
+    responses(
+        (status = 200, description = "Success", body = Vec<TenantMembership>),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 403, description = "Permission denied", body = shared::ControlErrorResponse),
+        (status = 404, description = "Tenant unavailable", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ),
+    security(("managementSession" = []))
+)]
 async fn list_tenants(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -131,7 +143,7 @@ async fn list_tenants(
 // Members
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct TenantUserSummary {
     mapping_id: String,
     user_id: String,
@@ -159,6 +171,7 @@ struct TenantUserRow {
 /// which lists the *caller's* Tenants. `tenant_user_mappings.display_name` is denormalised at
 /// mapping time, so this never joins the global `users` table the caller may have no authority to
 /// read; the primary email comes from the same identifier row management authentication resolves.
+#[utoipa::path(get, path = "/tenants/{tenant_id}/users", operation_id = "tenant_directory_list_tenant_users", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<TenantUserSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_tenant_users(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -208,7 +221,7 @@ async fn list_tenant_users(
 // Select
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct SelectedTenant {
     tenant_id: String,
     mapping_id: String,
@@ -222,6 +235,18 @@ struct SelectedTenant {
 /// `user_sessions_selected_tenant_fkey` composite reference means a session can only ever name a
 /// Tenant the same User is mapped to, so a foreign selection is unrepresentable rather than
 /// checked.
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/select", operation_id = "select_tenant", tag = "Tenant Directory",
+    params(("tenant_id" = String, Path, description = "Tenant identifier")),
+    responses(
+        (status = 200, description = "Success", body = SelectedTenant),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 403, description = "Permission denied", body = shared::ControlErrorResponse),
+        (status = 404, description = "Tenant unavailable", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ),
+    security(("managementSession" = []))
+)]
 async fn select_tenant(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -267,7 +292,7 @@ async fn select_tenant(
 // Bounded context
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct TenantContextResponse {
     tenant_id: String,
     name: String,
@@ -284,6 +309,18 @@ struct TenantContextResponse {
 /// Everything here is derived from the caller's own mapping. There is no branch that returns more
 /// for a platform operator, because a wider view is a different, separately authorized endpoint —
 /// keeping them apart is what stops "bounded" from quietly meaning "bounded unless privileged".
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/context", operation_id = "tenant_context", tag = "Tenant Directory",
+    params(("tenant_id" = String, Path, description = "Tenant identifier")),
+    responses(
+        (status = 200, description = "Success", body = TenantContextResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 403, description = "Permission denied", body = shared::ControlErrorResponse),
+        (status = 404, description = "Tenant unavailable", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ),
+    security(("managementSession" = []))
+)]
 async fn tenant_context(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -344,7 +381,7 @@ async fn tenant_context(
 // Mapping lifecycle
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct MappingRevoked {
     mapping_id: String,
     revision: i64,
@@ -361,6 +398,7 @@ struct MappingRevoked {
 ///
 /// Sessions need no sweep: a session naming this Tenant resolves its context through
 /// `status='active'`, so it stops resolving one the moment this commits.
+#[utoipa::path(post, path = "/tenants/{tenant_id}/users/{user_id}/revoke", operation_id = "tenant_directory_revoke_tenant_user", params(("tenant_id" = String, Path), ("user_id" = String, Path)), responses((status = 200, description = "Success", body = MappingRevoked), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_tenant_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

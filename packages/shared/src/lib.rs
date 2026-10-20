@@ -8,16 +8,19 @@ pub mod realm;
 pub mod tenant;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ApiError {
     pub message: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ControlErrorResponse {
     pub error: ControlErrorBody,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ControlErrorBody {
     pub code: String,
     pub message: String,
@@ -30,6 +33,7 @@ pub struct ControlErrorBody {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct FieldError {
     pub field: String,
     pub code: String,
@@ -548,6 +552,7 @@ impl BuiltInManagementRole {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct SecretInput(pub String);
 
 impl std::fmt::Debug for SecretInput {
@@ -1249,9 +1254,11 @@ pub struct InteractionCompletion {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct OAuthErrorResponse {
     pub error: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub error_description: Option<String>,
 }
 
@@ -1408,6 +1415,7 @@ pub struct ManagementAccessGrantSummary {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum LifecycleStatus {
     Active,
     Disabled,
@@ -1422,6 +1430,7 @@ pub enum PasswordCredentialStatus {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum DpopPolicy {
     Optional,
     RequiredForAgents,
@@ -1429,6 +1438,7 @@ pub enum DpopPolicy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmSecurityConfig {
     #[serde(default)]
     pub oidc_enabled: bool,
@@ -1528,6 +1538,7 @@ pub struct Realm {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum OAuthClientType {
     Public,
@@ -1538,6 +1549,7 @@ pub enum OAuthClientType {
 /// effective OAuth protocol fields: Native and SPA clients are both public PKCE clients today.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum OAuthApplicationType {
     Native,
     #[default]
@@ -1547,6 +1559,7 @@ pub enum OAuthApplicationType {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ClientAuthMethod {
     None,
@@ -1602,6 +1615,7 @@ pub struct OAuthClient {
 /// Public, bounded data used by the Realm quick-start. It deliberately contains no credential,
 /// code, verifier, or token fields so it is safe to serialize into SSR hydration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmOnboardingSummary {
     pub realm: RealmOnboardingRealm,
     pub endpoints: Vec<RealmProtocolEndpoint>,
@@ -1613,6 +1627,7 @@ pub struct RealmOnboardingSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmOnboardingRealm {
     pub id: String,
     pub slug: String,
@@ -1624,6 +1639,7 @@ pub struct RealmOnboardingRealm {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmProtocolEndpoint {
     pub code: String,
     pub url: Option<String>,
@@ -1631,6 +1647,7 @@ pub struct RealmProtocolEndpoint {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmOnboardingItem {
     pub code: String,
     pub state: RealmOnboardingState,
@@ -1641,6 +1658,7 @@ pub struct RealmOnboardingItem {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum RealmOnboardingState {
     Complete,
     Incomplete,
@@ -1649,6 +1667,7 @@ pub enum RealmOnboardingState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct OAuthClientOnboardingSummary {
     pub id: String,
     pub name: String,
@@ -1661,6 +1680,7 @@ pub struct OAuthClientOnboardingSummary {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmResourceScopeSummary {
     pub resource_server_id: String,
     pub audience: String,
@@ -1816,12 +1836,15 @@ pub struct SigningKeyMetadata {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AuthorizationServerMetadata {
     pub issuer: String,
     pub jwks_uri: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub authorization_endpoint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub token_endpoint: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub response_types_supported: Vec<String>,
@@ -1836,12 +1859,15 @@ pub struct AuthorizationServerMetadata {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub response_modes_supported: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub revocation_endpoint: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub introspection_endpoint: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct JwkSet {
     pub keys: Vec<serde_json::Value>,
 }
@@ -1851,6 +1877,7 @@ pub struct JwkSet {
 /// is present, unlike `AuthorizationServerMetadata`'s optional fields for a realm still becoming
 /// ready.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct OidcProviderMetadata {
     pub issuer: String,
     pub jwks_uri: String,
@@ -1882,19 +1909,24 @@ pub struct IdTokenClaims {
 /// Claims returned by the UserInfo endpoint, filtered to what the presented token's granted
 /// scopes permit. `sub` is always present; every other field requires its backing scope.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct UserInfoResponse {
     pub sub: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub email: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub email_verified: Option<bool>,
 }
 
 /// RFC 7009 revocation request. `token_type_hint` is advisory only; the endpoint locates the
 /// token by trying it as a refresh token regardless.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct TokenRevocationRequest {
     pub token: SecretInput,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1909,19 +1941,26 @@ pub struct TokenRevocationRequest {
 /// the token is not active, so a caller cannot distinguish "expired" from "revoked" from "never
 /// existed" by which fields happen to be present.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct TokenIntrospectionResponse {
     pub active: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub scope: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub client_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub sub: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub exp: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub iat: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub aud: Option<String>,
 }
 

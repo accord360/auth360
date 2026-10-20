@@ -55,7 +55,6 @@ jobs:
         with:
           toolchain: 1.96.1
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
 
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
@@ -66,25 +65,78 @@ jobs:
         run: cargo fmt --all --check
 
       - name: Lint API and shared crate
-        run: cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Test API and shared crate
-        run: cargo test --locked --workspace --exclude auth360-ui
+        run: cargo test --locked --workspace
 
-      - name: Lint Dioxus SSR server
-        run: cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
 
-      # The console's route, state, security, and component tests only compile
-      # under the server feature, so they need their own run.
-      - name: Test Dioxus SSR server
-        run: cargo test --locked -p auth360-ui --no-default-features --features server
-
-      - name: Lint Dioxus web client
-        run: cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
+  web:
+    name: Start SSR, contracts and browser journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres@localhost:5432/postgres
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Set up pinned Vite+, Node and project pnpm
+        uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
+        with:
+          version: '1.3.0'
+          node-version-file: .node-version
+          run-install: false
+          cache: true
+      - name: Install frozen frontend dependencies
+        run: vp install --frozen-lockfile
+      - name: Set up pinned Python script runner
+        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: '0.12.24'
+      - name: Install API exporter toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.96.1
+      - name: Cache contract exporter and API fixtures
+        uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web-contracts
+      - name: Check frontend
+        run: vp check
+      - name: Check TypeScript
+        run: vp run typecheck
+      - name: Test components and server boundaries
+        run: vp test run
+      - name: Verify complete contracts and drift
+        run: vp run contracts:check
+      - name: Test contract guard failures
+        run: uv run scripts/test-api-contracts.py
+      - name: Build production SSR
+        run: vp build
+      - name: Install Chromium
+        run: vp exec playwright install --with-deps chromium
+      - name: Verify production browser journeys in both deployment modes
+        run: uv run scripts/web-browser-journey.py --verify-build-secrets
 
   containers:
     name: Build ${{ matrix.name }} image
-    needs: rust
+    needs: [rust, web]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -94,9 +146,9 @@ jobs:
           - name: API
             dockerfile: apps/auth360-api/Dockerfile
             cache_scope: api
-          - name: UI SSR
-            dockerfile: apps/auth360-ui/Dockerfile
-            cache_scope: ui
+          - name: Start SSR
+            dockerfile: apps/auth360-web/Dockerfile
+            cache_scope: web
 
     steps:
       - name: Checkout
@@ -113,6 +165,12 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: false
+          load: ${{ matrix.cache_scope == 'web' }}
+          tags: auth360-${{ matrix.cache_scope }}-check:latest
           cache-from: type=gha,scope=${{ matrix.cache_scope }}
           cache-to: type=gha,scope=${{ matrix.cache_scope }},mode=max
+
+      - name: Verify Start runtime through local TLS proxy
+        if: matrix.cache_scope == 'web'
+        run: python3 scripts/web-runtime-checks.py --image auth360-web-check:latest
 

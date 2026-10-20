@@ -48,6 +48,7 @@ pub(crate) fn router() -> Router<AppState> {
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct CreateTenantRealmRequest {
     slug: String,
     name: String,
@@ -55,7 +56,7 @@ struct CreateTenantRealmRequest {
     security: RealmSecurityConfig,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct TenantRealm {
     id: String,
     tenant_id: String,
@@ -80,6 +81,18 @@ struct RealmRow {
     created_at: DateTime<Utc>,
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms", operation_id = "tenant_realms_create_realm", tag = "tenant_realms",
+    params(("tenant_id" = String, Path)), request_body = CreateTenantRealmRequest,
+    responses(
+        (status = 201, description = "Success", body = TenantRealm),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn create_realm(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -166,6 +179,18 @@ async fn create_realm(
 ///
 /// Joined through `tenant_realm_mappings` rather than filtered on a column, so a Realm with no
 /// mapping — a standalone deployment's Realm, or one owned by another Tenant — cannot appear.
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms", operation_id = "tenant_realms_list_realms", tag = "tenant_realms",
+    params(("tenant_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<TenantRealm>),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn list_realms(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -205,6 +230,18 @@ async fn list_realms(
     ))
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}", operation_id = "tenant_realms_read_realm", tag = "tenant_realms",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = TenantRealm),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn read_realm(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -241,6 +278,7 @@ async fn read_realm(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct UpdateTenantRealmRequest {
     expected_config_revision: i64,
     name: Option<String>,
@@ -252,6 +290,18 @@ struct UpdateTenantRealmRequest {
 /// Disabling a Realm revokes every session inside it in the same transaction. Session resolution
 /// also refuses a disabled Realm independently, so the sweep is an optimisation of a rule that
 /// holds either way rather than the only thing enforcing it.
+#[utoipa::path(
+    patch, path = "/tenants/{tenant_id}/realms/{realm_id}", operation_id = "tenant_realms_update_realm", tag = "tenant_realms",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = UpdateTenantRealmRequest,
+    responses(
+        (status = 200, description = "Success", body = TenantRealm),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn update_realm(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

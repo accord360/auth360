@@ -3,5 +3,23 @@
 target
 **/target
 **/.env
+**/.env.*
+!**/.env.example
+**/__pycache__
+**/*.pyc
+**/.venv
+.aws
+.codex
+.agents
+.claude
+**/node_modules
+**/.output
+**/.tanstack
+**/.vite
+**/.nitro
+**/test-results
+**/playwright-report
+.ua
+.understand-anything
 .DS_Store
 

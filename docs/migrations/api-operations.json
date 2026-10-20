@@ -1,0 +1,1336 @@
+{
+  "managed": [
+    {
+      "method": "GET",
+      "path": "/.well-known/oauth-authorization-server/realms/{slug}",
+      "module": "discovery",
+      "router": "router",
+      "handler": "authorization_server_metadata"
+    },
+    {
+      "method": "POST",
+      "path": "/authenticate",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "authenticate"
+    },
+    {
+      "method": "POST",
+      "path": "/credentials/rotate",
+      "module": "management_identity",
+      "router": "self_service_router",
+      "handler": "rotate_credential"
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "module": "lib",
+      "router": "identity_router",
+      "handler": "health"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/interaction/{handle}",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "interaction_view"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/interaction/{handle}/consent",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "interaction_consent"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/interaction/{handle}/login",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "interaction_login"
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "module": "lib",
+      "router": "identity_router",
+      "handler": "ready"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/recovery/complete",
+      "module": "realm_identity",
+      "router": "public_router",
+      "handler": "complete_recovery"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/session/logout",
+      "module": "realm_authentication",
+      "router": "public_router",
+      "handler": "logout"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authenticate",
+      "module": "realm_authentication",
+      "router": "public_router",
+      "handler": "authenticate"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{realm_slug}/oauth/authorize",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "authorize"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oauth/introspect",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "introspect"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oauth/revoke",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oauth/token",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "token"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{realm_slug}/oidc/logout",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "end_session_get"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oidc/logout",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "end_session_post"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{realm_slug}/oidc/userinfo",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "userinfo"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{slug}/.well-known/openid-configuration",
+      "module": "discovery",
+      "router": "router",
+      "handler": "openid_configuration"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{slug}/jwks.json",
+      "module": "discovery",
+      "router": "router",
+      "handler": "jwks"
+    },
+    {
+      "method": "POST",
+      "path": "/session/logout",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "logout"
+    },
+    {
+      "method": "POST",
+      "path": "/session/resolve",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "resolve_session"
+    },
+    {
+      "method": "POST",
+      "path": "/signup/resend",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "resend_signup"
+    },
+    {
+      "method": "POST",
+      "path": "/signup/start",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "start_signup"
+    },
+    {
+      "method": "POST",
+      "path": "/signup/verify",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "verify_signup"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "list_tenants"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/context",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "tenant_context"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/groups",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "list_groups"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/groups",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "create_group"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/groups/{group_id}",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "delete_group"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/groups/{group_id}",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "read_group"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/groups/{group_id}",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "update_group"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/groups/{group_id}/users",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "add_member"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/groups/{group_id}/users/{user_id}",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "remove_member"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/groups/{group_id}/users/{user_id}",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "remove_member"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/invitations",
+      "module": "tenant_onboarding",
+      "router": "router",
+      "handler": "list_invitations"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/invitations",
+      "module": "tenant_onboarding",
+      "router": "router",
+      "handler": "create_invitation"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/invitations/{invitation_id}/resend",
+      "module": "tenant_onboarding",
+      "router": "router",
+      "handler": "resend_invitation"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/invitations/{invitation_id}/revoke",
+      "module": "tenant_onboarding",
+      "router": "router",
+      "handler": "revoke_invitation"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/permission-catalog",
+      "module": "management_authorization",
+      "router": "router",
+      "handler": "list_permission_catalog"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/permissions",
+      "module": "management_authorization",
+      "router": "router",
+      "handler": "list_permissions"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms",
+      "module": "tenant_realms",
+      "router": "router",
+      "handler": "list_realms"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms",
+      "module": "tenant_realms",
+      "router": "router",
+      "handler": "create_realm"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}",
+      "module": "tenant_realms",
+      "router": "router",
+      "handler": "read_realm"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}",
+      "module": "tenant_realms",
+      "router": "router",
+      "handler": "update_realm"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access",
+      "module": "client_access",
+      "router": "router",
+      "handler": "list_access"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/groups",
+      "module": "client_access",
+      "router": "router",
+      "handler": "grant_group_access"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/groups/{realm_group_id}/revoke",
+      "module": "client_access",
+      "router": "router",
+      "handler": "revoke_group_access"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/resolution",
+      "module": "client_access",
+      "router": "router",
+      "handler": "resolve_access"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/users",
+      "module": "client_access",
+      "router": "router",
+      "handler": "grant_user_access"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/users/{realm_user_id}/revoke",
+      "module": "client_access",
+      "router": "router",
+      "handler": "revoke_user_access"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/effective-authority",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "effective_authority"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "list_groups"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "create_group"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "delete_group"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "read_group"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "update_group"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "add_member"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users/{realm_user_id}",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "remove_member"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "list_clients"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "create_client"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "update_client"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "list_credentials"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "create_credential"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "revoke_credential"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "add_redirect_uri"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris/{redirect_uri_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "remove_redirect_uri"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "revoke_scope"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "allow_scope"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/onboarding",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "onboarding"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "list_permissions"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/permissions",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "define_permission"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "provision_management_user"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "list_resources"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "create_resource"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "delete_resource"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "update_resource"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "create_scope"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "delete_scope"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "update_scope"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "list_roles"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "create_role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "delete_role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "update_role"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/groups",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "grant_group_role"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/groups/{realm_group_id}/revoke",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "revoke_group_role"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "grant_user_role"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users/{realm_user_id}/revoke",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "revoke_user_role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/security",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "update_security"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/signing-keys",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "rotate_signing_key"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "list_users"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "create_user"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "read_user"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "update_user"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/identifiers",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "add_identifier"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/recovery",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "start_recovery"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/resource-sets",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "list_resource_sets"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/resource-sets",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "create_resource_set"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/resource-sets/{resource_set_id}",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "delete_resource_set"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/resource-sets/{resource_set_id}",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "read_resource_set"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/resource-sets/{resource_set_id}",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "update_resource_set"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/resource-sets/{resource_set_id}/resolution",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "resolution"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/role-mappings/groups",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "list_group_role_mappings"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/role-mappings/groups",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "create_group_role_mapping"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/role-mappings/groups/{mapping_id}/revoke",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "revoke_group_role_mapping"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/role-mappings/users",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "list_user_role_mappings"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/role-mappings/users",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "create_user_role_mapping"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/role-mappings/users/{mapping_id}/revoke",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "revoke_user_role_mapping"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/roles",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "list_roles"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/roles",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "create_role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/roles/{role_id}",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "delete_role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/roles/{role_id}",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "update_role"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/select",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "select_tenant"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/users",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "list_tenant_users"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/users/{user_id}/revoke",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "revoke_tenant_user"
+    }
+  ],
+  "standalone": [
+    {
+      "method": "GET",
+      "path": "/.well-known/oauth-authorization-server/realms/{slug}",
+      "module": "discovery",
+      "router": "router",
+      "handler": "authorization_server_metadata"
+    },
+    {
+      "method": "POST",
+      "path": "/authenticate",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "authenticate"
+    },
+    {
+      "method": "POST",
+      "path": "/credentials/rotate",
+      "module": "management_identity",
+      "router": "self_service_router",
+      "handler": "rotate_credential"
+    },
+    {
+      "method": "GET",
+      "path": "/health",
+      "module": "lib",
+      "router": "identity_router",
+      "handler": "health"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth/interaction/{handle}",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "interaction_view"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/interaction/{handle}/consent",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "interaction_consent"
+    },
+    {
+      "method": "POST",
+      "path": "/oauth/interaction/{handle}/login",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "interaction_login"
+    },
+    {
+      "method": "GET",
+      "path": "/ready",
+      "module": "lib",
+      "router": "identity_router",
+      "handler": "ready"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/recovery/complete",
+      "module": "realm_identity",
+      "router": "public_router",
+      "handler": "complete_recovery"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/session/logout",
+      "module": "realm_authentication",
+      "router": "public_router",
+      "handler": "logout"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authenticate",
+      "module": "realm_authentication",
+      "router": "public_router",
+      "handler": "authenticate"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/clients/{client_id}/access",
+      "module": "client_access",
+      "router": "standalone_router",
+      "handler": "list_access"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/clients/{client_id}/access/groups",
+      "module": "client_access",
+      "router": "standalone_router",
+      "handler": "grant_group_access"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/clients/{client_id}/access/groups/{realm_group_id}/revoke",
+      "module": "client_access",
+      "router": "standalone_router",
+      "handler": "revoke_group_access"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/clients/{client_id}/access/resolution",
+      "module": "client_access",
+      "router": "standalone_router",
+      "handler": "resolve_access"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/clients/{client_id}/access/users",
+      "module": "client_access",
+      "router": "standalone_router",
+      "handler": "grant_user_access"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/clients/{client_id}/access/users/{realm_user_id}/revoke",
+      "module": "client_access",
+      "router": "standalone_router",
+      "handler": "revoke_user_access"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/effective-authority",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "effective_authority"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/groups",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "list_groups"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/groups",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "create_group"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/groups/{group_id}",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "delete_group"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/groups/{group_id}",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "read_group"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/groups/{group_id}",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "update_group"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/groups/{group_id}/users",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "add_member"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/groups/{group_id}/users/{realm_user_id}",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "remove_member"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/oauth-clients",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "list_clients"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/oauth-clients",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "create_client"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "update_client"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/credentials",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "list_credentials"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/credentials",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "create_credential"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "revoke_credential"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/redirect-uris",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "add_redirect_uri"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/redirect-uris/{redirect_uri_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "remove_redirect_uri"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "revoke_scope"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "allow_scope"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/onboarding",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "onboarding"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/permissions",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "list_permissions"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/permissions",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "define_permission"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/resources",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "list_resources"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/resources",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "create_resource"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/resources/{resource_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "delete_resource"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/resources/{resource_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "update_resource"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/resources/{resource_id}/scopes",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "create_scope"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "delete_scope"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/resources/{resource_id}/scopes/{scope_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "update_scope"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/roles",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "list_roles"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/roles",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "create_role"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/roles/{role_id}",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "delete_role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/roles/{role_id}",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "update_role"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/roles/{role_id}/groups",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "grant_group_role"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/roles/{role_id}/groups/{realm_group_id}/revoke",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "revoke_group_role"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/roles/{role_id}/users",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "grant_user_role"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/roles/{role_id}/users/{realm_user_id}/revoke",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "revoke_user_role"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/security",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "update_security"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/signing-keys",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "rotate_signing_key"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/users",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "list_users"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/users",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "create_user"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/users/{realm_user_id}",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "read_user"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/users/{realm_user_id}",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "update_user"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/users/{realm_user_id}/identifiers",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "add_identifier"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/users/{realm_user_id}/recovery",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "start_recovery"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{realm_slug}/oauth/authorize",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "authorize"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oauth/introspect",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "introspect"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oauth/revoke",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oauth/token",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "token"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{realm_slug}/oidc/logout",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "end_session_get"
+    },
+    {
+      "method": "POST",
+      "path": "/realms/{realm_slug}/oidc/logout",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "end_session_post"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{realm_slug}/oidc/userinfo",
+      "module": "oauth",
+      "router": "public_router",
+      "handler": "userinfo"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{slug}/.well-known/openid-configuration",
+      "module": "discovery",
+      "router": "router",
+      "handler": "openid_configuration"
+    },
+    {
+      "method": "GET",
+      "path": "/realms/{slug}/jwks.json",
+      "module": "discovery",
+      "router": "router",
+      "handler": "jwks"
+    },
+    {
+      "method": "POST",
+      "path": "/session/logout",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "logout"
+    },
+    {
+      "method": "POST",
+      "path": "/session/resolve",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "resolve_session"
+    },
+    {
+      "method": "POST",
+      "path": "/signup/resend",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "resend_signup"
+    },
+    {
+      "method": "POST",
+      "path": "/signup/start",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "start_signup"
+    },
+    {
+      "method": "POST",
+      "path": "/signup/verify",
+      "module": "management_identity",
+      "router": "public_router",
+      "handler": "verify_signup"
+    }
+  ]
+}

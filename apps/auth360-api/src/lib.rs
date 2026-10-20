@@ -16,6 +16,7 @@ mod management_plane_tests;
 #[cfg(test)]
 mod migration_tests;
 mod oauth;
+pub mod openapi;
 mod password;
 mod plane_audit;
 mod realm_authentication;
@@ -252,11 +253,13 @@ fn identity_router(state: AppState) -> Router {
         )))
 }
 
+#[utoipa::path(get, path = "/health", responses((status = 200, description = "Database reachable", body = String, content_type = "text/plain"), (status = 500, description = "Database unavailable")))]
 async fn health(State(state): State<AppState>) -> Result<&'static str, LegacyError> {
     sqlx::query("SELECT 1").execute(&state.db).await?;
     Ok("ok")
 }
 
+#[utoipa::path(get, path = "/ready", responses((status = 200, description = "Deployment ready", body = String, content_type = "text/plain"), (status = 503, description = "Deployment prerequisites unavailable", body = String, content_type = "text/plain")))]
 async fn ready(State(state): State<AppState>) -> Response {
     if sqlx::query("SELECT 1").execute(&state.db).await.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();

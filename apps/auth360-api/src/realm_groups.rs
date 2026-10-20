@@ -95,15 +95,16 @@ struct RealmGroupUserPath {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = CreateRealmGroupRequest)]
 struct CreateGroupRequest {
     name: String,
     slug: String,
     description: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RealmGroupSummary {
     id: String,
     realm_id: String,
@@ -144,6 +145,7 @@ fn into_summary(row: GroupRow, realm_id: &str) -> RealmGroupSummary {
     }
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/groups", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = CreateGroupRequest, responses((status = 201, description = "Successful operation", body = RealmGroupSummary)), security(("managementSession" = [])))]
 async fn create_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -209,6 +211,7 @@ async fn create_group(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/groups", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), responses((status = 200, description = "Successful operation", body = Vec<RealmGroupSummary>)), security(("managementSession" = [])))]
 async fn list_groups(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -244,13 +247,13 @@ async fn list_groups(
     ))
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RealmGroupDetail {
     group: RealmGroupSummary,
     members: Vec<RealmGroupMember>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RealmGroupMember {
     mapping_id: String,
     realm_user_id: String,
@@ -258,6 +261,7 @@ struct RealmGroupMember {
     status: String,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("group_id" = String, Path)), responses((status = 200, description = "Successful operation", body = RealmGroupDetail)), security(("managementSession" = [])))]
 async fn read_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -318,8 +322,9 @@ async fn read_group(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = UpdateRealmGroupRequest)]
 struct UpdateGroupRequest {
     expected_revision: i64,
     name: Option<String>,
@@ -327,6 +332,7 @@ struct UpdateGroupRequest {
     status: Option<String>,
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("group_id" = String, Path)), request_body = UpdateGroupRequest, responses((status = 200, description = "Successful operation", body = RealmGroupSummary)), security(("managementSession" = [])))]
 async fn update_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -415,6 +421,7 @@ async fn update_group(
     Ok((no_store_headers(), Json(into_summary(row, &realm_id))))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("group_id" = String, Path)), responses((status = 204, description = "Successful operation")), security(("managementSession" = [])))]
 async fn delete_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -480,18 +487,21 @@ async fn delete_group(
     Ok(StatusCode::NO_CONTENT)
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = AddRealmGroupMemberRequest)]
 struct AddMemberRequest {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmGroupMemberAdded)]
 struct MemberAdded {
     mapping_id: String,
     realm_user_id: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("group_id" = String, Path)), request_body = AddMemberRequest, responses((status = 201, description = "Successful operation", body = MemberAdded), (status = 200, description = "Successful operation", body = MemberAdded)), security(("managementSession" = [])))]
 async fn add_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -589,6 +599,7 @@ async fn add_member(
     ))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/groups/{group_id}/users/{realm_user_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("group_id" = String, Path), ("realm_user_id" = String, Path)), responses((status = 204, description = "Successful operation")), security(("managementSession" = [])))]
 async fn remove_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

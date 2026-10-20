@@ -16,7 +16,7 @@ threats that exist within each plane on its own.
 
 ## Trust boundaries
 
-- management User browser to the Dioxus same-origin BFF, and BFF to the management API
+- management User browser to the Start same-origin BFF, and BFF to the management API
 - anonymous caller to the public management `/signup/*`, `/authenticate`, `/session/*` routes
 - Realm application user to a Realm's hosted login/consent and `/realm/*` authentication routes
 - public standards client to a Realm's discovery/JWKS/token endpoints
@@ -96,26 +96,26 @@ existing credential — the row already reads `completed`. See
 
 ## SSR / hydration leakage
 
-The Dioxus UI server holds management and Realm session cookies as
-`HttpOnly` (`apps/auth360-ui/src/auth/server.rs`) and never places a session
-handle, verifier, credential, or bootstrap input in server-rendered or
-hydrated state:
+The Start server holds the compatible management session in an HttpOnly cookie
+(`apps/auth360-web/src/server/auth.server.tsx`). API calls and private runtime
+configuration remain server-only. Loaders/functions project safe display data;
+one-time Client credentials appear only in the explicit transient creation
+response, never a loader, persisted browser cache or subsequent SSR response.
 
-- Recovery and hosted-consent forms are deliberately server-rendered only,
-  with no `initial_dioxus_hydration_data` blob — proven directly by
-  `recovery_form_is_server_rendered_without_hydration_or_persisted_secrets`
-  and the equivalent hosted-login test, both asserting the marker string is
-  absent from the document.
-- A spent or invalid verification link's failure page is asserted to
-  disclose no token or secret (`verification_failure_pages_disclose_no_token_or_secret`).
-- `packages/shared`'s `secret_shaped_fields_are_always_secret_input_typed`
-  test (exercised from `apps/auth360-ui/src/api/identity.rs`) asserts every
-  contract field carrying a credential, verifier, or token uses `SecretInput`,
-  whose `Debug` impl always renders `[REDACTED]` regardless of what a future
-  field addition forgets to guard by hand.
-- Session cookies set `HttpOnly`, and the logout response clears them the
-  same way (`cookie.contains("HttpOnly")` assertions on both the set and
-  clear paths).
+- Verification, recovery and hosted login/consent are native server documents,
+  without Start hydration scripts. Passwords/link handles required by those
+  forms are not copied into hydrated application state.
+- Invalid, consumed and expired links use indistinguishable bounded failure
+  pages. Logout revokes the API-owned session and clears compatible cookies.
+- API/shared secret transport values retain redacted Debug behavior. Generated
+  TypeScript types do not authorize exposing secret-bearing responses.
+- Production browser checks cover simultaneous identities, delayed context
+  switching, permission revocation, browser caches/storage, HTML/function
+  responses, clipboard denial and secret canaries. Published assets/maps and
+  captured diagnostics are also scanned with synthetic server-only values.
+- TLS/runtime checks verify Secure/HttpOnly cookie attributes, exact trusted
+  origins, CSRF rejection, missing configuration and request correlation. Normal
+  diagnostic logs exclude request credentials and sensitive payloads.
 
 ## Final-administrator loss
 

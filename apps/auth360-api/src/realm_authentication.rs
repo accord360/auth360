@@ -102,14 +102,16 @@ pub(crate) fn session_cookie(state: &AppState, handle: &str) -> Result<HeaderVal
 // Authentication
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = AuthenticateRealmRequest)]
 struct AuthenticateRequest {
     email: String,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmAuthenticationResult)]
 struct AuthenticationResult {
     realm_id: String,
     realm_user_id: String,
@@ -136,6 +138,8 @@ pub(crate) struct VerifiedRealmUser {
     attempt_bucket: AttemptBucket,
 }
 
+#[utoipa::path(post, path = "/realm/{realm_id}/authenticate", params(("realm_id" = String, Path)), request_body = AuthenticateRequest,
+ responses((status = 200, description = "Realm-only session", body = AuthenticationResult), (status = 401, description = "Invalid credentials", body = shared::ControlErrorResponse), (status = 429, description = "Too many attempts", body = shared::ControlErrorResponse)))]
 async fn authenticate(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,
@@ -414,12 +418,14 @@ pub(crate) async fn resolve_session(
     })
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = RealmLogoutRequest)]
 struct LogoutRequest {
     session_handle: SecretInput,
 }
 
+#[utoipa::path(post, path = "/realm/session/logout", request_body = LogoutRequest, responses((status = 204, description = "Idempotent Realm session revocation")))]
 async fn logout(
     State(state): State<AppState>,
     Json(input): Json<LogoutRequest>,

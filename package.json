@@ -1,0 +1,25 @@
+{
+  "name": "auth360",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vp run --filter @auth360/web dev",
+    "build": "vp run --filter @auth360/web build",
+    "typecheck": "vp run -r typecheck",
+    "test:e2e": "vp run --filter @auth360/web test:e2e",
+    "contracts:generate": "uv run scripts/api-contracts.py --write",
+    "contracts:check": "uv run scripts/api-contracts.py --check --coverage",
+    "contracts:coverage": "uv run scripts/api-contracts.py --check --coverage"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "24.19.2",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3",
+    "vite-plus": "1.3.0"
+  },
+  "engines": {
+    "node": "24.22.0"
+  },
+  "packageManager": "pnpm@10.32.1"
+}

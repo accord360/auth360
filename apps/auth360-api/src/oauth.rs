@@ -219,7 +219,8 @@ fn valid_s256_challenge(value: &str) -> bool {
 // Authorization
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct AuthorizeQuery {
     response_type: String,
     client_id: String,
@@ -272,6 +273,7 @@ fn refresh_verifier(state: &AppState, token: &str) -> Result<Vec<u8>, KernelErro
 /// Validation order is deliberate. The Client and redirect URI are established first, because
 /// until they are, there is nowhere safe to send an error — every later failure can redirect, and
 /// every earlier one must not.
+#[utoipa::path(get, path = "/realms/{realm_slug}/oauth/authorize", params(("realm_slug" = String, Path), AuthorizeQuery), responses((status = 302, description = "Success" , headers(("Location" = String, description = "API-validated continuation"))), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)))]
 async fn authorize(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -599,7 +601,7 @@ async fn require_interaction_eligibility(
     }
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct InteractionView {
     stage: String,
     client_name: String,
@@ -608,13 +610,25 @@ struct InteractionView {
     scopes: Vec<ScopeView>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = OAuthInteractionScope)]
 struct ScopeView {
     name: String,
     description: String,
 }
 
 /// The display-safe view of an interaction, for the hosted login and consent pages.
+#[utoipa::path(
+    get, path = "/oauth/interaction/{handle}", operation_id = "oauth_interaction_view", tag = "Hosted Login and Consent",
+    params(("handle" = String, Path, description = "Bound opaque interaction handle")),
+    responses(
+        (status = 200, description = "Success; no-store", body = InteractionView),
+        (status = 400, description = "Invalid input", body = shared::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = shared::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security()
+)]
 async fn interaction_view(
     State(state): State<AppState>,
     Path(handle): Path<String>,
@@ -657,14 +671,14 @@ async fn interaction_view(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct InteractionLoginRequest {
     email: String,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct InteractionLoginResult {
     stage: String,
 }
@@ -674,6 +688,18 @@ struct InteractionLoginResult {
 /// The Realm comes from the interaction, not from the request, so a credential is always checked
 /// against the Realm the authorization was started for. A management credential fails here exactly
 /// as a wrong password does.
+#[utoipa::path(
+    post, path = "/oauth/interaction/{handle}/login", operation_id = "oauth_interaction_login", tag = "Hosted Login and Consent",
+    params(("handle" = String, Path, description = "Bound opaque interaction handle")),
+    request_body = InteractionLoginRequest,
+    responses(
+        (status = 200, description = "Success; no-store", body = InteractionLoginResult),
+        (status = 400, description = "Invalid input", body = shared::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = shared::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security()
+)]
 async fn interaction_login(
     State(state): State<AppState>,
     Path(handle): Path<String>,
@@ -741,13 +767,13 @@ async fn interaction_login(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ConsentRequest {
     approve: bool,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct ConsentResult {
     redirect_to: String,
 }
@@ -756,6 +782,18 @@ struct ConsentResult {
 ///
 /// The approved scopes are the interaction's own requested set, not anything this request carries:
 /// a User approves what they were shown, and the request says only whether they approved it.
+#[utoipa::path(
+    post, path = "/oauth/interaction/{handle}/consent", operation_id = "oauth_interaction_consent", tag = "Hosted Login and Consent",
+    params(("handle" = String, Path, description = "Bound opaque interaction handle")),
+    request_body = ConsentRequest,
+    responses(
+        (status = 200, description = "Success; no-store", body = ConsentResult),
+        (status = 400, description = "Invalid input", body = shared::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = shared::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+    ), security()
+)]
 async fn interaction_consent(
     State(state): State<AppState>,
     Path(handle): Path<String>,
@@ -902,7 +940,8 @@ async fn interaction_consent(
 // Token endpoint
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[schema(as = OAuthTokenRequest)]
 struct TokenRequest {
     grant_type: String,
     #[serde(default)]
@@ -919,15 +958,18 @@ struct TokenRequest {
     scope: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = OAuthTokenResponse)]
 struct TokenResponse {
     access_token: String,
     token_type: &'static str,
     expires_in: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     refresh_token: Option<String>,
     scope: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     id_token: Option<String>,
 }
 
@@ -962,6 +1004,7 @@ struct RefreshTokenRow {
 }
 
 /// The token endpoint: authorization-code exchange and refresh rotation.
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/token", params(("realm_slug" = String, Path)), request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = TokenResponse), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn token(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1228,6 +1271,7 @@ async fn issue_client_credentials(
 /// Per RFC 7009 §2.2, the response never signals whether the token was valid, already revoked,
 /// expired, owned by a different Client, or unrecognized: every one of those cases returns the
 /// same success response, so the endpoint cannot be used to probe token validity or ownership.
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/revoke", params(("realm_slug" = String, Path)), request_body(content = shared::TokenRevocationRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success"), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn revoke(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1312,7 +1356,8 @@ async fn revoke(
     Ok((StatusCode::OK, headers).into_response())
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[schema(as = OAuthIntrospectRequest)]
 struct IntrospectRequest {
     token: String,
     #[serde(default)]
@@ -1325,6 +1370,7 @@ struct IntrospectRequest {
 /// though the JWT's own `exp` has not passed - this is what gives a resource server real-time
 /// revocation visibility beyond trusting the token's stated expiry (design.md's risk mitigation
 /// for family-scoped revocation).
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/introspect", params(("realm_slug" = String, Path)), request_body(content = IntrospectRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = shared::TokenIntrospectionResponse), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn introspect(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1613,6 +1659,7 @@ fn bearer_challenge_response(error: &'static str) -> Response {
 /// filtered to what its granted scopes permit. Verifies the token the same way introspection
 /// does — locally, against the realm's own signing keys — rather than trusting its claims or
 /// calling out to this realm's own discovery endpoint.
+#[utoipa::path(get, path = "/realms/{realm_slug}/oidc/userinfo", params(("realm_slug" = String, Path)), responses((status = 200, description = "Success", body = shared::UserInfoResponse), (status = 401, description = "Bearer challenge", headers(("WWW-Authenticate" = String))), (status = 403, description = "Insufficient openid scope", headers(("WWW-Authenticate" = String)))), security(("realmBearer" = [])))]
 async fn userinfo(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1680,7 +1727,9 @@ async fn userinfo(
     Ok((headers, Json(response)).into_response())
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema, utoipa::IntoParams)]
+#[schema(as = OidcLogoutRequest)]
+#[into_params(parameter_in = Query)]
 struct LogoutRequest {
     #[serde(default)]
     id_token_hint: Option<String>,
@@ -1690,6 +1739,7 @@ struct LogoutRequest {
     state: Option<String>,
 }
 
+#[utoipa::path(get, path = "/realms/{realm_slug}/oidc/logout", params(("realm_slug" = String, Path), LogoutRequest), responses((status = 200, description = "Success"), (status = 302, description = "Registered post-logout redirect", headers(("Location" = String)))))]
 async fn end_session_get(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1698,6 +1748,7 @@ async fn end_session_get(
     end_session(&state, &realm_slug, &query).await
 }
 
+#[utoipa::path(post, path = "/realms/{realm_slug}/oidc/logout", params(("realm_slug" = String, Path)), request_body(content = LogoutRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success"), (status = 302, description = "Registered post-logout redirect", headers(("Location" = String)))))]
 async fn end_session_post(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,

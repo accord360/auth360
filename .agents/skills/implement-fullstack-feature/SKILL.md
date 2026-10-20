@@ -1,6 +1,6 @@
 ---
 name: implement-fullstack-feature
-description: Implement or change an end-to-end feature across shared Rust contracts, the Axum API, PostgreSQL persistence, Dioxus server functions, and UI state. Use for new product behavior, extending or replacing the Todo example, adding API operations, or any change that crosses two or more application boundaries.
+description: Implement or change an end-to-end feature across API contracts, the Axum API, PostgreSQL persistence, Start server functions, and UI state. Use for new product behavior, extending or replacing the Todo example, adding API operations, or any change that crosses two or more application boundaries.
 ---
 
 # Implement a full-stack feature
@@ -25,9 +25,8 @@ creating a new pattern.
    the domain boundary and avoid exposing internal database errors.
 7. Add or update `#[sqlx::test]` coverage for success and meaningful failure
    paths. Exercise the Axum router when HTTP status or serialization matters.
-8. Add a typed Dioxus server function that forwards to the API. Keep `reqwest`
-   and other server-only code behind `#[cfg(feature = "server")]`.
-9. Update UI state for success and failure without assuming a request succeeds.
+8. Annotate/export API-owned OpenAPI and regenerate TypeScript with `vp run contracts:generate`. Add a typed Start server function under `apps/auth360-web/src/server`; keep credential-bearing execution server-only.
+9. Use shared React features, shadcn Field, TanStack Form + Zod and Tailwind. Update UI state for success and failure without assuming a request succeeds.
    Preserve SSR and hydration behavior for initial data.
 10. Remove superseded example code only after references are gone. Use `rg` to
    check contracts, routes, labels, migrations, and documentation.

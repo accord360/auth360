@@ -11,6 +11,37 @@ database.
 
 ## Configure and run
 
+### Finsnap machine-to-machine example
+
+In the **Finsnap** Realm, register a Resource Server named **Basic Example API**
+with audience `https://hello-api.local` and scope `hello:read`. Register a
+**Machine-to-Machine** Client named **Basic Example**, allow that scope on the
+Client, and create a credential. This flow authenticates the application itself;
+it does not sign in a Realm User or return an ID token.
+
+Copy `.env.example` to `.env` in this directory, restrict the file to your user
+(`chmod 600 apps/examples/basic-example/.env` from the repository root), and
+fill in `AUTH360_CLIENT_ID` and `AUTH360_CLIENT_SECRET`. The file is ignored by
+Git. Keep the Finsnap issuer exactly as advertised by your local server.
+
+From the repository root, run the protected API in one terminal:
+
+```sh
+python3 scripts/basic-example.py --serve
+```
+
+In another terminal, request a real Auth360 access token and call the API:
+
+```sh
+python3 scripts/basic-example.py --name Finsnap
+```
+
+Successful output confirms token validation and ends with `Hello, Finsnap`.
+The runner keeps tokens in memory, does not print credentials, refuses HTTP
+outside loopback, and does not follow redirects carrying credentials or tokens.
+Revoke the Client credential in Auth360 when the local integration is no longer
+needed. The commands below remain available for manual interactive flows.
+
 Copy [`.env.example`](.env.example) to a local, uncommitted environment file and
 export its values. `AUTH360_ISSUER` must exactly match the Realm's access-token
 issuer; `AUTH360_JWKS_URL` is optional and otherwise derives as

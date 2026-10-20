@@ -1,24 +1,25 @@
 # Architecture
 
-This template favors a small number of clear deployables: a domain API and a
-Dioxus full-stack UI server. PostgreSQL is the only supporting service.
+Auth360 has two deployables: a Rust/Axum domain API and a TanStack Start
+React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
 
 ```text
-web browser ── SSR/hydration ──► apps/auth360-ui server ── HTTP/JSON ──► apps/auth360-api ──► PostgreSQL
-native app  ── server functions ─────▲
-
-apps/auth360-ui  ───────► packages/shared ◄────── apps/auth360-api
+browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL
+API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start functions
+apps/auth360-api -> packages/shared (Rust transport values)
 ```
 
 ## Dependency rules
 
-- `shared` contains serializable API contracts and small domain value types.
-- `shared` must not depend on Axum, Dioxus, a database driver, or platform APIs.
-- `api` owns domain HTTP routes, persistence, and database migrations.
-- `ui` owns presentation plus an independent Dioxus server for SSR and server functions.
-- The UI never imports the API crate. The shared contract is their only compile-time coupling.
-- The UI server acts as a small backend-for-frontend (BFF); it forwards typed
-  operations to the API without exposing server credentials.
+- `shared` holds serializable cross-cutting Rust contracts and value types; it
+  does not depend on a UI framework, Axum or database drivers.
+- The API owns HTTP/domain rules, persistence and forward-only migrations.
+- The web app owns presentation, SSR/hydration and a server-only BFF. It imports
+  generated TypeScript contracts, never the API crate or database code.
+- Handler-local DTOs stay local. Utoipa exports deterministic OpenAPI for all
+  mounted managed/standalone operations without a running database.
+- Start functions validate input with Zod and forward typed calls using private
+  `API_URL`. The API remains the identity and authorization authority.
 
 ## Two identity planes, not one
 
@@ -80,13 +81,13 @@ cannot drift into two Realm implementations. See
 [`standalone-idp-deployment`](../openspec/specs/standalone-idp-deployment/spec.md)
 for the capability's full requirements.
 
-The Dioxus UI mirrors this: Realm screens
-(`apps/auth360-ui/src/features/realm/*`) are self-contained feature modules
-that take a resolved `RealmContext { tenant_id: Option<String>, realm_id,
-permissions }` rather than deriving standalone-vs-managed branching
-themselves. `IdentityShell` mounts them directly for standalone and inside
-the Tenant/Realm shell (`features/management/*` plus Tenant/Realm
-navigation) for managed — one set of screens, two mount points.
+The Start UI shares `apps/auth360-web/src/features/realm/*` across thin routes
+under `/realm/:realm_id` and `/tenants/:tenant_id/realms/:realm_id`. Server loaders
+resolve trusted context and permission evidence. The console shell keeps
+Management navigation separate from Realm resources, Clients, Users, Groups and
+roles. Router/QueryClient instances are request-scoped; context changes unmount
+old forms and transient values, cancel queries, clear caches and navigate to a
+fresh server-resolved context.
 
 ## Bootstrap
 
@@ -175,7 +176,8 @@ API, and migrations are embedded in the binary and applied on startup. Start
 with concrete query functions; introduce repository traits only when you
 have a real second implementation or need a sharper testing boundary.
 
-The containerized UI is the Dioxus-generated server executable plus its
-`public` assets. It does not rely on the API binary to host or render the
-frontend. The UI server needs the API only for domain data, just as a native
-client needs a remote backend.
+The UI container runs Node with Start's production `.output` server/assets,
+independently of the API binary. Its build needs no Rust/WASM frontend tooling.
+It validates runtime mode, API URL, trusted public origin and secure-cookie
+configuration. Liveness/readiness, bounded upstream calls, request correlation
+and graceful shutdown are covered by the production runtime checks.

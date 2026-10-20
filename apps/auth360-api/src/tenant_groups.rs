@@ -61,15 +61,16 @@ pub(crate) fn router() -> Router<AppState> {
 // Create and list
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantCreateGroupRequest)]
 struct CreateGroupRequest {
     name: String,
     slug: String,
     description: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupSummary {
     id: String,
     name: String,
@@ -91,6 +92,7 @@ struct GroupRow {
     member_count: i64,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_create_group", params(("tenant_id" = String, Path)), request_body = CreateGroupRequest, responses((status = 201, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -159,6 +161,7 @@ async fn create_group(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_list_groups", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<GroupSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_groups(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -210,13 +213,13 @@ fn into_summary(row: GroupRow) -> GroupSummary {
 // Read and update
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupDetail {
     group: GroupSummary,
     members: Vec<GroupMember>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupMember {
     mapping_id: String,
     user_id: String,
@@ -240,6 +243,7 @@ struct MemberRow {
     tenant_mapping_active: bool,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_read_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 200, description = "Success", body = GroupDetail), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn read_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -301,8 +305,9 @@ async fn read_group(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantUpdateGroupRequest)]
 struct UpdateGroupRequest {
     expected_revision: i64,
     name: Option<String>,
@@ -310,6 +315,7 @@ struct UpdateGroupRequest {
     status: Option<String>,
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_update_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = UpdateGroupRequest, responses((status = 200, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn update_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -410,6 +416,7 @@ async fn update_group(
 ///
 /// The database cascades the historical, revoked Group Role rows; the live member and Role
 /// mappings are checked explicitly so the UI never hides an authority change behind a delete.
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_delete_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn delete_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -472,18 +479,21 @@ async fn delete_group(
 // Membership
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantAddMemberRequest)]
 struct AddMemberRequest {
     user_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = TenantMemberAdded)]
 struct MemberAdded {
     mapping_id: String,
     user_id: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/groups/{group_id}/users", operation_id = "tenant_groups_add_member", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = AddMemberRequest, responses((status = 201, description = "Success", body = MemberAdded), (status = 200, description = "Existing membership", body = MemberAdded), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn add_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -580,6 +590,7 @@ async fn add_member(
     ))
 }
 
+#[utoipa::path(method(delete, patch), path = "/tenants/{tenant_id}/groups/{group_id}/users/{user_id}", operation_id = "tenant_groups_remove_member", params(("tenant_id" = String, Path), ("group_id" = String, Path), ("user_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn remove_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

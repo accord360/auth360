@@ -2,12 +2,9 @@
 
 ## First-time setup
 
-Install the stable Rust toolchain and Dioxus CLI:
-
-```sh
-rustup show
-cargo install dioxus-cli@0.7.9 --locked
-```
+Use Rust from `rust-toolchain.toml`, the installed Vite+ `vp` CLI, Python 3.11+
+and `uv`. Node/pnpm versions are pinned by `.node-version` and `package.json`.
+Install frontend dependencies with `vp install --frozen-lockfile`.
 
 Start PostgreSQL and create the API environment file:
 
@@ -86,23 +83,16 @@ Run the API from the repository root:
 cargo run -p auth360-api
 ```
 
-Run the Dioxus SSR server and web client with hot reload in another terminal:
+Run Start SSR and React with hot reload in another terminal:
 
 ```sh
-cd apps/auth360-ui
-cp .env.example .env
-dx serve --web --port 3000
+cp apps/auth360-web/.env.example apps/auth360-web/.env
+vp dev
 ```
 
-From the workspace root, specify the binary package explicitly:
-
-```sh
-dx serve --web --package auth360-ui --port 3000
-```
-
-In debug builds the UI server loads `apps/auth360-ui/.env` using its manifest
-path, so the same file works whether `dx serve` starts in the UI directory or
-at the workspace root.
+The development UI uses `http://127.0.0.1:3002`; Compose uses port 3000.
+Vite+ reads the app-local environment file. Production configuration is supplied
+at runtime to the Node server, not embedded into browser assets.
 
 The UI server requires `AUTH360_UI_ACCESS_MODE` set to `management` or
 `standalone` — matching the API's `AUTH360_DEPLOYMENT_MODE` — plus an
@@ -133,17 +123,19 @@ With a local PostgreSQL instance running and `DATABASE_URL` set:
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings
-cargo test --locked --workspace --exclude auth360-ui
-cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
-cargo test --locked -p auth360-ui --no-default-features --features server
-cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+vp check
+vp run typecheck
+vp test run
+vp build
+vp run contracts:check
 ```
 
-These are the commands CI runs. The UI crate is excluded from the workspace
-commands and checked separately because its `server` and `web` features have
-different dependency and `cfg` surfaces; a single default-feature build would
-cover neither.
+These are the maintained Rust and frontend CI gates. API contracts are exported
+without a database, validated for references and complete mode-specific route
+coverage, then checked for generated TypeScript drift. The Node SSR frontend
+build does not compile Rust or WASM.
 
 Or run the tests in containers with an ephemeral test database:
 
@@ -161,7 +153,7 @@ permission to create databases.
 ### End-to-end journeys and security checks
 
 Scripts under `scripts/` exercise a running stack rather than a test harness.
-Start the API on 3001 and the UI on 3000 first, and pass the path to the file
+Start the API on 3001 and the replacement SSR UI on 3002 first, and pass the path to the file
 capturing the API's stderr — local mode writes one-time verification and
 recovery links there automatically (`[auth360-development-communication]
 kind=... recipient=... action_url=...`; the token is a query parameter on
@@ -169,24 +161,30 @@ kind=... recipient=... action_url=...`; the token is a query parameter on
 
 ```sh
 cargo run -p auth360-api > api.log 2>&1 &
-dx serve --web --package auth360-ui --port 3000 &
+vp dev
 
-scripts/*.sh api.log
+python3 scripts/identity-plane-journeys.py api.log
+python3 scripts/identity-plane-security-checks.py api.log
+python3 scripts/realm-oauth-onboarding-journey.py api.log
 ```
 
-See each script's header comment for what it covers; as of this change they
+All repository scripts are Python. See each script's module documentation for what it covers; they
 exercise management signup/verification/login, Tenant switching, invitations,
 Realm/Client/resource-set/role administration, Realm User and Group
 directories, the OAuth authorization-code + hosted-login/consent flow, and
 the corresponding security properties (non-enumeration, replay rejection,
 CSRF/same-origin refusal, SSR/hydration secret exclusion, cross-Tenant and
-cross-Realm isolation). They create throwaway identities stamped with the
-current time, so they can be run repeatedly against the same database.
+cross-Realm isolation). They create throwaway identities with unique identifiers,
+so they can be run repeatedly against the same database.
+Use a disposable local stack with `AUTH360_SIGNING_BACKEND=local_dev` and distinct
+local signing/client-secret keys. Override `AUTH360_E2E_API_URL` and
+`AUTH360_E2E_BASE_URL` for other local ports. The API-only identity journey
+optionally checks `AUTH360_E2E_STANDALONE_API_URL` (default port 3011).
 
-`scripts/realm-oauth-onboarding-journey.sh` walks the full guided-onboarding
+`scripts/realm-oauth-onboarding-journey.py` walks the full guided-onboarding
 path end to end: creating a Realm, activating a signing key, creating a
 Resource Server and scope, creating an interactive and a machine Client,
-opening their detail pages to grant and confirm an allowed scope, granting
+using the same detail APIs to grant and confirm an allowed scope, granting
 the provisioned Realm User Client access, provisioning/activating that Realm
 User, exercising both the authorization-code + S256 PKCE grant and the
 client-credentials grant, and calling `apps/examples/basic-example` with the
@@ -194,9 +192,11 @@ issued token. It needs the API started with `AUTH360_SIGNING_BACKEND=local_dev`
 (see `apps/auth360-api/.env.example`) so it can activate a real signing key
 through the same console endpoint an administrator uses.
 
-`scripts/principal-identity-browser-e2e.mjs` drives a real browser over the
-Chrome DevTools Protocol (no headless test harness) to verify the console's
-actual rendered UI, not just its API responses: a realm-administrator user
+`scripts/principal-identity-browser-e2e.py` preserves the historical operator-role
+browser utility using Python Playwright over Chrome DevTools Protocol. It requires
+the retired `operator_role_assignments`/`authorization_state` fixture schema and
+performs role changes in that disposable database. It does not run against the
+current management/Realm identity model. Its retained scenarios cover a realm-administrator user
 journey, an auditor's read-only access plus denial of a crafted mutation
 request, a security-administrator's credential-only scope, cross-Realm
 non-disclosure, and — by inspecting rendered HTML, browser storage, cookies,
@@ -205,23 +205,26 @@ verifier, password, or credential ever reaches the browser. Point it at a
 Chrome instance with remote debugging enabled (`AUTH360_E2E_CDP_URL`,
 default `http://127.0.0.1:9223`) and the console under test
 (`AUTH360_E2E_BASE_URL`, default `http://localhost:3000`), and set
-`E2E_REALM_ID`, `E2E_OTHER_REALM_ID`, and `E2E_OPERATOR_PASSWORD` (see the
-script's `required()` calls for the full list).
+`E2E_REALM_ID`, `E2E_OTHER_REALM_ID`, and `E2E_OPERATOR_PASSWORD`. Run it with
+`uv run scripts/principal-identity-browser-e2e.py`; its pinned dependency is isolated
+using PEP 723 metadata. Current Start browser tests run with `vp run test:e2e`
+after `vp build`. See [the migration runbook](migrations/ui-migration.md) for
+the opt-in real-API fixture configuration and current coverage limitations.
 
-## Mobile and desktop
-
-The UI crate supports `web`, `desktop`, `mobile`, and `server` features. Dioxus
-builds a server alongside each full-stack client during development. For a
-deployed native client, compile in the public Dioxus server address:
+## Production browser verification
 
 ```sh
-SERVER_URL=https://app.example.com dx bundle --android --release
-SERVER_URL=https://app.example.com dx bundle --ios --release
-SERVER_URL=https://app.example.com dx bundle --desktop --release
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres \
+  uv run scripts/web-browser-journey.py --verify-build-secrets
 ```
 
-SSR is web-only. Native clients render locally, then call the same explicit
-server-function routes on `SERVER_URL`.
+This runs production SSR in managed and standalone modes with newly created
+fixture databases. It verifies route parity, sessions, authorization changes,
+delayed context switches, hosted PKCE, recovery, unavailable services, themes,
+responsive layout, hydration and secret canaries. The Node image's local TLS
+and shutdown rehearsal is `python3 scripts/web-runtime-checks.py`; see the
+[migration runbook](migrations/ui-migration.md) for image prerequisites and
+cross-version rollback evidence. Native app delivery is outside this web UI.
 
 ## Adding a migration
 

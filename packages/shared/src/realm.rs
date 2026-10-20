@@ -403,6 +403,7 @@ pub struct RevokeClientAccessRequest {
 /// boundary rather than depending on every handler remembering to check.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(transparent)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct RealmPermissionCode(String);
 
 /// Why a Realm permission code was rejected.

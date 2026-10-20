@@ -2,13 +2,24 @@
 
 ## Images
 
-Both Dockerfiles use the repository root as their build context because both
-apps depend on `packages/shared`.
+Use the repository root as the build context. The Start SSR image is independent
+of Rust/WASM frontend tooling; the Dioxus image remains a rollback artifact
+during the migration window.
 
 ```sh
 docker build -f apps/auth360-api/Dockerfile -t auth360-api .
-docker build -f apps/auth360-ui/Dockerfile -t auth360-ui .
+docker build -f apps/auth360-web/Dockerfile -t auth360-web .
 ```
+
+Start deployment profiles are `web`/`full-web` (managed) and `standalone-web`.
+`apps`/`full` and `standalone` now run Start; `web`/`full-web` and
+`standalone-web` remain profile aliases. The retired Dioxus source is no longer
+a build input; the migration runbook records the retained rollback image. See the
+[migration runbook](migrations/ui-migration.md#transition-deployment-configuration)
+for exact runtime configuration, bootstrap/readiness requirements, TLS/origin
+handling, graceful shutdown, request correlation, and the release/rollback gate.
+The local TLS/image rehearsal is `python3 scripts/web-runtime-checks.py` after
+building `auth360-web-migration-check` from the Start Dockerfile.
 
 ## Deployment modes
 
@@ -245,3 +256,6 @@ for the current, local-only workaround.
   session cookie is resolved and authorized, and
   [`architecture.md`](architecture.md) for the console UI's shared Realm
   screens.
+
+The UI repository cutover is complete. Track external deployment and observation
+with the [production rollout checklist](migrations/production-rollout.md).

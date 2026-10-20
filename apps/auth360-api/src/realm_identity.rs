@@ -126,7 +126,7 @@ pub(crate) fn recovery_verifier(state: &AppState, token: &str) -> Result<Vec<u8>
 // Contracts
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct RealmUserSummary {
     pub id: String,
     pub realm_id: String,
@@ -144,14 +144,14 @@ pub(crate) struct RealmUserSummary {
     pub delivery: DeliveryStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DeliveryStatus {
     Sent,
     Failed,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct RealmIdentifier {
     pub id: String,
     pub kind: String,
@@ -574,7 +574,7 @@ async fn require_standalone_realm_authority(
     }
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateRealmUserRequest {
     display_name: String,
@@ -594,7 +594,7 @@ struct RealmUserPath {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ProvisionManagementUserRequest {
     user_id: String,
@@ -602,6 +602,7 @@ struct ProvisionManagementUserRequest {
 
 /// Copies only verified profile information into a new Realm-local identity. There is deliberately
 /// no foreign key or durable mapping between the management and application identity planes.
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user", operation_id = "realm_identity_provision_management_user", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = ProvisionManagementUserRequest, responses((status = 201, description = "Success", body = RealmUserSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn provision_management_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -669,6 +670,19 @@ async fn provision_management_user(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/users", operation_id = "realm_identity_create_user", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    request_body = CreateRealmUserRequest,
+    responses(
+        (status = 201, description = "Success", body = RealmUserSummary),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -740,6 +754,18 @@ async fn create_user(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/users", operation_id = "realm_identity_list_users", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<RealmUserSummary>),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_users(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -778,6 +804,18 @@ async fn list_users(
     ))
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}", operation_id = "realm_identity_read_user", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = RealmUserSummary),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn read_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -800,7 +838,7 @@ async fn read_user(
     Ok((no_store_headers(), Json(summary)))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateRealmUserRequest {
     expected_revision: i64,
@@ -808,6 +846,9 @@ struct UpdateRealmUserRequest {
     status: Option<String>,
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+ request_body = UpdateRealmUserRequest, responses((status = 200, description = "Success", body = RealmUserSummary)), security(("managementSession" = [])))]
 async fn update_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -894,13 +935,17 @@ async fn update_user(
     Ok((no_store_headers(), Json(summary)))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = AddRealmIdentifierRequest)]
 struct AddIdentifierRequest {
     kind: String,
     value: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/identifiers",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+ request_body = AddIdentifierRequest, responses((status = 201, description = "Success", body = RealmUserSummary)), security(("managementSession" = [])))]
 async fn add_identifier(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -973,13 +1018,25 @@ async fn add_identifier(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RecoveryStarted {
     realm_user_id: String,
     expires_in_seconds: i64,
     delivery: DeliveryStatus,
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/recovery", operation_id = "realm_identity_start_recovery", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = RecoveryStarted),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn start_recovery(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1059,19 +1116,31 @@ async fn start_recovery(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CompleteRecoveryRequest {
     token: SecretInput,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RecoveryCompleted {
     realm_id: String,
     realm_user_id: String,
 }
 
+#[utoipa::path(
+    post, path = "/realm/recovery/complete", operation_id = "realm_identity_complete_recovery", tag = "realm_identity",
+    request_body = CompleteRecoveryRequest,
+    responses(
+        (status = 200, description = "Success", body = RecoveryCompleted),
+        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+    ), security()
+)]
 async fn complete_recovery(
     State(state): State<AppState>,
     Json(input): Json<CompleteRecoveryRequest>,

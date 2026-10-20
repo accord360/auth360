@@ -115,6 +115,7 @@ pub(crate) fn self_service_router() -> Router<AppState> {
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct StartSignupRequest {
     email: String,
     display_name: String,
@@ -122,11 +123,23 @@ struct StartSignupRequest {
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct SignupSubmission {
     accepted: bool,
 }
 
+#[utoipa::path(
+    post, path = "/signup/start", operation_id = "management_start_signup", tag = "Management Authentication",
+    request_body = StartSignupRequest,
+    responses(
+        (status = 202, description = "Success", body = SignupSubmission),
+        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn start_signup(
     State(state): State<AppState>,
     Json(input): Json<StartSignupRequest>,
@@ -228,10 +241,23 @@ async fn start_signup(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct ResendSignupRequest {
     email: String,
 }
 
+#[utoipa::path(
+    post, path = "/signup/resend", operation_id = "management_resend_signup", tag = "Management Authentication",
+    request_body = ResendSignupRequest,
+    responses(
+        (status = 202, description = "Success", body = SignupSubmission),
+        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn resend_signup(
     State(state): State<AppState>,
     Json(input): Json<ResendSignupRequest>,
@@ -305,11 +331,12 @@ async fn resend_signup(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct VerifySignupRequest {
     token: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct SignupVerification {
     user_id: String,
     tenant_id: String,
@@ -317,6 +344,18 @@ struct SignupVerification {
     session_expires_at: String,
 }
 
+#[utoipa::path(
+    post, path = "/signup/verify", operation_id = "management_verify_signup", tag = "Management Authentication",
+    request_body = VerifySignupRequest,
+    responses(
+        (status = 200, description = "Success", body = SignupVerification),
+        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn verify_signup(
     State(state): State<AppState>,
     Json(input): Json<VerifySignupRequest>,
@@ -513,18 +552,31 @@ async fn verify_signup(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct AuthenticateRequest {
     email: String,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct AuthenticationResult {
     user_id: String,
     session_handle: String,
     session_expires_at: String,
 }
 
+#[utoipa::path(
+    post, path = "/authenticate", operation_id = "management_authenticate", tag = "Management Authentication",
+    request_body = AuthenticateRequest,
+    responses(
+        (status = 200, description = "Success", body = AuthenticationResult),
+        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn authenticate(
     State(state): State<AppState>,
     Json(input): Json<AuthenticateRequest>,
@@ -634,7 +686,7 @@ async fn authenticate(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct RotateCredentialRequest {
     password: SecretInput,
@@ -645,6 +697,7 @@ struct RotateCredentialRequest {
 /// The caller's own session is revoked as part of the same transaction, which prevents an old
 /// bootstrap cookie from becoming an unrestricted session after a password change. The caller
 /// signs in again with the new password to receive a fresh, ordinary session.
+#[utoipa::path(post, path = "/credentials/rotate", operation_id = "management_identity_rotate_credential", request_body = RotateCredentialRequest, responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn rotate_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -741,11 +794,12 @@ async fn create_session(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct ResolveSessionRequest {
     session_handle: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct ManagementSessionContext {
     user_id: String,
     session_id: String,
@@ -758,7 +812,7 @@ struct ManagementSessionContext {
     authorization_revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct TenantContext {
     mapping_id: String,
     tenant_id: String,
@@ -766,6 +820,18 @@ struct TenantContext {
     membership_role: String,
 }
 
+#[utoipa::path(
+    post, path = "/session/resolve", operation_id = "management_resolve_session", tag = "Management Authentication",
+    request_body = ResolveSessionRequest,
+    responses(
+        (status = 200, description = "Success", body = ManagementSessionContext),
+        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn resolve_session(
     State(state): State<AppState>,
     Json(input): Json<ResolveSessionRequest>,
@@ -847,10 +913,23 @@ async fn resolve_session(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct LogoutRequest {
     session_handle: SecretInput,
 }
 
+#[utoipa::path(
+    post, path = "/session/logout", operation_id = "management_logout", tag = "Management Authentication",
+    request_body = LogoutRequest,
+    responses(
+        (status = 204, description = "Success"),
+        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn logout(
     State(state): State<AppState>,
     Json(input): Json<LogoutRequest>,

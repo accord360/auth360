@@ -1,71 +1,62 @@
 ---
 name: validate-fullstack-project
-description: Validate changes to the Rust workspace, Axum API, SQLx migrations, Dioxus SSR and WebAssembly clients, and Docker images. Use before completing implementation, when reproducing CI failures, or when deciding which targeted and full-project checks a change requires.
+description: Validate Auth360 Rust API/shared/example code, Start SSR frontend, OpenAPI contracts, PostgreSQL fixtures and production containers.
 ---
 
 # Validate the full-stack project
 
-Run fast, targeted checks while iterating, then run the CI-equivalent checks for
-every affected surface. Execute commands from the repository root unless a step
-says otherwise.
+Select checks for the changed boundary and report only commands actually run.
+Use `vp` for frontend tools and Python for repository orchestration.
 
-## Select checks
+## Frontend and contracts
 
-- Always: formatting and focused tests for changed behavior.
-- `apps/auth360-api`, `packages/shared`, or migrations: API/shared Clippy and tests with
-  PostgreSQL.
-- `apps/auth360-ui`: both the SSR server feature and WebAssembly web feature checks.
-- Cargo manifests or lockfile: all Rust checks affected by the dependency.
-- Dockerfiles, Compose, ports, health checks, or runtime configuration: validate
-  Compose and build the affected image.
-- Workflow changes: compare commands and environment with `.github/workflows`.
+```sh
+vp check
+vp run typecheck
+vp test run
+vp build
+vp run contracts:check
+uv run scripts/test-api-contracts.py
+```
 
-## CI-equivalent Rust checks
+For SSR, auth, context, forms or routing changes, verify the affected production
+browser case. The full harness requires PostgreSQL with CREATEDB, creates only
+new randomly named databases, and runs both managed and standalone modes:
+
+```sh
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres uv run scripts/web-browser-journey.py --verify-build-secrets
+```
+
+It checks real API journeys, route parity, delayed context switches, secret
+canaries, themes and unavailable-service behavior. A skipped case is not passing
+coverage. See the migration runbook for optional retained-image rollback checks.
+
+## Rust
 
 ```sh
 cargo fmt --all --check
-cargo clippy --locked --workspace --exclude auth360-ui --all-targets -- -D warnings
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/auth360 cargo test --locked --workspace --exclude auth360-ui
-cargo clippy --locked -p auth360-ui --no-default-features --features server --all-targets -- -D warnings
-cargo clippy --locked -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown -- -D warnings
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
 ```
 
-Start PostgreSQL first when it is not already available:
+API tests using SQLx require DATABASE_URL and a role with CREATEDB. Build/check
+against explicit standalone and managed runtime fixtures where behavior differs.
+There is no frontend Rust/WASM target or separate UI Cargo feature matrix.
+
+## Containers and automation
+
+After infrastructure changes validate maintained profiles (apps, app_deps, full,
+web, full-web, standalone, standalone-web and test), build API and Start images
+from the root, and lint changed workflows with actionlint.
 
 ```sh
-docker compose up -d postgres
+docker build -f apps/auth360-api/Dockerfile -t auth360-api-check .
+docker build -f apps/auth360-web/Dockerfile -t auth360-web-migration-check .
+python3 scripts/web-runtime-checks.py
 ```
 
-Alternatively, run API/shared tests against the isolated Compose database:
-
-```sh
-docker compose --profile test run --rm test
-```
-
-Do not replace the separate Dioxus feature checks with a single default-feature
-build; server and browser targets have different dependency and `cfg` surfaces.
-
-## Container checks
-
-Validate every maintained profile after Compose changes:
-
-```sh
-docker compose --profile apps config --quiet
-docker compose --profile test config --quiet
-docker compose --profile app_deps config --quiet
-docker compose --profile full config --quiet
-```
-
-Build only the affected image while iterating, then both images for shared Cargo
-or workspace changes:
-
-```sh
-docker build -f apps/auth360-api/Dockerfile -t app-api-check .
-docker build -f apps/auth360-ui/Dockerfile -t app-ui-check .
-```
-
-## Handoff
-
-Report which checks passed. List skipped checks with the concrete reason, such as
-a missing PostgreSQL service, Docker daemon, target toolchain, or mobile SDK.
-Never describe an unexecuted check as passing.
+The runtime check verifies both modes through process-local trusted TLS, origin
+validation, secure cookies, readiness/configuration failures, request correlation
+and graceful shutdown. It does not deploy a public service. Run Python syntax,
+Ruff lint/format checks and relevant script behavior for automation changes.
+Document any unavailable prerequisite or unexecuted release action explicitly.

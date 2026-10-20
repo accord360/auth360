@@ -143,8 +143,9 @@ struct RealmRoleGroupPath {
 // Permissions
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = DefineRealmPermissionRequest)]
 struct DefinePermissionRequest {
     /// Parsed by `RealmPermissionCode`, so a management code is refused before any handler logic
     /// runs and the response says which rule it broke.
@@ -152,12 +153,13 @@ struct DefinePermissionRequest {
     description: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RealmPermissionSummary {
     code: String,
     description: Option<String>,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/permissions", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = DefinePermissionRequest, responses((status = 201, description = "Success", body = RealmPermissionSummary)), security(("managementSession" = [])))]
 async fn define_permission(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -207,6 +209,7 @@ async fn define_permission(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/permissions", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<RealmPermissionSummary>)), security(("managementSession" = [])))]
 async fn list_permissions(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -248,8 +251,9 @@ async fn list_permissions(
 // Roles
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = CreateRealmRoleRequest)]
 struct CreateRoleRequest {
     code: String,
     name: String,
@@ -257,8 +261,9 @@ struct CreateRoleRequest {
     permissions: Vec<RealmPermissionCode>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = UpdateRealmRoleRequest)]
 struct UpdateRoleRequest {
     expected_revision: i64,
     name: Option<String>,
@@ -266,7 +271,7 @@ struct UpdateRoleRequest {
     permissions: Vec<RealmPermissionCode>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RealmRoleSummary {
     id: String,
     realm_id: String,
@@ -294,6 +299,7 @@ fn validate_role_code(value: &str) -> Result<String, KernelError> {
     }
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = CreateRoleRequest, responses((status = 201, description = "Success", body = RealmRoleSummary)), security(("managementSession" = [])))]
 async fn create_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -387,6 +393,7 @@ async fn create_role(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/roles", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<RealmRoleSummary>)), security(("managementSession" = [])))]
 async fn list_roles(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -446,6 +453,7 @@ async fn list_roles(
     ))
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), request_body = UpdateRoleRequest, responses((status = 200, description = "Success", body = RealmRoleSummary)), security(("managementSession" = [])))]
 async fn update_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -574,6 +582,7 @@ async fn update_role(
     ))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn delete_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -634,23 +643,27 @@ async fn delete_role(
 // Role mappings
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = GrantRealmUserRoleRequest)]
 struct GrantUserRoleRequest {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = GrantRealmGroupRoleRequest)]
 struct GrantGroupRoleRequest {
     realm_group_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmRoleMappingCreated)]
 struct RoleMappingCreated {
     mapping_id: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), request_body = GrantUserRoleRequest, responses((status = 201, description = "Success", body = RoleMappingCreated)), security(("managementSession" = [])))]
 async fn grant_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -713,6 +726,7 @@ async fn grant_user_role(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/groups", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), request_body = GrantGroupRoleRequest, responses((status = 201, description = "Success", body = RoleMappingCreated)), security(("managementSession" = [])))]
 async fn grant_group_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -775,6 +789,7 @@ async fn grant_group_role(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users/{realm_user_id}/revoke", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path), ("realm_user_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn revoke_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -821,6 +836,7 @@ async fn revoke_user_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/groups/{realm_group_id}/revoke", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path), ("realm_group_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn revoke_group_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -876,7 +892,7 @@ struct AuthorityQuery {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct EffectiveApplicationAuthority {
     pub realm_id: String,
     pub realm_user_id: String,
@@ -889,6 +905,7 @@ pub(crate) struct EffectiveApplicationAuthority {
     pub permissions: Vec<String>,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/effective-authority", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Query)), responses((status = 200, description = "Success", body = EffectiveApplicationAuthority)), security(("managementSession" = [])))]
 async fn effective_authority(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

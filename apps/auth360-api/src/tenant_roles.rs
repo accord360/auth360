@@ -74,23 +74,27 @@ pub(crate) fn router() -> Router<AppState> {
 // Roles
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantCreateRoleRequest)]
 struct CreateRoleRequest {
     code: String,
     name: String,
+    #[schema(value_type = Vec<String>)]
     permissions: Vec<ConsolePermission>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantUpdateRoleRequest)]
 struct UpdateRoleRequest {
     expected_version: i64,
     name: Option<String>,
+    #[schema(value_type = Vec<String>)]
     permissions: Vec<ConsolePermission>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RoleSummary {
     id: String,
     code: String,
@@ -131,6 +135,7 @@ fn validate_role_code(value: &str) -> Result<String, KernelError> {
 }
 
 /// Lists the roles a Tenant can use: every built-in role plus its own custom ones.
+#[utoipa::path(get, path = "/tenants/{tenant_id}/roles", operation_id = "tenant_roles_list_roles", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<RoleSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_roles(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -186,6 +191,7 @@ async fn list_roles(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/roles", operation_id = "tenant_roles_create_role", params(("tenant_id" = String, Path)), request_body = CreateRoleRequest, responses((status = 201, description = "Success", body = RoleSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -305,6 +311,7 @@ async fn create_role(
 /// Role mappings are deliberately a precondition rather than something silently rewritten: an
 /// edit can otherwise change another administrator's effective authority without any review of
 /// the assignment that grants it.
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/roles/{role_id}", operation_id = "tenant_roles_update_role", params(("tenant_id" = String, Path), ("role_id" = String, Path)), request_body = UpdateRoleRequest, responses((status = 200, description = "Success", body = RoleSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn update_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -423,6 +430,7 @@ async fn update_role(
     ))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/roles/{role_id}", operation_id = "tenant_roles_delete_role", params(("tenant_id" = String, Path), ("role_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn delete_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -481,7 +489,7 @@ async fn delete_role(
 // Role mappings
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateUserRoleMappingRequest {
     user_id: String,
@@ -492,7 +500,7 @@ struct CreateUserRoleMappingRequest {
     expected_resource_set_revision: i64,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateGroupRoleMappingRequest {
     group_id: String,
@@ -501,7 +509,8 @@ struct CreateGroupRoleMappingRequest {
     expected_resource_set_revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = TenantRoleMappingCreated)]
 struct RoleMappingCreated {
     mapping_id: String,
     role_id: String,
@@ -509,7 +518,7 @@ struct RoleMappingCreated {
     resource_set_revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct UserRoleMappingSummary {
     mapping_id: String,
     user_id: String,
@@ -519,7 +528,7 @@ struct UserRoleMappingSummary {
     revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupRoleMappingSummary {
     mapping_id: String,
     group_id: String,
@@ -600,6 +609,7 @@ async fn require_grantable(
     .await
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/users", operation_id = "tenant_roles_create_user_role_mapping", params(("tenant_id" = String, Path)), request_body = CreateUserRoleMappingRequest, responses((status = 201, description = "Success", body = RoleMappingCreated), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_user_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -681,6 +691,7 @@ async fn create_user_role_mapping(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/groups", operation_id = "tenant_roles_create_group_role_mapping", params(("tenant_id" = String, Path)), request_body = CreateGroupRoleMappingRequest, responses((status = 201, description = "Success", body = RoleMappingCreated), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_group_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -759,6 +770,7 @@ async fn create_group_role_mapping(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/role-mappings/users", operation_id = "tenant_roles_list_user_role_mappings", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<UserRoleMappingSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_user_role_mappings(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -808,6 +820,7 @@ async fn list_user_role_mappings(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/role-mappings/groups", operation_id = "tenant_roles_list_group_role_mappings", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<GroupRoleMappingSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_group_role_mappings(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -857,6 +870,7 @@ async fn list_group_role_mappings(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/users/{mapping_id}/revoke", operation_id = "tenant_roles_revoke_user_role_mapping", params(("tenant_id" = String, Path), ("mapping_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_user_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -876,6 +890,7 @@ async fn revoke_user_role_mapping(
     .await
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/groups/{mapping_id}/revoke", operation_id = "tenant_roles_revoke_group_role_mapping", params(("tenant_id" = String, Path), ("mapping_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_group_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

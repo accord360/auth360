@@ -1,0 +1,4 @@
+{
+  "files": [],
+  "references": [{ "path": "apps/auth360-web" }]
+}
