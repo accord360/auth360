@@ -111,7 +111,7 @@ def api_inventory():
     arms = re.search(
         r"DeploymentMode::Managed =>(.*?)DeploymentMode::Standalone =>(.*?)\n    }",
         body,
-        re.S,
+        re.DOTALL,
     )
     if not arms:
         raise ValueError("Review deployment-mode router composition")
@@ -147,10 +147,12 @@ def ui_inventory():
     baseline = json.loads((OUT / "ui-parity.json").read_text())
     routes = set()
     for path in (ROOT / "apps/auth360-web/src/routes").glob("*.tsx"):
-        for route in re.findall(r'createFileRoute\("([^"]+)"\)', path.read_text()):
+        for route in re.findall(r'createFileRoute\(\s*"([^"]+)"', path.read_text()):
             route = re.sub(
                 r"\$([A-Za-z_]+)",
-                lambda match: ":" + re.sub(r"(?<!^)([A-Z])", r"_\1", match[1]).lower(),
+                lambda match: (
+                    ":" + re.sub(r"(?<!^)([A-Z])", r"_\1", match[1].rstrip("_")).lower()
+                ),
                 route,
             )
             routes.add(route.rstrip("/") or "/")

@@ -216,6 +216,34 @@
       "mode": "both",
       "journey": "navigation-and-authentication",
       "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/realm/:realm_id/resources/new",
+      "replacement": "/realm/:realm_id/resources/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id/edit",
+      "replacement": "/realm/:realm_id/resources/:resource_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
     }
   ],
   "server_routes": [

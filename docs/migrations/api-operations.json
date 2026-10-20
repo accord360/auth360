@@ -428,6 +428,20 @@
       "handler": "create_client"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/directory",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "client_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "read_client"
+    },
+    {
       "method": "PATCH",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
       "module": "realm_oauth_admin",
@@ -526,11 +540,25 @@
       "handler": "create_resource"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/directory",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "resource_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}",
       "module": "realm_oauth_admin",
       "router": "router",
       "handler": "delete_resource"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "read_resource"
     },
     {
       "method": "PATCH",
@@ -997,6 +1025,20 @@
       "handler": "create_client"
     },
     {
+      "method": "GET",
+      "path": "/realm/{realm_id}/oauth-clients/directory",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "client_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "read_client"
+    },
+    {
       "method": "PATCH",
       "path": "/realm/{realm_id}/oauth-clients/{client_id}",
       "module": "realm_oauth_admin",
@@ -1088,11 +1130,25 @@
       "handler": "create_resource"
     },
     {
+      "method": "GET",
+      "path": "/realm/{realm_id}/resources/directory",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "resource_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/realm/{realm_id}/resources/{resource_id}",
       "module": "realm_oauth_admin",
       "router": "standalone_router",
       "handler": "delete_resource"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/resources/{resource_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "read_resource"
     },
     {
       "method": "PATCH",

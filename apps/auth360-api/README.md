@@ -49,6 +49,16 @@ remain separate. Managed and standalone routes use the same Realm core.
 Read [architecture](../../docs/architecture.md) and
 [authorization](../../docs/management-authorization.md) before extending either.
 
+## Resource directories
+
+Realm OAuth Clients and Resource Servers expose additive `/directory` reads in
+both modes. They accept literal case-insensitive `q` name search, `status`
+(`active` or `disabled`), `sort` (`name_asc` or `name_desc`), `cursor` and `limit`
+(default 25, maximum 100). Responses contain `items` and `next_cursor`.
+Cursors are bound to the Realm, collection and filters; authorization is checked
+on every request. Existing collection list endpoints remain compatible.
+Direct GET detail endpoints resolve IDs independently of collection page limits.
+
 ## Contracts and checks
 
 Annotate API-owned DTOs and handlers, then generate or verify from the root:

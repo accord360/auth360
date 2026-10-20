@@ -6,6 +6,7 @@ export async function verifyThemeMatrix(page: Page) {
     const sidebarToggle = page.getByRole("button", { name: "Toggle Navigation", exact: true });
     const mobileSidebar = width < 768 && (await sidebarToggle.count()) > 0;
     if (mobileSidebar) await sidebarToggle.click();
+    await expect(page.getByRole("button", { name: /^Palette:/ })).toBeVisible();
     for (const mode of ["dark", "light"]) {
       const toggle = page.getByRole("button", {
         name: mode === "dark" ? "Use Dark Mode" : "Use Light Mode",

@@ -130,7 +130,19 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await page.getByRole("button", { name: "Copy Issuer", exact: true }).click();
   const issuer = await page.evaluate(() => navigator.clipboard.readText());
   await page.getByRole("link", { name: "Resource Servers", exact: true }).click();
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByLabel("Resource Name", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Create Resource Server", exact: true }).click();
+  await expect(page.getByLabel("Resource Name", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "breadcrumb" }).locator('[aria-current="page"]'),
+  ).toHaveText("Create");
   await page.getByLabel("Resource Name", { exact: true }).fill("Browser Hello API");
+  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await page.getByRole("button", { name: "Keep Editing", exact: true }).click();
+  await expect(page.getByLabel("Resource Name", { exact: true })).toHaveValue("Browser Hello API");
   const audience = `https://api-${randomUUID()}.example.test`;
   await page.getByLabel("Audience", { exact: true }).fill(audience);
   await page.getByRole("button", { name: "Create Resource Server", exact: true }).click();
@@ -144,6 +156,20 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   const roleName = `Order Reader ${randomUUID().slice(0, 8)}`;
   const testScope = `hello:read_${randomUUID().slice(0, 8)}`;
   const resourceUrl = page.url();
+  await page.getByRole("link", { name: "Back to Resource Servers", exact: true }).click();
+  await page.getByLabel("Search by Name", { exact: true }).fill("no-matching-resource");
+  await page.getByRole("button", { name: "Apply Filters", exact: true }).click();
+  await expect(page.getByRole("cell", { name: /No matching resources/ })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("q")).toBe("no-matching-resource");
+  await page.reload();
+  await expect(page.getByLabel("Search by Name", { exact: true })).toHaveValue(
+    "no-matching-resource",
+  );
+  await page.getByRole("link", { name: "Clear Filters", exact: true }).click();
+  await page.getByRole("link", { name: "Browser Hello API", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Browser Hello API", level: 1, exact: true }),
+  ).toBeVisible();
   await verifyThemeMatrix(page);
   await page.getByLabel("Scope Name", { exact: true }).fill(testScope);
   await page.getByLabel("Description", { exact: true }).fill("Read hello");
@@ -506,6 +532,12 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     ).toHaveCount(0);
   }
   await page.goto(resourceUrl);
+  await page.getByRole("link", { name: "Edit Resource Server", exact: true }).click();
+  await expect(page.getByLabel("Resource Name", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "breadcrumb" }).locator('[aria-current="page"]'),
+  ).toHaveText("Edit");
   await page.getByLabel("Resource Name", { exact: true }).fill("Updated Browser API");
   await page.getByRole("button", { name: "Save Resource Server", exact: true }).click();
   await expect(

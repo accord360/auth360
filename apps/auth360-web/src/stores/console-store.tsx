@@ -12,6 +12,8 @@ const storageKey = "auth360-console-preferences";
 type ConsoleState = {
   sidebarWidth: number;
   sidebarOpen: boolean;
+  unsavedChanges: (() => boolean) | null;
+  setUnsavedChanges: (check: (() => boolean) | null) => void;
   activeRealms: Record<string, string>;
   dark: boolean;
   palette: Palette;
@@ -26,6 +28,8 @@ export function createConsoleStore() {
   return createStore<ConsoleState>()((set) => ({
     sidebarWidth: 256,
     sidebarOpen: true,
+    unsavedChanges: null,
+    setUnsavedChanges: (unsavedChanges) => set({ unsavedChanges }),
     activeRealms: {},
     dark: false,
     palette: "emerald",

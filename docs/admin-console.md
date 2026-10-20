@@ -87,3 +87,10 @@ Run `vp check`, `vp run typecheck`, `vp test run`, `vp build`,
 [migration runbook](migrations/ui-migration.md). Generated contracts cover all
 115 managed and 75 standalone mounted API operations. Route parity checks cover
 the captured 31-page baseline, including standalone redirects and not-found.
+
+Resource Servers use a server-paginated table with search, status and sort state
+in the URL. Create Resource Server opens a dedicated page; Edit Resource Server
+opens the same form composition with current values and the expected revision.
+Cancel returns to the collection or details. Unsaved navigation asks whether to
+discard changes; stale revisions preserve inputs and show the server error.
+Scope-related actions are still being migrated in the active dashboard change.

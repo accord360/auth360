@@ -7,6 +7,7 @@ mod context;
 pub mod contracts;
 #[cfg(test)]
 mod cutover_parity_tests;
+mod directory;
 mod discovery;
 mod domain;
 mod error;

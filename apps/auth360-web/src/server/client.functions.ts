@@ -55,10 +55,23 @@ export const getClient = createServerFn({ method: "GET" })
   .validator(clientScope.extend({ clientId }))
   .handler(async ({ data }) => {
     const listing = await getClients({ data });
-    const client = listing.clients.find((item) => item.id === data.clientId);
-    if (!client) throw notFound();
     const { config, session, path } = clientContext(data);
     const params = { path: { ...path, client_id: data.clientId } };
+    const client =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET(
+              "/realm/{realm_id}/oauth-clients/{client_id}",
+              { params },
+            ),
+          );
+
     const credentials =
       config.mode === "management"
         ? unwrap(

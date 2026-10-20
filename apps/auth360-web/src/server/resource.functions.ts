@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { notFound } from "@tanstack/react-router";
+import { directorySearch } from "@/lib/directory-schema";
 import { clientScope } from "@/lib/client-schema";
 import {
   resourceId,
@@ -13,6 +13,45 @@ import { getRealm } from "./realm.functions";
 import { managementApi, standaloneApi, unwrap } from "./api.server";
 import { z } from "zod";
 
+export const getResourceContext = createServerFn({ method: "GET" })
+  .validator(clientScope)
+  .handler(async ({ data }) => {
+    const realm = await getRealm({ data });
+    const { config, session } = clientContext(data);
+    const permissions = data.tenantId
+      ? unwrap(
+          await managementApi(config, session).GET("/tenants/{tenant_id}/permissions", {
+            params: { path: { tenant_id: data.tenantId } },
+          }),
+        ).permissions
+      : [];
+    return { ...realm, canManage: !data.tenantId || permissions.includes("resource:write") };
+  });
+export const getResourceDirectory = createServerFn({ method: "GET" })
+  .validator(clientScope.extend({ query: directorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getResourceContext({ data });
+    const { config, session, path } = clientContext(data);
+    const query = {
+      ...data.query,
+      status: data.query.status === "all" ? undefined : data.query.status,
+    };
+    const params = { path, query };
+    const directory =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/resources/directory",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/resources/directory", {
+              params,
+            }),
+          );
+    return { ...context, directory, query: data.query };
+  });
 export const getResources = createServerFn({ method: "GET" })
   .validator(clientScope)
   .handler(async ({ data }) => {
@@ -47,9 +86,22 @@ export const getResources = createServerFn({ method: "GET" })
 export const getResource = createServerFn({ method: "GET" })
   .validator(clientScope.extend({ resourceId }))
   .handler(async ({ data }) => {
-    const listing = await getResources({ data });
-    const resource = listing.resources.find((item) => item.id === data.resourceId);
-    if (!resource) throw notFound();
+    const listing = await getResourceContext({ data });
+    const { config, session, path } = clientContext(data);
+    const params = { path: { ...path, resource_id: data.resourceId } };
+    const resource =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/resources/{resource_id}", {
+              params,
+            }),
+          );
     return { ...listing, resource };
   });
 export const createResource = createServerFn({ method: "POST" })

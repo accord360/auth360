@@ -21,6 +21,16 @@ import { getTenant } from "@/server/realm.functions";
 import { consoleLocation, type ConsoleCrumb } from "@/lib/console-location";
 import { cn } from "@/lib/utils";
 import { useConsoleStore } from "@/stores/console-store";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from "./ui/alert-dialog";
 import { ScrollArea } from "./ui/scroll-area";
 import { ConsoleBreadcrumb } from "./console-breadcrumb";
 import { Button } from "./ui/button";
@@ -101,7 +111,11 @@ export function ConsoleShell({
       loaderData: current?.loaderData,
       tenants: data.tenants,
     });
-  const navigateContext = async (href: string, nextTenant?: string) => {
+  const unsavedChanges = useConsoleStore((state) => state.unsavedChanges);
+  const [pendingContext, setPendingContext] = useState<{ href: string; tenant?: string } | null>(
+    null,
+  );
+  const performContextNavigation = async (href: string, nextTenant?: string) => {
     flushSync(() => {
       setSwitching(true);
       setError(null);
@@ -115,6 +129,13 @@ export function ConsoleShell({
       setError("Unable to change context. Try again.");
       setSwitching(false);
     }
+  };
+  const navigateContext = async (href: string, nextTenant?: string) => {
+    if (unsavedChanges?.()) {
+      setPendingContext({ href, tenant: nextTenant });
+      return;
+    }
+    await performContextNavigation(href, nextTenant);
   };
   const navigation = (id: string) => (
     <nav aria-label="Console" className="flex min-h-0 flex-1 flex-col p-4 text-sm">
@@ -293,6 +314,32 @@ export function ConsoleShell({
       >
         Skip to Content
       </a>
+      <AlertDialog
+        open={Boolean(pendingContext)}
+        onOpenChange={(open) => {
+          if (!open) setPendingContext(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Switching context will discard your current changes.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep Editing</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (pendingContext)
+                  void performContextNavigation(pendingContext.href, pendingContext.tenant);
+              }}
+            >
+              Discard Changes
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <SidebarProvider
         open={sidebarOpen}
         onOpenChange={setSidebarOpen}

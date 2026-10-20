@@ -1,72 +1,47 @@
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ResourceSettings } from "./resource-settings";
+import { ResourceDirectory } from "@/components/resource-directory";
+import { Badge } from "@/components/ui/badge";
 import { ConsoleShell } from "@/components/console-shell";
 import { CopyValue } from "@/components/copy-value";
 import { PairForm } from "@/components/pair-form";
 import { realmHref } from "@/lib/client-schema";
-import { resourceInput, scopeInput } from "@/lib/resource-schema";
+import { scopeInput } from "@/lib/resource-schema";
 import {
-  getResources,
+  getResourceDirectory,
   getResource,
-  createResource,
   createScope,
   updateScope,
   deleteScope,
   deleteResource,
 } from "@/server/resource.functions";
 
-export function Resources({ data }: { data: Awaited<ReturnType<typeof getResources>> }) {
-  return (
-    <ResourcesContent
-      key={`${data.tenantId ?? "standalone"}:${data.summary.realm.id}`}
-      data={data}
-    />
-  );
-}
-function ResourcesContent({ data }: { data: Awaited<ReturnType<typeof getResources>> }) {
+export function Resources({ data }: { data: Awaited<ReturnType<typeof getResourceDirectory>> }) {
   const scope = { tenantId: data.tenantId, realmId: data.summary.realm.id };
-  const base = realmHref(scope);
   return (
     <ConsoleShell data={data.console}>
-      <h1 className="text-3xl font-semibold">Resource Servers</h1>
-      {data.resources.length === 0 ? (
-        <p>No Resource Servers yet.</p>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {data.resources.map((resource) => (
-            <div key={resource.id} className="space-y-3 rounded-xl border bg-card p-6">
-              <h2 className="text-xl font-semibold">
-                <a href={`${base}/resources/${resource.id}`}>{resource.name}</a>
-              </h2>
+      <ResourceDirectory
+        key={JSON.stringify(data.query)}
+        title="Resource Servers"
+        base={`${realmHref(scope)}/resources`}
+        query={data.query}
+        items={data.directory.items}
+        nextCursor={data.directory.next_cursor}
+        canCreate={data.canManage}
+        columns={[
+          {
+            label: "Audience",
+            cell: (resource) => (
               <CopyValue value={resource.audience} label={`${resource.name} Audience`} />
-              <p className="text-sm">
-                {resource.scopes.length} Scopes · {resource.status}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-      {data.canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Resource Server</h2>
-          <PairForm
-            nameLabel="Resource Name"
-            valueLabel="Audience"
-            nameSchema={resourceInput.shape.name}
-            valueSchema={resourceInput.shape.audience}
-            submitLabel="Create Resource Server"
-            onSubmit={async ({ name, value }) => {
-              const result = await createResource({
-                data: { scope, input: { name, audience: value } },
-              });
-              if (result.id) window.location.assign(`${base}/resources/${result.id}`);
-              return result;
-            }}
-          />
-        </section>
-      )}
+            ),
+          },
+          {
+            label: "Status",
+            cell: (resource) => <Badge variant="secondary">{resource.status}</Badge>,
+          },
+        ]}
+      />
     </ConsoleShell>
   );
 }
@@ -99,15 +74,16 @@ function ResourceDetailContent({ data }: { data: Awaited<ReturnType<typeof getRe
       <h1 className="text-3xl font-semibold">{data.resource.name}</h1>
       <CopyValue value={data.resource.audience} label="Audience" />
       <CopyValue value={data.resource.id} label="Resource Server ID" />
+      <p className="text-sm text-muted-foreground">
+        Status: {data.resource.status} · DPoP:{" "}
+        {data.resource.require_dpop ? "required" : "optional"}
+      </p>
       {data.canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Resource Settings</h2>
-          <ResourceSettings
-            key={data.resource.config_revision}
-            scope={scope}
-            resource={data.resource}
-          />
-        </section>
+        <Button asChild variant="outline">
+          <Link to={String(`${realmHref(scope)}/resources/${data.resource.id}/edit`)}>
+            Edit Resource Server
+          </Link>
+        </Button>
       )}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="text-xl font-semibold">Scopes</h2>

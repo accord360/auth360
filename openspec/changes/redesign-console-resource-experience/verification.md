@@ -58,3 +58,40 @@ Checks actually run on this slice:
 Earlier intermediate browser runs exposed header-based identity selectors and
 mobile tests trying to use hidden appearance controls. Those expectations were
 updated for the requested layout; the final full harness passed.
+
+## Directory APIs and Resource Server pages — 2026-10-20
+
+Added shared context-bound cursor mechanics and additive OAuth Client/Resource
+Server directory and direct-detail APIs. Direct detail reads no longer depend on
+the first 100 list entries. Existing API lists remain compatible. A forward-only
+migration adds Realm/name/ID indexes for demonstrated keyset queries.
+
+Resource Server collections now render shadcn tables with server search, status,
+sort and pagination state in the URL. Dedicated new/edit routes share the same
+resource form, with permission checks, cancellation and unsaved-navigation guards.
+Resource metadata is informational; Scope actions still await their planned slice.
+The route inventory now includes 35 pages and handles multiline/non-nested routes.
+
+Checks actually run:
+
+- `cargo fmt --all --check`, API all-target Clippy with warnings denied, and
+  `cargo test --locked --workspace`: passed using isolated SQLx databases.
+- HTTP regression traverses 103 resources, reads beyond the old list limit,
+  verifies equal-name pagination, filters/sort, invalid/cross-collection cursors,
+  foreign Tenant rejection and standalone access.
+- `vp run contracts:generate`, `vp run contracts:check` and
+  `uv run scripts/test-api-contracts.py`: passed (119 managed/79 standalone operations).
+- `vp check --fix`, `vp run typecheck`, `vp test run` (37 tests), and `vp build`: passed.
+- Final fixture browser run: managed 14 passed/2 inapplicable skipped; standalone
+  11 passed/5 inapplicable skipped; unavailable checks passed in both modes.
+  All 35 applicable route inventory entries were covered, including direct SSR
+  reloads of Resource Server create/edit pages.
+- Inventory generation/check, `git diff --check`, and Ruff format/check passed.
+  Ruff excludes EXE001 to retain the existing non-executable Python script convention.
+
+Intermediate browser failures exposed navigation-readiness assumptions before
+viewport changes; destination assertions now precede the theme matrix. Sidebar
+toggling also reads the current media query at click time.
+
+Task 1.2 is complete. Directory infrastructure and Resource Server work remain
+partial toward tasks 2.x/4.1; other first-class entities have not yet migrated.

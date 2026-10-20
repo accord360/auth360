@@ -391,6 +391,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/realm/{realm_id}/oauth-clients/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_oauth_client_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/realm/{realm_id}/oauth-clients/{client_id}": {
         parameters: {
             query?: never;
@@ -398,7 +414,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["realm_oauth_read_client"];
         put?: never;
         post?: never;
         delete?: never;
@@ -535,6 +551,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/realm/{realm_id}/resources/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_oauth_resource_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/realm/{realm_id}/resources/{resource_id}": {
         parameters: {
             query?: never;
@@ -542,7 +574,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["realm_oauth_read_resource"];
         put?: never;
         post?: never;
         delete: operations["delete_resource"];
@@ -1085,6 +1117,16 @@ export interface components {
         };
         /** @enum {string} */
         ClientAuthMethod: "none" | "client_secret_basic" | "private_key_jwt";
+        ClientDirectory: {
+            items: components["schemas"]["ClientDirectoryItem"][];
+            next_cursor?: string | null;
+        };
+        ClientDirectoryItem: {
+            application_type: string;
+            id: string;
+            name: string;
+            status: string;
+        };
         ClientView: {
             allowed_scopes: components["schemas"]["AllowedScopeView"][];
             application_type: components["schemas"]["OAuthApplicationType"];
@@ -1526,6 +1568,16 @@ export interface components {
              *     that actually grants it rather than to the User.
              */
             via_groups: string[];
+        };
+        ResourceDirectory: {
+            items: components["schemas"]["ResourceDirectoryItem"][];
+            next_cursor?: string | null;
+        };
+        ResourceDirectoryItem: {
+            audience: string;
+            id: string;
+            name: string;
+            status: string;
         };
         ResourceView: {
             audience: string;
@@ -2827,6 +2879,105 @@ export interface operations {
             };
         };
     };
+    realm_oauth_client_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Realm unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_oauth_read_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                realm_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientView"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Resource unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     realm_oauth_update_client: {
         parameters: {
             query?: never;
@@ -3627,6 +3778,105 @@ export interface operations {
             };
             /** @description Internal error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_oauth_resource_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Realm unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_oauth_read_resource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                realm_id: string;
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceView"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Resource unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

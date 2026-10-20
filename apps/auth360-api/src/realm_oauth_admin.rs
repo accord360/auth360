@@ -13,7 +13,7 @@ use crate::contracts::realm::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{delete, get, patch, post},
 };
@@ -22,6 +22,7 @@ use chrono::{DateTime, Utc};
 use crate::{
     AppState,
     context::ManagementRequestContext,
+    directory::DirectoryQuery,
     domain::{
         client_preset, new_id, validate_audience, validate_client_update, validate_name,
         validate_redirect_uri, validate_scope_name, validate_security_config,
@@ -45,8 +46,12 @@ fn routes(prefix: &'static str) -> Router<AppState> {
             get(list_clients).post(create_client),
         )
         .route(
+            &format!("{prefix}/oauth-clients/directory"),
+            get(client_directory),
+        )
+        .route(
             &format!("{prefix}/oauth-clients/{{client_id}}"),
-            patch(update_client),
+            get(read_client).patch(update_client),
         )
         .route(
             &format!("{prefix}/oauth-clients/{{client_id}}/redirect-uris"),
@@ -69,8 +74,14 @@ fn routes(prefix: &'static str) -> Router<AppState> {
             get(list_resources).post(create_resource),
         )
         .route(
+            &format!("{prefix}/resources/directory"),
+            get(resource_directory),
+        )
+        .route(
             &format!("{prefix}/resources/{{resource_id}}"),
-            patch(update_resource).delete(delete_resource),
+            get(read_resource)
+                .patch(update_resource)
+                .delete(delete_resource),
         )
         .route(&format!("{prefix}/signing-keys"), post(rotate_signing_key))
         .route(
@@ -88,6 +99,205 @@ fn routes(prefix: &'static str) -> Router<AppState> {
         .route(&format!("{prefix}/security"), patch(update_security))
 }
 
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct ClientDirectoryItem {
+    id: String,
+    name: String,
+    application_type: String,
+    status: String,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ClientDirectory {
+    items: Vec<ClientDirectoryItem>,
+    next_cursor: Option<String>,
+}
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct ResourceDirectoryItem {
+    id: String,
+    name: String,
+    audience: String,
+    status: String,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ResourceDirectory {
+    items: Vec<ResourceDirectoryItem>,
+    next_cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/directory", operation_id = "realm_oauth_client_directory", tag = "Realm directories",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), DirectoryQuery),
+    responses((status = 200, description = "Authorized directory page", body = ClientDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Realm unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn client_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ClientDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let page = query.validate("clients", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,application_type,status FROM oauth_clients WHERE realm_id=",
+    );
+    sql.push_bind(&realm_id);
+    page.append(&mut sql);
+    let mut items = sql
+        .build_query_as::<ClientDirectoryItem>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.name, &item.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ClientDirectory { items, next_cursor }),
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/directory", operation_id = "realm_oauth_resource_directory", tag = "Realm directories",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), DirectoryQuery),
+    responses((status = 200, description = "Authorized directory page", body = ResourceDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Realm unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn resource_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ResourceDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let page = query.validate("resources", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,audience,status FROM resource_servers WHERE realm_id=",
+    );
+    sql.push_bind(&realm_id);
+    page.append(&mut sql);
+    let mut items = sql
+        .build_query_as::<ResourceDirectoryItem>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.name, &item.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ResourceDirectory { items, next_cursor }),
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}", operation_id = "realm_oauth_read_client", tag = "Realm details",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    responses((status = 200, description = "Authorized detail", body = ClientView), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn read_client(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+) -> Result<(HeaderMap, Json<ClientView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let row = sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Resource"))?;
+    let result = client_view(&mut tx, &realm_id, row).await?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(result)))
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}", operation_id = "realm_oauth_read_resource", tag = "Realm details",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)),
+    responses((status = 200, description = "Authorized detail", body = ResourceView), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn read_resource(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+) -> Result<(HeaderMap, Json<ResourceView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let row: (String,String,String,String,bool,i64) = sqlx::query_as("SELECT id,name,audience,status,require_dpop,config_revision FROM resource_servers WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&resource_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Resource"))?;
+    let scopes = resource_scopes(&mut tx, &realm_id, &resource_id).await?;
+    let result = ResourceView {
+        id: row.0,
+        name: row.1,
+        audience: row.2,
+        status: row.3,
+        require_dpop: row.4,
+        config_revision: row.5,
+        scopes,
+    };
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(result)))
+}
 #[derive(serde::Deserialize)]
 struct RealmPath {
     tenant_id: Option<String>,
@@ -1797,6 +2007,157 @@ mod tests {
         )
         .await;
         (session, tenant, created["id"].as_str().unwrap().to_owned())
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn directories_page_stably_filter_and_reject_foreign_context(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let router = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&router, &communication, "client-admin").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        let mut resource_ids = Vec::new();
+        for index in 0..103 {
+            let created: Value = decode(send(&router, Method::POST, &format!("{base}/resources"), Some(&session), Some(json!({"name": format!("API {index:03}"), "audience": format!("https://api-{index}.example.test"), "require_dpop": false}))).await).await;
+            resource_ids.push(created["id"].as_str().unwrap().to_owned());
+        }
+        for name in ["Same", "Same", "Zebra"] {
+            let response = send(
+                &router,
+                Method::POST,
+                &format!("{base}/oauth-clients"),
+                Some(&session),
+                Some(json!({"name": name,"application_type":"machine_to_machine"})),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+        }
+        let mut seen = Vec::new();
+        let mut uri = format!("{base}/resources/directory?limit=25");
+        loop {
+            let response = send(&router, Method::GET, &uri, Some(&session), None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let page: Value = decode(response).await;
+            seen.extend(
+                page["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["id"].as_str().unwrap().to_owned()),
+            );
+            if let Some(cursor) = page["next_cursor"].as_str() {
+                uri = format!("{base}/resources/directory?limit=25&cursor={cursor}");
+            } else {
+                break;
+            }
+        }
+        assert_eq!(seen, resource_ids);
+        let detail: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/{}", resource_ids[102]),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail["name"], "API 102");
+        let filtered: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/directory?q=API%2010&sort=name_desc&status=active"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 3);
+        assert_eq!(filtered["items"][0]["name"], "API 102");
+        let first: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/oauth-clients/directory?limit=1"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let second: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/oauth-clients/directory?limit=1&cursor={cursor}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first["items"][0]["name"], second["items"][0]["name"]);
+        assert_ne!(first["items"][0]["id"], second["items"][0]["id"]);
+        for query in [
+            format!("{base}/resources/directory?cursor={cursor}"),
+            format!("{base}/oauth-clients/directory?cursor={cursor}&q=changed"),
+            format!("{base}/resources/directory?limit=101"),
+        ] {
+            assert_eq!(
+                send(&router, Method::GET, &query, Some(&session), None)
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let (foreign_session, foreign_tenant, foreign_realm) =
+            realm(&router, &communication, "directory-foreign").await;
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/directory"),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "/tenants/{foreign_tenant}/realms/{foreign_realm}/resources/{}",
+                    resource_ids[0]
+                ),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let user: String = sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id) VALUES('urm_directory_standalone',$1,'rol_builtin_realm_administrator',FALSE,$2)").bind(user).bind(&realm_id).execute(&pool).await.unwrap();
+        let standalone = standalone_app(pool, communication);
+        let page: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!("/realm/{realm_id}/resources/directory?limit=1"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(page["items"][0]["id"], resource_ids[0]);
     }
 
     #[sqlx::test(migrations = "./migrations")]

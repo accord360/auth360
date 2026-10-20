@@ -1,8 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getResources } from "@/server/resource.functions";
+import { getResourceDirectory } from "@/server/resource.functions";
+import { directorySearch } from "@/lib/directory-schema";
 import { Resources } from "@/features/realm/resources";
 export const Route = createFileRoute("/realm/$realmId/resources/")({
-  loader: ({ params }) => getResources({ data: { realmId: params.realmId } }),
+  validateSearch: (search) => directorySearch.parse(search),
+  loaderDeps: ({ search }) => ({ query: search }),
+  loader: ({ params, deps }) =>
+    getResourceDirectory({ data: { realmId: params.realmId, query: deps.query } }),
   component: Page,
 });
 function Page() {
