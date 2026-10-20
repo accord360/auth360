@@ -2,7 +2,6 @@
 members = [
     "apps/auth360-api",
     "apps/examples/basic-example",
-    "packages/shared",
 ]
 resolver = "3"
 

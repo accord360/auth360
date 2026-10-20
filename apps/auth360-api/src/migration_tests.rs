@@ -1,4 +1,6 @@
-use shared::{OAuthApplicationType, RealmSecurityConfig, default_refresh_token_ttl_seconds};
+use crate::contracts::realm::{
+    OAuthApplicationType, RealmSecurityConfig, default_refresh_token_ttl_seconds,
+};
 use sqlx::PgPool;
 
 /// The onboarding migration is additive: newly written legacy-shaped Realm policy JSON remains

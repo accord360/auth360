@@ -25,13 +25,13 @@
 
 use std::collections::BTreeSet;
 
+use crate::contracts::permissions::ConsolePermission;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     http::HeaderMap,
     routing::get,
 };
-use shared::ConsolePermission;
 
 use crate::{
     AppState, context::ManagementRequestContext, error::KernelError,
@@ -450,11 +450,11 @@ struct PermissionCatalogEntry {
     params(("tenant_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = Vec<PermissionCatalogEntry>),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security(("managementSession" = []))
 )]
 async fn list_permission_catalog(
@@ -502,11 +502,11 @@ async fn list_permission_catalog(
     params(("tenant_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = EffectiveAuthority),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security(("managementSession" = []))
 )]
 async fn list_permissions(

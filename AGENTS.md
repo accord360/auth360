@@ -46,7 +46,7 @@ Don't reach for a higher tier by default — start at Sonnet 5 medium and escala
 
 The deployables are `apps/auth360-api` (Axum/PostgreSQL) and
 `apps/auth360-web` (TanStack Start/React/TypeScript SSR plus a thin server-only
-BFF). `packages/shared` contains Rust transport contracts and value types;
+BFF). The API owns cross-cutting Rust definitions in `src/contracts`;
 `packages/api-client` contains complete mode-specific OpenAPI and generated
 TypeScript. The UI never imports the API crate or connects to the database.
 API-owned schema annotations and deterministic export define its typed boundary.
@@ -59,7 +59,7 @@ API-owned schema annotations and deterministic export define its typed boundary.
 
 **OAuth 2.1/OIDC is issued, not just registered.** `/oauth/authorize`, hosted login/consent, `/oauth/token`, revocation, and introspection are per-Realm and live, gated by protocol readiness (active Realm, usable signing key, a supported Client config) — discovery reports "not ready to issue" rather than advertising endpoints it can't serve (`discovery.rs`). PKCE (S256) is mandatory on every authorization request. Refresh tokens are opaque, rotate on use, and a replayed refresh revokes the whole token family.
 
-**API structure:** `AppState` (`lib.rs`) owns a cloneable `PgPool`; there's no repository layer — query functions live directly in the owning module. Most request/response contracts live locally in their handler module (e.g. `realm_identity::RealmUserSummary`) rather than in `shared`, which is reserved for genuinely cross-cutting transport types. Migrations are embedded in the binary (`apps/auth360-api/migrations/YYYYMMDDHHMMSS_description.sql`) and applied on startup; they are forward-only once shared — fix forward with a new migration, never edit or delete one that may have run.
+**API structure:** `AppState` (`lib.rs`) owns a cloneable `PgPool`; there's no repository layer — query functions live directly in the owning module. Most request/response contracts live locally in their handler module (e.g. `realm_identity::RealmUserSummary`) while cross-cutting values live in the API’s `src/contracts` modules (errors, secrets, permissions, Realm settings, OAuth/discovery and onboarding). Migrations are embedded in the binary (`apps/auth360-api/migrations/YYYYMMDDHHMMSS_description.sql`) and applied on startup; they are forward-only once shared — fix forward with a new migration, never edit or delete one that may have run.
 
 **Spec-driven changes:** behavioral/architectural work goes through OpenSpec (`openspec/specs` = accepted behavior, `openspec/changes` = in-flight proposals with `proposal.md`/`design.md`/`tasks.md`/spec deltas). Don't implement an active change whose planning artifacts are incomplete or unapproved; small fixes restoring already-specified behavior can proceed directly but still need tests. Use the `openspec` CLI to inspect state directly instead of re-deriving it: `openspec list` / `openspec list --specs` to see active changes and specs, `openspec show <item-name>` to read one, `openspec status <change>` for per-artifact completion, `openspec validate <change>` before implementation and again before archiving, and `openspec archive <change-name>` to fold an accepted delta into `openspec/specs`. Use the propose → apply → sync → archive workflow, loading the matching skill (`openspec-propose`, `openspec-apply-change`, `openspec-update-change`, `openspec-sync-specs`, `openspec-archive-change`) at each step.
 

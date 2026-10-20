@@ -23,7 +23,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 
-use shared::ConsolePermission;
+use crate::contracts::permissions::ConsolePermission;
 
 use crate::{
     AppState,
@@ -88,7 +88,7 @@ struct InvitationCreated {
     expires_at: Option<String>,
 }
 
-#[utoipa::path(post, path = "/tenants/{tenant_id}/invitations", operation_id = "tenant_onboarding_create_invitation", params(("tenant_id" = String, Path)), request_body = CreateInvitationRequest, responses((status = 201, description = "Success", body = InvitationCreated), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/invitations", operation_id = "tenant_onboarding_create_invitation", params(("tenant_id" = String, Path)), request_body = CreateInvitationRequest, responses((status = 201, description = "Success", body = InvitationCreated), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_invitation(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -278,7 +278,7 @@ struct InvitationRow {
     expires_at: DateTime<Utc>,
 }
 
-#[utoipa::path(get, path = "/tenants/{tenant_id}/invitations", operation_id = "tenant_onboarding_list_invitations", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<InvitationSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(get, path = "/tenants/{tenant_id}/invitations", operation_id = "tenant_onboarding_list_invitations", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<InvitationSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_invitations(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -338,7 +338,7 @@ struct InvitationResent {
     expires_at: String,
 }
 
-#[utoipa::path(post, path = "/tenants/{tenant_id}/invitations/{invitation_id}/resend", operation_id = "tenant_onboarding_resend_invitation", params(("tenant_id" = String, Path), ("invitation_id" = String, Path)), responses((status = 200, description = "Success", body = InvitationResent), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/invitations/{invitation_id}/resend", operation_id = "tenant_onboarding_resend_invitation", params(("tenant_id" = String, Path), ("invitation_id" = String, Path)), responses((status = 200, description = "Success", body = InvitationResent), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn resend_invitation(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -397,7 +397,7 @@ async fn resend_invitation(
     ))
 }
 
-#[utoipa::path(post, path = "/tenants/{tenant_id}/invitations/{invitation_id}/revoke", operation_id = "tenant_onboarding_revoke_invitation", params(("tenant_id" = String, Path), ("invitation_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/invitations/{invitation_id}/revoke", operation_id = "tenant_onboarding_revoke_invitation", params(("tenant_id" = String, Path), ("invitation_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_invitation(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

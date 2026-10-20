@@ -7,9 +7,8 @@ API owns authentication, authorization, protocol issuance and persistence.
 | Path | Purpose |
 | --- | --- |
 | `apps/auth360-web` | Start SSR web console and server-only BFF |
-| `apps/auth360-api` | Axum API, domain services and SQLx migrations |
+| `apps/auth360-api` | Axum API, Rust contracts, domain services and SQLx migrations |
 | `packages/api-client` | Mode-specific OpenAPI documents and generated TypeScript |
-| `packages/shared` | Shared Rust transport contracts and value types |
 | `apps/examples/basic-example` | Independent JWT-verifying resource server |
 | `scripts` | Python contract, journey, security and runtime verification |
 

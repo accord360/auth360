@@ -22,6 +22,7 @@
 //! both pass. Discovery and every state-changing OAuth entrypoint consult the same gate.
 #![allow(dead_code)]
 
+use crate::contracts::secrets::SecretInput;
 use axum::{
     Form, Json, Router,
     extract::{Path, Query, State, rejection::FormRejection},
@@ -37,7 +38,6 @@ use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use ring::{digest, signature::ECDSA_P256_SHA256_FIXED};
 use sha2::Sha256;
-use shared::SecretInput;
 
 use crate::{
     AppState,
@@ -273,7 +273,7 @@ fn refresh_verifier(state: &AppState, token: &str) -> Result<Vec<u8>, KernelErro
 /// Validation order is deliberate. The Client and redirect URI are established first, because
 /// until they are, there is nowhere safe to send an error — every later failure can redirect, and
 /// every earlier one must not.
-#[utoipa::path(get, path = "/realms/{realm_slug}/oauth/authorize", params(("realm_slug" = String, Path), AuthorizeQuery), responses((status = 302, description = "Success" , headers(("Location" = String, description = "API-validated continuation"))), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)))]
+#[utoipa::path(get, path = "/realms/{realm_slug}/oauth/authorize", params(("realm_slug" = String, Path), AuthorizeQuery), responses((status = 302, description = "Success" , headers(("Location" = String, description = "API-validated continuation"))), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)))]
 async fn authorize(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -623,10 +623,10 @@ struct ScopeView {
     params(("handle" = String, Path, description = "Bound opaque interaction handle")),
     responses(
         (status = 200, description = "Success; no-store", body = InteractionView),
-        (status = 400, description = "Invalid input", body = shared::ControlErrorResponse),
-        (status = 401, description = "Interaction or credential unavailable", body = shared::ControlErrorResponse),
-        (status = 404, description = "Interaction unavailable", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid input", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security()
 )]
 async fn interaction_view(
@@ -694,10 +694,10 @@ struct InteractionLoginResult {
     request_body = InteractionLoginRequest,
     responses(
         (status = 200, description = "Success; no-store", body = InteractionLoginResult),
-        (status = 400, description = "Invalid input", body = shared::ControlErrorResponse),
-        (status = 401, description = "Interaction or credential unavailable", body = shared::ControlErrorResponse),
-        (status = 404, description = "Interaction unavailable", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid input", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security()
 )]
 async fn interaction_login(
@@ -788,10 +788,10 @@ struct ConsentResult {
     request_body = ConsentRequest,
     responses(
         (status = 200, description = "Success; no-store", body = ConsentResult),
-        (status = 400, description = "Invalid input", body = shared::ControlErrorResponse),
-        (status = 401, description = "Interaction or credential unavailable", body = shared::ControlErrorResponse),
-        (status = 404, description = "Interaction unavailable", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid input", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security()
 )]
 async fn interaction_consent(
@@ -1004,7 +1004,7 @@ struct RefreshTokenRow {
 }
 
 /// The token endpoint: authorization-code exchange and refresh rotation.
-#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/token", params(("realm_slug" = String, Path)), request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = TokenResponse), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/token", params(("realm_slug" = String, Path)), request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = TokenResponse), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn token(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1271,12 +1271,12 @@ async fn issue_client_credentials(
 /// Per RFC 7009 §2.2, the response never signals whether the token was valid, already revoked,
 /// expired, owned by a different Client, or unrecognized: every one of those cases returns the
 /// same success response, so the endpoint cannot be used to probe token validity or ownership.
-#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/revoke", params(("realm_slug" = String, Path)), request_body(content = shared::TokenRevocationRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success"), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/revoke", params(("realm_slug" = String, Path)), request_body(content = crate::contracts::oauth::TokenRevocationRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success"), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn revoke(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
     headers: HeaderMap,
-    form: Result<Form<shared::TokenRevocationRequest>, FormRejection>,
+    form: Result<Form<crate::contracts::oauth::TokenRevocationRequest>, FormRejection>,
 ) -> Result<Response, OAuthError> {
     let server_error = || OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR);
     let Form(request) =
@@ -1370,7 +1370,7 @@ struct IntrospectRequest {
 /// though the JWT's own `exp` has not passed - this is what gives a resource server real-time
 /// revocation visibility beyond trusting the token's stated expiry (design.md's risk mitigation
 /// for family-scoped revocation).
-#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/introspect", params(("realm_slug" = String, Path)), request_body(content = IntrospectRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = shared::TokenIntrospectionResponse), (status = 400, description = "OAuth error", body = shared::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = shared::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/introspect", params(("realm_slug" = String, Path)), request_body(content = IntrospectRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = crate::contracts::oauth::TokenIntrospectionResponse), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn introspect(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1392,7 +1392,7 @@ async fn introspect(
     let mut response_headers = HeaderMap::new();
     response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
 
-    let inactive = shared::TokenIntrospectionResponse {
+    let inactive = crate::contracts::oauth::TokenIntrospectionResponse {
         active: false,
         scope: None,
         client_id: None,
@@ -1467,7 +1467,7 @@ async fn introspect(
             .or_else(|| value.as_str())
             .map(str::to_owned)
     });
-    let active = shared::TokenIntrospectionResponse {
+    let active = crate::contracts::oauth::TokenIntrospectionResponse {
         active: true,
         scope: claims
             .get("scope")
@@ -1659,7 +1659,7 @@ fn bearer_challenge_response(error: &'static str) -> Response {
 /// filtered to what its granted scopes permit. Verifies the token the same way introspection
 /// does — locally, against the realm's own signing keys — rather than trusting its claims or
 /// calling out to this realm's own discovery endpoint.
-#[utoipa::path(get, path = "/realms/{realm_slug}/oidc/userinfo", params(("realm_slug" = String, Path)), responses((status = 200, description = "Success", body = shared::UserInfoResponse), (status = 401, description = "Bearer challenge", headers(("WWW-Authenticate" = String))), (status = 403, description = "Insufficient openid scope", headers(("WWW-Authenticate" = String)))), security(("realmBearer" = [])))]
+#[utoipa::path(get, path = "/realms/{realm_slug}/oidc/userinfo", params(("realm_slug" = String, Path)), responses((status = 200, description = "Success", body = crate::contracts::oauth::UserInfoResponse), (status = 401, description = "Bearer challenge", headers(("WWW-Authenticate" = String))), (status = 403, description = "Insufficient openid scope", headers(("WWW-Authenticate" = String)))), security(("realmBearer" = [])))]
 async fn userinfo(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1697,7 +1697,7 @@ async fn userinfo(
         return Ok(bearer_challenge_response("invalid_token"));
     };
 
-    let mut response = shared::UserInfoResponse {
+    let mut response = crate::contracts::oauth::UserInfoResponse {
         sub: sub.to_owned(),
         ..Default::default()
     };
@@ -2537,7 +2537,7 @@ async fn issue(
                 .fetch_one(&mut **transaction)
                 .await
                 .map_err(|_| server_error())?;
-        let id_claims = serde_json::to_value(shared::IdTokenClaims {
+        let id_claims = serde_json::to_value(crate::contracts::oauth::IdTokenClaims {
             iss: issuer.clone(),
             sub: realm_user_id.to_owned(),
             aud: client_id.to_owned(),

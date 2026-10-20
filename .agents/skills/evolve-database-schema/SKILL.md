@@ -24,8 +24,8 @@ queries, API contracts, and tests consistent.
    demonstrated access paths. Do not add speculative indexes.
 6. Update SQLx queries and `FromRow` mappings together. Select explicit columns
    instead of `SELECT *` so schema drift is visible.
-7. Keep database rows internal to the API. Change `packages/shared` only when the
-   serialized HTTP contract changes.
+7. Keep database rows in their owning API features. Update handler-local DTOs or
+   API-owned `src/contracts` definitions when serialized HTTP contracts change.
 8. Add or update `#[sqlx::test(migrations = "./migrations")]` coverage. Test the
    behavior that depends on the new schema, not merely that the migration runs.
 9. Run the database checks from

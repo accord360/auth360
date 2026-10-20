@@ -22,9 +22,9 @@ CREATE TABLE management_permission_definitions (
 
 A code is `noun:verb` — `realm:read`, `client:write`, `group:read`. The set is
 fixed and seeded by migration; it is not customer-extensible.
-`ConsolePermission` in `packages/shared/src/lib.rs` mirrors it so the API and
-UI cannot disagree about which codes exist, and every database comparison
-uses `canonical_code()`.
+`ConsolePermission` in `apps/auth360-api/src/contracts/permissions.rs` mirrors
+it. The API owns permission resolution and exposes its results through generated
+HTTP contracts; every database comparison uses `canonical_code()`.
 
 A permission code names a verb over a *kind* of resource. It does not name
 *which* resource. So a permission is never granted on its own — it is always
@@ -49,7 +49,7 @@ the two kinds of role:
 
 Seeded directly by
 `20260817000001_expand_management_identity.sql` (`rol_builtin_*` IDs) and
-mirrored by `BuiltInRole` in `packages/shared/src/tenant.rs`, whose
+mirrored by `BuiltInRole` in `apps/auth360-api/src/contracts/permissions.rs`, whose
 `permissions()` the seed migration must stay identical to — a test asserts
 each role's permission count against the migration's seeded rows.
 

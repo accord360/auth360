@@ -17,8 +17,9 @@ creating a new pattern.
    `openspec-apply-change` and treat its artifacts as the controlling scope.
 2. Define the behavior, affected clients, failure cases, and acceptance checks.
 3. Search for the closest existing slice and identify every affected boundary.
-4. Add request and response types to `packages/shared` only when they cross the
-   HTTP boundary. Keep database rows and internal state in the API.
+4. Keep request and response DTOs beside their API handlers. Place genuinely
+   cross-cutting definitions in `apps/auth360-api/src/contracts`. Keep database
+   rows and internal state in their owning API features.
 5. If persistence changes, read
    `../evolve-database-schema/SKILL.md` before editing migrations or queries.
 6. Implement the API route, handler, query, and error mapping. Validate input at
@@ -36,7 +37,7 @@ creating a new pattern.
 ## Guardrails
 
 - Do not import the API crate from the UI.
-- Do not put handlers, SQLx types, or presentation state in `shared`.
+- Keep handlers, SQLx rows and presentation state out of cross-cutting contracts.
 - Keep the UI server a BFF; domain authorization and invariants belong in the
   API.
 - Prefer explicit routes and concrete SQLx functions. Introduce traits or new

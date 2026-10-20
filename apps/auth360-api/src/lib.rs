@@ -4,6 +4,7 @@ mod client_access;
 mod communication;
 pub mod config;
 mod context;
+pub mod contracts;
 #[cfg(test)]
 mod cutover_parity_tests;
 mod discovery;
@@ -36,6 +37,7 @@ mod tenant_roles;
 
 use std::{iter, sync::Arc};
 
+use crate::contracts::errors::ApiError;
 use axum::{
     Json, Router,
     extract::State,
@@ -47,7 +49,6 @@ use axum::{
 use config::{DeploymentMode, SecurityConfig};
 use domain::{Clock, RandomSource, RingRandomSource, SystemClock};
 use error::KernelError;
-use shared::ApiError;
 use signing::{KeyBackend, LocalDevelopmentKeyBackend};
 use sqlx::PgPool;
 use tower_http::{sensitive_headers::SetSensitiveRequestHeadersLayer, trace::TraceLayer};

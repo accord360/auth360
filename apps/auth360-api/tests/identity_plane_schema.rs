@@ -7,8 +7,8 @@
 //!
 //! They run against the full published migration history, applied unmodified.
 
-use shared::ConsolePermission;
-use shared::tenant::BuiltInRole;
+use auth360_api::contracts::permissions::BuiltInRole;
+use auth360_api::contracts::permissions::ConsolePermission;
 use sqlx::{PgPool, Row};
 
 // ---------------------------------------------------------------------------

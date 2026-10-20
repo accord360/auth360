@@ -19,7 +19,7 @@ use axum::{
     routing::{get, post},
 };
 
-use shared::ConsolePermission;
+use crate::contracts::permissions::ConsolePermission;
 
 use crate::{
     AppState,
@@ -100,10 +100,10 @@ struct MembershipRow {
 
     responses(
         (status = 200, description = "Success", body = Vec<TenantMembership>),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 403, description = "Permission denied", body = shared::ControlErrorResponse),
-        (status = 404, description = "Tenant unavailable", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 403, description = "Permission denied", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Tenant unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(("managementSession" = []))
 )]
@@ -171,7 +171,7 @@ struct TenantUserRow {
 /// which lists the *caller's* Tenants. `tenant_user_mappings.display_name` is denormalised at
 /// mapping time, so this never joins the global `users` table the caller may have no authority to
 /// read; the primary email comes from the same identifier row management authentication resolves.
-#[utoipa::path(get, path = "/tenants/{tenant_id}/users", operation_id = "tenant_directory_list_tenant_users", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<TenantUserSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(get, path = "/tenants/{tenant_id}/users", operation_id = "tenant_directory_list_tenant_users", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<TenantUserSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_tenant_users(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -240,10 +240,10 @@ struct SelectedTenant {
     params(("tenant_id" = String, Path, description = "Tenant identifier")),
     responses(
         (status = 200, description = "Success", body = SelectedTenant),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 403, description = "Permission denied", body = shared::ControlErrorResponse),
-        (status = 404, description = "Tenant unavailable", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 403, description = "Permission denied", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Tenant unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(("managementSession" = []))
 )]
@@ -314,10 +314,10 @@ struct TenantContextResponse {
     params(("tenant_id" = String, Path, description = "Tenant identifier")),
     responses(
         (status = 200, description = "Success", body = TenantContextResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 403, description = "Permission denied", body = shared::ControlErrorResponse),
-        (status = 404, description = "Tenant unavailable", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 403, description = "Permission denied", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Tenant unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(("managementSession" = []))
 )]
@@ -398,7 +398,7 @@ struct MappingRevoked {
 ///
 /// Sessions need no sweep: a session naming this Tenant resolves its context through
 /// `status='active'`, so it stops resolving one the moment this commits.
-#[utoipa::path(post, path = "/tenants/{tenant_id}/users/{user_id}/revoke", operation_id = "tenant_directory_revoke_tenant_user", params(("tenant_id" = String, Path), ("user_id" = String, Path)), responses((status = 200, description = "Success", body = MappingRevoked), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/users/{user_id}/revoke", operation_id = "tenant_directory_revoke_tenant_user", params(("tenant_id" = String, Path), ("user_id" = String, Path)), responses((status = 200, description = "Success", body = MappingRevoked), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_tenant_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

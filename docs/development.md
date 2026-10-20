@@ -1,5 +1,10 @@
 # Development
 
+Rust transport values and permission definitions belong to the API's
+`src/contracts` modules; handler-specific DTOs stay beside their handlers.
+Exported OpenAPI and generated TypeScript in `packages/api-client` are the web
+contract boundary. The basic example remains an independent HTTP/JWT consumer.
+
 ## First-time setup
 
 Use Rust from `rust-toolchain.toml`, the installed Vite+ `vp` CLI, Python 3.11+

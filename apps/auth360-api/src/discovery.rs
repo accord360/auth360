@@ -1,3 +1,4 @@
+use crate::contracts::oauth::{AuthorizationServerMetadata, JwkSet, OidcProviderMetadata};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -6,7 +7,6 @@ use axum::{
     routing::get,
 };
 use serde_json::Value;
-use shared::{AuthorizationServerMetadata, JwkSet, OidcProviderMetadata};
 use sqlx::FromRow;
 
 use crate::{AppState, error::KernelError};
@@ -32,7 +32,7 @@ struct DiscoveryRealm {
     key_set_revision: i64,
 }
 
-#[utoipa::path(get, path = "/.well-known/oauth-authorization-server/realms/{slug}", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = AuthorizationServerMetadata), (status = 404, description = "Realm or protocol unavailable", body = shared::ControlErrorResponse)))]
+#[utoipa::path(get, path = "/.well-known/oauth-authorization-server/realms/{slug}", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = AuthorizationServerMetadata), (status = 404, description = "Realm or protocol unavailable", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn authorization_server_metadata(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -208,7 +208,7 @@ pub(crate) async fn protocol_issuance_ready<'e>(
     .map_err(Into::into)
 }
 
-#[utoipa::path(get, path = "/realms/{slug}/jwks.json", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = JwkSet), (status = 404, description = "Realm or protocol unavailable", body = shared::ControlErrorResponse)))]
+#[utoipa::path(get, path = "/realms/{slug}/jwks.json", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = JwkSet), (status = 404, description = "Realm or protocol unavailable", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn jwks(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -238,7 +238,7 @@ async fn jwks(
 /// no separate per-realm toggle, so "OIDC ready" and "OAuth issuance ready" are the same
 /// condition; a realm that is not ready gets a not-found response rather than a partial document,
 /// exactly like the OAuth metadata endpoint's own "not yet ready" behavior.
-#[utoipa::path(get, path = "/realms/{slug}/.well-known/openid-configuration", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = OidcProviderMetadata), (status = 404, description = "Realm or protocol unavailable", body = shared::ControlErrorResponse)))]
+#[utoipa::path(get, path = "/realms/{slug}/.well-known/openid-configuration", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = OidcProviderMetadata), (status = 404, description = "Realm or protocol unavailable", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn openid_configuration(
     State(state): State<AppState>,
     Path(slug): Path<String>,

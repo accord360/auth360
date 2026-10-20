@@ -1,9 +1,9 @@
+use crate::contracts::errors::{ControlErrorBody, ControlErrorResponse, FieldError};
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{ControlErrorBody, ControlErrorResponse, FieldError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum KernelError {

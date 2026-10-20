@@ -10,6 +10,7 @@
 //! module is temporary — it must be removed when the router wires this in.
 #![allow(dead_code)]
 
+use crate::contracts::secrets::SecretInput;
 use axum::{
     Extension, Json, Router,
     extract::State,
@@ -19,7 +20,6 @@ use axum::{
     routing::post,
 };
 use chrono::{DateTime, Utc};
-use shared::SecretInput;
 use sqlx::PgPool;
 
 use crate::{
@@ -133,10 +133,10 @@ struct SignupSubmission {
     request_body = StartSignupRequest,
     responses(
         (status = 202, description = "Success", body = SignupSubmission),
-        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
-        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
-        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(())
 )]
@@ -251,10 +251,10 @@ struct ResendSignupRequest {
     request_body = ResendSignupRequest,
     responses(
         (status = 202, description = "Success", body = SignupSubmission),
-        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
-        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
-        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(())
 )]
@@ -349,10 +349,10 @@ struct SignupVerification {
     request_body = VerifySignupRequest,
     responses(
         (status = 200, description = "Success", body = SignupVerification),
-        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
-        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
-        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(())
 )]
@@ -570,10 +570,10 @@ struct AuthenticationResult {
     request_body = AuthenticateRequest,
     responses(
         (status = 200, description = "Success", body = AuthenticationResult),
-        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
-        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
-        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(())
 )]
@@ -697,7 +697,7 @@ struct RotateCredentialRequest {
 /// The caller's own session is revoked as part of the same transaction, which prevents an old
 /// bootstrap cookie from becoming an unrestricted session after a password change. The caller
 /// signs in again with the new password to receive a fresh, ordinary session.
-#[utoipa::path(post, path = "/credentials/rotate", operation_id = "management_identity_rotate_credential", request_body = RotateCredentialRequest, responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/credentials/rotate", operation_id = "management_identity_rotate_credential", request_body = RotateCredentialRequest, responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn rotate_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -825,10 +825,10 @@ struct TenantContext {
     request_body = ResolveSessionRequest,
     responses(
         (status = 200, description = "Success", body = ManagementSessionContext),
-        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
-        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
-        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(())
 )]
@@ -923,10 +923,10 @@ struct LogoutRequest {
     request_body = LogoutRequest,
     responses(
         (status = 204, description = "Success"),
-        (status = 400, description = "Invalid request", body = shared::ControlErrorResponse),
-        (status = 401, description = "Invalid or expired credentials", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
-        (status = 503, description = "Capability unavailable", body = shared::ControlErrorResponse)
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
     ),
     security(())
 )]

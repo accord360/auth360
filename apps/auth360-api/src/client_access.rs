@@ -18,13 +18,13 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use shared::ConsolePermission;
 
 use crate::{
     AppState,
@@ -164,11 +164,11 @@ struct AccessGranted {
     responses(
         (status = 201, description = "Success", body = AccessGranted),
         (status = 200, description = "Success", body = AccessGranted),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn grant_user_access(
@@ -360,11 +360,11 @@ async fn grant_group_access(
     params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("realm_user_id" = String, Path)),
     responses(
         (status = 204, description = "Success"),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn revoke_user_access(
@@ -496,11 +496,11 @@ struct GroupAccess {
     params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = ClientAccessListing),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn list_access(

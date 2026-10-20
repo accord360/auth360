@@ -6,13 +6,13 @@ React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
 ```text
 browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL
 API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start functions
-apps/auth360-api -> packages/shared (Rust transport values)
 ```
 
 ## Dependency rules
 
-- `shared` holds serializable cross-cutting Rust contracts and value types; it
-  does not depend on a UI framework, Axum or database drivers.
+- The API owns cross-cutting Rust contracts and value types in `src/contracts`,
+  grouped by errors, secrets, permissions, Realm settings, OAuth/discovery and
+  onboarding. There is no separate shared Rust crate.
 - The API owns HTTP/domain rules, persistence and forward-only migrations.
 - The web app owns presentation, SSR/hydration and a server-only BFF. It imports
   generated TypeScript contracts, never the API crate or database code.
@@ -162,14 +162,14 @@ to issue rather than advertising endpoints it cannot serve.
 ## Growing the template
 
 Prefer feature modules over horizontal folders once the API grows. A feature
-can own its handlers, service logic, repository, and tests. Put only types
-that cross the HTTP boundary in `shared`; database rows and internal
-entities should remain server-side. In practice, most request/response
-contracts for the identity-plane API are declared locally inside their
-owning handler module (e.g. `realm_identity::RealmUserSummary`) rather than
-in `packages/shared` — `shared` still holds the smaller, genuinely
-cross-cutting pieces: `ConsolePermission`, ID newtypes, `SecretInput`, OAuth
-error shapes, and similar transport-safe value types.
+can own its handlers, domain logic, SQLx queries, and tests. Most request/response
+contracts stay in their owning handler module (e.g.
+`realm_identity::RealmUserSummary`). Cross-cutting definitions live in the API's
+`src/contracts` modules: permission vocabularies and built-in roles, redacted
+`SecretInput`, error envelopes, Realm security defaults, OAuth/discovery wire
+types and safe onboarding projections. Database rows and internal entities stay
+in their owning API features. The web boundary is OpenAPI and generated
+TypeScript; no frontend package imports Rust implementation code.
 
 `AppState` owns a cloneable SQLx connection pool. Queries stay inside the
 API, and migrations are embedded in the binary and applied on startup. Start

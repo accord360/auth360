@@ -16,7 +16,6 @@ export default defineConfig({
       "docker-compose.yml",
       "apps/auth360-api/**",
       "apps/examples/**",
-      "packages/shared/**",
       "packages/api-client/openapi/**",
       "openspec/**",
       "docs/**",

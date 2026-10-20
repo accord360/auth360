@@ -15,6 +15,7 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::secrets::SecretInput;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -24,7 +25,6 @@ use axum::{
     routing::post,
 };
 use chrono::{DateTime, Utc};
-use shared::SecretInput;
 
 use crate::{
     AppState,
@@ -139,7 +139,7 @@ pub(crate) struct VerifiedRealmUser {
 }
 
 #[utoipa::path(post, path = "/realm/{realm_id}/authenticate", params(("realm_id" = String, Path)), request_body = AuthenticateRequest,
- responses((status = 200, description = "Realm-only session", body = AuthenticationResult), (status = 401, description = "Invalid credentials", body = shared::ControlErrorResponse), (status = 429, description = "Too many attempts", body = shared::ControlErrorResponse)))]
+ responses((status = 200, description = "Realm-only session", body = AuthenticationResult), (status = 401, description = "Invalid credentials", body = crate::contracts::errors::ControlErrorResponse), (status = 429, description = "Too many attempts", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn authenticate(
     State(state): State<AppState>,
     Path(realm_id): Path<String>,

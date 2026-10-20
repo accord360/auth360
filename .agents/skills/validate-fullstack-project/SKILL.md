@@ -1,6 +1,6 @@
 ---
 name: validate-fullstack-project
-description: Validate Auth360 Rust API/shared/example code, Start SSR frontend, OpenAPI contracts, PostgreSQL fixtures and production containers.
+description: Validate Auth360 Rust API/contracts/example code, Start SSR frontend, OpenAPI contracts, PostgreSQL fixtures and production containers.
 ---
 
 # Validate the full-stack project

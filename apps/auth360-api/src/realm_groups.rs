@@ -13,13 +13,13 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use shared::ConsolePermission;
 
 use crate::{
     AppState,

@@ -4,7 +4,7 @@ context: |
   Rust 2024 API with Axum, PostgreSQL and SQLx; TanStack Start React/TypeScript
   SSR web console. apps/auth360-api owns domain rules, HTTP, persistence and
   forward-only migrations. apps/auth360-web owns presentation, hydration and a
-  thin server-only BFF. packages/shared holds Rust transport value types;
+  thin server-only BFF. The API owns cross-cutting Rust types in src/contracts;
   packages/api-client contains API-owned OpenAPI and generated TypeScript.
   Use vp for pinned Node/pnpm, checks, tests and builds. Use shadcn Field for
   visible form fields, TanStack Form with Zod, Tailwind and Lucide. Repository
@@ -23,7 +23,7 @@ rules:
     - Cover success, validation, error, and not-found behavior when applicable.
     - Avoid implementation details unless they are externally required constraints.
   design:
-    - Explain placement across shared contracts, API, database, UI server, and client.
+    - Explain placement across API-owned contracts, domain code, database, UI server, and client.
     - Address SSR and hydration, migration rollout, and failure handling when relevant.
     - Record alternatives for new dependencies or changes to architecture boundaries.
   tasks:

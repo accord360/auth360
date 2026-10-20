@@ -14,7 +14,7 @@
 //! section 12.2.
 #![allow(dead_code)]
 
-use shared::ConsolePermission;
+use crate::contracts::permissions::ConsolePermission;
 
 use crate::{
     AppState,
@@ -92,7 +92,7 @@ struct GroupRow {
     member_count: i64,
 }
 
-#[utoipa::path(post, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_create_group", params(("tenant_id" = String, Path)), request_body = CreateGroupRequest, responses((status = 201, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_create_group", params(("tenant_id" = String, Path)), request_body = CreateGroupRequest, responses((status = 201, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -161,7 +161,7 @@ async fn create_group(
     ))
 }
 
-#[utoipa::path(get, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_list_groups", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<GroupSummary>), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(get, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_list_groups", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<GroupSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_groups(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -243,7 +243,7 @@ struct MemberRow {
     tenant_mapping_active: bool,
 }
 
-#[utoipa::path(get, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_read_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 200, description = "Success", body = GroupDetail), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(get, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_read_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 200, description = "Success", body = GroupDetail), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn read_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -315,7 +315,7 @@ struct UpdateGroupRequest {
     status: Option<String>,
 }
 
-#[utoipa::path(patch, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_update_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = UpdateGroupRequest, responses((status = 200, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_update_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = UpdateGroupRequest, responses((status = 200, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn update_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -416,7 +416,7 @@ async fn update_group(
 ///
 /// The database cascades the historical, revoked Group Role rows; the live member and Role
 /// mappings are checked explicitly so the UI never hides an authority change behind a delete.
-#[utoipa::path(delete, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_delete_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_delete_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn delete_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -493,7 +493,7 @@ struct MemberAdded {
     user_id: String,
 }
 
-#[utoipa::path(post, path = "/tenants/{tenant_id}/groups/{group_id}/users", operation_id = "tenant_groups_add_member", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = AddMemberRequest, responses((status = 201, description = "Success", body = MemberAdded), (status = 200, description = "Existing membership", body = MemberAdded), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/groups/{group_id}/users", operation_id = "tenant_groups_add_member", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = AddMemberRequest, responses((status = 201, description = "Success", body = MemberAdded), (status = 200, description = "Existing membership", body = MemberAdded), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn add_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -590,7 +590,7 @@ async fn add_member(
     ))
 }
 
-#[utoipa::path(method(delete, patch), path = "/tenants/{tenant_id}/groups/{group_id}/users/{user_id}", operation_id = "tenant_groups_remove_member", params(("tenant_id" = String, Path), ("group_id" = String, Path), ("user_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(method(delete, patch), path = "/tenants/{tenant_id}/groups/{group_id}/users/{user_id}", operation_id = "tenant_groups_remove_member", params(("tenant_id" = String, Path), ("group_id" = String, Path), ("user_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn remove_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

@@ -12,6 +12,8 @@
 //! cutover at section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
+use crate::contracts::realm::RealmSecurityConfig;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
@@ -19,7 +21,6 @@ use axum::{
     routing::get,
 };
 use chrono::{DateTime, Utc};
-use shared::{ConsolePermission, RealmSecurityConfig};
 
 use crate::{
     AppState,
@@ -86,11 +87,11 @@ struct RealmRow {
     params(("tenant_id" = String, Path)), request_body = CreateTenantRealmRequest,
     responses(
         (status = 201, description = "Success", body = TenantRealm),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security(("managementSession" = []))
 )]
 async fn create_realm(
@@ -184,11 +185,11 @@ async fn create_realm(
     params(("tenant_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = Vec<TenantRealm>),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security(("managementSession" = []))
 )]
 async fn list_realms(
@@ -235,11 +236,11 @@ async fn list_realms(
     params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = TenantRealm),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security(("managementSession" = []))
 )]
 async fn read_realm(
@@ -295,11 +296,11 @@ struct UpdateTenantRealmRequest {
     params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = UpdateTenantRealmRequest,
     responses(
         (status = 200, description = "Success", body = TenantRealm),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Management session required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Revision or uniqueness conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse)
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
     ), security(("managementSession" = []))
 )]
 async fn update_realm(

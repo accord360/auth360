@@ -18,13 +18,14 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
+use crate::contracts::secrets::SecretInput;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use shared::{ConsolePermission, SecretInput};
 
 use crate::{
     AppState,
@@ -602,7 +603,7 @@ struct ProvisionManagementUserRequest {
 
 /// Copies only verified profile information into a new Realm-local identity. There is deliberately
 /// no foreign key or durable mapping between the management and application identity planes.
-#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user", operation_id = "realm_identity_provision_management_user", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = ProvisionManagementUserRequest, responses((status = 201, description = "Success", body = RealmUserSummary), (status = 401, description = "Authentication required", body = shared::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = shared::ControlErrorResponse)), security(("managementSession" = [])))]
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user", operation_id = "realm_identity_provision_management_user", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = ProvisionManagementUserRequest, responses((status = 201, description = "Success", body = RealmUserSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn provision_management_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -676,11 +677,11 @@ async fn provision_management_user(
     request_body = CreateRealmUserRequest,
     responses(
         (status = 201, description = "Success", body = RealmUserSummary),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn create_user(
@@ -759,11 +760,11 @@ async fn create_user(
     params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = Vec<RealmUserSummary>),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn list_users(
@@ -809,11 +810,11 @@ async fn list_users(
     params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = RealmUserSummary),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn read_user(
@@ -1030,11 +1031,11 @@ struct RecoveryStarted {
     params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
     responses(
         (status = 200, description = "Success", body = RecoveryStarted),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security(("managementSession" = []))
 )]
 async fn start_recovery(
@@ -1134,11 +1135,11 @@ struct RecoveryCompleted {
     request_body = CompleteRecoveryRequest,
     responses(
         (status = 200, description = "Success", body = RecoveryCompleted),
-        (status = 400, description = "Validation failure", body = shared::ControlErrorResponse),
-        (status = 401, description = "Authentication required", body = shared::ControlErrorResponse),
-        (status = 404, description = "Resource unavailable", body = shared::ControlErrorResponse),
-        (status = 409, description = "Configuration conflict", body = shared::ControlErrorResponse),
-        (status = 500, description = "Internal error", body = shared::ControlErrorResponse),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
     ), security()
 )]
 async fn complete_recovery(

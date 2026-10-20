@@ -107,7 +107,7 @@ response, never a loader, persisted browser cache or subsequent SSR response.
   forms are not copied into hydrated application state.
 - Invalid, consumed and expired links use indistinguishable bounded failure
   pages. Logout revokes the API-owned session and clears compatible cookies.
-- API/shared secret transport values retain redacted Debug behavior. Generated
+- API-owned secret transport values retain redacted Debug behavior. Generated
   TypeScript types do not authorize exposing secret-bearing responses.
 - Production browser checks cover simultaneous identities, delayed context
   switching, permission revocation, browser caches/storage, HTML/function

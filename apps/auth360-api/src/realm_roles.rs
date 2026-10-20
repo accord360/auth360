@@ -21,13 +21,13 @@
 
 use std::collections::BTreeSet;
 
+use crate::contracts::permissions::{ConsolePermission, RealmPermissionCode};
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, patch, post},
 };
-use shared::{ConsolePermission, realm::RealmPermissionCode};
 
 use crate::{
     AppState,
@@ -1042,6 +1042,7 @@ async fn audit(
 mod tests {
     use std::sync::Arc;
 
+    use crate::contracts::permissions::ConsolePermission;
     use axum::{
         Router,
         body::Body,
@@ -1049,7 +1050,6 @@ mod tests {
         middleware::from_fn_with_state,
     };
     use serde_json::{Value, json};
-    use shared::ConsolePermission;
     use sqlx::PgPool;
     use tower::ServiceExt;
 

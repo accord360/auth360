@@ -1,9 +1,9 @@
-use chrono::{DateTime, Utc};
-use ring::rand::{SecureRandom, SystemRandom};
-use shared::{
+use crate::contracts::realm::{
     ClientAuthMethod, CreateOAuthClientRequest, DpopPolicy, OAuthApplicationType, OAuthClientType,
     RealmSecurityConfig,
 };
+use chrono::{DateTime, Utc};
+use ring::rand::{SecureRandom, SystemRandom};
 use url::{Host, Url};
 use uuid::Uuid;
 
@@ -398,7 +398,7 @@ fn is_loopback(url: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use shared::{
+    use crate::contracts::realm::{
         ClientAuthMethod, CreateOAuthClientRequest, OAuthApplicationType, OAuthClientType,
         RealmSecurityConfig,
     };
