@@ -18,7 +18,12 @@ navigation. Both use shared React features in `src/features/realm`. The console
 shell separates Management Users/Groups/resource sets from Realm Users/Groups,
 Resources, OAuth Clients and application roles. Tenant/Realm switches unmount old
 forms and transient secrets before navigation, cancel queries and refresh context.
-OAuth Client directories use shadcn breadcrumbs with linked ancestors.
+The console home and resource pages share a viewport-width shell with responsive
+gutters. Tenant/Realm controls live in the sidebar, which becomes an accessible
+navigation dialog on narrow screens. The top bar includes theme/account controls
+and right-aligned shadcn breadcrumbs derived from authorized route-loader data.
+Ancestor links identify the actual Tenant, Realm and resource hierarchy; the
+current page is non-linked. Stored credentials remain absent from these labels.
 
 ## Features
 

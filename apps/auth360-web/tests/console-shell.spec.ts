@@ -1,0 +1,82 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { expect, test } from "./security-fixture";
+
+test("console shell uses the viewport and preserves accessible context navigation", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const standalone = process.env.WEB_TEST_MODE === "standalone";
+  if (standalone) {
+    await page.goto("/login");
+    await page.getByLabel("Email", { exact: true }).fill(process.env.AUTH360_E2E_STANDALONE_EMAIL!);
+    await page
+      .getByLabel("Password", { exact: true })
+      .fill(process.env.AUTH360_E2E_STANDALONE_PASSWORD!);
+    await page.getByRole("button", { name: "Log In", exact: true }).click();
+  } else {
+    const log = process.env.AUTH360_E2E_API_LOG;
+    test.skip(!log, "Requires an isolated API fixture.");
+    const email = `shell-${randomUUID()}@example.test`;
+    await page.goto("/register");
+    await page.getByLabel("Your Name", { exact: true }).fill("Shell Journey User");
+    await page.getByLabel("Email", { exact: true }).fill(email);
+    await page.getByLabel("Tenant Name", { exact: true }).fill("Shell Journey Tenant");
+    await page.getByLabel("Password", { exact: true }).fill(`Synthetic-${randomUUID()}-Aa1!`);
+    await page.getByRole("button", { name: "Create Account", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Check your email");
+    let token: string | undefined;
+    await expect
+      .poll(async () => {
+        token = (await readFile(log!, "utf8"))
+          .split("\n")
+          .reverse()
+          .find((line) => line.includes(`recipient=${email} `))
+          ?.match(/token=([A-Za-z0-9_.-]+)/)?.[1];
+        return Boolean(token);
+      })
+      .toBe(true);
+    await page.goto(`/signup?token=${encodeURIComponent(token!)}`);
+  }
+  await page.goto("/console");
+  await expect(
+    page.getByRole("heading", { name: "Management Console", exact: true }),
+  ).toBeVisible();
+  for (const width of [375, 768, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByRole("navigation", { name: "breadcrumb", exact: true })).toBeVisible();
+    const bounds = await page.locator("#console-content").evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        right: rect.right,
+        viewport: innerWidth,
+        overflow: document.documentElement.scrollWidth > innerWidth,
+      };
+    });
+    expect(Math.abs(bounds.right - bounds.viewport)).toBeLessThanOrEqual(1);
+    expect(bounds.overflow).toBe(false);
+    if (width === 375) {
+      await page.getByRole("button", { name: "Open Navigation", exact: true }).click();
+      const navigation = page.getByRole("dialog");
+      await expect(
+        navigation.getByRole("navigation", { name: "Console", exact: true }),
+      ).toBeVisible();
+      await expect(navigation.getByRole("link", { name: "Overview", exact: true })).toBeVisible();
+      if (!standalone)
+        await expect(
+          navigation.getByRole("combobox", { name: "Active Tenant", exact: true }),
+        ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(navigation).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: "Open Navigation", exact: true }),
+      ).toBeFocused();
+    }
+    if ([375, 1440].includes(width))
+      await page.screenshot({ path: testInfo.outputPath(`console-${width}.png`), fullPage: true });
+  }
+  await page.getByRole("button", { name: "Account Menu", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "Log Out", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Account Menu", exact: true })).toBeFocused();
+});

@@ -85,7 +85,8 @@ test("signup verification, login, SSR identity, and logout use the existing API"
   expect(html).toContain("Web Migration User");
   expect(html).not.toContain(session!.value);
   expect(html).not.toContain(password);
-  await page.getByRole("link", { name: "Log Out", exact: true }).click();
+  await page.getByRole("button", { name: "Account Menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Log Out", exact: true }).click();
   await page.getByRole("button", { name: "Log Out", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Log In", exact: true })).toBeVisible();
   await page.getByLabel("Email", { exact: true }).fill(email);

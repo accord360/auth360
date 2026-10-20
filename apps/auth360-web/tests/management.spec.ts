@@ -375,7 +375,8 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       0,
     );
 
-    await page.getByRole("link", { name: "Log Out", exact: true }).click();
+    await page.getByRole("button", { name: "Account Menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Log Out", exact: true }).click();
     await page.getByRole("button", { name: "Log Out", exact: true }).click();
     await page.getByLabel("Email", { exact: true }).fill(member.email);
     await page.getByLabel("Password", { exact: true }).fill(member.password);

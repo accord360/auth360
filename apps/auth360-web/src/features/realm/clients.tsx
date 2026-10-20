@@ -1,5 +1,4 @@
 import { ConsoleShell } from "@/components/console-shell";
-import { RealmBreadcrumb } from "@/components/realm-breadcrumb";
 import { CopyValue } from "@/components/copy-value";
 import { Badge } from "@/components/ui/badge";
 import { ClientForm } from "./client-form";
@@ -11,12 +10,6 @@ export function Clients({ data }: { data: Awaited<ReturnType<typeof getClients>>
   const base = realmHref(scope);
   return (
     <ConsoleShell data={data.console}>
-      <RealmBreadcrumb
-        console={data.console}
-        tenantId={data.tenantId}
-        realm={data.summary.realm}
-        current="OAuth Clients"
-      />
       <header className="space-y-2">
         <h1 className="text-3xl font-semibold">OAuth Clients</h1>
         <p className="text-muted-foreground">
