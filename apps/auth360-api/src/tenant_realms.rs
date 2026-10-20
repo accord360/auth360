@@ -12,11 +12,13 @@
 //! cutover at section 12.2.
 #![allow(dead_code)]
 
+use crate::directory::DirectoryQuery;
+
 use crate::contracts::permissions::ConsolePermission;
 use crate::contracts::realm::RealmSecurityConfig;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::get,
 };
@@ -37,6 +39,10 @@ const MAX_REALMS: i64 = 200;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/tenants/{tenant_id}/realms/directory",
+            get(realm_directory),
+        )
         .route(
             "/tenants/{tenant_id}/realms",
             get(list_realms).post(create_realm),
@@ -228,6 +234,57 @@ async fn list_realms(
                 .map(|row| into_model(row, &tenant_id))
                 .collect(),
         ),
+    ))
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct RealmDirectory {
+    items: Vec<TenantRealm>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/directory", operation_id = "tenant_realm_directory", tag = "tenant_realms",
+ params(("tenant_id" = String, Path), DirectoryQuery), responses((status = 200, description = "Tenant-scoped Realm directory", body = RealmDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Tenant unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn realm_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<RealmDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::RealmRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let page = query.validate("tenant-realms", &tenant_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,mapping_id,slug,name,issuer,status,config_revision,created_at FROM (SELECT r.id,trm.id AS mapping_id,r.slug,r.name,r.issuer,r.status,r.config_revision,r.created_at FROM tenant_realm_mappings trm JOIN realms r ON r.id=trm.realm_id WHERE trm.tenant_id=",
+    );
+    sql.push_bind(&tenant_id).push(") directory WHERE true");
+    page.append(&mut sql);
+    let mut rows = sql.build_query_as::<RealmRow>().fetch_all(&mut *tx).await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|row| page.cursor(&row.name, &row.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(RealmDirectory {
+            items: rows
+                .into_iter()
+                .map(|row| into_model(row, &tenant_id))
+                .collect(),
+            next_cursor,
+        }),
     ))
 }
 
@@ -698,5 +755,81 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(realms, 0);
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn realm_directory_pages_with_tenant_boundaries_and_filters(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realms_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "paged-realms@example.test").await;
+        let (other, other_tenant) = owner(&app, &communication, "other-realms@example.test").await;
+        for index in 0..30 {
+            assert_eq!(
+                create_realm(&app, &session, &tenant, &format!("paged-{index:02}"))
+                    .await
+                    .status(),
+                StatusCode::CREATED
+            );
+        }
+        let base = format!("/tenants/{tenant}/realms/directory");
+        let first: Value =
+            decode(authenticated(&app, Method::GET, &base, &session, None).await).await;
+        assert_eq!(first["items"].as_array().unwrap().len(), 25);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let second: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?cursor={cursor}"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second["items"].as_array().unwrap().len(), 5);
+        assert!(second["next_cursor"].is_null());
+        assert_eq!(
+            authenticated(&app, Method::GET, &base, &other, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{other_tenant}/realms/directory?cursor={cursor}"),
+                &other,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let filtered: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?q=paged-2&sort=name_desc&status=active"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 10);
+        assert_eq!(filtered["items"][0]["name"], "paged-29");
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?q=changed&cursor={cursor}"),
+                &session,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
     }
 }

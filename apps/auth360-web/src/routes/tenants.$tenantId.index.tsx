@@ -1,7 +1,16 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getTenant, createRealm } from "@/server/realm.functions";
+import { getTenant } from "@/server/realm.functions";
 import { ConsoleShell } from "@/components/console-shell";
-import { RealmForm } from "@/features/realm/realm-form";
+import { Link } from "@tanstack/react-router";
+import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableHeader,
+  TableHead,
+  TableRow,
+  TableBody,
+  TableCell,
+} from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 
 export const Route = createFileRoute("/tenants/$tenantId/")({
@@ -36,34 +45,44 @@ function Tenant() {
             No Realms yet. Create a Realm to connect your first application.
           </p>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {data.realms.map((realm) => (
-              <a
-                href={`/tenants/${tenantId}/realms/${realm.id}`}
-                key={realm.id}
-                className="grid gap-3 rounded-xl border bg-card p-6 transition-shadow hover:shadow-md"
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="text-lg font-semibold">{realm.name}</h3>
-                  <Badge variant="secondary">{realm.status}</Badge>
-                </div>
-                <p className="break-all text-sm text-muted-foreground">{realm.issuer}</p>
-              </a>
-            ))}
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Issuer</TableHead>
+                <TableHead>Status</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data.realms.map((realm) => (
+                <TableRow key={realm.id}>
+                  <TableCell>
+                    <Link
+                      className="underline"
+                      to={String(`/tenants/${tenantId}/realms/${realm.id}`)}
+                    >
+                      {realm.name}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{realm.issuer}</TableCell>
+                  <TableCell>
+                    <Badge variant="secondary">{realm.status}</Badge>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </section>
+      {data.canListRealms && (
+        <Button asChild variant="outline">
+          <Link to={String(`/tenants/${tenantId}/realms`)}>View All Realms</Link>
+        </Button>
+      )}
       {data.permissions.includes("realm:write") && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Realm</h2>
-          <RealmForm
-            onSubmit={async (value) => {
-              const result = await createRealm({ data: { ...value, tenantId } });
-              if (result.id) window.location.assign(`/tenants/${tenantId}/realms/${result.id}`);
-              return result.error ? { error: result.error } : {};
-            }}
-          />
-        </section>
+        <Button asChild>
+          <Link to={String(`/tenants/${tenantId}/realms/new`)}>Create Realm</Link>
+        </Button>
       )}
     </ConsoleShell>
   );

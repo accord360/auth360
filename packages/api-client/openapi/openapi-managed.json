@@ -1608,6 +1608,98 @@
         ]
       }
     },
+    "/tenants/directory": {
+      "get": {
+        "tags": [
+          "Tenant Directory"
+        ],
+        "operationId": "tenant_directory",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Literal, case-insensitive name search (at most 200 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "name_asc (default) or name_desc.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Defaults to 25; maximum 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current user's active Tenant memberships",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantDirectory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid directory query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      }
+    },
     "/tenants/{tenant_id}/context": {
       "get": {
         "tags": [
@@ -2910,6 +3002,116 @@
           },
           "500": {
             "description": "Internal error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant_id}/realms/directory": {
+      "get": {
+        "tags": [
+          "tenant_realms"
+        ],
+        "operationId": "tenant_realm_directory",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Literal, case-insensitive name search (at most 200 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "name_asc (default) or name_desc.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Defaults to 25; maximum 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tenant-scoped Realm directory",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RealmDirectory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Session required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Tenant unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -10866,6 +11068,26 @@
           }
         }
       },
+      "RealmDirectory": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantRealm"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "RealmGroupDetail": {
         "type": "object",
         "required": [
@@ -11993,6 +12215,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "TenantDirectory": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TenantMembership"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "TenantMemberAdded": {
         "type": "object",

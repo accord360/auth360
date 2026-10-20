@@ -44,10 +44,10 @@ export const getTenant = createServerFn({ method: "GET" })
       if (canListRealms) {
         try {
           realms = unwrap(
-            await api.GET("/tenants/{tenant_id}/realms", {
+            await api.GET("/tenants/{tenant_id}/realms/directory", {
               params: { path: { tenant_id: data.tenantId } },
             }),
-          );
+          ).items;
         } catch (error) {
           if (!(error instanceof ApiFailure && [403, 404].includes(error.status))) throw error;
           // Recheck membership so revocation during the reads still fails closed.

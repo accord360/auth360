@@ -11,7 +11,7 @@
 
 ## 3. Management resource slices
 
-- [ ] 3.1 Migrate Tenant/Realm navigation and Realm creation to dedicated pages; verify creation updates the sidebar selector and opens details.
+- [x] 3.1 Migrate Tenant/Realm navigation and Realm creation to dedicated pages; verify creation updates the sidebar selector and opens details.
 - [ ] 3.2 Migrate management User invitations/details and Group list/new/detail/edit pages; verify membership-only revocation and last-owner/group-in-use guards.
 - [ ] 3.3 Migrate management Roles and Resource Sets; verify immutable built-ins, coverage/widening previews, revision checks and permission-gated actions.
 

@@ -370,6 +370,20 @@
       "mode": "standalone",
       "journey": "client-onboarding",
       "acceptance": "Dedicated Scope and encoded Permission pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms",
+      "replacement": "/tenants/:tenant_id/realms",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "Paginated Realm directory and dedicated SSR creation; sidebar selector refresh and authorized context"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/new",
+      "replacement": "/tenants/:tenant_id/realms/new",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "Paginated Realm directory and dedicated SSR creation; sidebar selector refresh and authorized context"
     }
   ],
   "server_routes": [

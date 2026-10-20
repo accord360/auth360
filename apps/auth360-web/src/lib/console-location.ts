@@ -48,7 +48,7 @@ export function consoleLocation(context: LocationContext): ConsoleCrumb[] {
     const realm = object(object(data.summary).realm);
     crumbs.push({ label: entityName(realm, realmId, "Realm"), href: base });
   } else if (tenantId && routeId.includes("/realms")) {
-    crumbs.push({ label: "Realms", href: base });
+    crumbs.push({ label: "Realms", href: `${base}/realms` });
   }
   const collections = [
     ["clients", "OAuth Clients", "client", "clientId", "Client"],

@@ -12,9 +12,11 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::directory::DirectoryQuery;
+
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     routing::{get, post},
 };
@@ -41,6 +43,7 @@ const MAX_CONTEXT_REALMS: i64 = 50;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route("/tenants", get(list_tenants))
+        .route("/tenants/directory", get(tenant_directory))
         .route("/tenants/{tenant_id}/select", post(select_tenant))
         .route("/tenants/{tenant_id}/context", get(tenant_context))
         .route("/tenants/{tenant_id}/users", get(list_tenant_users))
@@ -137,6 +140,54 @@ async fn list_tenants(
         .collect();
 
     Ok((no_store_headers(), Json(memberships)))
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct TenantDirectory {
+    items: Vec<TenantMembership>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get, path = "/tenants/directory", operation_id = "tenant_directory", tag = "Tenant Directory",
+ params(DirectoryQuery), responses((status = 200, description = "Current user's active Tenant memberships", body = TenantDirectory), (status = 400, description = "Invalid directory query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn tenant_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<TenantDirectory>), KernelError> {
+    let page = query.validate("tenants", &context.user_id, &[])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT tum.id AS mapping_id,t.id AS tenant_id,t.name,t.slug,tum.membership_role FROM tenant_user_mappings tum JOIN tenants t ON t.id=tum.tenant_id WHERE tum.status='active' AND t.status='active' AND tum.user_id=",
+    );
+    sql.push_bind(&context.user_id);
+    page.append_columns(&mut sql, "t.name", "t.id");
+    let mut rows = sql
+        .build_query_as::<MembershipRow>()
+        .fetch_all(state.db())
+        .await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|row| page.cursor(&row.name, &row.tenant_id))
+            .transpose()?
+    } else {
+        None
+    };
+    let items = rows
+        .into_iter()
+        .map(|row| TenantMembership {
+            selected: context.selected_tenant_id.as_deref() == Some(row.tenant_id.as_str()),
+            mapping_id: row.mapping_id,
+            tenant_id: row.tenant_id,
+            name: row.name,
+            slug: row.slug,
+            membership_role: row.membership_role,
+        })
+        .collect();
+    Ok((
+        no_store_headers(),
+        Json(TenantDirectory { items, next_cursor }),
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -941,5 +992,99 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn tenant_directory_pages_only_current_active_memberships(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "pagination-owner@example.test").await;
+        let (foreign, _) = owner(&app, &communication, "pagination-other@example.test").await;
+        let user: String =
+            sqlx::query_scalar("SELECT user_id FROM tenant_user_mappings WHERE tenant_id=$1")
+                .bind(&tenant)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        for index in 0..105 {
+            let id = format!("tnt_directory_{index:03}");
+            sqlx::query("INSERT INTO tenants(id,name,slug,status) VALUES($1,$2,$3,'active')")
+                .bind(&id)
+                .bind(format!("Directory {index:03}"))
+                .bind(format!("directory-{index}"))
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO tenant_user_mappings(id,tenant_id,user_id,display_name,membership_role,status) VALUES($1,$2,$3,'Directory User','member','active')").bind(format!("tum_directory_{index}")).bind(&id).bind(&user).execute(&pool).await.unwrap();
+        }
+        let first: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                "/tenants/directory?q=Directory&limit=100",
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first["items"].as_array().unwrap().len(), 100);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let second: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/directory?q=Directory&limit=100&cursor={cursor}"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second["items"].as_array().unwrap().len(), 5);
+        assert!(second["next_cursor"].is_null());
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/directory?q=Directory&cursor={cursor}"),
+                &foreign,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let hidden: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                "/tenants/directory?q=Directory",
+                &foreign,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(hidden["items"], json!([]));
+        sqlx::query("UPDATE tenant_user_mappings SET status='revoked',revoked_at=now() WHERE tenant_id='tnt_directory_104'").execute(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE tenants SET status='disabled',disabled_at=now() WHERE id='tnt_directory_103'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let filtered: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                "/tenants/directory?q=Directory%2010&sort=name_desc",
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 3);
+        assert_eq!(filtered["items"][0]["name"], "Directory 102");
     }
 }

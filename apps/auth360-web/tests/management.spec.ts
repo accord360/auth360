@@ -26,7 +26,7 @@ async function signup(page: Page, label: string, log: string) {
     })
     .toBe(true);
   await page.goto(`/signup?token=${encodeURIComponent(token!)}`);
-  await page.getByRole("link", { name: `${label} Tenant owner`, exact: true }).click();
+  await page.getByRole("link", { name: `${label} Tenant`, exact: true }).click();
   await expect(page.getByRole("heading", { name: `${label} Tenant`, exact: true })).toBeVisible();
   return { email, password, tenantUrl: page.url() };
 }
@@ -47,6 +47,7 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
   memberPage.on("pageerror", (error) => errors.push(error.message));
   try {
     const owner = await signup(page, "Management Owner", log!);
+    await page.getByRole("link", { name: "Create Realm", exact: true }).click();
     await page.getByLabel("Realm Name", { exact: true }).fill("Scoped Management Realm");
     await page.getByLabel("Realm Slug", { exact: true }).fill(`scoped-${randomUUID().slice(0, 8)}`);
     await page.getByRole("button", { name: "Create Realm", exact: true }).click();
@@ -55,6 +56,7 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     ).toBeVisible();
     const realmUrl = page.url();
     await page.goto(owner.tenantUrl);
+    await page.getByRole("link", { name: "Create Realm", exact: true }).click();
     await page.getByLabel("Realm Name", { exact: true }).fill("Second Context Realm");
     await page.getByLabel("Realm Slug", { exact: true }).fill(`second-${randomUUID().slice(0, 8)}`);
     await page.getByRole("button", { name: "Create Realm", exact: true }).click();

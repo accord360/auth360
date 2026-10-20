@@ -184,6 +184,13 @@
     },
     {
       "method": "GET",
+      "path": "/tenants/directory",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "tenant_directory"
+    },
+    {
+      "method": "GET",
       "path": "/tenants/{tenant_id}/context",
       "module": "tenant_directory",
       "router": "router",
@@ -300,6 +307,13 @@
       "module": "tenant_realms",
       "router": "router",
       "handler": "create_realm"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/directory",
+      "module": "tenant_realms",
+      "router": "router",
+      "handler": "realm_directory"
     },
     {
       "method": "GET",

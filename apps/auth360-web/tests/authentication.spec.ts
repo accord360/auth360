@@ -49,19 +49,33 @@ test("signup verification, login, SSR identity, and logout use the existing API"
     .toBe(true);
   await page.goto(`/signup?token=${encodeURIComponent(token!)}`);
   await expect(page.getByRole("heading", { name: "Tenants", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Web Migration Tenant owner" }).click();
+  await page.getByRole("link", { name: "Web Migration Tenant" }).click();
   await expect(
     page.getByRole("heading", { name: "Web Migration Tenant", exact: true }),
   ).toBeVisible();
   const tenantUrl = page.url();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Realms", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Create Realm", exact: true }).click();
+  await expect(page.getByLabel("Realm Name", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "breadcrumb" }).locator('[aria-current="page"]'),
+  ).toHaveText("Create");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Console", exact: true })
+      .getByRole("link", { name: "Realms", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await page.getByLabel("Realm Name", { exact: true }).fill("Browser Journey Realm");
   await page.getByLabel("Realm Slug", { exact: true }).fill(`web-${randomUUID().slice(0, 8)}`);
   await page.getByRole("button", { name: "Create Realm", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Browser Journey Realm", exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Active Realm", exact: true })).toHaveText(
+    "Browser Journey Realm",
+  );
   await expect(page.getByRole("heading", { name: "Connection Details" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Onboarding Checklist" })).toBeVisible();
   await page.reload();
@@ -71,6 +85,18 @@ test("signup verification, login, SSR identity, and logout use the existing API"
   await page.getByRole("link", { name: "Back to Tenant" }).click();
   await expect(page).toHaveURL(tenantUrl);
   await expect(page.getByRole("link", { name: /Browser Journey Realm/ })).toBeVisible();
+  await page.getByRole("link", { name: "View All Realms", exact: true }).click();
+  await expect(page.getByLabel("Search by Name", { exact: true })).toBeVisible();
+  await page.reload();
+  await page.getByLabel("Search by Name", { exact: true }).fill("missing-realm");
+  await page.getByRole("button", { name: "Apply Filters", exact: true }).click();
+  await expect(page.getByRole("cell", { name: /No matching resources/ })).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("Search by Name", { exact: true })).toHaveValue("missing-realm");
+  await page.getByRole("link", { name: "Clear Filters", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Browser Journey Realm", exact: true }),
+  ).toBeVisible();
   await page.goto("/tenants/tnt_inaccessible");
   await expect(page.getByRole("heading", { name: "Page Not Found" })).toBeVisible();
   await expect(page.getByText("Web Migration Tenant", { exact: true })).toHaveCount(0);

@@ -76,7 +76,8 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       })
       .toBe(true);
     await page.goto(`/signup?token=${encodeURIComponent(token!)}`);
-    await page.getByRole("link", { name: "Client Journey Tenant owner" }).click();
+    await page.getByRole("link", { name: "Client Journey Tenant" }).click();
+    await page.getByRole("link", { name: "Create Realm", exact: true }).click();
     await page.getByLabel("Realm Name", { exact: true }).fill("Client Journey Realm");
     await page
       .getByLabel("Realm Slug", { exact: true })

@@ -85,8 +85,8 @@ no-store/security headers, safe correlation IDs and readiness forwarding.
 Run `vp check`, `vp run typecheck`, `vp test run`, `vp build`,
 `vp run contracts:check`, then the production browser/runtime harnesses in the
 [migration runbook](migrations/ui-migration.md). Generated contracts cover all
-124 managed and 84 standalone mounted API operations. Route parity checks cover
-53 maintained routes (including Client/Resource Server editors and Scope/Permission pages), including standalone redirects and not-found.
+126 managed and 84 standalone mounted API operations. Route parity checks cover
+55 maintained routes (including Client/Resource Server editors and Scope/Permission pages), including standalone redirects and not-found.
 
 OAuth Clients and Resource Servers use server-paginated tables with search, status and sort state
 in the URL. Create Resource Server opens a dedicated page; Edit Resource Server
@@ -103,3 +103,8 @@ the API does not expose Permission edit/delete operations.
 Saved sidebar width and palette presentation apply before hydration. Select labels
 render in SSR, including the selected Realm on management pages, so refreshing
 preserves the visible context. Restored Realm IDs are checked by the API.
+
+Tenant and Realm directories use bounded server pagination and URL filters. Tenant
+overviews show the first Realm page and link to the full directory. Create Realm
+opens a dedicated page; saving refreshes the sidebar choices and opens the new
+Realm. Tenant creation continues through account signup.

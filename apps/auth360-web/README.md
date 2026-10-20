@@ -109,3 +109,6 @@ readiness and graceful shutdown. Production rollout is tracked in the
 Scopes use dedicated directory, detail and create/edit pages under each Resource
 Server. Application Permissions have their own directory, definition and detail
 pages. Both route families share Realm feature components across deployment modes.
+
+Managed Tenant/Realm directories use paginated API projections. Realm creation
+uses its own route and refreshes the active context selector after success.

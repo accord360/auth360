@@ -173,3 +173,39 @@ Validation performed for this slice:
   run includes that visit and passes complete parity.
 - Updated documentation links, strict OpenSpec validation and `git diff --check`
   passed. Management and Realm identity/role resource slices remain pending.
+
+
+## Tenant/Realm directories and Realm creation — 2026-10-20
+
+Task 3.1 is complete (6/15 overall). Tenants and Realms now use server-paginated
+tables. Tenant details show a bounded Realm preview with full-directory and
+creation links. Realm creation uses a dedicated SSR route and the existing
+resource-specific form with dirty-navigation protection. Success refreshes
+Realm choices and opens the newly selected Realm. The Realms sidebar destination
+stays active on creation; breadcrumbs link to the directory.
+
+Two additive managed API operations preserve the existing capped selector APIs.
+Tenant pages include only the caller's active memberships and active Tenants;
+Realm pages retain Tenant-wide Realm read authorization. Existing membership and
+ownership indexes bound the joins; pagination uses shared stable keyset ordering.
+No schema migration or new deployment configuration is required.
+
+Validation performed for this slice:
+
+- New HTTP tests pass for 100+5 Tenant pagination beyond the old list cap,
+  revoked memberships/disabled Tenants, foreign-user cursor rejection, 25+5 Realm
+  pagination, search/sort/status and cross-Tenant reads/cursors.
+- All 47 affected `tenant_` Rust tests pass. Workspace Clippy with warnings
+  denied and Rust format checks pass. The full workspace suite passed immediately
+  before this slice; it was not rerun for this slice.
+- `vp check`, `vp run typecheck`, production build and 41 frontend tests pass.
+- Contract generation/drift/coverage passes: 126 managed / 84 standalone operations.
+- Final production browser run: managed 14 passed / 2 inapplicable skipped;
+  standalone 11 passed / 5 inapplicable skipped; unavailable checks pass per mode.
+  Every applicable route in the 55-page inventory was visited. Browser checks
+  include Realm creation-page SSR reload, breadcrumb/current navigation, immediate
+  active Realm selection and directory filter persistence across reload.
+- The canary build check found no server-only canary in 100 published files/maps.
+- Updated documentation links, strict OpenSpec validation and `git diff --check`
+  pass. Management User/Group/Role/Resource Set and Realm identity/role pages remain
+  pending; the overall change is not complete.

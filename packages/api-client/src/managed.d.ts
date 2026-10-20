@@ -464,6 +464,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tenant_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/context": {
         parameters: {
             query?: never;
@@ -662,6 +678,22 @@ export interface paths {
         get: operations["tenant_realms_list_realms"];
         put?: never;
         post: operations["tenant_realms_create_realm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/realms/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["tenant_realm_directory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2068,6 +2100,10 @@ export interface components {
             session_expires_at: string;
             session_handle: string;
         };
+        RealmDirectory: {
+            items: components["schemas"]["TenantRealm"][];
+            next_cursor?: string | null;
+        };
         RealmGroupDetail: {
             group: components["schemas"]["RealmGroupSummary"];
             members: components["schemas"]["RealmGroupMember"][];
@@ -2398,6 +2434,10 @@ export interface components {
             code: string;
             name: string;
             permissions: string[];
+        };
+        TenantDirectory: {
+            items: components["schemas"]["TenantMembership"][];
+            next_cursor?: string | null;
         };
         TenantMemberAdded: {
             mapping_id: string;
@@ -3783,6 +3823,53 @@ export interface operations {
             };
         };
     };
+    tenant_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current user's active Tenant memberships */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantDirectory"];
+                };
+            };
+            /** @description Invalid directory query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     tenant_context: {
         parameters: {
             query?: never;
@@ -4720,6 +4807,64 @@ export interface operations {
             };
             /** @description Internal error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    tenant_realm_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tenant-scoped Realm directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Tenant unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

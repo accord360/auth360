@@ -129,4 +129,13 @@ describe("console location", () => {
     });
     expect(result.at(-1)).toEqual({ label: "orders:read" });
   });
+  it("links the Realm directory on its dedicated creation page", () => {
+    expect(
+      consoleLocation({
+        ...context,
+        params: { tenantId: "tnt_acme" },
+        routeId: "/tenants/$tenantId/realms/new",
+      }).slice(-2),
+    ).toEqual([{ label: "Realms", href: "/tenants/tnt_acme/realms" }, { label: "Create" }]);
+  });
 });

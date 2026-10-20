@@ -237,6 +237,18 @@ export function ConsoleShell({
                 >
                   Tenant Overview
                 </NavigationLink>
+                <NavigationLink
+                  href={`/tenants/${tenantId}/realms`}
+                  current={
+                    pathname === `/tenants/${tenantId}/realms/new`
+                      ? `/tenants/${tenantId}/realms`
+                      : pathname
+                  }
+                  icon={Globe}
+                  exact
+                >
+                  Realms
+                </NavigationLink>
                 <NavigationLink href={`/tenants/${tenantId}/users`} current={pathname} icon={Users}>
                   Management Users
                 </NavigationLink>

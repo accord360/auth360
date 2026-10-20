@@ -77,8 +77,8 @@ script names unchanged.
 
 ## Parity and contract coverage
 
-`ui-parity.json` maps 39 maintained page routes (the original 31 plus dedicated Client and
-Resource Server editors) to replacement URLs and
+`ui-parity.json` maps 55 maintained page routes (including dedicated Client/Resource Server editors,
+Scope/Permission pages and Tenant/Realm directories) to replacement URLs and
 acceptance journeys. Its `server_routes` section preserves separate auth/form
 routes, and `accepted_specs` records the behavior baseline. Each feature must
 also cover mutation success, validation, permission denial, not-found, and
@@ -86,11 +86,11 @@ upstream failure where applicable; a route existing alone does not prove parity.
 
 `api-operations.json` is independently extracted from mounted API router
 composition, including shared prefix-based OAuth administration route factories:
-119 explicit managed method/path pairs and 79 standalone pairs. Regenerate/check
+126 explicit managed method/path pairs and 84 standalone pairs. Regenerate/check
 both inventories with `python3 scripts/migration-inventory.py [--check]`.
 
-The API-owned OpenAPI exporter covers **119/119 managed operations** and
-**79/79 standalone operations**, including management/Realm administration,
+The API-owned OpenAPI exporter covers **126/126 managed operations** and
+**84/84 standalone operations**, including management/Realm administration,
 self-service authentication, OAuth/OIDC, discovery/JWKS and health/readiness.
 `vp run contracts:check` validates all references, checks generated drift and
 requires complete independent route coverage. `vp run contracts:coverage` is an
