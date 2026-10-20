@@ -85,12 +85,17 @@ no-store/security headers, safe correlation IDs and readiness forwarding.
 Run `vp check`, `vp run typecheck`, `vp test run`, `vp build`,
 `vp run contracts:check`, then the production browser/runtime harnesses in the
 [migration runbook](migrations/ui-migration.md). Generated contracts cover all
-115 managed and 75 standalone mounted API operations. Route parity checks cover
-the captured 31-page baseline, including standalone redirects and not-found.
+119 managed and 79 standalone mounted API operations. Route parity checks cover
+39 maintained routes (the original 31 plus dedicated Client/Resource Server editors), including standalone redirects and not-found.
 
-Resource Servers use a server-paginated table with search, status and sort state
+OAuth Clients and Resource Servers use server-paginated tables with search, status and sort state
 in the URL. Create Resource Server opens a dedicated page; Edit Resource Server
 opens the same form composition with current values and the expected revision.
 Cancel returns to the collection or details. Unsaved navigation asks whether to
 discard changes; stale revisions preserve inputs and show the server error.
-Scope-related actions are still being migrated in the active dashboard change.
+Client creation/editing follows the same pattern. Callback creation opens a focused
+shadcn dialog. Scope-related actions are still being migrated in the active change.
+
+Saved sidebar width and palette presentation apply before hydration. Select labels
+render in SSR, including the selected Realm on management pages, so refreshing
+preserves the visible context. Restored Realm IDs are checked by the API.

@@ -4,6 +4,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
 import { FieldGroup } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
+import { FormFailure } from "@/components/form-failure";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 import { resourceSettings } from "@/lib/resource-schema";
 import { realmHref, type ClientScope } from "@/lib/client-schema";
@@ -18,6 +19,8 @@ export function ResourceSettings({
   mode?: "create" | "edit";
 }) {
   const router = useRouter();
+  const [expectedRevision] = useState(resource?.config_revision);
+  const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const form = useForm({
     defaultValues: {
@@ -29,6 +32,7 @@ export function ResourceSettings({
     validators: { onChange: resourceSettings },
     onSubmit: async ({ value }) => {
       setMessage(null);
+      setConflict(false);
       try {
         const result =
           mode === "create"
@@ -39,10 +43,11 @@ export function ResourceSettings({
                 data: {
                   scope,
                   resourceId: resource!.id,
-                  input: { ...value, expected_revision: resource!.config_revision },
+                  input: { ...value, expected_revision: expectedRevision! },
                 },
               });
         setMessage(result.error);
+        setConflict("conflict" in result && result.conflict === true);
         if (!result.error) {
           form.reset(value);
           const id = "id" in result && typeof result.id === "string" ? result.id : resource!.id;
@@ -106,7 +111,14 @@ export function ResourceSettings({
             </>
           )}
         </FieldGroup>
-        {message && <p role="status">{message}</p>}
+        <FormFailure
+          message={message}
+          conflict={conflict}
+          onReload={() => {
+            form.reset();
+            window.location.reload();
+          }}
+        />
         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, pending]) => (
             <Button disabled={!canSubmit || pending} type="submit">

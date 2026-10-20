@@ -1,3 +1,4 @@
+import { CopyValue } from "@/components/copy-value";
 import { ConsoleShell } from "@/components/console-shell";
 import { ResourceSettings } from "./resource-settings";
 import type { getResource, getResourceContext } from "@/server/resource.functions";
@@ -12,6 +13,7 @@ export function ResourceEditor({ data, mode }: { data: EditorData; mode: "create
       <h1 className="text-3xl font-semibold">
         {mode === "create" ? "Create Resource Server" : `Edit ${resource?.name}`}
       </h1>
+      {resource && <CopyValue value={resource.id} label="Resource ID" />}
       <section className="max-w-2xl rounded-xl border bg-card p-6">
         <ResourceSettings
           key={`${scope.realmId}:${resource?.id ?? "new"}`}

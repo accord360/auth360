@@ -16,8 +16,7 @@ import {
   Shield,
   Users,
 } from "lucide-react";
-import { getConsole, selectTenant } from "@/server/console.functions";
-import { getTenant } from "@/server/realm.functions";
+import { getConsole, getConsoleRealmChoices, selectTenant } from "@/server/console.functions";
 import { consoleLocation, type ConsoleCrumb } from "@/lib/console-location";
 import { cn } from "@/lib/utils";
 import { useConsoleStore } from "@/stores/console-store";
@@ -80,19 +79,30 @@ export function ConsoleShell({
   const realmPreferenceKey = `auth360-active-realm:${data.identity.userId}:${selectorTenantId ?? "none"}`;
   const rememberedId = useConsoleStore((state) => state.activeRealms[realmPreferenceKey]);
   const rememberRealm = useConsoleStore((state) => state.rememberRealm);
+  const preferencesReady = useConsoleStore((state) => state.preferencesReady);
   useEffect(() => {
-    if (data.mode === "management" && selectorTenantId && params.realmId)
-      rememberRealm(realmPreferenceKey, params.realmId);
-  }, [data.mode, selectorTenantId, realmPreferenceKey, params.realmId, rememberRealm]);
+    const selected = params.realmId ?? (!preferencesReady ? data.activeRealm?.id : undefined);
+    if (data.mode === "management" && selectorTenantId && selected)
+      rememberRealm(realmPreferenceKey, selected);
+  }, [
+    data.mode,
+    selectorTenantId,
+    realmPreferenceKey,
+    params.realmId,
+    data.activeRealm?.id,
+    preferencesReady,
+    rememberRealm,
+  ]);
   const realmChoices = useQuery({
     queryKey: ["realm-choices", selectorTenantId],
-    queryFn: () => getTenant({ data: { tenantId: selectorTenantId! } }),
+    queryFn: () => getConsoleRealmChoices({ data: { tenantId: selectorTenantId! } }),
+    initialData: data.realmChoices?.tenantId === selectorTenantId ? data.realmChoices : undefined,
     enabled: data.mode === "management" && Boolean(selectorTenantId),
   });
   const retainedRealmId = realmChoices.data?.realms.some((realm) => realm.id === rememberedId)
     ? rememberedId
     : undefined;
-  const realmId = params.realmId ?? data.realmId ?? retainedRealmId;
+  const realmId = params.realmId ?? data.realmId ?? retainedRealmId ?? data.activeRealm?.id;
   const realmBase = realmId
     ? data.mode === "management"
       ? selectorTenantId
@@ -160,7 +170,10 @@ export function ConsoleShell({
                       aria-describedby={error ? `${id}-error` : undefined}
                       className="w-full"
                     >
-                      <SelectValue placeholder="Select a Tenant" />
+                      <SelectValue placeholder="Select a Tenant">
+                        {data.tenants.find((tenant) => tenant.tenant_id === selectorTenantId)
+                          ?.name ?? "Select a Tenant"}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {data.tenants.map((tenant) => (
@@ -178,6 +191,8 @@ export function ConsoleShell({
                   id={`${id}-realm`}
                   tenantId={selectorTenantId}
                   realmId={realmId}
+                  initialChoices={data.realmChoices}
+                  activeRealm={data.activeRealm}
                   disabled={switching}
                   onSelect={(next) =>
                     navigateContext(`/tenants/${selectorTenantId}/realms/${next}`)
@@ -343,7 +358,7 @@ export function ConsoleShell({
       <SidebarProvider
         open={sidebarOpen}
         onOpenChange={setSidebarOpen}
-        style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+        style={{ "--sidebar-width": "var(--console-sidebar-width, 16rem)" } as CSSProperties}
       >
         <Sidebar variant="inset">
           <SidebarHeader className="h-18 shrink-0 justify-center border-b px-6">
@@ -453,16 +468,21 @@ function RealmSelector({
   realmId,
   disabled,
   onSelect,
+  initialChoices,
+  activeRealm,
 }: {
   id: string;
   tenantId?: string;
   realmId?: string;
   disabled: boolean;
   onSelect: (realmId: string) => Promise<void>;
+  initialChoices: ConsoleData["realmChoices"];
+  activeRealm: ConsoleData["activeRealm"];
 }) {
   const choices = useQuery({
     queryKey: ["realm-choices", tenantId],
-    queryFn: () => getTenant({ data: { tenantId: tenantId! } }),
+    queryFn: () => getConsoleRealmChoices({ data: { tenantId: tenantId! } }),
+    initialData: initialChoices?.tenantId === tenantId ? initialChoices : undefined,
     enabled: Boolean(tenantId) && !disabled,
   });
   const realms = choices.data?.realms ?? [];
@@ -477,11 +497,16 @@ function RealmSelector({
         }}
       >
         <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder="Choose a Realm" />
+          <SelectValue placeholder="Choose a Realm">
+            {realms.find((realm) => realm.id === realmId)?.name ??
+              (activeRealm && activeRealm.id === realmId ? activeRealm.name : "Choose a Realm")}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {realmId && !realms.some((realm) => realm.id === realmId) && (
-            <SelectItem value={realmId}>{realmId}</SelectItem>
+            <SelectItem value={realmId}>
+              {activeRealm && activeRealm.id === realmId ? activeRealm.name : "Current Realm"}
+            </SelectItem>
           )}
           {realms.map((realm) => (
             <SelectItem key={realm.id} value={realm.id}>

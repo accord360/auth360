@@ -29,6 +29,7 @@ export function Resources({ data }: { data: Awaited<ReturnType<typeof getResourc
         items={data.directory.items}
         nextCursor={data.directory.next_cursor}
         canCreate={data.canManage}
+        createLabel="Create Resource Server"
         columns={[
           {
             label: "Audience",

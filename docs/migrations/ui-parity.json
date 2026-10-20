@@ -244,6 +244,34 @@
       "mode": "standalone",
       "journey": "resource-administration",
       "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/clients/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/clients/new",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/clients/:client_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/clients/:client_id/edit",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/realm/:realm_id/clients/new",
+      "replacement": "/realm/:realm_id/clients/new",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/realm/:realm_id/clients/:client_id/edit",
+      "replacement": "/realm/:realm_id/clients/:client_id/edit",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
     }
   ],
   "server_routes": [

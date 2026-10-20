@@ -1,3 +1,4 @@
+import { rememberRealmContext } from "./console-context.server";
 import { clientContext, clientError } from "./client-context.server";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
@@ -17,7 +18,9 @@ const realmId = z.string().regex(/^rlm_[A-Za-z0-9_-]+$/);
 export const getTenant = createServerFn({ method: "GET" })
   .validator(z.object({ tenantId }))
   .handler(async ({ data }) => {
-    const console = await getConsole();
+    const console = await getConsole({
+      data: data.tenantId ? { tenantId: data.tenantId } : undefined,
+    });
     const config = readConfig();
     if (config.mode !== "management") throw notFound();
     const api = managementApi(config, sessionHandle(getRequest()));
@@ -90,7 +93,9 @@ export const createRealm = createServerFn({ method: "POST" })
 export const getRealm = createServerFn({ method: "GET" })
   .validator(z.object({ tenantId: tenantId.optional(), realmId }))
   .handler(async ({ data }) => {
-    const console = await getConsole();
+    const console = await getConsole({
+      data: data.tenantId ? { tenantId: data.tenantId } : undefined,
+    });
     const config = readConfig();
     const session = sessionHandle(getRequest());
     try {
@@ -107,8 +112,9 @@ export const getRealm = createServerFn({ method: "GET" })
             params: { path: { tenant_id: data.tenantId } },
           }),
         );
+        rememberRealmContext(console.identity.userId, data.tenantId, summary.realm.id);
         return {
-          console,
+          console: { ...console, activeRealm: { id: summary.realm.id, name: summary.realm.name } },
           summary,
           tenantId: data.tenantId,
           canManageRealm: authority.permissions.includes("realm:write"),

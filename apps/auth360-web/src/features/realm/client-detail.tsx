@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
+import { DetailActionDialog } from "@/components/detail-action-dialog";
 import { CopyValue } from "@/components/copy-value";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +17,6 @@ import {
   setClientGroupAccess,
 } from "@/server/client.functions";
 import { realmHref, applicationTypes } from "@/lib/client-schema";
-import { ClientSettings } from "./client-settings";
 import { CallbackForm } from "./callback-form";
 import { SelectionForm } from "@/components/selection-form";
 
@@ -111,13 +111,25 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
           </div>
         ))}
         {data.canManage && client.application_type !== "machine_to_machine" && (
-          <CallbackForm
-            onSubmit={async (uri) => {
-              const result = await addCallback({ data: { scope, clientId: client.id, uri } });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
+          <DetailActionDialog
+            action="Add Callback"
+            title="Add Callback URI"
+            description={`Add an exact redirect URI for ${client.name}.`}
+          >
+            {(close) => (
+              <CallbackForm
+                onSubmit={async (uri) => {
+                  const result = await addCallback({ data: { scope, clientId: client.id, uri } });
+                  if (!result.error) {
+                    setMessage("Callback URI added.");
+                    await router.invalidate();
+                    close();
+                  }
+                  return result;
+                }}
+              />
+            )}
+          </DetailActionDialog>
         )}
       </section>
       <section className="space-y-5 rounded-xl border bg-card p-6">
@@ -341,15 +353,9 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
         )}
       </section>
       {data.canManage && (
-        <section className="max-w-2xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Client Configuration</h2>
-          <ClientSettings
-            key={client.config_revision}
-            client={client}
-            scope={scope}
-            onSaved={() => setMessage("Client updated.")}
-          />
-        </section>
+        <Button asChild variant="outline">
+          <Link to={String(`${realmHref(scope)}/clients/${client.id}/edit`)}>Edit Client</Link>
+        </Button>
       )}
       <ClientQuickstart
         key={`${client.config_revision}:${client.allowed_scopes.map((scope) => scope.scope_id).join(",")}`}

@@ -43,6 +43,10 @@ port 3000 and standalone web traffic on port 3010.
   breadcrumbs at the top left of the main content area, with appearance and account
   controls in the shadcn inset Sidebar footer. Breadcrumb names come from authorized route-loader data;
   resource identifiers from the URL are never used as display names.
+- OAuth Clients and Resource Servers use URL-backed server-paginated tables and
+  dedicated new/edit routes with shared resource-specific forms. Editor loaders
+  block stale reloads before mounting a draft; forms retain their original revision
+  and provide explicit discard/reload recovery for conflicts.
 - Use shadcn controls and `Field` compositions for every visible form field,
   TanStack Form + Zod for interactive forms, Tailwind semantic tokens and Lucide.
 - Keep API calls and credentials in `src/server`. Loaders expose safe display
@@ -51,7 +55,11 @@ port 3000 and standalone web traffic on port 3010.
 - Shared console UI state uses a Zustand store created per router instance. Only
   validated device preferences persist; active Realm keys include user and Tenant,
   and authorized Realm choices validate restored selections. Sidebar links use
-  router navigation to retain state without a full document reload.
+  router navigation to retain state without a full document reload. The inline
+  bootstrap applies width/palette presentation before paint; select controls render
+  explicit labels in SSR. A bounded, user-bound HttpOnly context preference cookie
+  lets SSR restore authorized Realm selection on management pages. It grants no
+  authority; the API validates every restored selection.
 - Keep router/query state request-scoped and cancel/clear prior-context state
   before switching Tenant or Realm.
 - Theme tokens live in `src/styles/app.css`; pre-paint preferences live in

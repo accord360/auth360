@@ -15,6 +15,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
   nextCursor,
   columns,
   canCreate,
+  createLabel,
 }: {
   title: string;
   base: string;
@@ -23,6 +24,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
   nextCursor: string | null | undefined;
   columns: Array<{ label: string; cell: (item: T) => ReactNode }>;
   canCreate: boolean;
+  createLabel: string;
 }) {
   const router = useRouter();
   const form = useForm({
@@ -38,7 +40,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
         <h1 className="text-3xl font-semibold">{title}</h1>
         {canCreate && (
           <Button asChild>
-            <Link to={String(`${base}/new`)}>Create Resource Server</Link>
+            <Link to={String(`${base}/new`)}>{createLabel}</Link>
           </Button>
         )}
       </div>

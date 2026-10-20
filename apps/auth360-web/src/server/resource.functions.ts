@@ -1,3 +1,4 @@
+import { ApiFailure } from "./http.server";
 import { createServerFn } from "@tanstack/react-start";
 import { directorySearch } from "@/lib/directory-schema";
 import { clientScope } from "@/lib/client-schema";
@@ -51,37 +52,6 @@ export const getResourceDirectory = createServerFn({ method: "GET" })
             }),
           );
     return { ...context, directory, query: data.query };
-  });
-export const getResources = createServerFn({ method: "GET" })
-  .validator(clientScope)
-  .handler(async ({ data }) => {
-    const realm = await getRealm({ data });
-    const { config, session, path } = clientContext(data);
-    const resources =
-      config.mode === "management"
-        ? unwrap(
-            await managementApi(config, session).GET(
-              "/tenants/{tenant_id}/realms/{realm_id}/resources",
-              { params: { path } },
-            ),
-          )
-        : unwrap(
-            await standaloneApi(config, session).GET("/realm/{realm_id}/resources", {
-              params: { path },
-            }),
-          );
-    const permissions = data.tenantId
-      ? unwrap(
-          await managementApi(config, session).GET("/tenants/{tenant_id}/permissions", {
-            params: { path: { tenant_id: data.tenantId } },
-          }),
-        ).permissions
-      : [];
-    return {
-      ...realm,
-      resources,
-      canManage: !data.tenantId || permissions.includes("resource:write"),
-    };
   });
 export const getResource = createServerFn({ method: "GET" })
   .validator(clientScope.extend({ resourceId }))
@@ -181,9 +151,12 @@ export const updateResource = createServerFn({ method: "POST" })
             body: data.input,
           }),
         );
-      return { error: null };
+      return { error: null, conflict: false };
     } catch (error) {
-      return { error: clientError(error) };
+      return {
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 

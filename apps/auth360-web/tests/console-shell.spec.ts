@@ -113,4 +113,18 @@ test("console shell uses the viewport and preserves accessible context navigatio
   await expect(page.getByRole("menuitem", { name: "Log Out", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Account Menu", exact: true })).toBeFocused();
+  await resize.focus();
+  await page.keyboard.press("End");
+  await page.evaluate(() => {
+    localStorage.setItem("auth360-palette", "indigo");
+    localStorage.setItem("auth360-theme", "dark");
+  });
+  // Leave the inline preference bootstrap enabled while preventing React hydration.
+  await page.route("**/assets/**", (route) =>
+    new URL(route.request().url()).pathname.endsWith(".js") ? route.abort() : route.continue(),
+  );
+  await page.reload();
+  await expect(page.locator('[data-slot="sidebar-gap"]')).toHaveCSS("width", "400px");
+  await expect(page.locator('[data-palette-name="indigo"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use Light Mode", exact: true })).toBeVisible();
 });

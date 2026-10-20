@@ -225,3 +225,17 @@ html[data-palette="slate"] {
     scroll-behavior: smooth;
   }
 }
+
+.theme-palette-name {
+  display: none;
+}
+html[data-palette="emerald"] [data-palette-name="emerald"],
+html[data-palette="indigo"] [data-palette-name="indigo"],
+html[data-palette="amber"] [data-palette-name="amber"],
+html[data-palette="slate"] [data-palette-name="slate"] {
+  display: inline;
+}
+
+html:not([data-palette]) [data-palette-name="emerald"] {
+  display: inline;
+}

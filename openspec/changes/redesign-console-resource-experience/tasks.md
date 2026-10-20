@@ -7,7 +7,7 @@
 
 - [ ] 2.1 Add scoped paginated directory/detail API projections and required query indexes; verify stable cursor/filter/sort and cross-context HTTP tests while legacy lists remain compatible.
 - [ ] 2.2 Add shared table, filter, pagination, page-header, status and empty/error compositions; verify URL restoration and meaningful initial SSR HTML.
-- [ ] 2.3 Add create/edit form contracts, navigation blocking and related-record dialog composition; verify cancel, dirty navigation, server errors and revision-conflict behavior.
+- [x] 2.3 Add create/edit form contracts, navigation blocking and related-record dialog composition; verify cancel, dirty navigation, server errors and revision-conflict behavior.
 
 ## 3. Management resource slices
 
@@ -17,7 +17,7 @@
 
 ## 4. Realm resource slices
 
-- [ ] 4.1 Migrate OAuth Clients and Resource Servers to table/new/detail/edit pages using reusable resource-specific forms; verify immutable fields, callback rules and one-time secret behavior.
+- [x] 4.1 Migrate OAuth Clients and Resource Servers to table/new/detail/edit pages using reusable resource-specific forms; verify immutable fields, callback rules and one-time secret behavior.
 - [ ] 4.2 Add Scope and application Permission entity pages with encoded identifiers; verify foreign-resource rejection and in-use deletion conflicts.
 - [ ] 4.3 Migrate Realm Users, Groups and Roles; verify provisioning/recovery, direct/inherited access and focused relationship dialogs under both prefixes.
 

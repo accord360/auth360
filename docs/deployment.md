@@ -250,10 +250,15 @@ for the current, local-only workaround.
   [`ci-cd.md`](ci-cd.md) for registry and GitOps configuration.
 - `/ready` fails closed until the identity-plane cutover and this process's
   own bootstrap both report complete — see "Readiness diagnostics" above.
-- The browser receives only a verifier-backed `HttpOnly` session cookie for
+- Authentication gives the browser a verifier-backed `HttpOnly` session cookie for
   whichever plane it authenticated against. Session handles, credential
   verifiers, and Client secrets must never enter browser storage, SSR
   payloads, or container logs.
+- The management console also uses `auth360-console-context`, a non-authorizing
+  HttpOnly, SameSite=Lax preference cookie. It contains a user ID and at most 16
+  Tenant/Realm ID selections, expires after 30 days and follows
+  `AUTH360_UI_SECURE_COOKIES`. SSR validates restored selections through the API;
+  the cookie contains no credentials and never substitutes for a session.
 - Production UI instances require `AUTH360_UI_ACCESS_MODE=management` (or
   `standalone`, matching the API's deployment mode) and
   `AUTH360_UI_SECURE_COOKIES=true`. See

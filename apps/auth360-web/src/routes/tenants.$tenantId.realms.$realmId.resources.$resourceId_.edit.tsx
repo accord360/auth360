@@ -4,12 +4,16 @@ import { ResourceEditor } from "@/features/realm/resource-editor";
 export const Route = createFileRoute(
   "/tenants/$tenantId/realms/$realmId/resources/$resourceId_/edit",
 )({
-  loader: async ({ params }) => {
-    const data = await getResource({
-      data: { tenantId: params.tenantId, realmId: params.realmId, resourceId: params.resourceId },
-    });
-    if (!data.canManage) throw notFound();
-    return data;
+  staleTime: 0,
+  loader: {
+    staleReloadMode: "blocking",
+    handler: async ({ params }) => {
+      const data = await getResource({
+        data: { tenantId: params.tenantId, realmId: params.realmId, resourceId: params.resourceId },
+      });
+      if (!data.canManage) throw notFound();
+      return data;
+    },
   },
   component: Page,
 });

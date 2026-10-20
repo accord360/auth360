@@ -5,7 +5,6 @@ import { Button } from "./ui/button";
 import { palettes, type Palette } from "../lib/theme";
 
 export function ThemeControls() {
-  const dark = useConsoleStore((state) => state.dark);
   const palette = useConsoleStore((state) => state.palette);
   const setAppearance = useConsoleStore((state) => state.setAppearance);
   useEffect(() => {
@@ -18,30 +17,41 @@ export function ThemeControls() {
     const stored = root.dataset.palette;
     if (palettes.includes(stored as Palette)) setAppearance({ palette: stored as Palette });
   }, [setAppearance]);
+  const changeMode = (mode: "light" | "dark") => {
+    document.documentElement.dataset.theme = mode;
+    try {
+      localStorage.setItem("auth360-theme", mode);
+    } catch {
+      /* Preferences are optional. */
+    }
+    setAppearance({ dark: mode === "dark" });
+  };
   return (
     <div className="flex items-center gap-2">
       <Button
         variant="ghost"
         size="icon"
-        aria-label={dark ? "Use Light Mode" : "Use Dark Mode"}
-        onClick={() => {
-          const mode = dark ? "light" : "dark";
-          document.documentElement.dataset.theme = mode;
-          try {
-            localStorage.setItem("auth360-theme", mode);
-          } catch {
-            /* Device preferences may be unavailable. */
-          }
-          setAppearance({ dark: !dark });
-        }}
+        className="hidden dark:inline-flex"
+        aria-label="Use Light Mode"
+        onClick={() => changeMode("light")}
       >
-        {dark ? <Sun /> : <Moon />}
+        <Sun />
       </Button>
       <Button
         variant="ghost"
-        aria-label={`Palette: ${palette}. Choose Next Palette`}
+        size="icon"
+        className="dark:hidden"
+        aria-label="Use Dark Mode"
+        onClick={() => changeMode("dark")}
+      >
+        <Moon />
+      </Button>
+      <Button
+        variant="ghost"
         onClick={() => {
-          const next = palettes[(palettes.indexOf(palette) + 1) % palettes.length];
+          const stored = document.documentElement.dataset.palette as Palette;
+          const current = palettes.includes(stored) ? stored : palette;
+          const next = palettes[(palettes.indexOf(current) + 1) % palettes.length];
           document.documentElement.dataset.palette = next;
           try {
             localStorage.setItem("auth360-palette", next);
@@ -52,7 +62,13 @@ export function ThemeControls() {
         }}
       >
         <PaletteIcon aria-hidden="true" />
-        {palette[0].toUpperCase() + palette.slice(1)}
+        <span className="sr-only">Palette: </span>
+        {palettes.map((value) => (
+          <span key={value} className="theme-palette-name" data-palette-name={value}>
+            {value[0].toUpperCase() + value.slice(1)}
+          </span>
+        ))}
+        <span className="sr-only">. Choose Next Palette</span>
       </Button>
     </div>
   );

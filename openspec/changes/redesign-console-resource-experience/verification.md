@@ -95,3 +95,44 @@ toggling also reads the current media query at click time.
 
 Task 1.2 is complete. Directory infrastructure and Resource Server work remain
 partial toward tasks 2.x/4.1; other first-class entities have not yet migrated.
+
+## OAuth Client pages, conflict recovery and refresh defects — 2026-10-20
+
+OAuth Clients now use the same server-paginated table and separate new/edit
+routes. Creation and editing share one ClientForm; obsolete inline settings and
+unused legacy BFF collection reads were removed. Callback creation uses the
+shared shadcn action-dialog composition. Editors display immutable identifiers,
+block stale loader reloads before mounting a draft, preserve revision snapshots,
+and offer explicit discard/reload recovery after conflicts.
+
+The recorded full-refresh reset is covered before hydration: the inline
+bootstrap applies validated width/palette presentation, mode/palette controls
+render stable CSS-selected labels/icons, and SelectValue renders explicit SSR
+labels. Authorized Realm context is restored through a bounded, user-bound
+HttpOnly preference cookie; IDs are checked by the API and grant no authority.
+Zustand remains per-router and seeds its live context from authorized SSR data.
+
+Checks actually run:
+
+- `vp check`, `vp run typecheck`, `vp test run`: passed; 10 files, 38 tests,
+  including retained Resource Server revision when newer props arrive.
+- `vp build`: passed.
+- `vp run contracts:check`: passed; 39 maintained UI routes and unchanged
+  119 managed/79 standalone API operations.
+- Final production fixture browser run: managed 14 passed/2 inapplicable skipped;
+  standalone 11 passed/5 inapplicable skipped; unavailable checks passed in both.
+- Browser regressions cover direct SSR new/edit loads, repeated edits, concurrent
+  Client revision conflicts, preserved inputs and explicit reload cancellation,
+  callback-dialog focus restoration, dirty context cancellation, initial table
+  HTML, and one-time credentials. Every applicable inventory route was visited.
+- A JavaScript-disabled context verifies Tenant/Realm labels in server HTML.
+  With hydration scripts blocked, saved 400px width, Indigo presentation and
+  dark-mode controls remain correct. Background query isolation is exercised
+  by a stale refresh on focus, since SSR now supplies initial Realm choices.
+- Changed documentation relative links, strict OpenSpec validation, inventory
+  check and `git diff --check`: passed.
+
+Tasks 2.3 and 4.1 are complete (4/15 overall). Remaining directory APIs,
+management resources, Scopes, application Permissions and Realm identity/role
+pages remain pending. No Rust behavior changed after the previously verified
+API slice; the browser harness rebuilt and migrated only disposable fixtures.

@@ -11,6 +11,7 @@ const preferences = z.object({
 const storageKey = "auth360-console-preferences";
 type ConsoleState = {
   sidebarWidth: number;
+  preferencesReady: boolean;
   sidebarOpen: boolean;
   unsavedChanges: (() => boolean) | null;
   setUnsavedChanges: (check: (() => boolean) | null) => void;
@@ -27,6 +28,7 @@ type ConsoleState = {
 export function createConsoleStore() {
   return createStore<ConsoleState>()((set) => ({
     sidebarWidth: 256,
+    preferencesReady: false,
     sidebarOpen: true,
     unsavedChanges: null,
     setUnsavedChanges: (unsavedChanges) => set({ unsavedChanges }),
@@ -61,7 +63,9 @@ export function ConsoleStoreProvider({
     } catch {
       /* Preferences are optional. */
     }
+    store.setState({ preferencesReady: true });
     const save = ({ sidebarWidth, activeRealms }: ConsoleState) => {
+      document.documentElement.style.setProperty("--console-sidebar-width", `${sidebarWidth}px`);
       try {
         localStorage.setItem(storageKey, JSON.stringify({ sidebarWidth, activeRealms }));
       } catch {

@@ -156,6 +156,9 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   const roleName = `Order Reader ${randomUUID().slice(0, 8)}`;
   const testScope = `hello:read_${randomUUID().slice(0, 8)}`;
   const resourceUrl = page.url();
+  const directoryHtml = await (await context.request.get(`${realmUrl}/resources`)).text();
+  expect(directoryHtml).toContain("<table");
+  expect(directoryHtml).toContain("Browser Hello API");
   await page.getByRole("link", { name: "Back to Resource Servers", exact: true }).click();
   await page.getByLabel("Search by Name", { exact: true }).fill("no-matching-resource");
   await page.getByRole("button", { name: "Apply Filters", exact: true }).click();
@@ -224,6 +227,14 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   );
   await expect(page.getByRole("link", { name: "Back to Realm", exact: true })).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath("oauth-clients.png"), fullPage: true });
+  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByLabel("Client Name", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Create Client", exact: true }).click();
+  await expect(page.getByLabel("Client Name", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "breadcrumb" }).locator('[aria-current="page"]'),
+  ).toHaveText("Create");
   await page.getByLabel("Client Name", { exact: true }).fill("Browser SPA");
   await page.getByLabel("Callback URI", { exact: true }).fill(`${callbackOrigin}/callback`);
   await page.getByRole("button", { name: "Create Client", exact: true }).click();
@@ -255,17 +266,49 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await page.getByRole("button", { name: "Copy Client ID", exact: true }).click();
   const spaId = await page.evaluate(() => navigator.clipboard.readText());
   expect(spaId).toMatch(/^cli_/);
+  await page.getByRole("button", { name: "Add Callback", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Add Callback URI", exact: true })).toBeVisible();
   await page.getByLabel("New Callback URI", { exact: true }).fill("https://spa.example/second");
   await page.getByRole("button", { name: "Add Callback URI", exact: true }).click();
   await expect(page.getByText("Callback URI added.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add Callback", exact: true })).toBeFocused();
   await expect(page.getByText("https://spa.example/second", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Remove Callback", exact: true }).last().click();
   await expect(page.getByText("https://spa.example/second", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Edit Client", exact: true }).click();
+  await expect(page.getByLabel("Client Name", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByRole("navigation", { name: "breadcrumb" }).locator('[aria-current="page"]'),
+  ).toHaveText("Edit");
+  const concurrentEditor = await context.newPage();
+  await concurrentEditor.goto(page.url());
+  await concurrentEditor.getByLabel("Client Name", { exact: true }).fill("Concurrent Browser SPA");
+  await concurrentEditor.getByRole("button", { name: "Save Client", exact: true }).click();
+  await expect(
+    concurrentEditor.getByRole("heading", { name: "Concurrent Browser SPA", exact: true }),
+  ).toBeVisible();
+  await concurrentEditor.close();
+  await page.getByLabel("Client Name", { exact: true }).fill("Updated Browser SPA");
+  await page.getByRole("button", { name: "Save Client", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Reload Current Values", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Client Name", { exact: true })).toHaveValue("Updated Browser SPA");
+  await page.getByRole("button", { name: "Reload Current Values", exact: true }).click();
+  await page.getByRole("button", { name: "Keep Editing", exact: true }).click();
+  await expect(page.getByLabel("Client Name", { exact: true })).toHaveValue("Updated Browser SPA");
+  await page.getByRole("button", { name: "Reload Current Values", exact: true }).click();
+  await page.getByRole("button", { name: "Discard and Reload", exact: true }).click();
+  await expect(page.getByLabel("Client Name", { exact: true })).toHaveValue(
+    "Concurrent Browser SPA",
+  );
   await page.getByLabel("Client Name", { exact: true }).fill("Updated Browser SPA");
   await page.getByRole("button", { name: "Save Client", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Updated Browser SPA", exact: true }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "Edit Client", exact: true }).click();
   await page.getByLabel("Client Name", { exact: true }).fill("Browser SPA Final");
   await page.getByRole("button", { name: "Save Client", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Browser SPA Final", exact: true })).toBeVisible();
@@ -352,6 +395,7 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     page.getByRole("heading", { name: "This Sign-In Request Is Unavailable", exact: true }),
   ).toBeVisible();
   await page.goto(`${realmUrl}/clients`);
+  await page.getByRole("link", { name: "Create Client", exact: true }).click();
   await page.getByLabel("Client Name", { exact: true }).fill("Browser Machine");
   await page.getByRole("combobox", { name: "Application Type", exact: true }).click();
   await page.getByRole("option", { name: "Machine-to-Machine", exact: true }).click();

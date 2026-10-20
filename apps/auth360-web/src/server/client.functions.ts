@@ -1,5 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
-import { notFound } from "@tanstack/react-router";
+import { directorySearch } from "@/lib/directory-schema";
 import { z } from "zod";
 import {
   clientScope,
@@ -14,47 +14,53 @@ import { clientContext, clientError } from "./client-context.server";
 import { ApiFailure } from "./http.server";
 import { realmUserId, scopeId } from "@/lib/resource-schema";
 
-export const getClients = createServerFn({ method: "GET" })
+export const getClientContext = createServerFn({ method: "GET" })
   .validator(clientScope)
   .handler(async ({ data }) => {
     const realm = await getRealm({ data });
+    const { config, session } = clientContext(data);
+    const permissions = data.tenantId
+      ? unwrap(
+          await managementApi(config, session).GET("/tenants/{tenant_id}/permissions", {
+            params: { path: { tenant_id: data.tenantId } },
+          }),
+        ).permissions
+      : [];
+    return {
+      ...realm,
+      permissions,
+      canManage: !data.tenantId || permissions.includes("client:write"),
+    };
+  });
+export const getClientDirectory = createServerFn({ method: "GET" })
+  .validator(clientScope.extend({ query: directorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getClientContext({ data });
     const { config, session, path } = clientContext(data);
-    try {
-      const clients =
-        config.mode === "management"
-          ? unwrap(
-              await managementApi(config, session).GET(
-                "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients",
-                { params: { path } },
-              ),
-            )
-          : unwrap(
-              await standaloneApi(config, session).GET("/realm/{realm_id}/oauth-clients", {
-                params: { path },
-              }),
-            );
-      const permissions = data.tenantId
+    const query = {
+      ...data.query,
+      status: data.query.status === "all" ? undefined : data.query.status,
+    };
+    const params = { path, query };
+    const directory =
+      config.mode === "management"
         ? unwrap(
-            await managementApi(config, session).GET("/tenants/{tenant_id}/permissions", {
-              params: { path: { tenant_id: data.tenantId } },
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/directory",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/oauth-clients/directory", {
+              params,
             }),
-          ).permissions
-        : [];
-      return {
-        ...realm,
-        clients,
-        permissions,
-        canManage: !data.tenantId || permissions.includes("client:write"),
-      };
-    } catch (error) {
-      if (error instanceof ApiFailure && [403, 404].includes(error.status)) throw notFound();
-      throw new Error("Unable to load OAuth Clients. Try again.");
-    }
+          );
+    return { ...context, directory, query: data.query };
   });
 export const getClient = createServerFn({ method: "GET" })
   .validator(clientScope.extend({ clientId }))
   .handler(async ({ data }) => {
-    const listing = await getClients({ data });
+    const listing = await getClientContext({ data });
     const { config, session, path } = clientContext(data);
     const params = { path: { ...path, client_id: data.clientId } };
     const client =
@@ -186,9 +192,12 @@ export const updateClient = createServerFn({ method: "POST" })
             { params, body: data.input },
           ),
         );
-      return { error: null };
+      return { error: null, conflict: false };
     } catch (error) {
-      return { error: clientError(error) };
+      return {
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const addCallback = createServerFn({ method: "POST" })

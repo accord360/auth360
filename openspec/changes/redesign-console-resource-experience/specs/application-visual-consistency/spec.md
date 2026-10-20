@@ -22,3 +22,7 @@ The dashboard shell and primary content SHALL use the available viewport width w
 #### Scenario: Administrator prefers reduced motion
 - **WHEN** the device requests reduced motion
 - **THEN** dashboard scrolling does not force smooth animation
+
+#### Scenario: Administrator refreshes with saved preferences
+- **WHEN** an administrator refreshes the console with saved sidebar width and theme preferences
+- **THEN** width, palette presentation and selected context labels render correctly before hydration without flashing default values

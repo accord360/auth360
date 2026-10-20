@@ -49,7 +49,9 @@ export function ChoiceField({
           aria-invalid={errors.length > 0}
           aria-describedby={errors.length > 0 ? `${id}-error` : undefined}
         >
-          <SelectValue />
+          <SelectValue placeholder="Select an option">
+            {options.find(([option]) => option === value)?.[1] ?? "Select an option"}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           {options.map(([value, title]) => (

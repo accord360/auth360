@@ -84,6 +84,35 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     await expect(
       page.getByRole("heading", { name: "Second Context Realm", exact: true }),
     ).toBeVisible();
+    const serverRenderedContext = await browser.newContext({
+      baseURL,
+      javaScriptEnabled: false,
+      storageState: await page.context().storageState(),
+    });
+    try {
+      const staticPage = await serverRenderedContext.newPage();
+      await staticPage.goto(`${owner.tenantUrl}/users`);
+      await expect(
+        staticPage.getByRole("combobox", { name: "Active Tenant", exact: true }),
+      ).toContainText("Management Owner Tenant");
+      await expect(
+        staticPage.getByRole("combobox", { name: "Active Realm", exact: true }),
+      ).toContainText("Second Context Realm");
+    } finally {
+      await serverRenderedContext.close();
+    }
+    await page.goto(`${secondRealmUrl}/resources/new`);
+    await page.getByLabel("Resource Name", { exact: true }).fill("Unsaved Resource");
+    await page.getByRole("combobox", { name: "Active Realm", exact: true }).click();
+    await page.getByRole("option", { name: "Scoped Management Realm", exact: true }).click();
+    await expect(page.getByRole("alertdialog")).toBeVisible();
+    await page.getByRole("button", { name: "Keep Editing", exact: true }).click();
+    await expect(page.getByLabel("Resource Name", { exact: true })).toHaveValue("Unsaved Resource");
+    await navigation.getByRole("link", { name: "Management Users", exact: true }).click();
+    await page.getByRole("button", { name: "Discard Changes", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Management Users", exact: true }),
+    ).toBeVisible();
     await page.goto(realmUrl);
     await expect(page.getByRole("combobox", { name: "Active Realm", exact: true })).toBeEnabled();
     let finishRealmNavigation!: () => void;
@@ -254,6 +283,13 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       await route.fulfill({ response }).catch(() => undefined);
     });
     await memberPage.reload();
+    await expect(
+      memberPage.getByRole("heading", { name: "Scoped Management Realm", exact: true }),
+    ).toBeVisible();
+    // Realm choices now arrive in SSR. Exercise a stale background refresh on focus.
+    await memberPage.clock.install();
+    await memberPage.clock.fastForward(31_000);
+    await memberPage.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
     await expect.poll(() => oldResponseHeld).toBe(true);
     await memberPage.getByRole("combobox", { name: "Active Tenant", exact: true }).click();
     await memberPage.getByRole("option", { name: "Management Member Tenant", exact: true }).click();
