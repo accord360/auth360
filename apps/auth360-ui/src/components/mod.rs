@@ -5,6 +5,7 @@ pub mod authority;
 pub mod badge;
 pub mod button;
 pub mod checkbox;
+pub mod ui;
 
 #[cfg(test)]
 mod tests {
@@ -13,6 +14,7 @@ mod tests {
         compositions::{CollectionPager, LoadingTable, StatusBadge, UnavailableState},
         input::PasswordInput,
         tabs::{TabContent, TabList, TabTrigger, Tabs},
+        ui::combobox::{Combobox, ComboboxOption},
     };
     use dioxus::prelude::*;
 
@@ -97,6 +99,29 @@ mod tests {
         assert!(html.contains("<button"));
         assert!(html.contains("aria-label=\"Open realm navigation\""));
         assert!(!html.contains("tabindex=\"-1\""));
+    }
+
+    #[test]
+    fn combobox_trigger_exposes_accessible_input_wiring() {
+        let html = render(|| {
+            rsx! {
+                Combobox::<String> {
+                    placeholder: "Search realms".to_string(),
+                    aria_label: "Realm".to_string(),
+                    ComboboxOption::<String> {
+                        value: "one".to_string(),
+                        text_value: "One".to_string(),
+                        index: 0usize,
+                        "One"
+                    }
+                }
+            }
+        });
+        assert!(html.contains("placeholder=\"Search realms\""));
+        assert!(html.contains("aria-label=\"Realm\""));
+        assert!(html.contains("role=\"combobox\""));
+        // The option list is popover-gated and only renders client-side after
+        // open; asserting on its content here would fail even when correct.
     }
 
     #[test]
