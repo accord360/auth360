@@ -1,6 +1,10 @@
+import { toast } from "sonner";
+import { UnsavedChanges } from "@/components/unsaved-changes";
+import { FormFailure } from "@/components/form-failure";
+import { realmHref } from "@/lib/client-schema";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { TextField, ChoiceField } from "@/components/form-fields";
 import { FieldGroup } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
@@ -17,6 +21,8 @@ export function UserSettings({
 }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
+  const [expectedRevision] = useState(user.revision);
+  const [conflict, setConflict] = useState(false);
   const form = useForm({
     defaultValues: {
       display_name: user.display_name,
@@ -27,64 +33,85 @@ export function UserSettings({
       setMessage(null);
       try {
         const result = await updateRealmUser({
-          data: { scope, userId: user.id, revision: user.revision, input: value },
+          data: { scope, userId: user.id, revision: expectedRevision, input: value },
         });
-        setMessage(result.error ?? "Saved.");
-        if (!result.error) await router.invalidate();
+        setMessage(result.error);
+        setConflict("conflict" in result && result.conflict === true);
+        if (!result.error) {
+          toast.success("Changes saved.");
+          form.reset(value);
+          await router.invalidate();
+          await router.navigate({ to: String(`${realmHref(scope)}/users/${user.id}`) });
+        }
       } catch {
         setMessage("Unable to save. Try again.");
       }
     },
   });
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void form.handleSubmit();
-      }}
-    >
-      <FieldGroup>
-        <form.Field name="display_name">
-          {(field) => (
-            <TextField
-              label="Display Name"
-              value={field.state.value}
-              onChange={(event) => field.handleChange(event.target.value)}
-              onBlur={field.handleBlur}
-              errors={field.state.meta.errors}
-            />
+    <>
+      <UnsavedChanges isDirty={() => form.store.state.isDirty} />
+      <form
+        className="space-y-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void form.handleSubmit();
+        }}
+      >
+        <FieldGroup>
+          <form.Field name="display_name">
+            {(field) => (
+              <TextField
+                label="Display Name"
+                value={field.state.value}
+                onChange={(event) => field.handleChange(event.target.value)}
+                onBlur={field.handleBlur}
+                errors={field.state.meta.errors}
+              />
+            )}
+          </form.Field>
+          <form.Field name="status">
+            {(field) => (
+              <ChoiceField
+                label="User Status"
+                value={field.state.value}
+                onChange={(value) =>
+                  field.handleChange(value as "unchanged" | "active" | "disabled")
+                }
+                options={[
+                  ["unchanged", `Keep current (${user.status})`],
+                  ["active", "Active"],
+                  ["disabled", "Disabled"],
+                ]}
+                errors={field.state.meta.errors}
+              />
+            )}
+          </form.Field>
+        </FieldGroup>
+        <p className="text-sm text-muted-foreground">
+          Disabling this Realm User ends their Realm sessions. Re-enabling does not restore old
+          sessions.
+        </p>
+        <FormFailure
+          message={message}
+          conflict={conflict}
+          onReload={() => {
+            form.reset();
+            window.location.reload();
+          }}
+        />
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
+          {([canSubmit, pending]) => (
+            <Button disabled={!canSubmit || pending} type="submit">
+              {pending ? "Saving…" : "Save Realm User"}
+            </Button>
           )}
-        </form.Field>
-        <form.Field name="status">
-          {(field) => (
-            <ChoiceField
-              label="User Status"
-              value={field.state.value}
-              onChange={(value) => field.handleChange(value as "unchanged" | "active" | "disabled")}
-              options={[
-                ["unchanged", `Keep current (${user.status})`],
-                ["active", "Active"],
-                ["disabled", "Disabled"],
-              ]}
-              errors={field.state.meta.errors}
-            />
-          )}
-        </form.Field>
-      </FieldGroup>
-      <p className="text-sm text-muted-foreground">
-        Disabling this Realm User ends their Realm sessions. Re-enabling does not restore old
-        sessions.
-      </p>
-      {message && <p role="status">{message}</p>}
-      <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
-        {([canSubmit, pending]) => (
-          <Button disabled={!canSubmit || pending} type="submit">
-            {pending ? "Saving…" : "Save Realm User"}
-          </Button>
-        )}
-      </form.Subscribe>
-    </form>
+        </form.Subscribe>
+        <Button asChild variant="outline">
+          <Link to={String(`${realmHref(scope)}/users/${user.id}`)}>Cancel</Link>
+        </Button>
+      </form>
+    </>
   );
 }
 export function IdentifierForm({ scope, userId }: { scope: ClientScope; userId: string }) {

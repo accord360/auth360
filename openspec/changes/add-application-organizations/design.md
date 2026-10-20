@@ -1,6 +1,6 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [redesign-console-resource-experience](../redesign-console-resource-experience/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
+See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [redesign-console-resource-experience](../archive/2026-10-20-redesign-console-resource-experience/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
 ## Goals / Non-Goals
 

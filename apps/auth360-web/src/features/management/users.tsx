@@ -1,6 +1,17 @@
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { UnsavedChanges } from "@/components/unsaved-changes";
+import { ResourceDirectory } from "@/components/resource-directory";
+import { DetailActionDialog } from "@/components/detail-action-dialog";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
 import { TextField, ChoiceField } from "@/components/form-fields";
 import { FieldGroup } from "@/components/ui/field";
@@ -8,7 +19,8 @@ import { Button } from "@/components/ui/button";
 import { CopyValue } from "@/components/copy-value";
 import { invitationInput } from "@/lib/management-schema";
 import {
-  getManagementUsers,
+  getManagementUserDirectory,
+  getManagementCreateContext,
   getManagementUser,
   inviteManagementUser,
   revokeManagementUser,
@@ -48,65 +60,71 @@ function InvitationForm({
     },
   });
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void form.handleSubmit();
-      }}
-    >
-      <FieldGroup>
-        {(["email", "display_name"] as const).map((name) => (
-          <form.Field key={name} name={name}>
+    <>
+      <UnsavedChanges isDirty={() => form.store.state.isDirty} />
+      <form
+        className="space-y-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void form.handleSubmit();
+        }}
+      >
+        <FieldGroup>
+          {(["email", "display_name"] as const).map((name) => (
+            <form.Field key={name} name={name}>
+              {(field) => (
+                <TextField
+                  label={name === "email" ? "Invitation Email" : "Display Name (Optional)"}
+                  type={name === "email" ? "email" : "text"}
+                  value={field.state.value}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  onBlur={field.handleBlur}
+                  errors={field.state.meta.errors}
+                />
+              )}
+            </form.Field>
+          ))}
+          <form.Field name="membership_role">
             {(field) => (
-              <TextField
-                label={name === "email" ? "Invitation Email" : "Display Name (Optional)"}
-                type={name === "email" ? "email" : "text"}
+              <ChoiceField
+                label="Tenant Membership Role"
                 value={field.state.value}
-                onChange={(event) => field.handleChange(event.target.value)}
-                onBlur={field.handleBlur}
+                onChange={(value) => field.handleChange(value as "member" | "owner")}
+                options={[
+                  ["member", "Member"],
+                  ["owner", "Owner"],
+                ]}
                 errors={field.state.meta.errors}
               />
             )}
           </form.Field>
-        ))}
-        <form.Field name="membership_role">
-          {(field) => (
-            <ChoiceField
-              label="Tenant Membership Role"
-              value={field.state.value}
-              onChange={(value) => field.handleChange(value as "member" | "owner")}
-              options={[
-                ["member", "Member"],
-                ["owner", "Owner"],
-              ]}
-              errors={field.state.meta.errors}
-            />
+        </FieldGroup>
+        {message && <p role="status">{message}</p>}
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
+          {([canSubmit, pending]) => (
+            <Button disabled={!canSubmit || pending} type="submit">
+              {pending ? "Inviting…" : "Invite Management User"}
+            </Button>
           )}
-        </form.Field>
-      </FieldGroup>
-      {message && <p role="status">{message}</p>}
-      <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
-        {([canSubmit, pending]) => (
-          <Button disabled={!canSubmit || pending} type="submit">
-            {pending ? "Inviting…" : "Invite Management User"}
-          </Button>
-        )}
-      </form.Subscribe>
-    </form>
+        </form.Subscribe>
+        <Button asChild variant="outline">
+          <Link to={String(`/tenants/${tenantId}/users`)}>Cancel</Link>
+        </Button>
+      </form>
+    </>
   );
 }
 export function ManagementUsers({
   data,
 }: {
-  data: Awaited<ReturnType<typeof getManagementUsers>>;
+  data: Awaited<ReturnType<typeof getManagementUserDirectory>>;
 }) {
   return <ManagementUsersContent key={data.tenant.tenant_id} data={data} />;
 }
 function ManagementUsersContent({
   data,
 }: {
-  data: Awaited<ReturnType<typeof getManagementUsers>>;
+  data: Awaited<ReturnType<typeof getManagementUserDirectory>>;
 }) {
   const router = useRouter();
   const tenantId = data.tenant.tenant_id;
@@ -128,88 +146,118 @@ function ManagementUsersContent({
   };
   return (
     <ConsoleShell data={data.console}>
-      <a href={`/tenants/${tenantId}`}>Back to Tenant</a>
-      <h1 className="text-3xl font-semibold">Management Users</h1>
-      <p>
-        Global management identities administering this Tenant. Membership grants no Realm
-        application identity.
-      </p>
-      {data.users.length === 0 ? (
-        <p>No Management Users mapped to this Tenant.</p>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {data.users.map((user) => (
-            <a
-              key={user.user_id}
-              className="space-y-2 rounded-xl border bg-card p-6"
-              href={`/tenants/${tenantId}/users/${user.user_id}`}
-            >
-              <h2 className="text-xl font-semibold">{user.display_name}</h2>
-              <p>{user.email ?? "No verified email"}</p>
-              <p>
-                {user.membership_role} · {user.status}
-              </p>
-            </a>
-          ))}
-        </div>
-      )}
-      {canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Invite Management User</h2>
-          <p>Invite Tenant membership. This creates no Realm User or Client access.</p>
-          <InvitationForm tenantId={tenantId} onInvited={() => router.invalidate()} />
-        </section>
-      )}
+      <ResourceDirectory
+        key={`${tenantId}:${JSON.stringify(data.query)}`}
+        title="Management Users"
+        base={`/tenants/${tenantId}/users`}
+        query={data.query}
+        items={data.directory.items.map((user) => ({
+          ...user,
+          id: user.user_id,
+          name: user.display_name,
+        }))}
+        nextCursor={data.directory.next_cursor}
+        canCreate={canManage}
+        createLabel="Invite Management User"
+        statusFilter={false}
+        columns={[
+          { label: "Email", cell: (user) => user.email ?? "No verified email" },
+          { label: "Membership", cell: (user) => user.membership_role },
+        ]}
+        createPath="invite"
+      />
       {canManage && (
         <section className="space-y-4 rounded-xl border bg-card p-6">
           <h2 className="text-xl font-semibold">Invitations</h2>
           {data.invitations.length === 0 ? (
             <p>No invitations yet.</p>
           ) : (
-            data.invitations.map((invitation) => (
-              <div className="space-y-3 border-b pb-4" key={invitation.id}>
-                <h3 className="font-medium">{invitation.email}</h3>
-                <p>
-                  {invitation.intended_membership_role} · {invitation.status} · Expires{" "}
-                  {invitation.expires_at}
-                </p>
-                {invitation.status === "pending" && (
-                  <div className="flex flex-wrap gap-3">
-                    <Button
-                      variant="outline"
-                      disabled={pending}
-                      onClick={() =>
-                        void action(() =>
-                          resendManagementInvitation({
-                            data: { tenantId, invitationId: invitation.id },
-                          }),
-                        )
-                      }
-                    >
-                      Resend {invitation.email}
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      disabled={pending}
-                      onClick={() => {
-                        if (window.confirm(`Revoke the invitation for ${invitation.email}?`))
-                          void action(() =>
-                            revokeManagementInvitation({
-                              data: { tenantId, invitationId: invitation.id },
-                            }),
-                          );
-                      }}
-                    >
-                      Revoke {invitation.email} Invitation
-                    </Button>
-                  </div>
-                )}
-              </div>
-            ))
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Membership / Status / Expiry</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.invitations.map((invitation) => (
+                  <TableRow key={invitation.id}>
+                    <TableCell>
+                      <h3 className="font-medium">{invitation.email}</h3>
+                    </TableCell>
+                    <TableCell>
+                      <p>
+                        {invitation.intended_membership_role} · {invitation.status} · Expires{" "}
+                        {invitation.expires_at}
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      {invitation.status === "pending" && (
+                        <div className="flex flex-wrap gap-3">
+                          <Button
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() =>
+                              void action(() =>
+                                resendManagementInvitation({
+                                  data: { tenantId, invitationId: invitation.id },
+                                }),
+                              )
+                            }
+                          >
+                            Resend {invitation.email}
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            disabled={pending}
+                            onClick={() => {
+                              if (window.confirm(`Revoke the invitation for ${invitation.email}?`))
+                                void action(() =>
+                                  revokeManagementInvitation({
+                                    data: { tenantId, invitationId: invitation.id },
+                                  }),
+                                );
+                            }}
+                          >
+                            Revoke {invitation.email} Invitation
+                          </Button>
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </section>
       )}
       {message && <p role="status">{message}</p>}
+    </ConsoleShell>
+  );
+}
+export function ManagementUserInvite({
+  data,
+}: {
+  data: Awaited<ReturnType<typeof getManagementCreateContext>>;
+}) {
+  const router = useRouter();
+  return (
+    <ConsoleShell data={data.console}>
+      <h1 className="text-3xl font-semibold">Invite Management User</h1>
+      <p>Invite Tenant membership. This creates no Realm User or Client access.</p>
+      <section className="max-w-2xl rounded-xl border bg-card p-6">
+        <InvitationForm
+          key={data.tenant.tenant_id}
+          tenantId={data.tenant.tenant_id}
+          onInvited={async () => {
+            await router.invalidate();
+          }}
+        />
+      </section>
+      <Link className="underline" to={String(`/tenants/${data.tenant.tenant_id}/users`)}>
+        View Management Users
+      </Link>
     </ConsoleShell>
   );
 }
@@ -348,12 +396,23 @@ function ManagementUserDetailContent({
         )}
       </section>
       {canManage && (
-        <ManagementRoleGrant
-          key={`${tenantId}:${data.user.user_id}`}
-          tenantId={tenantId}
-          subjectId={data.user.user_id}
-          onGranted={() => router.invalidate()}
-        />
+        <DetailActionDialog
+          action="Grant Management Role"
+          title="Grant Management Role"
+          description={`Grant a scoped role to ${data.user.display_name}.`}
+        >
+          {(close) => (
+            <ManagementRoleGrant
+              key={`${tenantId}:${data.user.user_id}`}
+              tenantId={tenantId}
+              subjectId={data.user.user_id}
+              onGranted={async () => {
+                await router.invalidate();
+                close();
+              }}
+            />
+          )}
+        </DetailActionDialog>
       )}
       {message && <p role="status">{message}</p>}
     </ConsoleShell>

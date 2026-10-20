@@ -14,9 +14,10 @@
 #![allow(dead_code)]
 
 use crate::contracts::permissions::ConsolePermission;
+use crate::directory::DirectoryQuery;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
@@ -37,6 +38,10 @@ const MAX_MEMBERS: i64 = 500;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/groups/directory",
+            get(entity_directory),
+        )
+        .route(
             "/tenants/{tenant_id}/realms/{realm_id}/groups",
             get(list_groups).post(create_group),
         )
@@ -56,6 +61,7 @@ pub(crate) fn router() -> Router<AppState> {
 
 pub(crate) fn standalone_router() -> Router<AppState> {
     Router::new()
+        .route("/realm/{realm_id}/groups/directory", get(entity_directory))
         .route(
             "/realm/{realm_id}/groups",
             get(list_groups).post(create_group),
@@ -211,6 +217,60 @@ async fn create_group(
     ))
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmGroupDirectory)]
+struct EntityDirectory {
+    items: Vec<RealmGroupSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/groups/directory",operation_id="realm_groups_directory",params(("tenant_id"=String,Path),("realm_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized directory",body=EntityDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn entity_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<EntityDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::GroupRead,
+    )
+    .await?;
+    let page = query.validate("realm-groups", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,slug,description,status,revision,member_count FROM (",
+    );
+    sql.push(GROUP_SELECT)
+        .push(" WHERE g.realm_id=")
+        .push_bind(&realm_id)
+        .push(") directory WHERE true");
+    page.append_columns(&mut sql, "name", "id");
+    let mut rows = sql.build_query_as::<GroupRow>().fetch_all(&mut *tx).await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|r| page.cursor(&r.name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    let items = rows
+        .into_iter()
+        .map(|r| into_summary(r, &realm_id))
+        .collect();
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(EntityDirectory { items, next_cursor }),
+    ))
+}
 #[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/groups", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), responses((status = 200, description = "Successful operation", body = Vec<RealmGroupSummary>)), security(("managementSession" = [])))]
 async fn list_groups(
     State(state): State<AppState>,

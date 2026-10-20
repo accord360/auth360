@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { UnsavedChanges } from "./unsaved-changes";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -38,6 +39,7 @@ export function PairForm({
         const result = await onSubmit(value);
         setMessage(result.error ?? "Saved.");
         if (!result.error) {
+          toast.success("Changes saved.");
           if (onSuccess) {
             form.reset(value);
             await onSuccess();

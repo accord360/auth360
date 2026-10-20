@@ -1,3 +1,4 @@
+import { Toaster } from "@/components/ui/sonner";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   HeadContent,
@@ -38,7 +39,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       </body>
     </html>
   ),
-  component: Outlet,
+  component: () => (
+    <>
+      <Outlet />
+      <Toaster />
+    </>
+  ),
   pendingComponent: () => (
     <main className="mx-auto max-w-xl px-6 py-20" role="status" aria-busy="true">
       Loading Auth360…

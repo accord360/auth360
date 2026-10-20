@@ -1,8 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getManagementUsers } from "@/server/management.functions";
+import { getManagementUserDirectory } from "@/server/management.functions";
 import { ManagementUsers } from "@/features/management/users";
+import { namedDirectorySearch } from "@/lib/directory-schema";
 export const Route = createFileRoute("/tenants/$tenantId/users/")({
-  loader: ({ params }) => getManagementUsers({ data: { tenantId: params.tenantId } }),
+  validateSearch: (search) => namedDirectorySearch.parse(search),
+  loaderDeps: ({ search }) => ({ query: search }),
+  loader: ({ params, deps }) =>
+    getManagementUserDirectory({ data: { tenantId: params.tenantId, query: deps.query } }),
   component: Page,
 });
 function Page() {

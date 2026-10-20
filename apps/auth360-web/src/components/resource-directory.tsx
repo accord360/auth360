@@ -17,6 +17,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
   canCreate,
   createLabel,
   statusFilter = true,
+  createPath = "new",
   searchLabel = "Search by Name",
 }: {
   title: string;
@@ -28,6 +29,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
   canCreate: boolean;
   createLabel: string;
   statusFilter?: boolean;
+  createPath?: string;
   searchLabel?: string;
 }) {
   const router = useRouter();
@@ -44,7 +46,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
         <h1 className="text-3xl font-semibold">{title}</h1>
         {canCreate && (
           <Button asChild>
-            <Link to={String(`${base}/new`)}>{createLabel}</Link>
+            <Link to={String(`${base}/${createPath}`)}>{createLabel}</Link>
           </Button>
         )}
       </div>

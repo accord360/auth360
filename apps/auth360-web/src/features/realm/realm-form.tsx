@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { Link } from "@tanstack/react-router";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 import { useState } from "react";
@@ -27,6 +28,7 @@ export function RealmForm({
         const response = await onSubmit(realmInput.parse(value));
         setResult(response.error ?? "Realm Created.");
         if (!response.error) {
+          toast.success("Realm created.");
           form.reset();
           await onSuccess?.();
         }

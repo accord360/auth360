@@ -1,6 +1,11 @@
+import { toast } from "sonner";
+import { UnsavedChanges } from "@/components/unsaved-changes";
+import { FormFailure } from "@/components/form-failure";
+import { ResourceDirectory } from "@/components/resource-directory";
+import { getTenant } from "@/server/realm.functions";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { ConsoleShell } from "@/components/console-shell";
 import { TextField, ChoiceField } from "@/components/form-fields";
@@ -10,13 +15,13 @@ import { CopyValue } from "@/components/copy-value";
 import { resourceSetInput, resourceSelector } from "@/lib/management-schema";
 import {
   getResourceSets,
+  getResourceSetDirectory,
+  getResourceSet,
   createResourceSet,
   updateResourceSet,
   deleteResourceSet,
-  deleteManagementRole,
   resolveResourceSet,
 } from "@/server/management.functions";
-import { CustomRoleForm } from "./custom-role";
 type Selector = z.infer<typeof resourceSelector>;
 type Set = Awaited<ReturnType<typeof getResourceSets>>["sets"][number];
 const selectorDraft = z.object({
@@ -159,6 +164,8 @@ function SelectorBuilder({ onAdd }: { onAdd: (selector: Selector) => void }) {
 function ResourceSetForm({ tenantId, set }: { tenantId: string; set?: Set }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
+  const [expectedRevision] = useState(set?.revision);
+  const [conflict, setConflict] = useState(false);
   const form = useForm({
     defaultValues: {
       name: set?.name ?? "",
@@ -174,17 +181,19 @@ function ResourceSetForm({ tenantId, set }: { tenantId: string; set?: Set }) {
               data: {
                 tenantId,
                 setId: set.id,
-                input: { ...value, expected_revision: set.revision },
+                input: { ...value, expected_revision: expectedRevision! },
               },
             })
           : await createResourceSet({ data: { tenantId, input: value } });
-        setMessage(
-          result.error ??
-            "Resource set saved. Review a role and assign it explicitly to a User or Group.",
-        );
+        setMessage(result.error);
+        setConflict("conflict" in result && result.conflict === true);
         if (!result.error) {
-          if (!set) form.reset();
+          toast.success("Changes saved.");
+          form.reset(value);
           await router.invalidate();
+          await router.navigate({
+            to: String(`/tenants/${tenantId}/resource-sets/${set?.id ?? result.result!.id}`),
+          });
         }
       } catch {
         setMessage("Unable to save this resource set. Try again.");
@@ -193,6 +202,7 @@ function ResourceSetForm({ tenantId, set }: { tenantId: string; set?: Set }) {
   });
   return (
     <div className="space-y-5">
+      <UnsavedChanges isDirty={() => form.store.state.isDirty} />
       <SelectorBuilder
         onAdd={(selector) =>
           form.setFieldValue("resources", [...form.state.values.resources, selector])
@@ -253,7 +263,14 @@ function ResourceSetForm({ tenantId, set }: { tenantId: string; set?: Set }) {
             )}
           </form.Field>
         </FieldGroup>
-        {message && <p role="status">{message}</p>}
+        <FormFailure
+          message={message}
+          conflict={conflict}
+          onReload={() => {
+            form.reset();
+            window.location.reload();
+          }}
+        />
         <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
           {([canSubmit, pending]) => (
             <Button type="submit" disabled={!canSubmit || pending}>
@@ -261,6 +278,11 @@ function ResourceSetForm({ tenantId, set }: { tenantId: string; set?: Set }) {
             </Button>
           )}
         </form.Subscribe>
+        <Button asChild variant="outline">
+          <Link to={String(`/tenants/${tenantId}/resource-sets${set ? `/${set.id}` : ""}`)}>
+            Cancel
+          </Link>
+        </Button>
       </form>
     </div>
   );
@@ -306,132 +328,134 @@ function Resolution({ tenantId, setId }: { tenantId: string; setId: string }) {
     </div>
   );
 }
-export function ResourceSets({ data }: { data: Awaited<ReturnType<typeof getResourceSets>> }) {
-  return <ResourceSetsContent key={data.tenant.tenant_id} data={data} />;
-}
-function ResourceSetsContent({ data }: { data: Awaited<ReturnType<typeof getResourceSets>> }) {
-  const router = useRouter();
-  const tenantId = data.tenant.tenant_id;
-  const canManage = data.permissions.includes("resource:write");
-  const canManageRoles = data.permissions.includes("role:write");
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const remove = async (perform: () => Promise<{ error: string | null }>) => {
-    setPending(true);
-    setMessage(null);
-    try {
-      const result = await perform();
-      setMessage(result.error ?? "Removed.");
-      if (!result.error) await router.invalidate();
-    } catch {
-      setMessage("Unable to remove this item. Try again.");
-    } finally {
-      setPending(false);
-    }
-  };
+
+export function ResourceSets({
+  data,
+}: {
+  data: Awaited<ReturnType<typeof getResourceSetDirectory>>;
+}) {
+  const base = `/tenants/${data.tenant.tenant_id}/resource-sets`;
   return (
     <ConsoleShell data={data.console}>
-      <a href={`/tenants/${tenantId}`}>Back to Tenant</a>
-      <h1 className="text-3xl font-semibold">Resource Sets and Management Roles</h1>
+      <ResourceDirectory
+        key={`${base}:${JSON.stringify(data.query)}`}
+        title="Resource Sets"
+        base={base}
+        query={data.query}
+        items={data.directory.items}
+        nextCursor={data.directory.next_cursor}
+        canCreate={data.permissions.includes("resource:write")}
+        createLabel="Create Resource Set"
+        statusFilter={false}
+        columns={[
+          { label: "Type", cell: (set) => (set.built_in ? "Built-in; read-only" : "Custom") },
+          { label: "Revision", cell: (set) => set.revision },
+          { label: "Coverage", cell: (set) => set.resources.length },
+        ]}
+      />
+      <Link className="underline" to={String(`/tenants/${data.tenant.tenant_id}/roles`)}>
+        Management Roles
+      </Link>
+    </ConsoleShell>
+  );
+}
+export function ResourceSetEditor({
+  data,
+}: {
+  data: Awaited<ReturnType<typeof getTenant>> | Awaited<ReturnType<typeof getResourceSet>>;
+}) {
+  const set = "set" in data ? data.set : undefined;
+  return (
+    <ConsoleShell data={data.console}>
+      <h1 className="text-3xl font-semibold">{set ? `Edit ${set.name}` : "Create Resource Set"}</h1>
+      <section className="max-w-2xl rounded-xl border bg-card p-6">
+        <ResourceSetForm
+          key={`${data.tenant.tenant_id}:${set?.id ?? "new"}`}
+          tenantId={data.tenant.tenant_id}
+          set={set}
+        />
+      </section>
+    </ConsoleShell>
+  );
+}
+export function ResourceSetDetail({ data }: { data: Awaited<ReturnType<typeof getResourceSet>> }) {
+  return <ResourceSetDetailContent key={`${data.tenant.tenant_id}:${data.set.id}`} data={data} />;
+}
+function ResourceSetDetailContent({ data }: { data: Awaited<ReturnType<typeof getResourceSet>> }) {
+  const router = useRouter();
+  const [message, setMessage] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const set = data.set;
+  const base = `/tenants/${data.tenant.tenant_id}/resource-sets`;
+  return (
+    <ConsoleShell data={data.console}>
+      <h1 className="text-3xl font-semibold">{set.name}</h1>
+      <CopyValue value={set.id} label="Resource Set ID" />
+      <p>{set.description}</p>
       <p>
-        Define explicit coverage, compose a role, then assign the role over that resource set from a
-        Management User or Group. This grants no Realm application identity.
+        Resource Sets define coverage. Choose a{" "}
+        <Link className="underline" to={String(`/tenants/${data.tenant.tenant_id}/roles`)}>
+          management Role
+        </Link>
+        , then assign it to a{" "}
+        <Link className="underline" to={String(`/tenants/${data.tenant.tenant_id}/users`)}>
+          User
+        </Link>{" "}
+        or{" "}
+        <Link className="underline" to={String(`/tenants/${data.tenant.tenant_id}/groups`)}>
+          Group
+        </Link>{" "}
+        over this Resource Set.
       </p>
-      {canManage && (
-        <section className="max-w-2xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Resource Set</h2>
-          <ResourceSetForm tenantId={tenantId} />
-        </section>
+      <p>
+        {set.built_in ? "Built-in; read-only" : "Custom resource set"} · Revision {set.revision}
+      </p>
+      <Resolution key={set.revision} tenantId={data.tenant.tenant_id} setId={set.id} />
+      <ul>
+        {set.resources.map((selector, index) => (
+          <li key={index}>
+            {selector.kind} · {selector.selector} · {selector.realm_id ?? selector.group_id ?? ""}{" "}
+            {selector.client_id ?? ""}
+          </li>
+        ))}
+      </ul>
+      {!set.built_in && data.permissions.includes("resource:write") && (
+        <div className="flex gap-3">
+          <Button asChild variant="outline">
+            <Link to={String(`${base}/${set.id}/edit`)}>Edit Resource Set</Link>
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={pending}
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  `Delete ${set.name}? A set referenced by current or historical grants cannot be deleted.`,
+                )
+              )
+                return;
+              setPending(true);
+              try {
+                const result = await deleteResourceSet({
+                  data: { tenantId: data.tenant.tenant_id, setId: set.id },
+                });
+                setMessage(result.error);
+                if (!result.error) {
+                  await router.navigate({ to: base });
+                  await router.invalidate();
+                }
+              } catch {
+                setMessage("Unable to delete this resource set. Try again.");
+              } finally {
+                setPending(false);
+              }
+            }}
+          >
+            Delete {set.name} Resource Set
+          </Button>
+        </div>
       )}
-      {data.sets.length === 0 && <p>No resource sets yet.</p>}
-      {data.sets.map((set) => (
-        <section key={set.id} className="space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">{set.name}</h2>
-          <CopyValue value={set.id} label="Resource Set ID" />
-          <p>
-            {set.built_in ? "Built-in; read-only" : "Custom resource set"} · Revision {set.revision}
-          </p>
-          <Resolution key={set.revision} tenantId={tenantId} setId={set.id} />
-          <ul className="space-y-2">
-            {set.resources.map((selector, index) => (
-              <li className="break-all" key={`${index}:${selector.kind}`}>
-                {selector.kind} · {selector.selector} ·{" "}
-                {selector.realm_id ?? selector.group_id ?? ""} {selector.client_id ?? ""}
-              </li>
-            ))}
-          </ul>
-          {canManage && !set.built_in && (
-            <div className="max-w-2xl space-y-5">
-              <ResourceSetForm key={set.revision} tenantId={tenantId} set={set} />
-              <Button
-                variant="destructive"
-                disabled={pending}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete ${set.name}? A set referenced by current or historical grants cannot be deleted.`,
-                    )
-                  )
-                    void remove(() => deleteResourceSet({ data: { tenantId, setId: set.id } }));
-                }}
-              >
-                Delete {set.name} Resource Set
-              </Button>
-            </div>
-          )}
-        </section>
-      ))}
-      {canManageRoles && (
-        <section className="max-w-2xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Custom Management Role</h2>
-          <CustomRoleForm tenantId={tenantId} catalog={data.catalog} />
-        </section>
-      )}
-      <h2 className="text-2xl font-semibold">Management Roles</h2>
-      {data.roles.map((role) => (
-        <section key={role.id} className="space-y-4 rounded-xl border bg-card p-6">
-          <h3 className="text-xl font-semibold">{role.name}</h3>
-          <p>
-            {role.code} · Version {role.version} ·{" "}
-            {role.built_in ? "Built-in; read-only" : "Custom"}
-          </p>
-          <ul>
-            {role.permissions.map((code) => (
-              <li key={code}>
-                {data.catalog.find((permission) => permission.code === code)?.title ?? code} ·{" "}
-                {code}
-              </li>
-            ))}
-          </ul>
-          {canManageRoles && !role.built_in && (
-            <div className="max-w-2xl space-y-5">
-              <CustomRoleForm
-                key={role.version}
-                tenantId={tenantId}
-                catalog={data.catalog}
-                role={role}
-              />
-              <Button
-                variant="destructive"
-                disabled={pending}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `Delete ${role.name}? A role referenced by current or historical grants cannot be deleted.`,
-                    )
-                  )
-                    void remove(() =>
-                      deleteManagementRole({ data: { tenantId, roleId: role.id } }),
-                    );
-                }}
-              >
-                Delete {role.name} Management Role
-              </Button>
-            </div>
-          )}
-        </section>
-      ))}
-      {message && <p role="status">{message}</p>}
+      {message && <p role="alert">{message}</p>}
     </ConsoleShell>
   );
 }

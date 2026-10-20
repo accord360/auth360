@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -73,6 +74,7 @@ export function ClientForm({
           form.reset(value);
           const id = "id" in result && typeof result.id === "string" ? result.id : client!.id;
           await router.invalidate();
+          toast.success("Changes saved.");
           await router.navigate({ to: String(`${realmHref(scope)}/clients/${id}`) });
         }
       } catch {

@@ -13,7 +13,7 @@ apply changes one at a time, respecting their explicit prerequisites.
 
 | Order | Change | Outcome |
 | --- | --- | --- |
-| 1 | [Dashboard resource experience](redesign-console-resource-experience/proposal.md) | Full-width shell, top-right breadcrumbs, tables, dedicated details and reusable create/edit forms |
+| 1 | [Dashboard resource experience](archive/2026-10-20-redesign-console-resource-experience/proposal.md) | Delivered (15/15): full-width shell, top-left breadcrumbs, tables, dedicated details and reusable create/edit forms |
 | 2 | [Console operations and notifications](add-console-operations-and-notifications/proposal.md) | Live summaries, audit history, session controls and persistent in-app notifications |
 | 3 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
 | 4 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |

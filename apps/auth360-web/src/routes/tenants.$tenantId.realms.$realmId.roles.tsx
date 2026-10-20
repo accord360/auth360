@@ -1,11 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { getRoles } from "@/server/role.functions";
-import { Roles } from "@/features/realm/roles";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 export const Route = createFileRoute("/tenants/$tenantId/realms/$realmId/roles")({
-  loader: ({ params }) =>
-    getRoles({ data: { tenantId: params.tenantId, realmId: params.realmId } }),
-  component: Page,
+  component: Outlet,
 });
-function Page() {
-  return <Roles data={Route.useLoaderData()} />;
-}

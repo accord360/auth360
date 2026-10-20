@@ -22,24 +22,43 @@ import { Route as RealmRealmIdClientsClientIdRouteImport } from './routes/realm.
 import { Route as RealmRealmIdClientsNewRouteImport } from './routes/realm.$realmId.clients.new'
 import { Route as RealmRealmIdGroupsIndexRouteImport } from './routes/realm.$realmId.groups.index'
 import { Route as RealmRealmIdGroupsGroupIdRouteImport } from './routes/realm.$realmId.groups.$groupId'
+import { Route as RealmRealmIdGroupsNewRouteImport } from './routes/realm.$realmId.groups.new'
 import { Route as RealmRealmIdPermissionsIndexRouteImport } from './routes/realm.$realmId.permissions.index'
 import { Route as RealmRealmIdPermissionsPermissionCodeRouteImport } from './routes/realm.$realmId.permissions.$permissionCode'
 import { Route as RealmRealmIdPermissionsNewRouteImport } from './routes/realm.$realmId.permissions.new'
 import { Route as RealmRealmIdResourcesIndexRouteImport } from './routes/realm.$realmId.resources.index'
 import { Route as RealmRealmIdResourcesResourceIdRouteImport } from './routes/realm.$realmId.resources.$resourceId'
 import { Route as RealmRealmIdResourcesNewRouteImport } from './routes/realm.$realmId.resources.new'
+import { Route as RealmRealmIdRolesIndexRouteImport } from './routes/realm.$realmId.roles.index'
+import { Route as RealmRealmIdRolesRoleIdRouteImport } from './routes/realm.$realmId.roles.$roleId'
+import { Route as RealmRealmIdRolesNewRouteImport } from './routes/realm.$realmId.roles.new'
 import { Route as RealmRealmIdUsersIndexRouteImport } from './routes/realm.$realmId.users.index'
 import { Route as RealmRealmIdUsersRealmUserIdRouteImport } from './routes/realm.$realmId.users.$realmUserId'
+import { Route as RealmRealmIdUsersNewRouteImport } from './routes/realm.$realmId.users.new'
 import { Route as TenantsTenantIdGroupsIndexRouteImport } from './routes/tenants.$tenantId.groups.index'
 import { Route as TenantsTenantIdGroupsGroupIdRouteImport } from './routes/tenants.$tenantId.groups.$groupId'
+import { Route as TenantsTenantIdGroupsNewRouteImport } from './routes/tenants.$tenantId.groups.new'
 import { Route as TenantsTenantIdRealmsIndexRouteImport } from './routes/tenants.$tenantId.realms.index'
 import { Route as TenantsTenantIdRealmsNewRouteImport } from './routes/tenants.$tenantId.realms.new'
+import { Route as TenantsTenantIdResourceSetsIndexRouteImport } from './routes/tenants.$tenantId.resource-sets.index'
+import { Route as TenantsTenantIdResourceSetsSetIdRouteImport } from './routes/tenants.$tenantId.resource-sets.$setId'
+import { Route as TenantsTenantIdResourceSetsNewRouteImport } from './routes/tenants.$tenantId.resource-sets.new'
+import { Route as TenantsTenantIdRolesIndexRouteImport } from './routes/tenants.$tenantId.roles.index'
+import { Route as TenantsTenantIdRolesRoleIdRouteImport } from './routes/tenants.$tenantId.roles.$roleId'
+import { Route as TenantsTenantIdRolesNewRouteImport } from './routes/tenants.$tenantId.roles.new'
 import { Route as TenantsTenantIdUsersIndexRouteImport } from './routes/tenants.$tenantId.users.index'
 import { Route as TenantsTenantIdUsersUserIdRouteImport } from './routes/tenants.$tenantId.users.$userId'
+import { Route as TenantsTenantIdUsersInviteRouteImport } from './routes/tenants.$tenantId.users.invite'
 import { Route as RealmRealmIdClientsClientIdEditRouteImport } from './routes/realm.$realmId.clients.$clientId_.edit'
+import { Route as RealmRealmIdGroupsGroupIdEditRouteImport } from './routes/realm.$realmId.groups.$groupId_.edit'
 import { Route as RealmRealmIdResourcesResourceIdEditRouteImport } from './routes/realm.$realmId.resources.$resourceId_.edit'
+import { Route as RealmRealmIdRolesRoleIdEditRouteImport } from './routes/realm.$realmId.roles.$roleId_.edit'
+import { Route as RealmRealmIdUsersRealmUserIdEditRouteImport } from './routes/realm.$realmId.users.$realmUserId_.edit'
+import { Route as TenantsTenantIdGroupsGroupIdEditRouteImport } from './routes/tenants.$tenantId.groups.$groupId_.edit'
 import { Route as TenantsTenantIdRealmsRealmIdIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.index'
 import { Route as TenantsTenantIdRealmsRealmIdRolesRouteImport } from './routes/tenants.$tenantId.realms.$realmId.roles'
+import { Route as TenantsTenantIdResourceSetsSetIdEditRouteImport } from './routes/tenants.$tenantId.resource-sets.$setId_.edit'
+import { Route as TenantsTenantIdRolesRoleIdEditRouteImport } from './routes/tenants.$tenantId.roles.$roleId_.edit'
 import { Route as RealmRealmIdResourcesResourceIdScopesIndexRouteImport } from './routes/realm.$realmId.resources.$resourceId_.scopes.index'
 import { Route as RealmRealmIdResourcesResourceIdScopesScopeIdRouteImport } from './routes/realm.$realmId.resources.$resourceId_.scopes.$scopeId'
 import { Route as RealmRealmIdResourcesResourceIdScopesNewRouteImport } from './routes/realm.$realmId.resources.$resourceId_.scopes.new'
@@ -48,17 +67,25 @@ import { Route as TenantsTenantIdRealmsRealmIdClientsClientIdRouteImport } from 
 import { Route as TenantsTenantIdRealmsRealmIdClientsNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.clients.new'
 import { Route as TenantsTenantIdRealmsRealmIdGroupsIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.groups.index'
 import { Route as TenantsTenantIdRealmsRealmIdGroupsGroupIdRouteImport } from './routes/tenants.$tenantId.realms.$realmId.groups.$groupId'
+import { Route as TenantsTenantIdRealmsRealmIdGroupsNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.groups.new'
 import { Route as TenantsTenantIdRealmsRealmIdPermissionsIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.permissions.index'
 import { Route as TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRouteImport } from './routes/tenants.$tenantId.realms.$realmId.permissions.$permissionCode'
 import { Route as TenantsTenantIdRealmsRealmIdPermissionsNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.permissions.new'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.index'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesResourceIdRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.$resourceId'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.new'
+import { Route as TenantsTenantIdRealmsRealmIdRolesIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.roles.index'
+import { Route as TenantsTenantIdRealmsRealmIdRolesRoleIdRouteImport } from './routes/tenants.$tenantId.realms.$realmId.roles.$roleId'
+import { Route as TenantsTenantIdRealmsRealmIdRolesNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.roles.new'
 import { Route as TenantsTenantIdRealmsRealmIdUsersIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.users.index'
 import { Route as TenantsTenantIdRealmsRealmIdUsersRealmUserIdRouteImport } from './routes/tenants.$tenantId.realms.$realmId.users.$realmUserId'
+import { Route as TenantsTenantIdRealmsRealmIdUsersNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.users.new'
 import { Route as RealmRealmIdResourcesResourceIdScopesScopeIdEditRouteImport } from './routes/realm.$realmId.resources.$resourceId_.scopes.$scopeId_.edit'
 import { Route as TenantsTenantIdRealmsRealmIdClientsClientIdEditRouteImport } from './routes/tenants.$tenantId.realms.$realmId.clients.$clientId_.edit'
+import { Route as TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRouteImport } from './routes/tenants.$tenantId.realms.$realmId.groups.$groupId_.edit'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.$resourceId_.edit'
+import { Route as TenantsTenantIdRealmsRealmIdRolesRoleIdEditRouteImport } from './routes/tenants.$tenantId.realms.$realmId.roles.$roleId_.edit'
+import { Route as TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRouteImport } from './routes/tenants.$tenantId.realms.$realmId.users.$realmUserId_.edit'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.$resourceId_.scopes.index'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.$resourceId_.scopes.$scopeId'
 import { Route as TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRouteImport } from './routes/tenants.$tenantId.realms.$realmId.resources.$resourceId_.scopes.new'
@@ -133,6 +160,11 @@ const RealmRealmIdGroupsGroupIdRoute =
     path: '/realm/$realmId/groups/$groupId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const RealmRealmIdGroupsNewRoute = RealmRealmIdGroupsNewRouteImport.update({
+  id: '/realm/$realmId/groups/new',
+  path: '/realm/$realmId/groups/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RealmRealmIdPermissionsIndexRoute =
   RealmRealmIdPermissionsIndexRouteImport.update({
     id: '/realm/$realmId/permissions/',
@@ -169,6 +201,21 @@ const RealmRealmIdResourcesNewRoute =
     path: '/realm/$realmId/resources/new',
     getParentRoute: () => rootRouteImport,
   } as any)
+const RealmRealmIdRolesIndexRoute = RealmRealmIdRolesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => RealmRealmIdRolesRoute,
+} as any)
+const RealmRealmIdRolesRoleIdRoute = RealmRealmIdRolesRoleIdRouteImport.update({
+  id: '/$roleId',
+  path: '/$roleId',
+  getParentRoute: () => RealmRealmIdRolesRoute,
+} as any)
+const RealmRealmIdRolesNewRoute = RealmRealmIdRolesNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => RealmRealmIdRolesRoute,
+} as any)
 const RealmRealmIdUsersIndexRoute = RealmRealmIdUsersIndexRouteImport.update({
   id: '/realm/$realmId/users/',
   path: '/realm/$realmId/users/',
@@ -180,6 +227,11 @@ const RealmRealmIdUsersRealmUserIdRoute =
     path: '/realm/$realmId/users/$realmUserId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const RealmRealmIdUsersNewRoute = RealmRealmIdUsersNewRouteImport.update({
+  id: '/realm/$realmId/users/new',
+  path: '/realm/$realmId/users/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TenantsTenantIdGroupsIndexRoute =
   TenantsTenantIdGroupsIndexRouteImport.update({
     id: '/tenants/$tenantId/groups/',
@@ -190,6 +242,12 @@ const TenantsTenantIdGroupsGroupIdRoute =
   TenantsTenantIdGroupsGroupIdRouteImport.update({
     id: '/tenants/$tenantId/groups/$groupId',
     path: '/tenants/$tenantId/groups/$groupId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdGroupsNewRoute =
+  TenantsTenantIdGroupsNewRouteImport.update({
+    id: '/tenants/$tenantId/groups/new',
+    path: '/tenants/$tenantId/groups/new',
     getParentRoute: () => rootRouteImport,
   } as any)
 const TenantsTenantIdRealmsIndexRoute =
@@ -204,6 +262,41 @@ const TenantsTenantIdRealmsNewRoute =
     path: '/tenants/$tenantId/realms/new',
     getParentRoute: () => rootRouteImport,
   } as any)
+const TenantsTenantIdResourceSetsIndexRoute =
+  TenantsTenantIdResourceSetsIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => TenantsTenantIdResourceSetsRoute,
+  } as any)
+const TenantsTenantIdResourceSetsSetIdRoute =
+  TenantsTenantIdResourceSetsSetIdRouteImport.update({
+    id: '/$setId',
+    path: '/$setId',
+    getParentRoute: () => TenantsTenantIdResourceSetsRoute,
+  } as any)
+const TenantsTenantIdResourceSetsNewRoute =
+  TenantsTenantIdResourceSetsNewRouteImport.update({
+    id: '/new',
+    path: '/new',
+    getParentRoute: () => TenantsTenantIdResourceSetsRoute,
+  } as any)
+const TenantsTenantIdRolesIndexRoute =
+  TenantsTenantIdRolesIndexRouteImport.update({
+    id: '/tenants/$tenantId/roles/',
+    path: '/tenants/$tenantId/roles/',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdRolesRoleIdRoute =
+  TenantsTenantIdRolesRoleIdRouteImport.update({
+    id: '/tenants/$tenantId/roles/$roleId',
+    path: '/tenants/$tenantId/roles/$roleId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdRolesNewRoute = TenantsTenantIdRolesNewRouteImport.update({
+  id: '/tenants/$tenantId/roles/new',
+  path: '/tenants/$tenantId/roles/new',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TenantsTenantIdUsersIndexRoute =
   TenantsTenantIdUsersIndexRouteImport.update({
     id: '/tenants/$tenantId/users/',
@@ -216,16 +309,46 @@ const TenantsTenantIdUsersUserIdRoute =
     path: '/tenants/$tenantId/users/$userId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const TenantsTenantIdUsersInviteRoute =
+  TenantsTenantIdUsersInviteRouteImport.update({
+    id: '/tenants/$tenantId/users/invite',
+    path: '/tenants/$tenantId/users/invite',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RealmRealmIdClientsClientIdEditRoute =
   RealmRealmIdClientsClientIdEditRouteImport.update({
     id: '/realm/$realmId/clients/$clientId_/edit',
     path: '/realm/$realmId/clients/$clientId/edit',
     getParentRoute: () => rootRouteImport,
   } as any)
+const RealmRealmIdGroupsGroupIdEditRoute =
+  RealmRealmIdGroupsGroupIdEditRouteImport.update({
+    id: '/realm/$realmId/groups/$groupId_/edit',
+    path: '/realm/$realmId/groups/$groupId/edit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const RealmRealmIdResourcesResourceIdEditRoute =
   RealmRealmIdResourcesResourceIdEditRouteImport.update({
     id: '/realm/$realmId/resources/$resourceId_/edit',
     path: '/realm/$realmId/resources/$resourceId/edit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const RealmRealmIdRolesRoleIdEditRoute =
+  RealmRealmIdRolesRoleIdEditRouteImport.update({
+    id: '/$roleId_/edit',
+    path: '/$roleId/edit',
+    getParentRoute: () => RealmRealmIdRolesRoute,
+  } as any)
+const RealmRealmIdUsersRealmUserIdEditRoute =
+  RealmRealmIdUsersRealmUserIdEditRouteImport.update({
+    id: '/realm/$realmId/users/$realmUserId_/edit',
+    path: '/realm/$realmId/users/$realmUserId/edit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdGroupsGroupIdEditRoute =
+  TenantsTenantIdGroupsGroupIdEditRouteImport.update({
+    id: '/tenants/$tenantId/groups/$groupId_/edit',
+    path: '/tenants/$tenantId/groups/$groupId/edit',
     getParentRoute: () => rootRouteImport,
   } as any)
 const TenantsTenantIdRealmsRealmIdIndexRoute =
@@ -238,6 +361,18 @@ const TenantsTenantIdRealmsRealmIdRolesRoute =
   TenantsTenantIdRealmsRealmIdRolesRouteImport.update({
     id: '/tenants/$tenantId/realms/$realmId/roles',
     path: '/tenants/$tenantId/realms/$realmId/roles',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdResourceSetsSetIdEditRoute =
+  TenantsTenantIdResourceSetsSetIdEditRouteImport.update({
+    id: '/$setId_/edit',
+    path: '/$setId/edit',
+    getParentRoute: () => TenantsTenantIdResourceSetsRoute,
+  } as any)
+const TenantsTenantIdRolesRoleIdEditRoute =
+  TenantsTenantIdRolesRoleIdEditRouteImport.update({
+    id: '/tenants/$tenantId/roles/$roleId_/edit',
+    path: '/tenants/$tenantId/roles/$roleId/edit',
     getParentRoute: () => rootRouteImport,
   } as any)
 const RealmRealmIdResourcesResourceIdScopesIndexRoute =
@@ -288,6 +423,12 @@ const TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute =
     path: '/tenants/$tenantId/realms/$realmId/groups/$groupId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const TenantsTenantIdRealmsRealmIdGroupsNewRoute =
+  TenantsTenantIdRealmsRealmIdGroupsNewRouteImport.update({
+    id: '/tenants/$tenantId/realms/$realmId/groups/new',
+    path: '/tenants/$tenantId/realms/$realmId/groups/new',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const TenantsTenantIdRealmsRealmIdPermissionsIndexRoute =
   TenantsTenantIdRealmsRealmIdPermissionsIndexRouteImport.update({
     id: '/tenants/$tenantId/realms/$realmId/permissions/',
@@ -324,6 +465,24 @@ const TenantsTenantIdRealmsRealmIdResourcesNewRoute =
     path: '/tenants/$tenantId/realms/$realmId/resources/new',
     getParentRoute: () => rootRouteImport,
   } as any)
+const TenantsTenantIdRealmsRealmIdRolesIndexRoute =
+  TenantsTenantIdRealmsRealmIdRolesIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => TenantsTenantIdRealmsRealmIdRolesRoute,
+  } as any)
+const TenantsTenantIdRealmsRealmIdRolesRoleIdRoute =
+  TenantsTenantIdRealmsRealmIdRolesRoleIdRouteImport.update({
+    id: '/$roleId',
+    path: '/$roleId',
+    getParentRoute: () => TenantsTenantIdRealmsRealmIdRolesRoute,
+  } as any)
+const TenantsTenantIdRealmsRealmIdRolesNewRoute =
+  TenantsTenantIdRealmsRealmIdRolesNewRouteImport.update({
+    id: '/new',
+    path: '/new',
+    getParentRoute: () => TenantsTenantIdRealmsRealmIdRolesRoute,
+  } as any)
 const TenantsTenantIdRealmsRealmIdUsersIndexRoute =
   TenantsTenantIdRealmsRealmIdUsersIndexRouteImport.update({
     id: '/tenants/$tenantId/realms/$realmId/users/',
@@ -334,6 +493,12 @@ const TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute =
   TenantsTenantIdRealmsRealmIdUsersRealmUserIdRouteImport.update({
     id: '/tenants/$tenantId/realms/$realmId/users/$realmUserId',
     path: '/tenants/$tenantId/realms/$realmId/users/$realmUserId',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdRealmsRealmIdUsersNewRoute =
+  TenantsTenantIdRealmsRealmIdUsersNewRouteImport.update({
+    id: '/tenants/$tenantId/realms/$realmId/users/new',
+    path: '/tenants/$tenantId/realms/$realmId/users/new',
     getParentRoute: () => rootRouteImport,
   } as any)
 const RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute =
@@ -348,10 +513,28 @@ const TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute =
     path: '/tenants/$tenantId/realms/$realmId/clients/$clientId/edit',
     getParentRoute: () => rootRouteImport,
   } as any)
+const TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute =
+  TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRouteImport.update({
+    id: '/tenants/$tenantId/realms/$realmId/groups/$groupId_/edit',
+    path: '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute =
   TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRouteImport.update({
     id: '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/edit',
     path: '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute =
+  TenantsTenantIdRealmsRealmIdRolesRoleIdEditRouteImport.update({
+    id: '/$roleId_/edit',
+    path: '/$roleId/edit',
+    getParentRoute: () => TenantsTenantIdRealmsRealmIdRolesRoute,
+  } as any)
+const TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute =
+  TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRouteImport.update({
+    id: '/tenants/$tenantId/realms/$realmId/users/$realmUserId_/edit',
+    path: '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit',
     getParentRoute: () => rootRouteImport,
   } as any)
 const TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRoute =
@@ -388,52 +571,79 @@ export interface FileRoutesByFullPath {
   '/console': typeof ConsoleRoute
   '/register': typeof RegisterRoute
   '/tenants/': typeof TenantsIndexRoute
-  '/realm/$realmId/roles': typeof RealmRealmIdRolesRoute
-  '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRoute
+  '/realm/$realmId/roles': typeof RealmRealmIdRolesRouteWithChildren
+  '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRouteWithChildren
   '/realm/$realmId/': typeof RealmRealmIdIndexRoute
   '/tenants/$tenantId/': typeof TenantsTenantIdIndexRoute
   '/realm/$realmId/clients/$clientId': typeof RealmRealmIdClientsClientIdRoute
   '/realm/$realmId/clients/new': typeof RealmRealmIdClientsNewRoute
   '/realm/$realmId/groups/$groupId': typeof RealmRealmIdGroupsGroupIdRoute
+  '/realm/$realmId/groups/new': typeof RealmRealmIdGroupsNewRoute
   '/realm/$realmId/permissions/$permissionCode': typeof RealmRealmIdPermissionsPermissionCodeRoute
   '/realm/$realmId/permissions/new': typeof RealmRealmIdPermissionsNewRoute
   '/realm/$realmId/resources/$resourceId': typeof RealmRealmIdResourcesResourceIdRoute
   '/realm/$realmId/resources/new': typeof RealmRealmIdResourcesNewRoute
+  '/realm/$realmId/roles/$roleId': typeof RealmRealmIdRolesRoleIdRoute
+  '/realm/$realmId/roles/new': typeof RealmRealmIdRolesNewRoute
   '/realm/$realmId/users/$realmUserId': typeof RealmRealmIdUsersRealmUserIdRoute
+  '/realm/$realmId/users/new': typeof RealmRealmIdUsersNewRoute
   '/tenants/$tenantId/groups/$groupId': typeof TenantsTenantIdGroupsGroupIdRoute
+  '/tenants/$tenantId/groups/new': typeof TenantsTenantIdGroupsNewRoute
   '/tenants/$tenantId/realms/new': typeof TenantsTenantIdRealmsNewRoute
+  '/tenants/$tenantId/resource-sets/$setId': typeof TenantsTenantIdResourceSetsSetIdRoute
+  '/tenants/$tenantId/resource-sets/new': typeof TenantsTenantIdResourceSetsNewRoute
+  '/tenants/$tenantId/roles/$roleId': typeof TenantsTenantIdRolesRoleIdRoute
+  '/tenants/$tenantId/roles/new': typeof TenantsTenantIdRolesNewRoute
   '/tenants/$tenantId/users/$userId': typeof TenantsTenantIdUsersUserIdRoute
+  '/tenants/$tenantId/users/invite': typeof TenantsTenantIdUsersInviteRoute
   '/realm/$realmId/clients/': typeof RealmRealmIdClientsIndexRoute
   '/realm/$realmId/groups/': typeof RealmRealmIdGroupsIndexRoute
   '/realm/$realmId/permissions/': typeof RealmRealmIdPermissionsIndexRoute
   '/realm/$realmId/resources/': typeof RealmRealmIdResourcesIndexRoute
+  '/realm/$realmId/roles/': typeof RealmRealmIdRolesIndexRoute
   '/realm/$realmId/users/': typeof RealmRealmIdUsersIndexRoute
   '/tenants/$tenantId/groups/': typeof TenantsTenantIdGroupsIndexRoute
   '/tenants/$tenantId/realms/': typeof TenantsTenantIdRealmsIndexRoute
+  '/tenants/$tenantId/resource-sets/': typeof TenantsTenantIdResourceSetsIndexRoute
+  '/tenants/$tenantId/roles/': typeof TenantsTenantIdRolesIndexRoute
   '/tenants/$tenantId/users/': typeof TenantsTenantIdUsersIndexRoute
   '/realm/$realmId/clients/$clientId/edit': typeof RealmRealmIdClientsClientIdEditRoute
+  '/realm/$realmId/groups/$groupId/edit': typeof RealmRealmIdGroupsGroupIdEditRoute
   '/realm/$realmId/resources/$resourceId/edit': typeof RealmRealmIdResourcesResourceIdEditRoute
-  '/tenants/$tenantId/realms/$realmId/roles': typeof TenantsTenantIdRealmsRealmIdRolesRoute
+  '/realm/$realmId/roles/$roleId/edit': typeof RealmRealmIdRolesRoleIdEditRoute
+  '/realm/$realmId/users/$realmUserId/edit': typeof RealmRealmIdUsersRealmUserIdEditRoute
+  '/tenants/$tenantId/groups/$groupId/edit': typeof TenantsTenantIdGroupsGroupIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/roles': typeof TenantsTenantIdRealmsRealmIdRolesRouteWithChildren
+  '/tenants/$tenantId/resource-sets/$setId/edit': typeof TenantsTenantIdResourceSetsSetIdEditRoute
+  '/tenants/$tenantId/roles/$roleId/edit': typeof TenantsTenantIdRolesRoleIdEditRoute
   '/tenants/$tenantId/realms/$realmId/': typeof TenantsTenantIdRealmsRealmIdIndexRoute
   '/realm/$realmId/resources/$resourceId/scopes/$scopeId': typeof RealmRealmIdResourcesResourceIdScopesScopeIdRoute
   '/realm/$realmId/resources/$resourceId/scopes/new': typeof RealmRealmIdResourcesResourceIdScopesNewRoute
   '/tenants/$tenantId/realms/$realmId/clients/$clientId': typeof TenantsTenantIdRealmsRealmIdClientsClientIdRoute
   '/tenants/$tenantId/realms/$realmId/clients/new': typeof TenantsTenantIdRealmsRealmIdClientsNewRoute
   '/tenants/$tenantId/realms/$realmId/groups/$groupId': typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute
+  '/tenants/$tenantId/realms/$realmId/groups/new': typeof TenantsTenantIdRealmsRealmIdGroupsNewRoute
   '/tenants/$tenantId/realms/$realmId/permissions/$permissionCode': typeof TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute
   '/tenants/$tenantId/realms/$realmId/permissions/new': typeof TenantsTenantIdRealmsRealmIdPermissionsNewRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdRoute
   '/tenants/$tenantId/realms/$realmId/resources/new': typeof TenantsTenantIdRealmsRealmIdResourcesNewRoute
+  '/tenants/$tenantId/realms/$realmId/roles/$roleId': typeof TenantsTenantIdRealmsRealmIdRolesRoleIdRoute
+  '/tenants/$tenantId/realms/$realmId/roles/new': typeof TenantsTenantIdRealmsRealmIdRolesNewRoute
   '/tenants/$tenantId/realms/$realmId/users/$realmUserId': typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute
+  '/tenants/$tenantId/realms/$realmId/users/new': typeof TenantsTenantIdRealmsRealmIdUsersNewRoute
   '/realm/$realmId/resources/$resourceId/scopes/': typeof RealmRealmIdResourcesResourceIdScopesIndexRoute
   '/tenants/$tenantId/realms/$realmId/clients/': typeof TenantsTenantIdRealmsRealmIdClientsIndexRoute
   '/tenants/$tenantId/realms/$realmId/groups/': typeof TenantsTenantIdRealmsRealmIdGroupsIndexRoute
   '/tenants/$tenantId/realms/$realmId/permissions/': typeof TenantsTenantIdRealmsRealmIdPermissionsIndexRoute
   '/tenants/$tenantId/realms/$realmId/resources/': typeof TenantsTenantIdRealmsRealmIdResourcesIndexRoute
+  '/tenants/$tenantId/realms/$realmId/roles/': typeof TenantsTenantIdRealmsRealmIdRolesIndexRoute
   '/tenants/$tenantId/realms/$realmId/users/': typeof TenantsTenantIdRealmsRealmIdUsersIndexRoute
   '/realm/$realmId/resources/$resourceId/scopes/$scopeId/edit': typeof RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute
   '/tenants/$tenantId/realms/$realmId/clients/$clientId/edit': typeof TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit': typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/roles/$roleId/edit': typeof TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit': typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/$scopeId': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/new': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRoute
@@ -444,52 +654,76 @@ export interface FileRoutesByTo {
   '/console': typeof ConsoleRoute
   '/register': typeof RegisterRoute
   '/tenants': typeof TenantsIndexRoute
-  '/realm/$realmId/roles': typeof RealmRealmIdRolesRoute
-  '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRoute
   '/realm/$realmId': typeof RealmRealmIdIndexRoute
   '/tenants/$tenantId': typeof TenantsTenantIdIndexRoute
   '/realm/$realmId/clients/$clientId': typeof RealmRealmIdClientsClientIdRoute
   '/realm/$realmId/clients/new': typeof RealmRealmIdClientsNewRoute
   '/realm/$realmId/groups/$groupId': typeof RealmRealmIdGroupsGroupIdRoute
+  '/realm/$realmId/groups/new': typeof RealmRealmIdGroupsNewRoute
   '/realm/$realmId/permissions/$permissionCode': typeof RealmRealmIdPermissionsPermissionCodeRoute
   '/realm/$realmId/permissions/new': typeof RealmRealmIdPermissionsNewRoute
   '/realm/$realmId/resources/$resourceId': typeof RealmRealmIdResourcesResourceIdRoute
   '/realm/$realmId/resources/new': typeof RealmRealmIdResourcesNewRoute
+  '/realm/$realmId/roles/$roleId': typeof RealmRealmIdRolesRoleIdRoute
+  '/realm/$realmId/roles/new': typeof RealmRealmIdRolesNewRoute
   '/realm/$realmId/users/$realmUserId': typeof RealmRealmIdUsersRealmUserIdRoute
+  '/realm/$realmId/users/new': typeof RealmRealmIdUsersNewRoute
   '/tenants/$tenantId/groups/$groupId': typeof TenantsTenantIdGroupsGroupIdRoute
+  '/tenants/$tenantId/groups/new': typeof TenantsTenantIdGroupsNewRoute
   '/tenants/$tenantId/realms/new': typeof TenantsTenantIdRealmsNewRoute
+  '/tenants/$tenantId/resource-sets/$setId': typeof TenantsTenantIdResourceSetsSetIdRoute
+  '/tenants/$tenantId/resource-sets/new': typeof TenantsTenantIdResourceSetsNewRoute
+  '/tenants/$tenantId/roles/$roleId': typeof TenantsTenantIdRolesRoleIdRoute
+  '/tenants/$tenantId/roles/new': typeof TenantsTenantIdRolesNewRoute
   '/tenants/$tenantId/users/$userId': typeof TenantsTenantIdUsersUserIdRoute
+  '/tenants/$tenantId/users/invite': typeof TenantsTenantIdUsersInviteRoute
   '/realm/$realmId/clients': typeof RealmRealmIdClientsIndexRoute
   '/realm/$realmId/groups': typeof RealmRealmIdGroupsIndexRoute
   '/realm/$realmId/permissions': typeof RealmRealmIdPermissionsIndexRoute
   '/realm/$realmId/resources': typeof RealmRealmIdResourcesIndexRoute
+  '/realm/$realmId/roles': typeof RealmRealmIdRolesIndexRoute
   '/realm/$realmId/users': typeof RealmRealmIdUsersIndexRoute
   '/tenants/$tenantId/groups': typeof TenantsTenantIdGroupsIndexRoute
   '/tenants/$tenantId/realms': typeof TenantsTenantIdRealmsIndexRoute
+  '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsIndexRoute
+  '/tenants/$tenantId/roles': typeof TenantsTenantIdRolesIndexRoute
   '/tenants/$tenantId/users': typeof TenantsTenantIdUsersIndexRoute
   '/realm/$realmId/clients/$clientId/edit': typeof RealmRealmIdClientsClientIdEditRoute
+  '/realm/$realmId/groups/$groupId/edit': typeof RealmRealmIdGroupsGroupIdEditRoute
   '/realm/$realmId/resources/$resourceId/edit': typeof RealmRealmIdResourcesResourceIdEditRoute
-  '/tenants/$tenantId/realms/$realmId/roles': typeof TenantsTenantIdRealmsRealmIdRolesRoute
+  '/realm/$realmId/roles/$roleId/edit': typeof RealmRealmIdRolesRoleIdEditRoute
+  '/realm/$realmId/users/$realmUserId/edit': typeof RealmRealmIdUsersRealmUserIdEditRoute
+  '/tenants/$tenantId/groups/$groupId/edit': typeof TenantsTenantIdGroupsGroupIdEditRoute
+  '/tenants/$tenantId/resource-sets/$setId/edit': typeof TenantsTenantIdResourceSetsSetIdEditRoute
+  '/tenants/$tenantId/roles/$roleId/edit': typeof TenantsTenantIdRolesRoleIdEditRoute
   '/tenants/$tenantId/realms/$realmId': typeof TenantsTenantIdRealmsRealmIdIndexRoute
   '/realm/$realmId/resources/$resourceId/scopes/$scopeId': typeof RealmRealmIdResourcesResourceIdScopesScopeIdRoute
   '/realm/$realmId/resources/$resourceId/scopes/new': typeof RealmRealmIdResourcesResourceIdScopesNewRoute
   '/tenants/$tenantId/realms/$realmId/clients/$clientId': typeof TenantsTenantIdRealmsRealmIdClientsClientIdRoute
   '/tenants/$tenantId/realms/$realmId/clients/new': typeof TenantsTenantIdRealmsRealmIdClientsNewRoute
   '/tenants/$tenantId/realms/$realmId/groups/$groupId': typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute
+  '/tenants/$tenantId/realms/$realmId/groups/new': typeof TenantsTenantIdRealmsRealmIdGroupsNewRoute
   '/tenants/$tenantId/realms/$realmId/permissions/$permissionCode': typeof TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute
   '/tenants/$tenantId/realms/$realmId/permissions/new': typeof TenantsTenantIdRealmsRealmIdPermissionsNewRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdRoute
   '/tenants/$tenantId/realms/$realmId/resources/new': typeof TenantsTenantIdRealmsRealmIdResourcesNewRoute
+  '/tenants/$tenantId/realms/$realmId/roles/$roleId': typeof TenantsTenantIdRealmsRealmIdRolesRoleIdRoute
+  '/tenants/$tenantId/realms/$realmId/roles/new': typeof TenantsTenantIdRealmsRealmIdRolesNewRoute
   '/tenants/$tenantId/realms/$realmId/users/$realmUserId': typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute
+  '/tenants/$tenantId/realms/$realmId/users/new': typeof TenantsTenantIdRealmsRealmIdUsersNewRoute
   '/realm/$realmId/resources/$resourceId/scopes': typeof RealmRealmIdResourcesResourceIdScopesIndexRoute
   '/tenants/$tenantId/realms/$realmId/clients': typeof TenantsTenantIdRealmsRealmIdClientsIndexRoute
   '/tenants/$tenantId/realms/$realmId/groups': typeof TenantsTenantIdRealmsRealmIdGroupsIndexRoute
   '/tenants/$tenantId/realms/$realmId/permissions': typeof TenantsTenantIdRealmsRealmIdPermissionsIndexRoute
   '/tenants/$tenantId/realms/$realmId/resources': typeof TenantsTenantIdRealmsRealmIdResourcesIndexRoute
+  '/tenants/$tenantId/realms/$realmId/roles': typeof TenantsTenantIdRealmsRealmIdRolesIndexRoute
   '/tenants/$tenantId/realms/$realmId/users': typeof TenantsTenantIdRealmsRealmIdUsersIndexRoute
   '/realm/$realmId/resources/$resourceId/scopes/$scopeId/edit': typeof RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute
   '/tenants/$tenantId/realms/$realmId/clients/$clientId/edit': typeof TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit': typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/roles/$roleId/edit': typeof TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit': typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/$scopeId': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/new': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRoute
@@ -501,52 +735,79 @@ export interface FileRoutesById {
   '/console': typeof ConsoleRoute
   '/register': typeof RegisterRoute
   '/tenants/': typeof TenantsIndexRoute
-  '/realm/$realmId/roles': typeof RealmRealmIdRolesRoute
-  '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRoute
+  '/realm/$realmId/roles': typeof RealmRealmIdRolesRouteWithChildren
+  '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRouteWithChildren
   '/realm/$realmId/': typeof RealmRealmIdIndexRoute
   '/tenants/$tenantId/': typeof TenantsTenantIdIndexRoute
   '/realm/$realmId/clients/$clientId': typeof RealmRealmIdClientsClientIdRoute
   '/realm/$realmId/clients/new': typeof RealmRealmIdClientsNewRoute
   '/realm/$realmId/groups/$groupId': typeof RealmRealmIdGroupsGroupIdRoute
+  '/realm/$realmId/groups/new': typeof RealmRealmIdGroupsNewRoute
   '/realm/$realmId/permissions/$permissionCode': typeof RealmRealmIdPermissionsPermissionCodeRoute
   '/realm/$realmId/permissions/new': typeof RealmRealmIdPermissionsNewRoute
   '/realm/$realmId/resources/$resourceId': typeof RealmRealmIdResourcesResourceIdRoute
   '/realm/$realmId/resources/new': typeof RealmRealmIdResourcesNewRoute
+  '/realm/$realmId/roles/$roleId': typeof RealmRealmIdRolesRoleIdRoute
+  '/realm/$realmId/roles/new': typeof RealmRealmIdRolesNewRoute
   '/realm/$realmId/users/$realmUserId': typeof RealmRealmIdUsersRealmUserIdRoute
+  '/realm/$realmId/users/new': typeof RealmRealmIdUsersNewRoute
   '/tenants/$tenantId/groups/$groupId': typeof TenantsTenantIdGroupsGroupIdRoute
+  '/tenants/$tenantId/groups/new': typeof TenantsTenantIdGroupsNewRoute
   '/tenants/$tenantId/realms/new': typeof TenantsTenantIdRealmsNewRoute
+  '/tenants/$tenantId/resource-sets/$setId': typeof TenantsTenantIdResourceSetsSetIdRoute
+  '/tenants/$tenantId/resource-sets/new': typeof TenantsTenantIdResourceSetsNewRoute
+  '/tenants/$tenantId/roles/$roleId': typeof TenantsTenantIdRolesRoleIdRoute
+  '/tenants/$tenantId/roles/new': typeof TenantsTenantIdRolesNewRoute
   '/tenants/$tenantId/users/$userId': typeof TenantsTenantIdUsersUserIdRoute
+  '/tenants/$tenantId/users/invite': typeof TenantsTenantIdUsersInviteRoute
   '/realm/$realmId/clients/': typeof RealmRealmIdClientsIndexRoute
   '/realm/$realmId/groups/': typeof RealmRealmIdGroupsIndexRoute
   '/realm/$realmId/permissions/': typeof RealmRealmIdPermissionsIndexRoute
   '/realm/$realmId/resources/': typeof RealmRealmIdResourcesIndexRoute
+  '/realm/$realmId/roles/': typeof RealmRealmIdRolesIndexRoute
   '/realm/$realmId/users/': typeof RealmRealmIdUsersIndexRoute
   '/tenants/$tenantId/groups/': typeof TenantsTenantIdGroupsIndexRoute
   '/tenants/$tenantId/realms/': typeof TenantsTenantIdRealmsIndexRoute
+  '/tenants/$tenantId/resource-sets/': typeof TenantsTenantIdResourceSetsIndexRoute
+  '/tenants/$tenantId/roles/': typeof TenantsTenantIdRolesIndexRoute
   '/tenants/$tenantId/users/': typeof TenantsTenantIdUsersIndexRoute
   '/realm/$realmId/clients/$clientId_/edit': typeof RealmRealmIdClientsClientIdEditRoute
+  '/realm/$realmId/groups/$groupId_/edit': typeof RealmRealmIdGroupsGroupIdEditRoute
   '/realm/$realmId/resources/$resourceId_/edit': typeof RealmRealmIdResourcesResourceIdEditRoute
-  '/tenants/$tenantId/realms/$realmId/roles': typeof TenantsTenantIdRealmsRealmIdRolesRoute
+  '/realm/$realmId/roles/$roleId_/edit': typeof RealmRealmIdRolesRoleIdEditRoute
+  '/realm/$realmId/users/$realmUserId_/edit': typeof RealmRealmIdUsersRealmUserIdEditRoute
+  '/tenants/$tenantId/groups/$groupId_/edit': typeof TenantsTenantIdGroupsGroupIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/roles': typeof TenantsTenantIdRealmsRealmIdRolesRouteWithChildren
+  '/tenants/$tenantId/resource-sets/$setId_/edit': typeof TenantsTenantIdResourceSetsSetIdEditRoute
+  '/tenants/$tenantId/roles/$roleId_/edit': typeof TenantsTenantIdRolesRoleIdEditRoute
   '/tenants/$tenantId/realms/$realmId/': typeof TenantsTenantIdRealmsRealmIdIndexRoute
   '/realm/$realmId/resources/$resourceId_/scopes/$scopeId': typeof RealmRealmIdResourcesResourceIdScopesScopeIdRoute
   '/realm/$realmId/resources/$resourceId_/scopes/new': typeof RealmRealmIdResourcesResourceIdScopesNewRoute
   '/tenants/$tenantId/realms/$realmId/clients/$clientId': typeof TenantsTenantIdRealmsRealmIdClientsClientIdRoute
   '/tenants/$tenantId/realms/$realmId/clients/new': typeof TenantsTenantIdRealmsRealmIdClientsNewRoute
   '/tenants/$tenantId/realms/$realmId/groups/$groupId': typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute
+  '/tenants/$tenantId/realms/$realmId/groups/new': typeof TenantsTenantIdRealmsRealmIdGroupsNewRoute
   '/tenants/$tenantId/realms/$realmId/permissions/$permissionCode': typeof TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute
   '/tenants/$tenantId/realms/$realmId/permissions/new': typeof TenantsTenantIdRealmsRealmIdPermissionsNewRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdRoute
   '/tenants/$tenantId/realms/$realmId/resources/new': typeof TenantsTenantIdRealmsRealmIdResourcesNewRoute
+  '/tenants/$tenantId/realms/$realmId/roles/$roleId': typeof TenantsTenantIdRealmsRealmIdRolesRoleIdRoute
+  '/tenants/$tenantId/realms/$realmId/roles/new': typeof TenantsTenantIdRealmsRealmIdRolesNewRoute
   '/tenants/$tenantId/realms/$realmId/users/$realmUserId': typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute
+  '/tenants/$tenantId/realms/$realmId/users/new': typeof TenantsTenantIdRealmsRealmIdUsersNewRoute
   '/realm/$realmId/resources/$resourceId_/scopes/': typeof RealmRealmIdResourcesResourceIdScopesIndexRoute
   '/tenants/$tenantId/realms/$realmId/clients/': typeof TenantsTenantIdRealmsRealmIdClientsIndexRoute
   '/tenants/$tenantId/realms/$realmId/groups/': typeof TenantsTenantIdRealmsRealmIdGroupsIndexRoute
   '/tenants/$tenantId/realms/$realmId/permissions/': typeof TenantsTenantIdRealmsRealmIdPermissionsIndexRoute
   '/tenants/$tenantId/realms/$realmId/resources/': typeof TenantsTenantIdRealmsRealmIdResourcesIndexRoute
+  '/tenants/$tenantId/realms/$realmId/roles/': typeof TenantsTenantIdRealmsRealmIdRolesIndexRoute
   '/tenants/$tenantId/realms/$realmId/users/': typeof TenantsTenantIdRealmsRealmIdUsersIndexRoute
   '/realm/$realmId/resources/$resourceId_/scopes/$scopeId_/edit': typeof RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute
   '/tenants/$tenantId/realms/$realmId/clients/$clientId_/edit': typeof TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/groups/$groupId_/edit': typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/edit': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/roles/$roleId_/edit': typeof TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute
+  '/tenants/$tenantId/realms/$realmId/users/$realmUserId_/edit': typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/$scopeId': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/new': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRoute
   '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/': typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRoute
@@ -566,45 +827,72 @@ export interface FileRouteTypes {
     | '/realm/$realmId/clients/$clientId'
     | '/realm/$realmId/clients/new'
     | '/realm/$realmId/groups/$groupId'
+    | '/realm/$realmId/groups/new'
     | '/realm/$realmId/permissions/$permissionCode'
     | '/realm/$realmId/permissions/new'
     | '/realm/$realmId/resources/$resourceId'
     | '/realm/$realmId/resources/new'
+    | '/realm/$realmId/roles/$roleId'
+    | '/realm/$realmId/roles/new'
     | '/realm/$realmId/users/$realmUserId'
+    | '/realm/$realmId/users/new'
     | '/tenants/$tenantId/groups/$groupId'
+    | '/tenants/$tenantId/groups/new'
     | '/tenants/$tenantId/realms/new'
+    | '/tenants/$tenantId/resource-sets/$setId'
+    | '/tenants/$tenantId/resource-sets/new'
+    | '/tenants/$tenantId/roles/$roleId'
+    | '/tenants/$tenantId/roles/new'
     | '/tenants/$tenantId/users/$userId'
+    | '/tenants/$tenantId/users/invite'
     | '/realm/$realmId/clients/'
     | '/realm/$realmId/groups/'
     | '/realm/$realmId/permissions/'
     | '/realm/$realmId/resources/'
+    | '/realm/$realmId/roles/'
     | '/realm/$realmId/users/'
     | '/tenants/$tenantId/groups/'
     | '/tenants/$tenantId/realms/'
+    | '/tenants/$tenantId/resource-sets/'
+    | '/tenants/$tenantId/roles/'
     | '/tenants/$tenantId/users/'
     | '/realm/$realmId/clients/$clientId/edit'
+    | '/realm/$realmId/groups/$groupId/edit'
     | '/realm/$realmId/resources/$resourceId/edit'
+    | '/realm/$realmId/roles/$roleId/edit'
+    | '/realm/$realmId/users/$realmUserId/edit'
+    | '/tenants/$tenantId/groups/$groupId/edit'
     | '/tenants/$tenantId/realms/$realmId/roles'
+    | '/tenants/$tenantId/resource-sets/$setId/edit'
+    | '/tenants/$tenantId/roles/$roleId/edit'
     | '/tenants/$tenantId/realms/$realmId/'
     | '/realm/$realmId/resources/$resourceId/scopes/$scopeId'
     | '/realm/$realmId/resources/$resourceId/scopes/new'
     | '/tenants/$tenantId/realms/$realmId/clients/$clientId'
     | '/tenants/$tenantId/realms/$realmId/clients/new'
     | '/tenants/$tenantId/realms/$realmId/groups/$groupId'
+    | '/tenants/$tenantId/realms/$realmId/groups/new'
     | '/tenants/$tenantId/realms/$realmId/permissions/$permissionCode'
     | '/tenants/$tenantId/realms/$realmId/permissions/new'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId'
     | '/tenants/$tenantId/realms/$realmId/resources/new'
+    | '/tenants/$tenantId/realms/$realmId/roles/$roleId'
+    | '/tenants/$tenantId/realms/$realmId/roles/new'
     | '/tenants/$tenantId/realms/$realmId/users/$realmUserId'
+    | '/tenants/$tenantId/realms/$realmId/users/new'
     | '/realm/$realmId/resources/$resourceId/scopes/'
     | '/tenants/$tenantId/realms/$realmId/clients/'
     | '/tenants/$tenantId/realms/$realmId/groups/'
     | '/tenants/$tenantId/realms/$realmId/permissions/'
     | '/tenants/$tenantId/realms/$realmId/resources/'
+    | '/tenants/$tenantId/realms/$realmId/roles/'
     | '/tenants/$tenantId/realms/$realmId/users/'
     | '/realm/$realmId/resources/$resourceId/scopes/$scopeId/edit'
     | '/tenants/$tenantId/realms/$realmId/clients/$clientId/edit'
+    | '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit'
+    | '/tenants/$tenantId/realms/$realmId/roles/$roleId/edit'
+    | '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/$scopeId'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/new'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/'
@@ -615,52 +903,76 @@ export interface FileRouteTypes {
     | '/console'
     | '/register'
     | '/tenants'
-    | '/realm/$realmId/roles'
-    | '/tenants/$tenantId/resource-sets'
     | '/realm/$realmId'
     | '/tenants/$tenantId'
     | '/realm/$realmId/clients/$clientId'
     | '/realm/$realmId/clients/new'
     | '/realm/$realmId/groups/$groupId'
+    | '/realm/$realmId/groups/new'
     | '/realm/$realmId/permissions/$permissionCode'
     | '/realm/$realmId/permissions/new'
     | '/realm/$realmId/resources/$resourceId'
     | '/realm/$realmId/resources/new'
+    | '/realm/$realmId/roles/$roleId'
+    | '/realm/$realmId/roles/new'
     | '/realm/$realmId/users/$realmUserId'
+    | '/realm/$realmId/users/new'
     | '/tenants/$tenantId/groups/$groupId'
+    | '/tenants/$tenantId/groups/new'
     | '/tenants/$tenantId/realms/new'
+    | '/tenants/$tenantId/resource-sets/$setId'
+    | '/tenants/$tenantId/resource-sets/new'
+    | '/tenants/$tenantId/roles/$roleId'
+    | '/tenants/$tenantId/roles/new'
     | '/tenants/$tenantId/users/$userId'
+    | '/tenants/$tenantId/users/invite'
     | '/realm/$realmId/clients'
     | '/realm/$realmId/groups'
     | '/realm/$realmId/permissions'
     | '/realm/$realmId/resources'
+    | '/realm/$realmId/roles'
     | '/realm/$realmId/users'
     | '/tenants/$tenantId/groups'
     | '/tenants/$tenantId/realms'
+    | '/tenants/$tenantId/resource-sets'
+    | '/tenants/$tenantId/roles'
     | '/tenants/$tenantId/users'
     | '/realm/$realmId/clients/$clientId/edit'
+    | '/realm/$realmId/groups/$groupId/edit'
     | '/realm/$realmId/resources/$resourceId/edit'
-    | '/tenants/$tenantId/realms/$realmId/roles'
+    | '/realm/$realmId/roles/$roleId/edit'
+    | '/realm/$realmId/users/$realmUserId/edit'
+    | '/tenants/$tenantId/groups/$groupId/edit'
+    | '/tenants/$tenantId/resource-sets/$setId/edit'
+    | '/tenants/$tenantId/roles/$roleId/edit'
     | '/tenants/$tenantId/realms/$realmId'
     | '/realm/$realmId/resources/$resourceId/scopes/$scopeId'
     | '/realm/$realmId/resources/$resourceId/scopes/new'
     | '/tenants/$tenantId/realms/$realmId/clients/$clientId'
     | '/tenants/$tenantId/realms/$realmId/clients/new'
     | '/tenants/$tenantId/realms/$realmId/groups/$groupId'
+    | '/tenants/$tenantId/realms/$realmId/groups/new'
     | '/tenants/$tenantId/realms/$realmId/permissions/$permissionCode'
     | '/tenants/$tenantId/realms/$realmId/permissions/new'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId'
     | '/tenants/$tenantId/realms/$realmId/resources/new'
+    | '/tenants/$tenantId/realms/$realmId/roles/$roleId'
+    | '/tenants/$tenantId/realms/$realmId/roles/new'
     | '/tenants/$tenantId/realms/$realmId/users/$realmUserId'
+    | '/tenants/$tenantId/realms/$realmId/users/new'
     | '/realm/$realmId/resources/$resourceId/scopes'
     | '/tenants/$tenantId/realms/$realmId/clients'
     | '/tenants/$tenantId/realms/$realmId/groups'
     | '/tenants/$tenantId/realms/$realmId/permissions'
     | '/tenants/$tenantId/realms/$realmId/resources'
+    | '/tenants/$tenantId/realms/$realmId/roles'
     | '/tenants/$tenantId/realms/$realmId/users'
     | '/realm/$realmId/resources/$resourceId/scopes/$scopeId/edit'
     | '/tenants/$tenantId/realms/$realmId/clients/$clientId/edit'
+    | '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit'
+    | '/tenants/$tenantId/realms/$realmId/roles/$roleId/edit'
+    | '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/$scopeId'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes/new'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId/scopes'
@@ -678,45 +990,72 @@ export interface FileRouteTypes {
     | '/realm/$realmId/clients/$clientId'
     | '/realm/$realmId/clients/new'
     | '/realm/$realmId/groups/$groupId'
+    | '/realm/$realmId/groups/new'
     | '/realm/$realmId/permissions/$permissionCode'
     | '/realm/$realmId/permissions/new'
     | '/realm/$realmId/resources/$resourceId'
     | '/realm/$realmId/resources/new'
+    | '/realm/$realmId/roles/$roleId'
+    | '/realm/$realmId/roles/new'
     | '/realm/$realmId/users/$realmUserId'
+    | '/realm/$realmId/users/new'
     | '/tenants/$tenantId/groups/$groupId'
+    | '/tenants/$tenantId/groups/new'
     | '/tenants/$tenantId/realms/new'
+    | '/tenants/$tenantId/resource-sets/$setId'
+    | '/tenants/$tenantId/resource-sets/new'
+    | '/tenants/$tenantId/roles/$roleId'
+    | '/tenants/$tenantId/roles/new'
     | '/tenants/$tenantId/users/$userId'
+    | '/tenants/$tenantId/users/invite'
     | '/realm/$realmId/clients/'
     | '/realm/$realmId/groups/'
     | '/realm/$realmId/permissions/'
     | '/realm/$realmId/resources/'
+    | '/realm/$realmId/roles/'
     | '/realm/$realmId/users/'
     | '/tenants/$tenantId/groups/'
     | '/tenants/$tenantId/realms/'
+    | '/tenants/$tenantId/resource-sets/'
+    | '/tenants/$tenantId/roles/'
     | '/tenants/$tenantId/users/'
     | '/realm/$realmId/clients/$clientId_/edit'
+    | '/realm/$realmId/groups/$groupId_/edit'
     | '/realm/$realmId/resources/$resourceId_/edit'
+    | '/realm/$realmId/roles/$roleId_/edit'
+    | '/realm/$realmId/users/$realmUserId_/edit'
+    | '/tenants/$tenantId/groups/$groupId_/edit'
     | '/tenants/$tenantId/realms/$realmId/roles'
+    | '/tenants/$tenantId/resource-sets/$setId_/edit'
+    | '/tenants/$tenantId/roles/$roleId_/edit'
     | '/tenants/$tenantId/realms/$realmId/'
     | '/realm/$realmId/resources/$resourceId_/scopes/$scopeId'
     | '/realm/$realmId/resources/$resourceId_/scopes/new'
     | '/tenants/$tenantId/realms/$realmId/clients/$clientId'
     | '/tenants/$tenantId/realms/$realmId/clients/new'
     | '/tenants/$tenantId/realms/$realmId/groups/$groupId'
+    | '/tenants/$tenantId/realms/$realmId/groups/new'
     | '/tenants/$tenantId/realms/$realmId/permissions/$permissionCode'
     | '/tenants/$tenantId/realms/$realmId/permissions/new'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId'
     | '/tenants/$tenantId/realms/$realmId/resources/new'
+    | '/tenants/$tenantId/realms/$realmId/roles/$roleId'
+    | '/tenants/$tenantId/realms/$realmId/roles/new'
     | '/tenants/$tenantId/realms/$realmId/users/$realmUserId'
+    | '/tenants/$tenantId/realms/$realmId/users/new'
     | '/realm/$realmId/resources/$resourceId_/scopes/'
     | '/tenants/$tenantId/realms/$realmId/clients/'
     | '/tenants/$tenantId/realms/$realmId/groups/'
     | '/tenants/$tenantId/realms/$realmId/permissions/'
     | '/tenants/$tenantId/realms/$realmId/resources/'
+    | '/tenants/$tenantId/realms/$realmId/roles/'
     | '/tenants/$tenantId/realms/$realmId/users/'
     | '/realm/$realmId/resources/$resourceId_/scopes/$scopeId_/edit'
     | '/tenants/$tenantId/realms/$realmId/clients/$clientId_/edit'
+    | '/tenants/$tenantId/realms/$realmId/groups/$groupId_/edit'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/edit'
+    | '/tenants/$tenantId/realms/$realmId/roles/$roleId_/edit'
+    | '/tenants/$tenantId/realms/$realmId/users/$realmUserId_/edit'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/$scopeId'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/new'
     | '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/'
@@ -728,21 +1067,27 @@ export interface RootRouteChildren {
   ConsoleRoute: typeof ConsoleRoute
   RegisterRoute: typeof RegisterRoute
   TenantsIndexRoute: typeof TenantsIndexRoute
-  RealmRealmIdRolesRoute: typeof RealmRealmIdRolesRoute
-  TenantsTenantIdResourceSetsRoute: typeof TenantsTenantIdResourceSetsRoute
+  RealmRealmIdRolesRoute: typeof RealmRealmIdRolesRouteWithChildren
+  TenantsTenantIdResourceSetsRoute: typeof TenantsTenantIdResourceSetsRouteWithChildren
   RealmRealmIdIndexRoute: typeof RealmRealmIdIndexRoute
   TenantsTenantIdIndexRoute: typeof TenantsTenantIdIndexRoute
   RealmRealmIdClientsClientIdRoute: typeof RealmRealmIdClientsClientIdRoute
   RealmRealmIdClientsNewRoute: typeof RealmRealmIdClientsNewRoute
   RealmRealmIdGroupsGroupIdRoute: typeof RealmRealmIdGroupsGroupIdRoute
+  RealmRealmIdGroupsNewRoute: typeof RealmRealmIdGroupsNewRoute
   RealmRealmIdPermissionsPermissionCodeRoute: typeof RealmRealmIdPermissionsPermissionCodeRoute
   RealmRealmIdPermissionsNewRoute: typeof RealmRealmIdPermissionsNewRoute
   RealmRealmIdResourcesResourceIdRoute: typeof RealmRealmIdResourcesResourceIdRoute
   RealmRealmIdResourcesNewRoute: typeof RealmRealmIdResourcesNewRoute
   RealmRealmIdUsersRealmUserIdRoute: typeof RealmRealmIdUsersRealmUserIdRoute
+  RealmRealmIdUsersNewRoute: typeof RealmRealmIdUsersNewRoute
   TenantsTenantIdGroupsGroupIdRoute: typeof TenantsTenantIdGroupsGroupIdRoute
+  TenantsTenantIdGroupsNewRoute: typeof TenantsTenantIdGroupsNewRoute
   TenantsTenantIdRealmsNewRoute: typeof TenantsTenantIdRealmsNewRoute
+  TenantsTenantIdRolesRoleIdRoute: typeof TenantsTenantIdRolesRoleIdRoute
+  TenantsTenantIdRolesNewRoute: typeof TenantsTenantIdRolesNewRoute
   TenantsTenantIdUsersUserIdRoute: typeof TenantsTenantIdUsersUserIdRoute
+  TenantsTenantIdUsersInviteRoute: typeof TenantsTenantIdUsersInviteRoute
   RealmRealmIdClientsIndexRoute: typeof RealmRealmIdClientsIndexRoute
   RealmRealmIdGroupsIndexRoute: typeof RealmRealmIdGroupsIndexRoute
   RealmRealmIdPermissionsIndexRoute: typeof RealmRealmIdPermissionsIndexRoute
@@ -750,21 +1095,28 @@ export interface RootRouteChildren {
   RealmRealmIdUsersIndexRoute: typeof RealmRealmIdUsersIndexRoute
   TenantsTenantIdGroupsIndexRoute: typeof TenantsTenantIdGroupsIndexRoute
   TenantsTenantIdRealmsIndexRoute: typeof TenantsTenantIdRealmsIndexRoute
+  TenantsTenantIdRolesIndexRoute: typeof TenantsTenantIdRolesIndexRoute
   TenantsTenantIdUsersIndexRoute: typeof TenantsTenantIdUsersIndexRoute
   RealmRealmIdClientsClientIdEditRoute: typeof RealmRealmIdClientsClientIdEditRoute
+  RealmRealmIdGroupsGroupIdEditRoute: typeof RealmRealmIdGroupsGroupIdEditRoute
   RealmRealmIdResourcesResourceIdEditRoute: typeof RealmRealmIdResourcesResourceIdEditRoute
-  TenantsTenantIdRealmsRealmIdRolesRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoute
+  RealmRealmIdUsersRealmUserIdEditRoute: typeof RealmRealmIdUsersRealmUserIdEditRoute
+  TenantsTenantIdGroupsGroupIdEditRoute: typeof TenantsTenantIdGroupsGroupIdEditRoute
+  TenantsTenantIdRealmsRealmIdRolesRoute: typeof TenantsTenantIdRealmsRealmIdRolesRouteWithChildren
+  TenantsTenantIdRolesRoleIdEditRoute: typeof TenantsTenantIdRolesRoleIdEditRoute
   TenantsTenantIdRealmsRealmIdIndexRoute: typeof TenantsTenantIdRealmsRealmIdIndexRoute
   RealmRealmIdResourcesResourceIdScopesScopeIdRoute: typeof RealmRealmIdResourcesResourceIdScopesScopeIdRoute
   RealmRealmIdResourcesResourceIdScopesNewRoute: typeof RealmRealmIdResourcesResourceIdScopesNewRoute
   TenantsTenantIdRealmsRealmIdClientsClientIdRoute: typeof TenantsTenantIdRealmsRealmIdClientsClientIdRoute
   TenantsTenantIdRealmsRealmIdClientsNewRoute: typeof TenantsTenantIdRealmsRealmIdClientsNewRoute
   TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute: typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute
+  TenantsTenantIdRealmsRealmIdGroupsNewRoute: typeof TenantsTenantIdRealmsRealmIdGroupsNewRoute
   TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute: typeof TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute
   TenantsTenantIdRealmsRealmIdPermissionsNewRoute: typeof TenantsTenantIdRealmsRealmIdPermissionsNewRoute
   TenantsTenantIdRealmsRealmIdResourcesResourceIdRoute: typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdRoute
   TenantsTenantIdRealmsRealmIdResourcesNewRoute: typeof TenantsTenantIdRealmsRealmIdResourcesNewRoute
   TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute: typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute
+  TenantsTenantIdRealmsRealmIdUsersNewRoute: typeof TenantsTenantIdRealmsRealmIdUsersNewRoute
   RealmRealmIdResourcesResourceIdScopesIndexRoute: typeof RealmRealmIdResourcesResourceIdScopesIndexRoute
   TenantsTenantIdRealmsRealmIdClientsIndexRoute: typeof TenantsTenantIdRealmsRealmIdClientsIndexRoute
   TenantsTenantIdRealmsRealmIdGroupsIndexRoute: typeof TenantsTenantIdRealmsRealmIdGroupsIndexRoute
@@ -773,7 +1125,9 @@ export interface RootRouteChildren {
   TenantsTenantIdRealmsRealmIdUsersIndexRoute: typeof TenantsTenantIdRealmsRealmIdUsersIndexRoute
   RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute: typeof RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute
   TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute: typeof TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute
+  TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute: typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute
   TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute: typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute
+  TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute: typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute
   TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute: typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute
   TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRoute: typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRoute
   TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRoute: typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesIndexRoute
@@ -873,6 +1227,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RealmRealmIdGroupsGroupIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/realm/$realmId/groups/new': {
+      id: '/realm/$realmId/groups/new'
+      path: '/realm/$realmId/groups/new'
+      fullPath: '/realm/$realmId/groups/new'
+      preLoaderRoute: typeof RealmRealmIdGroupsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/realm/$realmId/permissions/': {
       id: '/realm/$realmId/permissions/'
       path: '/realm/$realmId/permissions'
@@ -915,6 +1276,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RealmRealmIdResourcesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/realm/$realmId/roles/': {
+      id: '/realm/$realmId/roles/'
+      path: '/'
+      fullPath: '/realm/$realmId/roles/'
+      preLoaderRoute: typeof RealmRealmIdRolesIndexRouteImport
+      parentRoute: typeof RealmRealmIdRolesRoute
+    }
+    '/realm/$realmId/roles/$roleId': {
+      id: '/realm/$realmId/roles/$roleId'
+      path: '/$roleId'
+      fullPath: '/realm/$realmId/roles/$roleId'
+      preLoaderRoute: typeof RealmRealmIdRolesRoleIdRouteImport
+      parentRoute: typeof RealmRealmIdRolesRoute
+    }
+    '/realm/$realmId/roles/new': {
+      id: '/realm/$realmId/roles/new'
+      path: '/new'
+      fullPath: '/realm/$realmId/roles/new'
+      preLoaderRoute: typeof RealmRealmIdRolesNewRouteImport
+      parentRoute: typeof RealmRealmIdRolesRoute
+    }
     '/realm/$realmId/users/': {
       id: '/realm/$realmId/users/'
       path: '/realm/$realmId/users'
@@ -927,6 +1309,13 @@ declare module '@tanstack/react-router' {
       path: '/realm/$realmId/users/$realmUserId'
       fullPath: '/realm/$realmId/users/$realmUserId'
       preLoaderRoute: typeof RealmRealmIdUsersRealmUserIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/realm/$realmId/users/new': {
+      id: '/realm/$realmId/users/new'
+      path: '/realm/$realmId/users/new'
+      fullPath: '/realm/$realmId/users/new'
+      preLoaderRoute: typeof RealmRealmIdUsersNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tenants/$tenantId/groups/': {
@@ -943,6 +1332,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TenantsTenantIdGroupsGroupIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tenants/$tenantId/groups/new': {
+      id: '/tenants/$tenantId/groups/new'
+      path: '/tenants/$tenantId/groups/new'
+      fullPath: '/tenants/$tenantId/groups/new'
+      preLoaderRoute: typeof TenantsTenantIdGroupsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tenants/$tenantId/realms/': {
       id: '/tenants/$tenantId/realms/'
       path: '/tenants/$tenantId/realms'
@@ -955,6 +1351,48 @@ declare module '@tanstack/react-router' {
       path: '/tenants/$tenantId/realms/new'
       fullPath: '/tenants/$tenantId/realms/new'
       preLoaderRoute: typeof TenantsTenantIdRealmsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/resource-sets/': {
+      id: '/tenants/$tenantId/resource-sets/'
+      path: '/'
+      fullPath: '/tenants/$tenantId/resource-sets/'
+      preLoaderRoute: typeof TenantsTenantIdResourceSetsIndexRouteImport
+      parentRoute: typeof TenantsTenantIdResourceSetsRoute
+    }
+    '/tenants/$tenantId/resource-sets/$setId': {
+      id: '/tenants/$tenantId/resource-sets/$setId'
+      path: '/$setId'
+      fullPath: '/tenants/$tenantId/resource-sets/$setId'
+      preLoaderRoute: typeof TenantsTenantIdResourceSetsSetIdRouteImport
+      parentRoute: typeof TenantsTenantIdResourceSetsRoute
+    }
+    '/tenants/$tenantId/resource-sets/new': {
+      id: '/tenants/$tenantId/resource-sets/new'
+      path: '/new'
+      fullPath: '/tenants/$tenantId/resource-sets/new'
+      preLoaderRoute: typeof TenantsTenantIdResourceSetsNewRouteImport
+      parentRoute: typeof TenantsTenantIdResourceSetsRoute
+    }
+    '/tenants/$tenantId/roles/': {
+      id: '/tenants/$tenantId/roles/'
+      path: '/tenants/$tenantId/roles'
+      fullPath: '/tenants/$tenantId/roles/'
+      preLoaderRoute: typeof TenantsTenantIdRolesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/roles/$roleId': {
+      id: '/tenants/$tenantId/roles/$roleId'
+      path: '/tenants/$tenantId/roles/$roleId'
+      fullPath: '/tenants/$tenantId/roles/$roleId'
+      preLoaderRoute: typeof TenantsTenantIdRolesRoleIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/roles/new': {
+      id: '/tenants/$tenantId/roles/new'
+      path: '/tenants/$tenantId/roles/new'
+      fullPath: '/tenants/$tenantId/roles/new'
+      preLoaderRoute: typeof TenantsTenantIdRolesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tenants/$tenantId/users/': {
@@ -971,6 +1409,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TenantsTenantIdUsersUserIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tenants/$tenantId/users/invite': {
+      id: '/tenants/$tenantId/users/invite'
+      path: '/tenants/$tenantId/users/invite'
+      fullPath: '/tenants/$tenantId/users/invite'
+      preLoaderRoute: typeof TenantsTenantIdUsersInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/realm/$realmId/clients/$clientId_/edit': {
       id: '/realm/$realmId/clients/$clientId_/edit'
       path: '/realm/$realmId/clients/$clientId/edit'
@@ -978,11 +1423,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RealmRealmIdClientsClientIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/realm/$realmId/groups/$groupId_/edit': {
+      id: '/realm/$realmId/groups/$groupId_/edit'
+      path: '/realm/$realmId/groups/$groupId/edit'
+      fullPath: '/realm/$realmId/groups/$groupId/edit'
+      preLoaderRoute: typeof RealmRealmIdGroupsGroupIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/realm/$realmId/resources/$resourceId_/edit': {
       id: '/realm/$realmId/resources/$resourceId_/edit'
       path: '/realm/$realmId/resources/$resourceId/edit'
       fullPath: '/realm/$realmId/resources/$resourceId/edit'
       preLoaderRoute: typeof RealmRealmIdResourcesResourceIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/realm/$realmId/roles/$roleId_/edit': {
+      id: '/realm/$realmId/roles/$roleId_/edit'
+      path: '/$roleId/edit'
+      fullPath: '/realm/$realmId/roles/$roleId/edit'
+      preLoaderRoute: typeof RealmRealmIdRolesRoleIdEditRouteImport
+      parentRoute: typeof RealmRealmIdRolesRoute
+    }
+    '/realm/$realmId/users/$realmUserId_/edit': {
+      id: '/realm/$realmId/users/$realmUserId_/edit'
+      path: '/realm/$realmId/users/$realmUserId/edit'
+      fullPath: '/realm/$realmId/users/$realmUserId/edit'
+      preLoaderRoute: typeof RealmRealmIdUsersRealmUserIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/groups/$groupId_/edit': {
+      id: '/tenants/$tenantId/groups/$groupId_/edit'
+      path: '/tenants/$tenantId/groups/$groupId/edit'
+      fullPath: '/tenants/$tenantId/groups/$groupId/edit'
+      preLoaderRoute: typeof TenantsTenantIdGroupsGroupIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tenants/$tenantId/realms/$realmId/': {
@@ -997,6 +1470,20 @@ declare module '@tanstack/react-router' {
       path: '/tenants/$tenantId/realms/$realmId/roles'
       fullPath: '/tenants/$tenantId/realms/$realmId/roles'
       preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdRolesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/resource-sets/$setId_/edit': {
+      id: '/tenants/$tenantId/resource-sets/$setId_/edit'
+      path: '/$setId/edit'
+      fullPath: '/tenants/$tenantId/resource-sets/$setId/edit'
+      preLoaderRoute: typeof TenantsTenantIdResourceSetsSetIdEditRouteImport
+      parentRoute: typeof TenantsTenantIdResourceSetsRoute
+    }
+    '/tenants/$tenantId/roles/$roleId_/edit': {
+      id: '/tenants/$tenantId/roles/$roleId_/edit'
+      path: '/tenants/$tenantId/roles/$roleId/edit'
+      fullPath: '/tenants/$tenantId/roles/$roleId/edit'
+      preLoaderRoute: typeof TenantsTenantIdRolesRoleIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/realm/$realmId/resources/$resourceId_/scopes/': {
@@ -1055,6 +1542,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tenants/$tenantId/realms/$realmId/groups/new': {
+      id: '/tenants/$tenantId/realms/$realmId/groups/new'
+      path: '/tenants/$tenantId/realms/$realmId/groups/new'
+      fullPath: '/tenants/$tenantId/realms/$realmId/groups/new'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdGroupsNewRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tenants/$tenantId/realms/$realmId/permissions/': {
       id: '/tenants/$tenantId/realms/$realmId/permissions/'
       path: '/tenants/$tenantId/realms/$realmId/permissions'
@@ -1097,6 +1591,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdResourcesNewRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tenants/$tenantId/realms/$realmId/roles/': {
+      id: '/tenants/$tenantId/realms/$realmId/roles/'
+      path: '/'
+      fullPath: '/tenants/$tenantId/realms/$realmId/roles/'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdRolesIndexRouteImport
+      parentRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoute
+    }
+    '/tenants/$tenantId/realms/$realmId/roles/$roleId': {
+      id: '/tenants/$tenantId/realms/$realmId/roles/$roleId'
+      path: '/$roleId'
+      fullPath: '/tenants/$tenantId/realms/$realmId/roles/$roleId'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoleIdRouteImport
+      parentRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoute
+    }
+    '/tenants/$tenantId/realms/$realmId/roles/new': {
+      id: '/tenants/$tenantId/realms/$realmId/roles/new'
+      path: '/new'
+      fullPath: '/tenants/$tenantId/realms/$realmId/roles/new'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdRolesNewRouteImport
+      parentRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoute
+    }
     '/tenants/$tenantId/realms/$realmId/users/': {
       id: '/tenants/$tenantId/realms/$realmId/users/'
       path: '/tenants/$tenantId/realms/$realmId/users'
@@ -1109,6 +1624,13 @@ declare module '@tanstack/react-router' {
       path: '/tenants/$tenantId/realms/$realmId/users/$realmUserId'
       fullPath: '/tenants/$tenantId/realms/$realmId/users/$realmUserId'
       preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/realms/$realmId/users/new': {
+      id: '/tenants/$tenantId/realms/$realmId/users/new'
+      path: '/tenants/$tenantId/realms/$realmId/users/new'
+      fullPath: '/tenants/$tenantId/realms/$realmId/users/new'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdUsersNewRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/realm/$realmId/resources/$resourceId_/scopes/$scopeId_/edit': {
@@ -1125,11 +1647,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdClientsClientIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/tenants/$tenantId/realms/$realmId/groups/$groupId_/edit': {
+      id: '/tenants/$tenantId/realms/$realmId/groups/$groupId_/edit'
+      path: '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit'
+      fullPath: '/tenants/$tenantId/realms/$realmId/groups/$groupId/edit'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/edit': {
       id: '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/edit'
       path: '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit'
       fullPath: '/tenants/$tenantId/realms/$realmId/resources/$resourceId/edit'
       preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/tenants/$tenantId/realms/$realmId/roles/$roleId_/edit': {
+      id: '/tenants/$tenantId/realms/$realmId/roles/$roleId_/edit'
+      path: '/$roleId/edit'
+      fullPath: '/tenants/$tenantId/realms/$realmId/roles/$roleId/edit'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoleIdEditRouteImport
+      parentRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoute
+    }
+    '/tenants/$tenantId/realms/$realmId/users/$realmUserId_/edit': {
+      id: '/tenants/$tenantId/realms/$realmId/users/$realmUserId_/edit'
+      path: '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit'
+      fullPath: '/tenants/$tenantId/realms/$realmId/users/$realmUserId/edit'
+      preLoaderRoute: typeof TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tenants/$tenantId/realms/$realmId/resources/$resourceId_/scopes/': {
@@ -1163,27 +1706,98 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface RealmRealmIdRolesRouteChildren {
+  RealmRealmIdRolesRoleIdRoute: typeof RealmRealmIdRolesRoleIdRoute
+  RealmRealmIdRolesNewRoute: typeof RealmRealmIdRolesNewRoute
+  RealmRealmIdRolesIndexRoute: typeof RealmRealmIdRolesIndexRoute
+  RealmRealmIdRolesRoleIdEditRoute: typeof RealmRealmIdRolesRoleIdEditRoute
+}
+
+const RealmRealmIdRolesRouteChildren: RealmRealmIdRolesRouteChildren = {
+  RealmRealmIdRolesRoleIdRoute: RealmRealmIdRolesRoleIdRoute,
+  RealmRealmIdRolesNewRoute: RealmRealmIdRolesNewRoute,
+  RealmRealmIdRolesIndexRoute: RealmRealmIdRolesIndexRoute,
+  RealmRealmIdRolesRoleIdEditRoute: RealmRealmIdRolesRoleIdEditRoute,
+}
+
+const RealmRealmIdRolesRouteWithChildren =
+  RealmRealmIdRolesRoute._addFileChildren(RealmRealmIdRolesRouteChildren)
+
+interface TenantsTenantIdResourceSetsRouteChildren {
+  TenantsTenantIdResourceSetsSetIdRoute: typeof TenantsTenantIdResourceSetsSetIdRoute
+  TenantsTenantIdResourceSetsNewRoute: typeof TenantsTenantIdResourceSetsNewRoute
+  TenantsTenantIdResourceSetsIndexRoute: typeof TenantsTenantIdResourceSetsIndexRoute
+  TenantsTenantIdResourceSetsSetIdEditRoute: typeof TenantsTenantIdResourceSetsSetIdEditRoute
+}
+
+const TenantsTenantIdResourceSetsRouteChildren: TenantsTenantIdResourceSetsRouteChildren =
+  {
+    TenantsTenantIdResourceSetsSetIdRoute:
+      TenantsTenantIdResourceSetsSetIdRoute,
+    TenantsTenantIdResourceSetsNewRoute: TenantsTenantIdResourceSetsNewRoute,
+    TenantsTenantIdResourceSetsIndexRoute:
+      TenantsTenantIdResourceSetsIndexRoute,
+    TenantsTenantIdResourceSetsSetIdEditRoute:
+      TenantsTenantIdResourceSetsSetIdEditRoute,
+  }
+
+const TenantsTenantIdResourceSetsRouteWithChildren =
+  TenantsTenantIdResourceSetsRoute._addFileChildren(
+    TenantsTenantIdResourceSetsRouteChildren,
+  )
+
+interface TenantsTenantIdRealmsRealmIdRolesRouteChildren {
+  TenantsTenantIdRealmsRealmIdRolesRoleIdRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoleIdRoute
+  TenantsTenantIdRealmsRealmIdRolesNewRoute: typeof TenantsTenantIdRealmsRealmIdRolesNewRoute
+  TenantsTenantIdRealmsRealmIdRolesIndexRoute: typeof TenantsTenantIdRealmsRealmIdRolesIndexRoute
+  TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute: typeof TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute
+}
+
+const TenantsTenantIdRealmsRealmIdRolesRouteChildren: TenantsTenantIdRealmsRealmIdRolesRouteChildren =
+  {
+    TenantsTenantIdRealmsRealmIdRolesRoleIdRoute:
+      TenantsTenantIdRealmsRealmIdRolesRoleIdRoute,
+    TenantsTenantIdRealmsRealmIdRolesNewRoute:
+      TenantsTenantIdRealmsRealmIdRolesNewRoute,
+    TenantsTenantIdRealmsRealmIdRolesIndexRoute:
+      TenantsTenantIdRealmsRealmIdRolesIndexRoute,
+    TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute:
+      TenantsTenantIdRealmsRealmIdRolesRoleIdEditRoute,
+  }
+
+const TenantsTenantIdRealmsRealmIdRolesRouteWithChildren =
+  TenantsTenantIdRealmsRealmIdRolesRoute._addFileChildren(
+    TenantsTenantIdRealmsRealmIdRolesRouteChildren,
+  )
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConsoleRoute: ConsoleRoute,
   RegisterRoute: RegisterRoute,
   TenantsIndexRoute: TenantsIndexRoute,
-  RealmRealmIdRolesRoute: RealmRealmIdRolesRoute,
-  TenantsTenantIdResourceSetsRoute: TenantsTenantIdResourceSetsRoute,
+  RealmRealmIdRolesRoute: RealmRealmIdRolesRouteWithChildren,
+  TenantsTenantIdResourceSetsRoute:
+    TenantsTenantIdResourceSetsRouteWithChildren,
   RealmRealmIdIndexRoute: RealmRealmIdIndexRoute,
   TenantsTenantIdIndexRoute: TenantsTenantIdIndexRoute,
   RealmRealmIdClientsClientIdRoute: RealmRealmIdClientsClientIdRoute,
   RealmRealmIdClientsNewRoute: RealmRealmIdClientsNewRoute,
   RealmRealmIdGroupsGroupIdRoute: RealmRealmIdGroupsGroupIdRoute,
+  RealmRealmIdGroupsNewRoute: RealmRealmIdGroupsNewRoute,
   RealmRealmIdPermissionsPermissionCodeRoute:
     RealmRealmIdPermissionsPermissionCodeRoute,
   RealmRealmIdPermissionsNewRoute: RealmRealmIdPermissionsNewRoute,
   RealmRealmIdResourcesResourceIdRoute: RealmRealmIdResourcesResourceIdRoute,
   RealmRealmIdResourcesNewRoute: RealmRealmIdResourcesNewRoute,
   RealmRealmIdUsersRealmUserIdRoute: RealmRealmIdUsersRealmUserIdRoute,
+  RealmRealmIdUsersNewRoute: RealmRealmIdUsersNewRoute,
   TenantsTenantIdGroupsGroupIdRoute: TenantsTenantIdGroupsGroupIdRoute,
+  TenantsTenantIdGroupsNewRoute: TenantsTenantIdGroupsNewRoute,
   TenantsTenantIdRealmsNewRoute: TenantsTenantIdRealmsNewRoute,
+  TenantsTenantIdRolesRoleIdRoute: TenantsTenantIdRolesRoleIdRoute,
+  TenantsTenantIdRolesNewRoute: TenantsTenantIdRolesNewRoute,
   TenantsTenantIdUsersUserIdRoute: TenantsTenantIdUsersUserIdRoute,
+  TenantsTenantIdUsersInviteRoute: TenantsTenantIdUsersInviteRoute,
   RealmRealmIdClientsIndexRoute: RealmRealmIdClientsIndexRoute,
   RealmRealmIdGroupsIndexRoute: RealmRealmIdGroupsIndexRoute,
   RealmRealmIdPermissionsIndexRoute: RealmRealmIdPermissionsIndexRoute,
@@ -1191,12 +1805,17 @@ const rootRouteChildren: RootRouteChildren = {
   RealmRealmIdUsersIndexRoute: RealmRealmIdUsersIndexRoute,
   TenantsTenantIdGroupsIndexRoute: TenantsTenantIdGroupsIndexRoute,
   TenantsTenantIdRealmsIndexRoute: TenantsTenantIdRealmsIndexRoute,
+  TenantsTenantIdRolesIndexRoute: TenantsTenantIdRolesIndexRoute,
   TenantsTenantIdUsersIndexRoute: TenantsTenantIdUsersIndexRoute,
   RealmRealmIdClientsClientIdEditRoute: RealmRealmIdClientsClientIdEditRoute,
+  RealmRealmIdGroupsGroupIdEditRoute: RealmRealmIdGroupsGroupIdEditRoute,
   RealmRealmIdResourcesResourceIdEditRoute:
     RealmRealmIdResourcesResourceIdEditRoute,
+  RealmRealmIdUsersRealmUserIdEditRoute: RealmRealmIdUsersRealmUserIdEditRoute,
+  TenantsTenantIdGroupsGroupIdEditRoute: TenantsTenantIdGroupsGroupIdEditRoute,
   TenantsTenantIdRealmsRealmIdRolesRoute:
-    TenantsTenantIdRealmsRealmIdRolesRoute,
+    TenantsTenantIdRealmsRealmIdRolesRouteWithChildren,
+  TenantsTenantIdRolesRoleIdEditRoute: TenantsTenantIdRolesRoleIdEditRoute,
   TenantsTenantIdRealmsRealmIdIndexRoute:
     TenantsTenantIdRealmsRealmIdIndexRoute,
   RealmRealmIdResourcesResourceIdScopesScopeIdRoute:
@@ -1209,6 +1828,8 @@ const rootRouteChildren: RootRouteChildren = {
     TenantsTenantIdRealmsRealmIdClientsNewRoute,
   TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute:
     TenantsTenantIdRealmsRealmIdGroupsGroupIdRoute,
+  TenantsTenantIdRealmsRealmIdGroupsNewRoute:
+    TenantsTenantIdRealmsRealmIdGroupsNewRoute,
   TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute:
     TenantsTenantIdRealmsRealmIdPermissionsPermissionCodeRoute,
   TenantsTenantIdRealmsRealmIdPermissionsNewRoute:
@@ -1219,6 +1840,8 @@ const rootRouteChildren: RootRouteChildren = {
     TenantsTenantIdRealmsRealmIdResourcesNewRoute,
   TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute:
     TenantsTenantIdRealmsRealmIdUsersRealmUserIdRoute,
+  TenantsTenantIdRealmsRealmIdUsersNewRoute:
+    TenantsTenantIdRealmsRealmIdUsersNewRoute,
   RealmRealmIdResourcesResourceIdScopesIndexRoute:
     RealmRealmIdResourcesResourceIdScopesIndexRoute,
   TenantsTenantIdRealmsRealmIdClientsIndexRoute:
@@ -1235,8 +1858,12 @@ const rootRouteChildren: RootRouteChildren = {
     RealmRealmIdResourcesResourceIdScopesScopeIdEditRoute,
   TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute:
     TenantsTenantIdRealmsRealmIdClientsClientIdEditRoute,
+  TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute:
+    TenantsTenantIdRealmsRealmIdGroupsGroupIdEditRoute,
   TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute:
     TenantsTenantIdRealmsRealmIdResourcesResourceIdEditRoute,
+  TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute:
+    TenantsTenantIdRealmsRealmIdUsersRealmUserIdEditRoute,
   TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute:
     TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesScopeIdRoute,
   TenantsTenantIdRealmsRealmIdResourcesResourceIdScopesNewRoute:

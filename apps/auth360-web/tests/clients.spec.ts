@@ -198,6 +198,9 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   const realmUserName = `Browser Realm User ${randomUUID().slice(0, 8)}`;
   const realmEmail = `realm-${randomUUID()}@example.test`;
   const realmPassword = `Realm-${randomUUID()}-Aa1!`;
+  await page.getByRole("link", { name: "Create Realm User", exact: true }).click();
+  await expect(page.getByLabel("Display Name", { exact: true })).toBeVisible();
+  await page.reload();
   await page.getByLabel("Display Name", { exact: true }).fill(realmUserName);
   await page.getByLabel("Email", { exact: true }).fill(realmEmail);
   await page.getByRole("button", { name: "Create Realm User", exact: true }).click();
@@ -257,9 +260,10 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(
     page.getByRole("heading", { name: "Browser SPA", exact: true, level: 1 }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Grant Scope", exact: true }).click();
   await page.getByRole("combobox", { name: "Available Scope", exact: true }).click();
   await page.getByRole("option", { name: new RegExp(`^${testScope} · `) }).click();
-  await page.getByRole("button", { name: "Grant Scope", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Grant Scope", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Copy Integration Example", exact: true }),
   ).toBeVisible();
@@ -268,9 +272,13 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   expect(interactiveExample).toContain("code_challenge_method");
   expect(interactiveExample).toContain("S256");
   await expect(page.getByRole("button", { name: "Revoke Scope", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Grant Client Access", exact: true }).click();
   await page.getByRole("combobox", { name: "Active Realm User", exact: true }).click();
   await page.getByRole("option", { name: realmUserName, exact: true }).click();
-  await page.getByRole("button", { name: "Grant Client Access", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Grant Client Access", exact: true })
+    .click();
   await expect(page.getByText(`${realmUserName} · Direct access`, { exact: true })).toBeVisible();
   await page.reload();
   await expect(
@@ -420,10 +428,12 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(
     page.getByRole("heading", { name: "Browser Machine", exact: true, level: 1 }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Grant Scope", exact: true }).click();
   await page.getByRole("combobox", { name: "Available Scope", exact: true }).click();
   await page.getByRole("option", { name: new RegExp(testScope) }).click();
-  await page.getByRole("button", { name: "Grant Scope", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Grant Scope", exact: true }).click();
   await page.getByRole("button", { name: "Create Credential", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm Create Credential", exact: true }).click();
   await expect(page.getByText("Copy this secret now. It will not be shown again.")).toBeVisible();
   await page.getByRole("button", { name: "Copy New Client Secret", exact: true }).click();
   const oneTimeSecret = await page.evaluate(() => navigator.clipboard.readText());
@@ -451,6 +461,9 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(page.getByRole("button", { name: "Revoke Scope", exact: true })).toHaveCount(0);
   {
     await page.goto(`${realmUrl}/groups`);
+    await page.getByRole("link", { name: "Create Realm Group", exact: true }).click();
+    await expect(page.getByLabel("Group Name", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByLabel("Group Name", { exact: true }).fill(groupName);
     await page
       .getByLabel("Group Slug", { exact: true })
@@ -460,17 +473,22 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await expect(
       page.getByRole("heading", { name: groupName, exact: true, level: 1 }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Add Member", exact: true }).click();
     await page.getByRole("combobox", { name: "Realm User", exact: true }).click();
     await page.getByRole("option", { name: realmUserName, exact: true }).click();
-    await page.getByRole("button", { name: "Add Member", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Add Member", exact: true }).click();
     await expect(
       page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }),
     ).toBeVisible();
     const groupUrl = page.url();
     await page.goto(`${realmUrl}/clients/${spaId}`);
+    await page.getByRole("button", { name: "Grant Group Access", exact: true }).click();
     await page.getByRole("combobox", { name: "Active Realm Group", exact: true }).click();
     await page.getByRole("option", { name: groupName, exact: true }).click();
-    await page.getByRole("button", { name: "Grant Group Access", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Grant Group Access", exact: true })
+      .click();
     await expect(page.getByText(`Group: ${groupName} · 1 Members`, { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Revoke Direct Access", exact: true }).click();
     await expect(
@@ -501,26 +519,23 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       via_groups: [groupUrl.split("/").at(-1)],
     });
     await page.goto(groupUrl);
-    const groupRevision = page.getByText(/^Revision: \d+$/);
-    const disabledRevision = await groupRevision.textContent();
+    await page.getByRole("link", { name: "Edit Realm Group", exact: true }).click();
+    await expect(page.getByLabel("Group Name", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByRole("combobox", { name: "Group Status", exact: true }).click();
     await page.getByRole("option", { name: "Disabled", exact: true }).click();
     await page.getByRole("button", { name: "Save Group", exact: true }).click();
+    await expect(page.getByText("Status: disabled", { exact: true })).toBeVisible();
     await expect.poll(async () => (await resolution()).has_access).toBe(false);
-    await expect(groupRevision).not.toHaveText(disabledRevision!);
-    const activeRevision = await groupRevision.textContent();
-    await expect(page.getByRole("button", { name: "Save Group", exact: true })).toBeEnabled();
+    await page.getByRole("link", { name: "Edit Realm Group", exact: true }).click();
     await page.getByRole("combobox", { name: "Group Status", exact: true }).click();
     await page.getByRole("option", { name: "Active", exact: true }).click();
-    await page.getByRole("button", { name: "Save Group", exact: true }).click();
-    await expect.poll(async () => (await resolution()).has_access).toBe(true);
-    await expect(groupRevision).not.toHaveText(activeRevision!);
-    await expect(page.getByRole("button", { name: "Save Group", exact: true })).toBeEnabled();
     await page.getByLabel("Group Name", { exact: true }).fill(updatedGroupName);
     await page.getByRole("button", { name: "Save Group", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: updatedGroupName, exact: true, level: 1 }),
     ).toBeVisible();
+    await expect.poll(async () => (await resolution()).has_access).toBe(true);
     await page.reload();
     await expect(
       page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }),
@@ -536,28 +551,33 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await page.reload();
     await expect(page.getByRole("heading", { name: permissionCode, exact: true })).toBeVisible();
     await page.goto(`${realmUrl}/roles`);
-    await expect(page.getByRole("checkbox", { name: permissionCode, exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Create Application Role", exact: true }).click();
+    await expect(page.getByLabel("Role Code", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByLabel("Role Code", { exact: true }).fill(roleCode);
     await page.getByLabel("Role Name", { exact: true }).fill(roleName);
     await page.getByRole("checkbox", { name: permissionCode, exact: true }).check();
     await page.getByRole("button", { name: "Create Role", exact: true }).click();
-    const rolePanel = page.getByRole("heading", { name: roleName, exact: true }).locator("..");
-    await expect(rolePanel).toBeVisible();
-    await rolePanel
-      .getByLabel("Role Description", { exact: true })
-      .fill("Read-only application role");
-    await rolePanel.getByRole("button", { name: "Save Role", exact: true }).click();
-    await expect(rolePanel.getByRole("button", { name: "Save Role", exact: true })).toBeEnabled();
+    await expect(
+      page.getByRole("heading", { name: roleName, exact: true, level: 1 }),
+    ).toBeVisible();
     await page.reload();
-    await expect(rolePanel.getByLabel("Role Description", { exact: true })).toHaveValue(
-      "Read-only application role",
-    );
-    await rolePanel.getByLabel("Realm User ID", { exact: true }).fill(userUrl.split("/").at(-1)!);
-    await rolePanel.getByRole("button", { name: "Apply User Role Action", exact: true }).click();
-    await expect(rolePanel.getByText("Role granted.", { exact: true })).toBeVisible();
-    await rolePanel.getByLabel("Realm Group ID", { exact: true }).fill(groupUrl.split("/").at(-1)!);
-    await rolePanel.getByRole("button", { name: "Apply Group Role Action", exact: true }).click();
-    await expect(rolePanel.getByText("Role granted.", { exact: true })).toHaveCount(2);
+    await page.getByRole("link", { name: "Edit Role", exact: true }).click();
+    await expect(page.getByLabel("Role Description", { exact: true })).toBeVisible();
+    await page.reload();
+    await page.getByLabel("Role Description", { exact: true }).fill("Read-only application role");
+    await page.getByRole("button", { name: "Save Role", exact: true }).click();
+    await expect(page.getByText("Read-only application role", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "User Role Actions", exact: true }).click();
+    await page.getByLabel("Realm User ID", { exact: true }).fill(userUrl.split("/").at(-1)!);
+    await page.getByRole("button", { name: "Apply User Role Action", exact: true }).click();
+    await expect(page.getByText("Role granted.", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Group Role Actions", exact: true }).click();
+    await page.getByLabel("Realm Group ID", { exact: true }).fill(groupUrl.split("/").at(-1)!);
+    await page.getByRole("button", { name: "Apply Group Role Action", exact: true }).click();
+    await expect(page.getByText("Role granted.", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page
       .getByLabel("Preview Realm User ID", { exact: true })
       .fill(userUrl.split("/").at(-1)!);
@@ -567,9 +587,13 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await expect(
       page.getByText(`Effective permissions: ${permissionCode}`, { exact: true }),
     ).toBeVisible();
-    await rolePanel.getByRole("combobox", { name: "User Role Action", exact: true }).click();
+    await page.getByRole("button", { name: "User Role Actions", exact: true }).click();
+    await page.getByLabel("Realm User ID", { exact: true }).fill(userUrl.split("/").at(-1)!);
+    await page.getByRole("combobox", { name: "User Role Action", exact: true }).click();
     await page.getByRole("option", { name: "Revoke", exact: true }).click();
-    await rolePanel.getByRole("button", { name: "Apply User Role Action", exact: true }).click();
+    await page.getByRole("button", { name: "Apply User Role Action", exact: true }).click();
+    await expect(page.getByText("Role revoked.", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     await expect(
       page.getByText(`Effective permissions: ${permissionCode}`, { exact: true }),
     ).toHaveCount(0);
@@ -579,13 +603,18 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await page.getByRole("button", { name: "Preview Authority", exact: true }).click();
     await expect(page.getByText("Direct roles: None", { exact: true })).toBeVisible();
     await expect(page.getByText(`Group-derived roles: ${roleCode}`, { exact: true })).toBeVisible();
-    await rolePanel.getByRole("combobox", { name: "Group Role Action", exact: true }).click();
+    await page.getByRole("button", { name: "Group Role Actions", exact: true }).click();
+    await page.getByLabel("Realm Group ID", { exact: true }).fill(groupUrl.split("/").at(-1)!);
+    await page.getByRole("combobox", { name: "Group Role Action", exact: true }).click();
     await page.getByRole("option", { name: "Revoke", exact: true }).click();
-    await rolePanel.getByRole("button", { name: "Apply Group Role Action", exact: true }).click();
-    await expect(rolePanel.getByText("Role revoked.", { exact: true })).toHaveCount(2);
+    await page.getByRole("button", { name: "Apply Group Role Action", exact: true }).click();
+    await expect(page.getByText("Role revoked.", { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
     page.once("dialog", (dialog) => dialog.accept());
-    await rolePanel.getByRole("button", { name: `Delete ${roleName}`, exact: true }).click();
-    await expect(page.getByRole("heading", { name: roleName, exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: `Delete ${roleName}`, exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Realm Roles", exact: true, level: 1 }),
+    ).toBeVisible();
     await page.goto(groupUrl);
     await page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }).click();
     await expect(page.getByText("No members yet.", { exact: true })).toBeVisible();
@@ -648,15 +677,24 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(page.locator(`a[href="${new URL(resourceUrl).pathname}"]`)).toHaveCount(0);
   await page.goto(userUrl);
   const updatedName = `Updated ${realmUserName}`;
+  await page.getByRole("link", { name: "Edit Realm User", exact: true }).click();
+  await expect(page.getByLabel("Display Name", { exact: true })).toBeVisible();
+  await page.reload();
   await page.getByLabel("Display Name", { exact: true }).fill(updatedName);
   await page.getByRole("button", { name: "Save Realm User", exact: true }).click();
   await expect(page.getByRole("heading", { name: updatedName, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add Identifier", exact: true }).click();
   await page.getByRole("combobox", { name: "Identifier Type", exact: true }).click();
   await page.getByRole("option", { name: "Username", exact: true }).click();
   const username = `browser-${randomUUID().slice(0, 8)}`;
   await page.getByLabel("Identifier Value", { exact: true }).fill(username);
-  await page.getByRole("button", { name: "Add Identifier", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Add Identifier", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
   await expect(page.getByText(username, { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Edit Realm User", exact: true }).click();
   await page.getByRole("combobox", { name: "User Status", exact: true }).click();
   await page.getByRole("option", { name: "Disabled", exact: true }).click();
   await page.getByRole("button", { name: "Save Realm User", exact: true }).click();
@@ -666,6 +704,7 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     { data: { email: realmEmail, password: realmPassword } },
   );
   expect(disabledLogin.status()).toBe(401);
+  await page.getByRole("link", { name: "Edit Realm User", exact: true }).click();
   await page.getByRole("combobox", { name: "User Status", exact: true }).click();
   await page.getByRole("option", { name: "Active", exact: true }).click();
   await page.getByRole("button", { name: "Save Realm User", exact: true }).click();

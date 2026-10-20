@@ -3722,4 +3722,185 @@ mod tests {
         .await;
         assert_eq!(unsupported_oidc.status(), StatusCode::BAD_REQUEST);
     }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn remaining_directories_keep_pagination_detail_and_authority_in_both_modes(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let router = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&router, &communication, "client-admin").await;
+        let (foreign, foreign_tenant, foreign_realm) =
+            realm(&router, &communication, "other-directories").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        assert_eq!(
+            send(
+                &router,
+                Method::POST,
+                &format!("{base}/permissions"),
+                Some(&session),
+                Some(json!({"code":"paged:read","description":"Read pages"}))
+            )
+            .await
+            .status(),
+            StatusCode::CREATED
+        );
+        let mut last_role = String::new();
+        let mut last_management_role = String::new();
+        for index in 0..30 {
+            for (path, input) in [
+                (
+                    format!("{base}/users"),
+                    json!({"display_name":format!("Paged {index:02}"),"email":format!("paged-{index}@example.test")}),
+                ),
+                (
+                    format!("{base}/groups"),
+                    json!({"name":format!("Paged {index:02}"),"slug":format!("paged-{index:02}")}),
+                ),
+                (
+                    format!("{base}/roles"),
+                    json!({"name":format!("Paged {index:02}"),"code":format!("paged_{index:02}"),"permissions":["paged:read"]}),
+                ),
+                (
+                    format!("/tenants/{tenant}/roles"),
+                    json!({"name":format!("Paged {index:02}"),"code":format!("paged_{index:02}"),"permissions":["realm:read"]}),
+                ),
+                (
+                    format!("/tenants/{tenant}/resource-sets"),
+                    json!({"name":format!("Paged {index:02}"),"resources":[{"kind":"realm","selector":"all_of_kind"}]}),
+                ),
+            ] {
+                let response =
+                    send(&router, Method::POST, &path, Some(&session), Some(input)).await;
+                assert_eq!(response.status(), StatusCode::CREATED, "{path}");
+                let item: Value = decode(response).await;
+                if path == format!("{base}/roles") {
+                    last_role = item["id"].as_str().unwrap().to_owned();
+                }
+                if path == format!("/tenants/{tenant}/roles") {
+                    last_management_role = item["id"].as_str().unwrap().to_owned();
+                }
+            }
+        }
+        for path in [
+            format!("{base}/users/directory"),
+            format!("{base}/groups/directory"),
+            format!("{base}/roles/directory"),
+            format!("/tenants/{tenant}/roles/directory"),
+            format!("/tenants/{tenant}/resource-sets/directory"),
+        ] {
+            let first: Value = decode(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{path}?q=Paged"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(first["items"].as_array().unwrap().len(), 25, "{path}");
+            let cursor = first["next_cursor"].as_str().unwrap();
+            let last: Value = decode(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{path}?q=Paged&cursor={cursor}"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(last["items"].as_array().unwrap().len(), 5, "{path}");
+            assert!(last["next_cursor"].is_null());
+            assert_eq!(
+                send(&router, Method::GET, &path, Some(&foreign), None)
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+            let foreign_path = path
+                .replace(&tenant, &foreign_tenant)
+                .replace(&realm_id, &foreign_realm);
+            assert_eq!(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{foreign_path}?q=Paged&cursor={cursor}"),
+                    Some(&foreign),
+                    None
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST
+            );
+            let filtered: Value = decode(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{path}?q=Paged%202&sort=name_desc"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(filtered["items"].as_array().unwrap().len(), 10);
+        }
+        let role: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/roles/{last_role}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(role["code"], "paged_29");
+        let management_role: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("/tenants/{tenant}/roles/{last_management_role}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(management_role["permissions"], json!(["realm:read"]));
+        let user:String=sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id) VALUES('urm_remaining_directories',$1,'rol_builtin_realm_administrator',FALSE,$2)").bind(user).bind(&realm_id).execute(&pool).await.unwrap();
+        let standalone = standalone_app(pool, communication);
+        for collection in ["users", "groups", "roles"] {
+            let page: Value = decode(
+                send(
+                    &standalone,
+                    Method::GET,
+                    &format!("/realm/{realm_id}/{collection}/directory?q=Paged&limit=5"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(page["items"].as_array().unwrap().len(), 5);
+            assert!(page["next_cursor"].is_string());
+        }
+        let role: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!("/realm/{realm_id}/roles/{last_role}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(role["code"], "paged_29");
+    }
 }

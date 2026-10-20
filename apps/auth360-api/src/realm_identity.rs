@@ -20,9 +20,10 @@
 
 use crate::contracts::permissions::ConsolePermission;
 use crate::contracts::secrets::SecretInput;
+use crate::directory::DirectoryQuery;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
@@ -53,6 +54,10 @@ const RECOVERY_TTL_SECONDS: i32 = 3600;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/users/directory",
+            get(entity_directory),
+        )
+        .route(
             "/tenants/{tenant_id}/realms/{realm_id}/users",
             get(list_users).post(create_user),
         )
@@ -78,6 +83,7 @@ pub(crate) fn router() -> Router<AppState> {
 /// shared handlers selects the direct Realm-administrator authority path instead.
 pub(crate) fn standalone_router() -> Router<AppState> {
     Router::new()
+        .route("/realm/{realm_id}/users/directory", get(entity_directory))
         .route("/realm/{realm_id}/users", get(list_users).post(create_user))
         .route(
             "/realm/{realm_id}/users/{realm_user_id}",
@@ -755,6 +761,65 @@ async fn create_user(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmUserDirectory)]
+struct EntityDirectory {
+    items: Vec<RealmUserSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/users/directory",operation_id="realm_identity_directory",params(("tenant_id"=String,Path),("realm_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized directory",body=EntityDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn entity_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<EntityDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::UserRead,
+    )
+    .await?;
+    let page = query.validate("realm-users", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,display_name,status,revision,has_active_credential FROM (",
+    );
+    sql.push(USER_SELECT)
+        .push(" WHERE u.realm_id=")
+        .push_bind(&realm_id)
+        .push(") directory WHERE true");
+    page.append_columns(&mut sql, "display_name", "id");
+    let mut rows = sql
+        .build_query_as::<RealmUserRow>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|r| page.cursor(&r.display_name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let identifiers = load_identifiers(&mut tx, &realm_id, &ids).await?;
+    let items = rows
+        .into_iter()
+        .map(|r| into_summary(r, &realm_id, &identifiers))
+        .collect();
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(EntityDirectory { items, next_cursor }),
+    ))
+}
 #[utoipa::path(
     get, path = "/tenants/{tenant_id}/realms/{realm_id}/users", operation_id = "realm_identity_list_users", tag = "realm_identity",
     params(("tenant_id" = String, Path), ("realm_id" = String, Path)),

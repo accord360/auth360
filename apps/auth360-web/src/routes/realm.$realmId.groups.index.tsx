@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getGroups } from "@/server/group.functions";
+import { getGroupDirectory } from "@/server/group.functions";
+import { directorySearch } from "@/lib/directory-schema";
 import { Groups } from "@/features/realm/groups";
 export const Route = createFileRoute("/realm/$realmId/groups/")({
-  loader: ({ params }) => getGroups({ data: { realmId: params.realmId } }),
-  component: Page,
+  validateSearch: (s) => directorySearch.parse(s),
+  loaderDeps: ({ search }) => ({ query: search }),
+  loader: ({ params, deps }) =>
+    getGroupDirectory({ data: { realmId: params.realmId, query: deps.query } }),
+  component: () => <Groups data={Route.useLoaderData()} />,
 });
-function Page() {
-  return <Groups data={Route.useLoaderData()} />;
-}

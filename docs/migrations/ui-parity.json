@@ -384,6 +384,174 @@
       "mode": "managed",
       "journey": "navigation-and-authentication",
       "acceptance": "Paginated Realm directory and dedicated SSR creation; sidebar selector refresh and authorized context"
+    },
+    {
+      "path": "/tenants/:tenant_id/users/invite",
+      "replacement": "/tenants/:tenant_id/users/invite",
+      "mode": "managed",
+      "journey": "management-administration",
+      "acceptance": "SSR dedicated invitation or Group editor, dirty cancellation, revisions and Tenant authorization"
+    },
+    {
+      "path": "/tenants/:tenant_id/groups/new",
+      "replacement": "/tenants/:tenant_id/groups/new",
+      "mode": "managed",
+      "journey": "management-administration",
+      "acceptance": "SSR dedicated invitation or Group editor, dirty cancellation, revisions and Tenant authorization"
+    },
+    {
+      "path": "/tenants/:tenant_id/groups/:group_id/edit",
+      "replacement": "/tenants/:tenant_id/groups/:group_id/edit",
+      "mode": "managed",
+      "journey": "management-administration",
+      "acceptance": "SSR dedicated invitation or Group editor, dirty cancellation, revisions and Tenant authorization"
+    },
+    {
+      "path": "/realm/:realm_id/groups/:group_id/edit",
+      "replacement": "/realm/:realm_id/groups/:group_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/groups/new",
+      "replacement": "/realm/:realm_id/groups/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/roles/:role_id",
+      "replacement": "/realm/:realm_id/roles/:role_id",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/roles/:role_id/edit",
+      "replacement": "/realm/:realm_id/roles/:role_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/roles/new",
+      "replacement": "/realm/:realm_id/roles/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/users/:realm_user_id/edit",
+      "replacement": "/realm/:realm_id/users/:realm_user_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/users/new",
+      "replacement": "/realm/:realm_id/users/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/groups/:group_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/groups/:group_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/groups/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/groups/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/users/:realm_user_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/users/:realm_user_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/users/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/users/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets/:set_id",
+      "replacement": "/tenants/:tenant_id/resource-sets/:set_id",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets/:set_id/edit",
+      "replacement": "/tenants/:tenant_id/resource-sets/:set_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets/new",
+      "replacement": "/tenants/:tenant_id/resource-sets/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles/:role_id",
+      "replacement": "/tenants/:tenant_id/roles/:role_id",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles/:role_id/edit",
+      "replacement": "/tenants/:tenant_id/roles/:role_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles",
+      "replacement": "/tenants/:tenant_id/roles",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles/new",
+      "replacement": "/tenants/:tenant_id/roles/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
     }
   ],
   "server_routes": [

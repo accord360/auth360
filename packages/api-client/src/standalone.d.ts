@@ -327,6 +327,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/realm/{realm_id}/groups/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_groups_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/realm/{realm_id}/groups/{group_id}": {
         parameters: {
             query?: never;
@@ -695,6 +711,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/realm/{realm_id}/roles/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_role_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/realm/{realm_id}/roles/{role_id}": {
         parameters: {
             query?: never;
@@ -702,7 +734,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["realm_role_read"];
         put?: never;
         post?: never;
         delete: operations["delete_role"];
@@ -823,6 +855,22 @@ export interface paths {
         get: operations["realm_identity_list_users"];
         put?: never;
         post: operations["realm_identity_create_user"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/realm/{realm_id}/users/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_identity_directory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1468,6 +1516,10 @@ export interface components {
             group: components["schemas"]["RealmGroupSummary"];
             members: components["schemas"]["RealmGroupMember"][];
         };
+        RealmGroupDirectory: {
+            items: components["schemas"]["RealmGroupSummary"][];
+            next_cursor?: string | null;
+        };
         RealmGroupMember: {
             display_name: string;
             mapping_id: string;
@@ -1557,6 +1609,10 @@ export interface components {
             scope: string;
             scope_id: string;
         };
+        RealmRoleDirectory: {
+            items: components["schemas"]["RealmRoleSummary"][];
+            next_cursor?: string | null;
+        };
         RealmRoleMappingCreated: {
             mapping_id: string;
         };
@@ -1590,6 +1646,10 @@ export interface components {
              * @description Kept serde-defaulted so an old Realm JSON document remains readable during rollout.
              */
             refresh_token_ttl_seconds?: number;
+        };
+        RealmUserDirectory: {
+            items: components["schemas"]["RealmUserSummary"][];
+            next_cursor?: string | null;
         };
         RealmUserSummary: {
             /**
@@ -2697,6 +2757,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RealmGroupSummary"];
+                };
+            };
+        };
+    };
+    realm_groups_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmGroupDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
                 };
             };
         };
@@ -4452,6 +4552,78 @@ export interface operations {
             };
         };
     };
+    realm_role_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized Realm roles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmRoleDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_role_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                realm_id: string;
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Realm role detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmRoleSummary"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     delete_role: {
         parameters: {
             query?: never;
@@ -4811,6 +4983,46 @@ export interface operations {
             };
             /** @description Internal error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_identity_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmUserDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

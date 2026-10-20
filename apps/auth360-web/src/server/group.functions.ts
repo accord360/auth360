@@ -1,3 +1,5 @@
+import { getRealmFeatureContext } from "./realm-console.functions";
+import { directorySearch } from "@/lib/directory-schema";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { clientScope } from "@/lib/client-schema";
@@ -5,13 +7,12 @@ import { groupId, groupInput, groupSettings } from "@/lib/group-schema";
 import { realmUserId } from "@/lib/resource-schema";
 import { clientContext, clientError } from "./client-context.server";
 import { managementApi, standaloneApi, unwrap } from "./api.server";
-import { getRealm } from "./realm.functions";
 import { ApiFailure } from "./http.server";
 
 export const getGroups = createServerFn({ method: "GET" })
   .validator(clientScope)
   .handler(async ({ data }) => {
-    const realm = await getRealm({ data });
+    const realm = await getRealmFeatureContext({ data: { ...data, feature: "groups" } });
     const { config, session, path } = clientContext(data);
     const groups =
       config.mode === "management"
@@ -31,7 +32,7 @@ export const getGroups = createServerFn({ method: "GET" })
 export const getGroup = createServerFn({ method: "GET" })
   .validator(clientScope.extend({ groupId }))
   .handler(async ({ data }) => {
-    const realm = await getRealm({ data });
+    const realm = await getRealmFeatureContext({ data: { ...data, feature: "groups" } });
     const { config, session, path } = clientContext(data);
     const params = { path: { ...path, group_id: data.groupId } };
     const detail =
@@ -119,9 +120,12 @@ export const updateGroup = createServerFn({ method: "POST" })
             body,
           }),
         );
-      return { error: null };
+      return { error: null, conflict: false };
     } catch (error) {
-      return { error: clientError(error) };
+      return {
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const deleteGroup = createServerFn({ method: "POST" })
@@ -186,4 +190,34 @@ export const setGroupMember = createServerFn({ method: "POST" })
     } catch (error) {
       return { error: clientError(error) };
     }
+  });
+
+export const getGroupDirectory = createServerFn({ method: "GET" })
+  .validator(clientScope.extend({ query: directorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getRealmFeatureContext({ data: { ...data, feature: "groups" } });
+    const { config, session, path } = clientContext(data);
+    const params = {
+      path,
+      query: {
+        q: data.query.q,
+        sort: data.query.sort,
+        cursor: data.query.cursor,
+        status: data.query.status === "all" ? undefined : data.query.status,
+      },
+    };
+    const directory =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/groups/directory",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/groups/directory", {
+              params,
+            }),
+          );
+    return { ...context, directory, query: data.query };
   });

@@ -264,7 +264,14 @@ export function ConsoleShell({
                   current={pathname}
                   icon={FolderKey}
                 >
-                  Resource Sets and Roles
+                  Resource Sets
+                </NavigationLink>
+                <NavigationLink
+                  href={`/tenants/${tenantId}/roles`}
+                  current={pathname}
+                  icon={Shield}
+                >
+                  Management Roles
                 </NavigationLink>
               </section>
             )}

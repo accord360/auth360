@@ -518,6 +518,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/groups/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["management_group_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/groups/{group_id}": {
         parameters: {
             query?: never;
@@ -844,6 +860,22 @@ export interface paths {
         get: operations["list_groups"];
         put?: never;
         post: operations["create_group"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/realms/{realm_id}/groups/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_groups_directory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1238,6 +1270,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/realms/{realm_id}/roles/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_role_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}": {
         parameters: {
             query?: never;
@@ -1245,7 +1293,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["realm_role_read"];
         put?: never;
         post?: never;
         delete: operations["delete_role"];
@@ -1372,6 +1420,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/realms/{realm_id}/users/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_identity_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}": {
         parameters: {
             query?: never;
@@ -1430,6 +1494,22 @@ export interface paths {
         get: operations["tenant_resource_sets_list_resource_sets"];
         put?: never;
         post: operations["tenant_resource_sets_create_resource_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/resource-sets/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["resource_set_directory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1549,6 +1629,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tenants/{tenant_id}/roles/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["management_role_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenants/{tenant_id}/roles/{role_id}": {
         parameters: {
             query?: never;
@@ -1556,7 +1652,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["management_role_read"];
         put?: never;
         post?: never;
         delete: operations["tenant_roles_delete_role"];
@@ -1610,6 +1706,38 @@ export interface paths {
          *     read; the primary email comes from the same identifier row management authentication resolves.
          */
         get: operations["tenant_directory_list_tenant_users"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/users/directory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["management_user_directory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tenants/{tenant_id}/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["management_user_read"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1974,6 +2102,14 @@ export interface components {
         LogoutRequest: {
             session_handle: components["schemas"]["SecretInput"];
         };
+        ManagementGroupDirectory: {
+            items: components["schemas"]["GroupSummary"][];
+            next_cursor?: string | null;
+        };
+        ManagementRoleDirectory: {
+            items: components["schemas"]["RoleSummary"][];
+            next_cursor?: string | null;
+        };
         ManagementSessionContext: {
             /** Format: int64 */
             authorization_revision: number;
@@ -2108,6 +2244,10 @@ export interface components {
             group: components["schemas"]["RealmGroupSummary"];
             members: components["schemas"]["RealmGroupMember"][];
         };
+        RealmGroupDirectory: {
+            items: components["schemas"]["RealmGroupSummary"][];
+            next_cursor?: string | null;
+        };
         RealmGroupMember: {
             display_name: string;
             mapping_id: string;
@@ -2197,6 +2337,10 @@ export interface components {
             scope: string;
             scope_id: string;
         };
+        RealmRoleDirectory: {
+            items: components["schemas"]["RealmRoleSummary"][];
+            next_cursor?: string | null;
+        };
         RealmRoleMappingCreated: {
             mapping_id: string;
         };
@@ -2230,6 +2374,10 @@ export interface components {
              * @description Kept serde-defaulted so an old Realm JSON document remains readable during rollout.
              */
             refresh_token_ttl_seconds?: number;
+        };
+        RealmUserDirectory: {
+            items: components["schemas"]["RealmUserSummary"][];
+            next_cursor?: string | null;
         };
         RealmUserSummary: {
             /**
@@ -2330,6 +2478,10 @@ export interface components {
             realm_id?: string | null;
             /** @description One of `exact`, `all_of_kind`. */
             selector: string;
+        };
+        ResourceSetDirectory: {
+            items: components["schemas"]["ResourceSetSummary"][];
+            next_cursor?: string | null;
         };
         ResourceSetSummary: {
             built_in: boolean;
@@ -2482,6 +2634,10 @@ export interface components {
             expected_version: number;
             name?: string | null;
             permissions: string[];
+        };
+        TenantUserDirectory: {
+            items: components["schemas"]["TenantUserSummary"][];
+            next_cursor?: string | null;
         };
         TenantUserSummary: {
             display_name: string;
@@ -4031,6 +4187,55 @@ export interface operations {
             };
         };
     };
+    management_group_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized Group directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementGroupDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Tenant unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     tenant_groups_read_group: {
         parameters: {
             query?: never;
@@ -5390,6 +5595,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RealmGroupSummary"];
+                };
+            };
+        };
+    };
+    realm_groups_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmGroupDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
                 };
             };
         };
@@ -7235,6 +7481,80 @@ export interface operations {
             };
         };
     };
+    realm_role_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized Realm roles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmRoleDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_role_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Realm role detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmRoleSummary"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     delete_role: {
         parameters: {
             query?: never;
@@ -7613,6 +7933,47 @@ export interface operations {
             };
         };
     };
+    realm_identity_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RealmUserDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     realm_identity_read_user: {
         parameters: {
             query?: never;
@@ -7900,6 +8261,46 @@ export interface operations {
             };
             /** @description Conflicting revision or state */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    resource_set_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized resource sets */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceSetDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8513,6 +8914,78 @@ export interface operations {
             };
         };
     };
+    management_role_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized roles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementRoleDirectory"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    management_role_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Role detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleSummary"];
+                };
+            };
+            /** @description Unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
     tenant_roles_delete_role: {
         parameters: {
             query?: never;
@@ -8714,6 +9187,87 @@ export interface operations {
             };
             /** @description Conflicting revision or state */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    management_user_directory: {
+        parameters: {
+            query?: {
+                /** @description Literal, case-insensitive name search (at most 200 characters). */
+                q?: string;
+                status?: string;
+                /** @description name_asc (default) or name_desc. */
+                sort?: string;
+                cursor?: string;
+                /** @description Defaults to 25; maximum 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized Tenant members */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantUserDirectory"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+            /** @description Tenant unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    management_user_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tenant member detail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenantUserSummary"];
+                };
+            };
+            /** @description Member unavailable */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

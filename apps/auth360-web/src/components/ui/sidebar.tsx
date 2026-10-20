@@ -253,6 +253,8 @@ function Sidebar({
 
 function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
   const { toggleSidebar } = useSidebar();
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => setReady(true), []);
 
   return (
     <Button
@@ -266,6 +268,7 @@ function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<t
         toggleSidebar();
       }}
       {...props}
+      disabled={!ready || props.disabled}
     >
       <PanelLeftIcon />
       <span className="sr-only">Toggle Sidebar</span>

@@ -47,6 +47,11 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/tenants/{tenant_id}/select", post(select_tenant))
         .route("/tenants/{tenant_id}/context", get(tenant_context))
         .route("/tenants/{tenant_id}/users", get(list_tenant_users))
+        .route("/tenants/{tenant_id}/users/directory", get(user_directory))
+        .route(
+            "/tenants/{tenant_id}/users/{user_id}",
+            get(read_tenant_user),
+        )
         .route(
             "/tenants/{tenant_id}/users/{user_id}/revoke",
             post(revoke_tenant_user),
@@ -194,7 +199,7 @@ async fn tenant_directory(
 // Members
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
 struct TenantUserSummary {
     mapping_id: String,
     user_id: String,
@@ -266,6 +271,73 @@ async fn list_tenant_users(
         .collect();
 
     Ok((no_store_headers(), Json(members)))
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct TenantUserDirectory {
+    items: Vec<TenantUserSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get, path = "/tenants/{tenant_id}/users/directory", operation_id = "management_user_directory", tag = "Tenant Directory", params(("tenant_id" = String, Path), DirectoryQuery), responses((status = 200, description = "Authorized Tenant members", body = TenantUserDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Tenant unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn user_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<TenantUserDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let page = query.validate("management-users", &tenant_id, &[])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT tum.id AS mapping_id,tum.user_id,tum.display_name,ui.value AS email,tum.membership_role,tum.status,tum.created_at AS joined_at FROM tenant_user_mappings tum LEFT JOIN user_identifiers ui ON ui.user_id=tum.user_id AND ui.is_primary WHERE tum.status='active' AND tum.tenant_id=",
+    );
+    sql.push_bind(&tenant_id);
+    page.append_columns(&mut sql, "tum.display_name", "tum.user_id");
+    let mut items = sql
+        .build_query_as::<TenantUserSummary>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|row| page.cursor(&row.display_name, &row.user_id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(TenantUserDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(get, path = "/tenants/{tenant_id}/users/{user_id}", operation_id = "management_user_read", tag = "Tenant Directory", params(("tenant_id" = String, Path), ("user_id" = String, Path)), responses((status = 200, description = "Tenant member detail", body = TenantUserSummary), (status = 404, description = "Member unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn read_tenant_user(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, user_id)): Path<(String, String)>,
+) -> Result<(HeaderMap, Json<TenantUserSummary>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::UserRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let item=sqlx::query_as::<_,TenantUserSummary>("SELECT tum.id AS mapping_id,tum.user_id,tum.display_name,ui.value AS email,tum.membership_role,tum.status,tum.created_at AS joined_at FROM tenant_user_mappings tum LEFT JOIN user_identifiers ui ON ui.user_id=tum.user_id AND ui.is_primary WHERE tum.tenant_id=$1 AND tum.user_id=$2").bind(&tenant_id).bind(&user_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Tenant member"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
 }
 
 // ---------------------------------------------------------------------------
@@ -1086,5 +1158,128 @@ mod tests {
         .await;
         assert_eq!(filtered["items"].as_array().unwrap().len(), 3);
         assert_eq!(filtered["items"][0]["name"], "Directory 102");
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn management_user_pages_are_scoped_and_details_survive_directory_limits(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = directory_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "pages-owner@example.test").await;
+        let (foreign, other) = owner(&app, &communication, "pages-other@example.test").await;
+        for index in 0..105 {
+            let id = format!("usr_paged_{index:03}");
+            let name = format!("Paged Member {index:03}");
+            sqlx::query("INSERT INTO users(id,display_name,status) VALUES($1,$2,'active')")
+                .bind(&id)
+                .bind(&name)
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO tenant_user_mappings(id,tenant_id,user_id,display_name,membership_role,status) VALUES($1,$2,$3,$4,'member','active')").bind(format!("tum_paged_{index}")).bind(&tenant).bind(&id).bind(&name).execute(&pool).await.unwrap();
+        }
+        let base = format!("/tenants/{tenant}/users");
+        let first: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}/directory?q=Paged&limit=100"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first["items"].as_array().unwrap().len(), 100);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let last: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}/directory?q=Paged&limit=100&cursor={cursor}"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(last["items"].as_array().unwrap().len(), 5);
+        let detail: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}/usr_paged_104"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail["display_name"], "Paged Member 104");
+        assert!(detail.get("credentials").is_none());
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}/usr_paged_104"),
+                &foreign,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{other}/users/directory?q=Paged&cursor={cursor}"),
+                &foreign,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}/usr_paged_104/revoke"),
+                &session,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::METHOD_NOT_ALLOWED
+        );
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::POST,
+                &format!("{base}/usr_paged_104/revoke"),
+                &session,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let detail: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}/usr_paged_104"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail["status"], "revoked");
+        let global: String =
+            sqlx::query_scalar("SELECT status FROM users WHERE id='usr_paged_104'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(global, "active");
     }
 }

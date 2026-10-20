@@ -15,6 +15,7 @@
 #![allow(dead_code)]
 
 use crate::contracts::permissions::ConsolePermission;
+use crate::directory::DirectoryQuery;
 
 use crate::{
     AppState,
@@ -27,7 +28,7 @@ use crate::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, patch, post},
 };
@@ -39,6 +40,10 @@ const MAX_MEMBERS: i64 = 500;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/tenants/{tenant_id}/groups/directory",
+            get(group_directory),
+        )
         .route(
             "/tenants/{tenant_id}/groups",
             get(list_groups).post(create_group),
@@ -194,6 +199,53 @@ async fn list_groups(
     Ok((
         no_store_headers(),
         Json(rows.into_iter().map(into_summary).collect()),
+    ))
+}
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ManagementGroupDirectory {
+    items: Vec<GroupSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/groups/directory",operation_id="management_group_directory",tag="Management Groups",params(("tenant_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized Group directory",body=ManagementGroupDirectory),(status=400,description="Invalid query",body=crate::contracts::errors::ControlErrorResponse),(status=404,description="Tenant unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn group_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ManagementGroupDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let page = query.validate("management-groups", &tenant_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,slug,description,status,revision,member_count FROM (SELECT g.id,g.name,g.slug,g.description,g.status,g.revision,(SELECT count(*) FROM group_user_mappings gum WHERE gum.group_id=g.id AND gum.tenant_id=g.tenant_id) AS member_count FROM groups g WHERE g.tenant_id=",
+    );
+    sql.push_bind(&tenant_id).push(") directory WHERE true");
+    page.append(&mut sql);
+    let mut rows = sql.build_query_as::<GroupRow>().fetch_all(&mut *tx).await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|row| page.cursor(&row.name, &row.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ManagementGroupDirectory {
+            items: rows.into_iter().map(into_summary).collect(),
+            next_cursor,
+        }),
     ))
 }
 
@@ -1128,5 +1180,63 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn management_group_pages_reject_foreign_contexts_and_preserve_filters(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "group-pages@example.test").await;
+        let (foreign, other) = owner(&app, &communication, "other-pages@example.test").await;
+        for index in 0..30 {
+            create_group(&app, &session, &tenant, &format!("paged-{index:02}")).await;
+        }
+        let base = format!("/tenants/{tenant}/groups/directory");
+        let first: Value =
+            decode(authenticated(&app, Method::GET, &base, &session, None).await).await;
+        assert_eq!(first["items"].as_array().unwrap().len(), 25);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let last: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?cursor={cursor}"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(last["items"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            authenticated(&app, Method::GET, &base, &foreign, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{other}/groups/directory?cursor={cursor}"),
+                &foreign,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let filtered: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?q=paged-2&sort=name_desc&status=active"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 10);
+        assert_eq!(filtered["items"][0]["name"], "paged-29");
     }
 }

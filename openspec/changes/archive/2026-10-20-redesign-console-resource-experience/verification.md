@@ -209,3 +209,54 @@ Validation performed for this slice:
 - Updated documentation links, strict OpenSpec validation and `git diff --check`
   pass. Management User/Group/Role/Resource Set and Realm identity/role pages remain
   pending; the overall change is not complete.
+
+
+## Final resource migration and integration — 2026-10-20
+
+All 15 tasks are complete. The remaining work delivers paginated management
+User/Group/Role/Resource Set and Realm User/Group/Role directories; direct member
+and Role reads; dedicated invitation, creation and editor routes; informational
+details; focused membership/grant/identifier/callback/credential dialogs; immutable
+built-in management Roles/Resource Sets; draft guards and revision-conflict reload
+recovery. Successful saves show transient non-secret confirmations.
+
+Two forward-only migrations add indexes for the actual scoped directory orderings.
+Legacy selector/list APIs remain compatible. Realm features share the same services
+and React components under managed and standalone prefixes. Native verification,
+recovery and hosted-auth documents remain non-hydrated.
+
+Final verification:
+
+- `vp check`, `vp run typecheck`, and `vp test run`: passed (41 tests, 10 files).
+- Production build: passed. Final browser suites: managed 14 passed / 2 inapplicable
+  skipped; standalone 11 passed / 5 inapplicable skipped. One unavailable-service
+  test passed per mode. All applicable routes in the 79-page inventory were visited.
+- Browser coverage includes direct new/detail/edit SSR reloads, scoped grants and
+  inherited access, activation/recovery, Context switches with delayed old responses,
+  read-only identities, all palettes/modes, responsive layout, focus, contrast,
+  one-time credentials and private canary guards. The Sidebar toggle waits until
+  hydration before accepting input, avoiding lost early clicks.
+- `vp run contracts:check`: passed (136 managed / 88 standalone operations).
+  `uv run scripts/test-api-contracts.py`: three tests passed.
+- `cargo fmt --all --check`, workspace Clippy with warnings denied and
+  `cargo test --locked --workspace`: passed (234 API tests, 33 integration tests,
+  6 example tests). New HTTP regressions cover stable pagination, filters/sort,
+  foreign context/cursor rejection, direct reads beyond legacy list caps, safe
+  membership-only revocation and both runtime modes. Existing tests retain
+  last-owner, immutable built-in, revision and in-use guards.
+- Intermediate browser runs found superseded collection wrappers, a missing Group
+  status display and an early hydration interaction. Explicit Outlet layouts,
+  informational status/revision and the hydration guard resolved them. Final
+  browser verification is the successful run after those fixes.
+- Documentation, independent route inventories and accepted specs are updated.
+  No external deployment, container rebuild or notification backend is claimed.
+
+The final-source build-secret guard passed: the synthetic server-only canary is
+absent from all 130 published browser files/maps. The final standalone guard was
+invoked through the maintained helper after browser completion, so it did not
+rebuild output while a browser server was running.
+
+All three delta specs were merged into accepted specs and compared requirement by
+requirement, preserving unrelated requirements and scenarios. All 33 accepted
+specs pass strict validation. Independent inventories and changed documentation
+links pass; `git diff --check` is clean.

@@ -1,8 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { getManagementGroups } from "@/server/management.functions";
+import { getManagementGroupDirectory } from "@/server/management.functions";
 import { ManagementGroups } from "@/features/management/groups";
+import { directorySearch } from "@/lib/directory-schema";
 export const Route = createFileRoute("/tenants/$tenantId/groups/")({
-  loader: ({ params }) => getManagementGroups({ data: { tenantId: params.tenantId } }),
+  validateSearch: (search) => directorySearch.parse(search),
+  loaderDeps: ({ search }) => ({ query: search }),
+  loader: ({ params, deps }) =>
+    getManagementGroupDirectory({ data: { tenantId: params.tenantId, query: deps.query } }),
   component: Page,
 });
 function Page() {

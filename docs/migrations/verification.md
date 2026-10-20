@@ -232,3 +232,20 @@ Production deployment remains unexecuted and is tracked separately in the
 [production rollout checklist](production-rollout.md). Existing-customer traffic,
 external targets and deployment windows must be recorded there before release.
 The retained old image supports rollback without restoring retired source.
+
+
+## Dashboard resource experience — 2026-10-20
+
+The dashboard resource redesign is complete and archived with its
+[verification record](../../openspec/changes/archive/2026-10-20-redesign-console-resource-experience/verification.md).
+All 79 maintained page routes have production browser coverage in their applicable
+mode. Managed: 14 passed / 2 inapplicable skipped; standalone: 11 passed / 5
+inapplicable skipped; unavailable-service checks passed in both modes. The final
+build-secret guard checks 130 published files/maps.
+
+Frontend lint/types, 41 unit tests, production build, complete contract coverage
+(136 managed / 88 standalone), three contract guard tests, Rust formatting,
+workspace Clippy and all workspace tests passed (234 API, 33 integration, 6
+example). All 33 accepted specs validate. This extends the previous migration
+baseline with dedicated resource pages and additive directory/detail APIs; it
+makes no production deployment or container-rebuild claim.

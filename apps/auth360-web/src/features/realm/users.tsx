@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { Link, useRouter } from "@tanstack/react-router";
+import { ResourceDirectory } from "@/components/resource-directory";
+import { DetailActionDialog } from "@/components/detail-action-dialog";
+import { useRef, useState } from "react";
 import { ConsoleShell } from "@/components/console-shell";
 import { CopyValue } from "@/components/copy-value";
 import { PairForm } from "@/components/pair-form";
@@ -7,67 +10,81 @@ import { realmUserInput } from "@/lib/resource-schema";
 import { realmHref } from "@/lib/client-schema";
 import { UserSettings, IdentifierForm } from "./user-settings";
 import {
-  getRealmUsers,
+  getRealmUserDirectory,
+  getRealmUserContext,
   getRealmUser,
   createRealmUser,
   startRealmRecovery,
 } from "@/server/realm-user.functions";
 
-export function RealmUsers({ data }: { data: Awaited<ReturnType<typeof getRealmUsers>> }) {
-  return (
-    <RealmUsersContent
-      key={`${data.tenantId ?? "standalone"}:${data.summary.realm.id}`}
-      data={data}
-    />
-  );
-}
-function RealmUsersContent({ data }: { data: Awaited<ReturnType<typeof getRealmUsers>> }) {
-  const scope = { tenantId: data.tenantId, realmId: data.summary.realm.id };
-  const base = realmHref(scope);
+export function RealmUsers({ data }: { data: Awaited<ReturnType<typeof getRealmUserDirectory>> }) {
+  const base = `${realmHref({ tenantId: data.tenantId, realmId: data.summary.realm.id })}/users`;
   return (
     <ConsoleShell data={data.console}>
-      <h1 className="text-3xl font-semibold">Realm Users</h1>
-      <p className="text-muted-foreground">
-        Application identities belonging only to {data.summary.realm.name}.
-      </p>
-      {data.users.length === 0 ? (
-        <p>No Realm Users yet.</p>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {data.users.map((user) => (
-            <a
-              key={user.id}
-              className="space-y-3 rounded-xl border bg-card p-6"
-              href={`${base}/users/${user.id}`}
-            >
-              <h2 className="text-xl font-semibold">{user.display_name}</h2>
-              <p className="text-sm text-muted-foreground">{user.status}</p>
-            </a>
-          ))}
-        </div>
-      )}
-      {data.canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Realm User</h2>
-          <p className="text-sm text-muted-foreground">
-            The User receives an activation link and chooses their own password.
-          </p>
-          <PairForm
-            nameLabel="Display Name"
-            valueLabel="Email"
-            nameSchema={realmUserInput.shape.display_name}
-            valueSchema={realmUserInput.shape.email}
-            submitLabel="Create Realm User"
-            onSubmit={async ({ name, value }) => {
-              const result = await createRealmUser({
-                data: { scope, input: { display_name: name, email: value } },
-              });
-              if (result.id) window.location.assign(`${base}/users/${result.id}`);
-              return result;
-            }}
-          />
-        </section>
-      )}
+      <ResourceDirectory
+        key={`${base}:${JSON.stringify(data.query)}`}
+        title="Realm Users"
+        base={base}
+        query={data.query}
+        items={data.directory.items.map((user) => ({ ...user, name: user.display_name }))}
+        nextCursor={data.directory.next_cursor}
+        canCreate={data.canManage}
+        createLabel="Create Realm User"
+        columns={[
+          { label: "Status", cell: (user) => user.status },
+          {
+            label: "Credential",
+            cell: (user) => (user.has_active_credential ? "Configured" : "Awaiting activation"),
+          },
+        ]}
+      />
+    </ConsoleShell>
+  );
+}
+export function RealmUserEditor({
+  data,
+}: {
+  data: Awaited<ReturnType<typeof getRealmUserContext>> | Awaited<ReturnType<typeof getRealmUser>>;
+}) {
+  const router = useRouter();
+  const id = useRef<string | undefined>(undefined);
+  const scope = { tenantId: data.tenantId, realmId: data.summary.realm.id };
+  const base = `${realmHref(scope)}/users`;
+  const user = "user" in data ? data.user : undefined;
+  return (
+    <ConsoleShell data={data.console}>
+      <h1 className="text-3xl font-semibold">
+        {user ? `Edit ${user.display_name}` : "Create Realm User"}
+      </h1>
+      <section className="max-w-2xl rounded-xl border bg-card p-6">
+        {user ? (
+          <UserSettings key={user.id} scope={scope} user={user} />
+        ) : (
+          <>
+            <p>The User receives an activation link and chooses their own password.</p>
+            <PairForm
+              key={base}
+              nameLabel="Display Name"
+              valueLabel="Email"
+              nameSchema={realmUserInput.shape.display_name}
+              valueSchema={realmUserInput.shape.email}
+              submitLabel="Create Realm User"
+              cancelHref={base}
+              onSubmit={async ({ name, value }) => {
+                const result = await createRealmUser({
+                  data: { scope, input: { display_name: name, email: value } },
+                });
+                if (result.id) id.current = result.id;
+                return result;
+              }}
+              onSuccess={async () => {
+                await router.invalidate();
+                await router.navigate({ to: String(`${base}/${id.current}`) });
+              }}
+            />
+          </>
+        )}
+      </section>
     </ConsoleShell>
   );
 }
@@ -102,12 +119,20 @@ function RealmUserDetailContent({ data }: { data: Awaited<ReturnType<typeof getR
         ))}
       </section>
       {data.canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Profile and Lifecycle</h2>
-          <UserSettings key={data.user.revision} scope={scope} user={data.user} />
-          <h2 className="text-xl font-semibold">Add Identifier</h2>
-          <IdentifierForm scope={scope} userId={data.user.id} />
-        </section>
+        <div className="flex gap-3">
+          <Button asChild variant="outline">
+            <Link to={String(`${realmHref(scope)}/users/${data.user.id}/edit`)}>
+              Edit Realm User
+            </Link>
+          </Button>
+          <DetailActionDialog
+            action="Add Identifier"
+            title="Add Identifier"
+            description={`Add an identifier for ${data.user.display_name}.`}
+          >
+            {() => <IdentifierForm scope={scope} userId={data.user.id} />}
+          </DetailActionDialog>
+        </div>
       )}
       {data.canRecover && (
         <section className="space-y-4 rounded-xl border bg-card p-6">

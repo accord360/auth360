@@ -175,21 +175,32 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
           </div>
         )}
         {data.canManage && client.client_type === "confidential" && (
-          <Button
-            disabled={pending}
-            onClick={() => {
-              setOneTime(null);
-              void action(async () => {
-                const result = await createClientCredential({
-                  data: { scope, clientId: client.id },
-                });
-                if (result.credential) setOneTime(result.credential);
-                return result;
-              }, "Credential created.");
-            }}
+          <DetailActionDialog
+            action="Create Credential"
+            title="Create Credential"
+            description={`Create a credential for ${client.name}. Copy its secret once after creation.`}
           >
-            Create Credential
-          </Button>
+            {(close) => (
+              <Button
+                disabled={pending}
+                onClick={() => {
+                  setOneTime(null);
+                  void action(async () => {
+                    const result = await createClientCredential({
+                      data: { scope, clientId: client.id },
+                    });
+                    if (result.credential) {
+                      setOneTime(result.credential);
+                      close();
+                    }
+                    return result;
+                  }, "Credential created.");
+                }}
+              >
+                Confirm Create Credential
+              </Button>
+            )}
+          </DetailActionDialog>
         )}
       </section>
       <section className="space-y-3 rounded-xl border bg-card p-6">
@@ -228,22 +239,34 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
           ))
         )}
         {data.canManage && (
-          <SelectionForm
-            label="Available Scope"
-            options={data.summary.resource_scopes
-              .filter(
-                (item) => !client.allowed_scopes.some((grant) => grant.scope_id === item.scope_id),
-              )
-              .map((item) => [item.scope_id, `${item.scope} · ${item.audience}`])}
-            submitLabel="Grant Scope"
-            onSubmit={async (scopeId) => {
-              const result = await setClientScope({
-                data: { scope, clientId: client.id, scopeId, grant: true },
-              });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
+          <DetailActionDialog
+            action="Grant Scope"
+            title="Grant Scope"
+            description={`Apply access for ${client.name} in this Realm.`}
+          >
+            {(close) => (
+              <SelectionForm
+                label="Available Scope"
+                options={data.summary.resource_scopes
+                  .filter(
+                    (item) =>
+                      !client.allowed_scopes.some((grant) => grant.scope_id === item.scope_id),
+                  )
+                  .map((item) => [item.scope_id, `${item.scope} · ${item.audience}`])}
+                submitLabel="Grant Scope"
+                onSubmit={async (scopeId) => {
+                  const result = await setClientScope({
+                    data: { scope, clientId: client.id, scopeId, grant: true },
+                  });
+                  if (!result.error) {
+                    await router.invalidate();
+                    close();
+                  }
+                  return result;
+                }}
+              />
+            )}
+          </DetailActionDialog>
         )}
       </section>
       <section className="space-y-4 rounded-xl border bg-card p-6">
@@ -312,44 +335,66 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
           </div>
         ))}
         {data.canManage && client.application_type !== "machine_to_machine" && (
-          <SelectionForm
-            label="Active Realm Group"
-            options={data.groups
-              .filter(
-                (group) =>
-                  group.status === "active" &&
-                  !data.access.groups.some((access) => access.realm_group_id === group.id),
-              )
-              .map((group) => [group.id, group.name])}
-            submitLabel="Grant Group Access"
-            onSubmit={async (groupId) => {
-              const result = await setClientGroupAccess({
-                data: { scope, clientId: client.id, groupId, grant: true },
-              });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
+          <DetailActionDialog
+            action="Grant Group Access"
+            title="Grant Group Access"
+            description={`Apply access for ${client.name} in this Realm.`}
+          >
+            {(close) => (
+              <SelectionForm
+                label="Active Realm Group"
+                options={data.groups
+                  .filter(
+                    (group) =>
+                      group.status === "active" &&
+                      !data.access.groups.some((access) => access.realm_group_id === group.id),
+                  )
+                  .map((group) => [group.id, group.name])}
+                submitLabel="Grant Group Access"
+                onSubmit={async (groupId) => {
+                  const result = await setClientGroupAccess({
+                    data: { scope, clientId: client.id, groupId, grant: true },
+                  });
+                  if (!result.error) {
+                    await router.invalidate();
+                    close();
+                  }
+                  return result;
+                }}
+              />
+            )}
+          </DetailActionDialog>
         )}
         {data.canManage && client.application_type !== "machine_to_machine" && (
-          <SelectionForm
-            label="Active Realm User"
-            options={data.users
-              .filter(
-                (user) =>
-                  user.status === "active" &&
-                  !data.access.direct.some((access) => access.realm_user_id === user.id),
-              )
-              .map((user) => [user.id, user.display_name])}
-            submitLabel="Grant Client Access"
-            onSubmit={async (userId) => {
-              const result = await setClientUserAccess({
-                data: { scope, clientId: client.id, userId, grant: true },
-              });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
+          <DetailActionDialog
+            action="Grant Client Access"
+            title="Grant Client Access"
+            description={`Apply access for ${client.name} in this Realm.`}
+          >
+            {(close) => (
+              <SelectionForm
+                label="Active Realm User"
+                options={data.users
+                  .filter(
+                    (user) =>
+                      user.status === "active" &&
+                      !data.access.direct.some((access) => access.realm_user_id === user.id),
+                  )
+                  .map((user) => [user.id, user.display_name])}
+                submitLabel="Grant Client Access"
+                onSubmit={async (userId) => {
+                  const result = await setClientUserAccess({
+                    data: { scope, clientId: client.id, userId, grant: true },
+                  });
+                  if (!result.error) {
+                    await router.invalidate();
+                    close();
+                  }
+                  return result;
+                }}
+              />
+            )}
+          </DetailActionDialog>
         )}
       </section>
       {data.canManage && (

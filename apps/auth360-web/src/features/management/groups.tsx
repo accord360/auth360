@@ -1,6 +1,11 @@
+import { toast } from "sonner";
+import { UnsavedChanges } from "@/components/unsaved-changes";
+import { FormFailure } from "@/components/form-failure";
+import { ResourceDirectory } from "@/components/resource-directory";
+import { DetailActionDialog } from "@/components/detail-action-dialog";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
-import { useRouter } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { ConsoleShell } from "@/components/console-shell";
 import { TextField, ChoiceField } from "@/components/form-fields";
@@ -10,7 +15,8 @@ import { CopyValue } from "@/components/copy-value";
 import { SelectionForm } from "@/components/selection-form";
 import { managementGroupInput } from "@/lib/management-schema";
 import {
-  getManagementGroups,
+  getManagementGroupDirectory,
+  getManagementCreateContext,
   getManagementGroup,
   createManagementGroup,
   updateManagementGroup,
@@ -24,6 +30,8 @@ type Group = Awaited<ReturnType<typeof getManagementGroup>>["group"];
 function GroupForm({ tenantId, group }: { tenantId: string; group?: Group }) {
   const router = useRouter();
   const [message, setMessage] = useState<string | null>(null);
+  const [expectedRevision] = useState(group?.revision);
+  const [conflict, setConflict] = useState(false);
   const form = useForm({
     defaultValues: {
       name: group?.name ?? "",
@@ -42,15 +50,19 @@ function GroupForm({ tenantId, group }: { tenantId: string; group?: Group }) {
               data: {
                 tenantId,
                 groupId: group.id,
-                input: { ...value, expected_revision: group.revision },
+                input: { ...value, expected_revision: expectedRevision! },
               },
             })
           : await createManagementGroup({ data: { tenantId, input: value } });
-        setMessage(result.error ?? "Saved.");
+        setConflict("conflict" in result && result.conflict === true);
+        setMessage(result.error);
         if (!result.error) {
-          if (!group && result.result)
-            window.location.assign(`/tenants/${tenantId}/groups/${result.result.id}`);
-          else await router.invalidate();
+          toast.success("Changes saved.");
+          form.reset(value);
+          await router.invalidate();
+          await router.navigate({
+            to: String(`/tenants/${tenantId}/groups/${group?.id ?? result.result!.id}`),
+          });
         }
       } catch {
         setMessage("Unable to save this Group. Try again.");
@@ -58,107 +70,122 @@ function GroupForm({ tenantId, group }: { tenantId: string; group?: Group }) {
     },
   });
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void form.handleSubmit();
-      }}
-    >
-      <FieldGroup>
-        {(["name", "slug", "description"] as const).map((name) => (
-          <form.Field key={name} name={name}>
-            {(field) => (
-              <TextField
-                label={
-                  name === "name"
-                    ? "Group Name"
-                    : name === "slug"
-                      ? "Group Slug"
-                      : "Group Description"
-                }
-                disabled={name === "slug" && Boolean(group)}
-                value={field.state.value}
-                onChange={(event) => field.handleChange(event.target.value)}
-                onBlur={field.handleBlur}
-                errors={field.state.meta.errors}
-              />
-            )}
-          </form.Field>
-        ))}
-        {group && (
-          <form.Field name="status">
-            {(field) => (
-              <ChoiceField
-                label="Group Status"
-                value={field.state.value}
-                onChange={(value) => field.handleChange(value as "active" | "disabled")}
-                options={[
-                  ["active", "Active"],
-                  ["disabled", "Disabled"],
-                ]}
-                errors={field.state.meta.errors}
-              />
-            )}
-          </form.Field>
-        )}
-      </FieldGroup>
-      {message && <p role="status">{message}</p>}
-      <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
-        {([canSubmit, pending]) => (
-          <Button disabled={!canSubmit || pending} type="submit">
-            {pending ? "Saving…" : group ? "Save Management Group" : "Create Management Group"}
-          </Button>
-        )}
-      </form.Subscribe>
-    </form>
+    <>
+      <UnsavedChanges isDirty={() => form.store.state.isDirty} />
+      <form
+        className="space-y-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void form.handleSubmit();
+        }}
+      >
+        <FieldGroup>
+          {(["name", "slug", "description"] as const).map((name) => (
+            <form.Field key={name} name={name}>
+              {(field) => (
+                <TextField
+                  label={
+                    name === "name"
+                      ? "Group Name"
+                      : name === "slug"
+                        ? "Group Slug"
+                        : "Group Description"
+                  }
+                  disabled={name === "slug" && Boolean(group)}
+                  value={field.state.value}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  onBlur={field.handleBlur}
+                  errors={field.state.meta.errors}
+                />
+              )}
+            </form.Field>
+          ))}
+          {group && (
+            <form.Field name="status">
+              {(field) => (
+                <ChoiceField
+                  label="Group Status"
+                  value={field.state.value}
+                  onChange={(value) => field.handleChange(value as "active" | "disabled")}
+                  options={[
+                    ["active", "Active"],
+                    ["disabled", "Disabled"],
+                  ]}
+                  errors={field.state.meta.errors}
+                />
+              )}
+            </form.Field>
+          )}
+        </FieldGroup>
+        <FormFailure
+          message={message}
+          conflict={conflict}
+          onReload={() => {
+            form.reset();
+            window.location.reload();
+          }}
+        />
+        <form.Subscribe selector={(state) => [state.canSubmit, state.isSubmitting]}>
+          {([canSubmit, pending]) => (
+            <Button disabled={!canSubmit || pending} type="submit">
+              {pending ? "Saving…" : group ? "Save Management Group" : "Create Management Group"}
+            </Button>
+          )}
+        </form.Subscribe>
+        <Button asChild variant="outline">
+          <Link to={String(`/tenants/${tenantId}/groups${group ? `/${group.id}` : ""}`)}>
+            Cancel
+          </Link>
+        </Button>
+      </form>
+    </>
   );
 }
 export function ManagementGroups({
   data,
 }: {
-  data: Awaited<ReturnType<typeof getManagementGroups>>;
+  data: Awaited<ReturnType<typeof getManagementGroupDirectory>>;
 }) {
-  return <ManagementGroupsContent key={data.tenant.tenant_id} data={data} />;
-}
-function ManagementGroupsContent({
-  data,
-}: {
-  data: Awaited<ReturnType<typeof getManagementGroups>>;
-}) {
-  const tenantId = data.tenant.tenant_id;
+  const base = `/tenants/${data.tenant.tenant_id}/groups`;
   return (
     <ConsoleShell data={data.console}>
-      <a href={`/tenants/${tenantId}`}>Back to Tenant</a>
-      <h1 className="text-3xl font-semibold">Management Groups</h1>
-      <p>
-        Tenant-scoped groups of global Management Users. These Groups grant no Realm application
-        identity or Client access.
-      </p>
-      {data.groups.length === 0 ? (
-        <p>No Management Groups yet.</p>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {data.groups.map((group) => (
-            <a
-              key={group.id}
-              className="space-y-2 rounded-xl border bg-card p-6"
-              href={`/tenants/${tenantId}/groups/${group.id}`}
-            >
-              <h2 className="text-xl font-semibold">{group.name}</h2>
-              <p>
-                {group.status} · {group.member_count} Members
-              </p>
-            </a>
-          ))}
-        </div>
-      )}
-      {data.permissions.includes("group:write") && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Create Management Group</h2>
-          <GroupForm tenantId={tenantId} />
-        </section>
-      )}
+      <ResourceDirectory
+        key={`${base}:${JSON.stringify(data.query)}`}
+        title="Management Groups"
+        base={base}
+        query={data.query}
+        items={data.directory.items}
+        nextCursor={data.directory.next_cursor}
+        canCreate={data.permissions.includes("group:write")}
+        createLabel="Create Management Group"
+        columns={[
+          { label: "Status", cell: (group) => group.status },
+          { label: "Members", cell: (group) => group.member_count },
+        ]}
+      />
+    </ConsoleShell>
+  );
+}
+export function ManagementGroupEditor({
+  data,
+}: {
+  data:
+    | Awaited<ReturnType<typeof getManagementCreateContext>>
+    | Awaited<ReturnType<typeof getManagementGroup>>;
+}) {
+  const group = "group" in data ? data.group : undefined;
+  return (
+    <ConsoleShell data={data.console}>
+      <h1 className="text-3xl font-semibold">
+        {group ? `Edit ${group.name}` : "Create Management Group"}
+      </h1>
+      <section className="max-w-2xl rounded-xl border bg-card p-6">
+        <GroupForm
+          key={`${data.tenant.tenant_id}:${group?.id ?? "new"}`}
+          tenantId={data.tenant.tenant_id}
+          group={group}
+        />
+      </section>
     </ConsoleShell>
   );
 }
@@ -200,11 +227,13 @@ function ManagementGroupDetailContent({
       <h1 className="text-3xl font-semibold">{data.group.name}</h1>
       <CopyValue value={data.group.id} label="Management Group ID" />
       <p>Status: {data.group.status}</p>
+      <p>{data.group.description}</p>
       {canManage && (
-        <section className="max-w-xl space-y-5 rounded-xl border bg-card p-6">
-          <h2 className="text-xl font-semibold">Group Settings</h2>
-          <GroupForm key={data.group.revision} tenantId={tenantId} group={data.group} />
-        </section>
+        <Button asChild variant="outline">
+          <Link to={String(`/tenants/${tenantId}/groups/${data.group.id}/edit`)}>
+            Edit Management Group
+          </Link>
+        </Button>
       )}
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="text-xl font-semibold">Management User Membership</h2>
@@ -242,24 +271,35 @@ function ManagementGroupDetailContent({
           ))
         )}
         {canManage && (
-          <SelectionForm
-            label="Management User"
-            options={data.users
-              .filter(
-                (user) =>
-                  user.status === "active" &&
-                  !data.members.some((member) => member.user_id === user.user_id),
-              )
-              .map((user) => [user.user_id, user.display_name])}
-            submitLabel="Add Management Member"
-            onSubmit={async (userId) => {
-              const result = await addManagementGroupMember({
-                data: { tenantId, groupId: data.group.id, input: { user_id: userId } },
-              });
-              if (!result.error) await router.invalidate();
-              return result;
-            }}
-          />
+          <DetailActionDialog
+            action="Add Management Member"
+            title="Add Management Member"
+            description={`Add an existing Tenant member to ${data.group.name}.`}
+          >
+            {(close) => (
+              <SelectionForm
+                label="Management User"
+                options={data.users
+                  .filter(
+                    (user) =>
+                      user.status === "active" &&
+                      !data.members.some((member) => member.user_id === user.user_id),
+                  )
+                  .map((user) => [user.user_id, user.display_name])}
+                submitLabel="Add Management Member"
+                onSubmit={async (userId) => {
+                  const result = await addManagementGroupMember({
+                    data: { tenantId, groupId: data.group.id, input: { user_id: userId } },
+                  });
+                  if (!result.error) {
+                    await router.invalidate();
+                    close();
+                  }
+                  return result;
+                }}
+              />
+            )}
+          </DetailActionDialog>
         )}
       </section>
       <section className="space-y-4 rounded-xl border bg-card p-6">
@@ -298,13 +338,24 @@ function ManagementGroupDetailContent({
         )}
       </section>
       {canManage && (
-        <ManagementRoleGrant
-          key={data.group.id}
-          tenantId={tenantId}
-          subjectId={data.group.id}
-          group
-          onGranted={() => router.invalidate()}
-        />
+        <DetailActionDialog
+          action="Grant Management Role"
+          title="Grant Management Role"
+          description={`Grant a scoped management role to ${data.group.name}.`}
+        >
+          {(close) => (
+            <ManagementRoleGrant
+              key={data.group.id}
+              tenantId={tenantId}
+              subjectId={data.group.id}
+              group
+              onGranted={async () => {
+                await router.invalidate();
+                close();
+              }}
+            />
+          )}
+        </DetailActionDialog>
       )}
       {message && <p role="status">{message}</p>}
       {canManage && (

@@ -40,7 +40,7 @@ current page is non-linked. Stored credentials remain absent from these labels.
 | Landing, signup, console, Tenant directories | `src/routes` | SSR navigation, managed registration/verification, selection and Realm creation |
 | Management Users | `src/features/management/users.tsx` | Tenant memberships, invitations/resend/revoke, direct/inherited role grants; removal affects Tenant membership only |
 | Management Groups | `src/features/management/groups.tsx` | Lifecycle, membership and scoped role grants |
-| Resource sets and custom roles | `src/features/management/resource-sets.tsx` | Explicit exact/all-of-kind selectors, resolved coverage and widening previews, permission catalog and guarded assignments |
+| Resource sets and custom roles | `src/features/management/resource-sets.tsx`, `roles.tsx`, `custom-role.tsx` | Explicit exact/all-of-kind selectors, resolved coverage and widening previews, permission catalog and guarded assignments |
 | Realm overview | `src/features/realm/overview.tsx` | Trusted connection details, API readiness checklist and token/security settings |
 | Resources/scopes | `src/features/realm/resources.tsx` | Audience/scope creation and revision-safe editing; API-guarded deletion |
 | OAuth Clients | `src/features/realm/clients.tsx`, `client-detail.tsx` | Four application types, exact callbacks, configuration, scope/access grants and one-time credential create/revoke |
@@ -85,8 +85,8 @@ no-store/security headers, safe correlation IDs and readiness forwarding.
 Run `vp check`, `vp run typecheck`, `vp test run`, `vp build`,
 `vp run contracts:check`, then the production browser/runtime harnesses in the
 [migration runbook](migrations/ui-migration.md). Generated contracts cover all
-126 managed and 84 standalone mounted API operations. Route parity checks cover
-55 maintained routes (including Client/Resource Server editors and Scope/Permission pages), including standalone redirects and not-found.
+136 managed and 88 standalone mounted API operations. Route parity checks cover
+79 maintained routes (including all dedicated resource lifecycle pages), including standalone redirects and not-found.
 
 OAuth Clients and Resource Servers use server-paginated tables with search, status and sort state
 in the URL. Create Resource Server opens a dedicated page; Edit Resource Server
@@ -108,3 +108,11 @@ Tenant and Realm directories use bounded server pagination and URL filters. Tena
 overviews show the first Realm page and link to the full directory. Create Realm
 opens a dedicated page; saving refreshes the sidebar choices and opens the new
 Realm. Tenant creation continues through account signup.
+
+All resource collections now use tables and validated URL filters with bounded
+server pagination. Supported creation and editing use dedicated pages; details
+remain informational, with focused dialogs for grants, memberships, identifiers,
+callbacks and credential creation. Built-in management Roles and Resource Sets
+have detail pages without edit actions. Application Permissions retain create/read
+semantics; no unsupported edit/delete operation is presented. Saves show transient
+confirmations, while revision conflicts retain the draft and offer explicit reload.

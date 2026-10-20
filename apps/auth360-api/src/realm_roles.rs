@@ -25,7 +25,7 @@ use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, patch, post},
+    routing::{get, post},
 };
 
 use crate::{
@@ -59,12 +59,16 @@ pub(crate) fn router() -> Router<AppState> {
             get(read_permission),
         )
         .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/roles/directory",
+            get(role_directory),
+        )
+        .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles",
             get(list_roles).post(create_role),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
-            patch(update_role).delete(delete_role),
+            get(read_role).patch(update_role).delete(delete_role),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users",
@@ -102,10 +106,11 @@ pub(crate) fn standalone_router() -> Router<AppState> {
             "/realm/{realm_id}/permissions/{permission_code}",
             get(read_permission),
         )
+        .route("/realm/{realm_id}/roles/directory", get(role_directory))
         .route("/realm/{realm_id}/roles", get(list_roles).post(create_role))
         .route(
             "/realm/{realm_id}/roles/{role_id}",
-            patch(update_role).delete(delete_role),
+            get(read_role).patch(update_role).delete(delete_role),
         )
         .route(
             "/realm/{realm_id}/roles/{role_id}/users",
@@ -376,7 +381,7 @@ struct UpdateRoleRequest {
     permissions: Vec<RealmPermissionCode>,
 }
 
-#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
 struct RealmRoleSummary {
     id: String,
     realm_id: String,
@@ -387,6 +392,86 @@ struct RealmRoleSummary {
     permissions: Vec<String>,
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct RealmRoleDirectory {
+    items: Vec<RealmRoleSummary>,
+    next_cursor: Option<String>,
+}
+const ROLE_SELECT: &str = "SELECT r.id,r.realm_id,r.code,r.name,r.description,r.revision,ARRAY(SELECT permission_code FROM realm_role_permission_mappings m WHERE m.realm_id=r.realm_id AND m.realm_role_id=r.id ORDER BY permission_code) AS permissions FROM realm_roles r WHERE r.realm_id=";
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/roles/directory",operation_id="realm_role_directory",params(("tenant_id"=String,Path),("realm_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized Realm roles",body=RealmRoleDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn role_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<RealmRoleDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let page = query.validate("realm-roles", &realm_id, &[])?;
+    let mut sql = sqlx::QueryBuilder::new(ROLE_SELECT);
+    sql.push_bind(&realm_id);
+    page.append_columns(&mut sql, "r.name", "r.id");
+    let mut items = sql
+        .build_query_as::<RealmRoleSummary>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|r| page.cursor(&r.name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(RealmRoleDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",operation_id="realm_role_read",params(("tenant_id"=String,Path),("realm_id"=String,Path),("role_id"=String,Path)),responses((status=200,description="Realm role detail",body=RealmRoleSummary),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn read_role(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmRolePath {
+        tenant_id,
+        realm_id,
+        role_id,
+    }): Path<RealmRolePath>,
+) -> Result<(HeaderMap, Json<RealmRoleSummary>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let mut sql = sqlx::QueryBuilder::new(ROLE_SELECT);
+    sql.push_bind(&realm_id)
+        .push(" AND r.id=")
+        .push_bind(&role_id);
+    let item = sql
+        .build_query_as::<RealmRoleSummary>()
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| KernelError::not_found("Realm role"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
+}
 fn validate_role_code(value: &str) -> Result<String, KernelError> {
     let trimmed = value.trim().to_ascii_lowercase();
     let valid = (2..=63).contains(&trimmed.len())

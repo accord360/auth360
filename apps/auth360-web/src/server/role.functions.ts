@@ -1,3 +1,6 @@
+import { ApiFailure } from "./http.server";
+import { getRealmFeatureContext } from "./realm-console.functions";
+import { namedDirectorySearch } from "@/lib/directory-schema";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { clientScope } from "@/lib/client-schema";
@@ -6,12 +9,11 @@ import { realmUserId } from "@/lib/resource-schema";
 import { roleId, roleInput, permissionInput } from "@/lib/role-schema";
 import { clientContext, clientError } from "./client-context.server";
 import { managementApi, standaloneApi, unwrap } from "./api.server";
-import { getRealm } from "./realm.functions";
 
 export const getRoles = createServerFn({ method: "GET" })
   .validator(clientScope)
   .handler(async ({ data }) => {
-    const realm = await getRealm({ data });
+    const realm = await getRealmFeatureContext({ data: { ...data, feature: "roles" } });
     const { config, session, path } = clientContext(data);
     const roles =
       config.mode === "management"
@@ -119,9 +121,13 @@ export const updateRole = createServerFn({ method: "POST" })
                 body: data.input,
               }),
             );
-      return { result, error: null };
+      return { result, error: null, conflict: false };
     } catch (error) {
-      return { result: null, error: clientError(error) };
+      return {
+        result: null,
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const deleteRole = createServerFn({ method: "POST" })
@@ -267,4 +273,50 @@ export const getEffectiveAuthority = createServerFn({ method: "GET" })
             params,
           }),
         );
+  });
+
+export const getRoleDirectory = createServerFn({ method: "GET" })
+  .validator(clientScope.extend({ query: namedDirectorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getRealmFeatureContext({ data: { ...data, feature: "roles" } });
+    const { config, session, path } = clientContext(data);
+    const params = {
+      path,
+      query: { q: data.query.q, sort: data.query.sort, cursor: data.query.cursor },
+    };
+    const directory =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/roles/directory",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/roles/directory", {
+              params,
+            }),
+          );
+    return { ...context, directory, query: data.query };
+  });
+export const getRole = createServerFn({ method: "GET" })
+  .validator(clientScope.extend({ roleId }))
+  .handler(async ({ data }) => {
+    const context = await getRoles({ data });
+    const { config, session, path } = clientContext(data);
+    const params = { path: { ...path, role_id: data.roleId } };
+    const role =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/roles/{role_id}", {
+              params,
+            }),
+          );
+    return { ...context, role };
   });

@@ -43,7 +43,7 @@ port 3000 and standalone web traffic on port 3010.
   breadcrumbs at the top left of the main content area, with appearance and account
   controls in the shadcn inset Sidebar footer. Breadcrumb names come from authorized route-loader data;
   resource identifiers from the URL are never used as display names.
-- OAuth Clients and Resource Servers use URL-backed server-paginated tables and
+- Tenant/Realm, management User/Group/Role/Resource Set, and Realm User/Group/Role/Permission/Client/Resource Server/Scope directories use URL-backed server-paginated tables and
   dedicated new/edit routes with shared resource-specific forms. Editor loaders
   block stale reloads before mounting a draft; forms retain their original revision
   and provide explicit discard/reload recovery for conflicts.
@@ -106,9 +106,8 @@ See [deployment](../../docs/deployment.md) for TLS, origins, secure cookies,
 readiness and graceful shutdown. Production rollout is tracked in the
 [rollout checklist](../../docs/migrations/production-rollout.md).
 
-Scopes use dedicated directory, detail and create/edit pages under each Resource
-Server. Application Permissions have their own directory, definition and detail
-pages. Both route families share Realm feature components across deployment modes.
-
-Managed Tenant/Realm directories use paginated API projections. Realm creation
-uses its own route and refreshes the active context selector after success.
+Scopes belong to Resource Servers and link to dedicated pages. Management membership
+creation uses a separate invitation page; account signup retains Tenant creation.
+Built-in Roles/Resource Sets are read-only. Relationship actions use focused shadcn
+dialogs, and successful saves show transient confirmations. Both runtime modes
+share the same Realm feature components and API authorization.

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
@@ -49,6 +50,7 @@ export function ResourceSettings({
         setMessage(result.error);
         setConflict("conflict" in result && result.conflict === true);
         if (!result.error) {
+          toast.success("Changes saved.");
           form.reset(value);
           const id = "id" in result && typeof result.id === "string" ? result.id : resource!.id;
           await router.invalidate();

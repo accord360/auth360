@@ -1,3 +1,5 @@
+import { directorySearch, namedDirectorySearch } from "@/lib/directory-schema";
+import { ApiFailure } from "./http.server";
 import { createServerFn } from "@tanstack/react-start";
 import { notFound } from "@tanstack/react-router";
 import { z } from "zod";
@@ -69,10 +71,13 @@ export const getResourceSets = createServerFn({ method: "GET" })
 export const getManagementUser = createServerFn({ method: "GET" })
   .validator(z.object({ tenantId, userId }))
   .handler(async ({ data }) => {
-    const listing = await getManagementUsers({ data });
-    const user = listing.users.find((user) => user.user_id === data.userId);
-    if (!user) throw notFound();
+    const listing = await getTenant({ data });
     const { api, path } = managementContext(data.tenantId);
+    const user = unwrap(
+      await api.GET("/tenants/{tenant_id}/users/{user_id}", {
+        params: { path: { ...path, user_id: data.userId } },
+      }),
+    );
     const roles = listing.permissions.includes("role:read")
       ? unwrap(
           await api.GET("/tenants/{tenant_id}/role-mappings/users", { params: { path } }),
@@ -180,9 +185,13 @@ export const updateManagementGroup = createServerFn({ method: "POST" })
       const result = unwrap(
         await api.PATCH("/tenants/{tenant_id}/groups/{group_id}", { params, body: data.input }),
       );
-      return { result, error: null };
+      return { result, error: null, conflict: false };
     } catch (error) {
-      return { result: null, error: clientError(error) };
+      return {
+        result: null,
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const deleteManagementGroup = createServerFn({ method: "POST" })
@@ -260,9 +269,13 @@ export const updateResourceSet = createServerFn({ method: "POST" })
           body: data.input,
         }),
       );
-      return { result, error: null };
+      return { result, error: null, conflict: false };
     } catch (error) {
-      return { result: null, error: clientError(error) };
+      return {
+        result: null,
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const deleteResourceSet = createServerFn({ method: "POST" })
@@ -308,9 +321,13 @@ export const updateManagementRole = createServerFn({ method: "POST" })
       const result = unwrap(
         await api.PATCH("/tenants/{tenant_id}/roles/{role_id}", { params, body: data.input }),
       );
-      return { result, error: null };
+      return { result, error: null, conflict: false };
     } catch (error) {
-      return { result: null, error: clientError(error) };
+      return {
+        result: null,
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const deleteManagementRole = createServerFn({ method: "POST" })
@@ -446,4 +463,104 @@ export const revokeManagementGroupRole = createServerFn({ method: "POST" })
     } catch (error) {
       return { error: clientError(error) };
     }
+  });
+
+export const getManagementUserDirectory = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, query: namedDirectorySearch }))
+  .handler(async ({ data }) => {
+    const tenant = await getTenant({ data });
+    const { api, path } = managementContext(data.tenantId);
+    const directory = unwrap(
+      await api.GET("/tenants/{tenant_id}/users/directory", {
+        params: {
+          path,
+          query: { q: data.query.q, sort: data.query.sort, cursor: data.query.cursor },
+        },
+      }),
+    );
+    const invitations = tenant.permissions.includes("user:write")
+      ? unwrap(await api.GET("/tenants/{tenant_id}/invitations", { params: { path } }))
+      : [];
+    return { ...tenant, directory, invitations, query: data.query };
+  });
+export const getManagementGroupDirectory = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, query: directorySearch }))
+  .handler(async ({ data }) => {
+    const tenant = await getTenant({ data });
+    const { api, path } = managementContext(data.tenantId);
+    const directory = unwrap(
+      await api.GET("/tenants/{tenant_id}/groups/directory", {
+        params: {
+          path,
+          query: {
+            ...data.query,
+            status: data.query.status === "all" ? undefined : data.query.status,
+          },
+        },
+      }),
+    );
+    return { ...tenant, directory, query: data.query };
+  });
+export const getManagementCreateContext = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, kind: z.enum(["users", "groups"]) }))
+  .handler(async ({ data }) => {
+    const tenant = await getTenant({ data });
+    if (!tenant.permissions.includes(data.kind === "users" ? "user:write" : "group:write"))
+      throw notFound();
+    return tenant;
+  });
+
+export const getResourceSetDirectory = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, query: namedDirectorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getTenant({ data });
+    const { api, path } = managementContext(data.tenantId);
+    const directory = unwrap(
+      await api.GET("/tenants/{tenant_id}/resource-sets/directory", {
+        params: {
+          path,
+          query: { q: data.query.q, sort: data.query.sort, cursor: data.query.cursor },
+        },
+      }),
+    );
+    return { ...context, directory, query: data.query };
+  });
+export const getManagementRoleDirectory = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, query: namedDirectorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getTenant({ data });
+    const { api, path } = managementContext(data.tenantId);
+    const directory = unwrap(
+      await api.GET("/tenants/{tenant_id}/roles/directory", {
+        params: {
+          path,
+          query: { q: data.query.q, sort: data.query.sort, cursor: data.query.cursor },
+        },
+      }),
+    );
+    return { ...context, directory, query: data.query };
+  });
+export const getResourceSet = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, setId: resourceSetId }))
+  .handler(async ({ data }) => {
+    const context = await getTenant({ data });
+    const { api, path } = managementContext(data.tenantId);
+    const set = unwrap(
+      await api.GET("/tenants/{tenant_id}/resource-sets/{resource_set_id}", {
+        params: { path: { ...path, resource_set_id: data.setId } },
+      }),
+    );
+    return { ...context, set };
+  });
+export const getManagementRole = createServerFn({ method: "GET" })
+  .validator(z.object({ tenantId, roleId: managementRoleId }))
+  .handler(async ({ data }) => {
+    const context = await getManagementRoles({ data });
+    const { api, path } = managementContext(data.tenantId);
+    const role = unwrap(
+      await api.GET("/tenants/{tenant_id}/roles/{role_id}", {
+        params: { path: { ...path, role_id: data.roleId } },
+      }),
+    );
+    return { ...context, role };
   });

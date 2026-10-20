@@ -164,6 +164,9 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     ).toBeVisible();
     const member = await signup(memberPage, "Management Member", log!);
     await page.goto(`${owner.tenantUrl}/users`);
+    await page.getByRole("link", { name: "Invite Management User", exact: true }).click();
+    await expect(page.getByLabel("Invitation Email", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByLabel("Invitation Email", { exact: true }).fill(member.email);
     await page.getByRole("button", { name: "Invite Management User", exact: true }).click();
     await expect(
@@ -171,7 +174,8 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
         exact: true,
       }),
     ).toBeVisible();
-    await page.getByRole("link", { name: /Management Member/ }).click();
+    await page.getByRole("link", { name: "View Management Users", exact: true }).click();
+    await page.getByRole("link", { name: "Management Member", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Management Member", exact: true }),
     ).toBeVisible();
@@ -199,9 +203,10 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     expect(memberHtml).not.toContain(owner.email);
     await page.goto(`${owner.tenantUrl}/resource-sets`);
     await verifyThemeMatrix(page);
-    const createSet = page
-      .getByRole("heading", { name: "Create Resource Set", exact: true })
-      .locator("..");
+    await page.getByRole("link", { name: "Create Resource Set", exact: true }).click();
+    await expect(page.getByLabel("Resource Set Name", { exact: true })).toBeVisible();
+    await page.reload();
+    const createSet = page.locator("main");
     await createSet.getByRole("combobox", { name: "Resource Kind", exact: true }).click();
     await page.getByRole("option", { name: "Realm", exact: true }).click();
     await createSet.getByRole("combobox", { name: "Resource Selector", exact: true }).click();
@@ -219,15 +224,19 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       .getByRole("heading", { name: "Every Realm Preview", exact: true })
       .locator("..");
     await expect(setPanel).toBeVisible();
+    const setUrl = page.url();
+    await page.reload();
     await setPanel.getByRole("button", { name: "Preview Resource Coverage", exact: true }).click();
     await expect(
       setPanel.getByText("Covers current and future resources of the selected kinds.", {
         exact: true,
       }),
     ).toBeVisible();
-    const createRole = page
-      .getByRole("heading", { name: "Create Custom Management Role", exact: true })
-      .locator("..");
+    await page.goto(`${owner.tenantUrl}/roles`);
+    await page.getByRole("link", { name: "Create Custom Management Role", exact: true }).click();
+    await expect(page.getByLabel("Management Role Code", { exact: true })).toBeVisible();
+    await page.reload();
+    const createRole = page.locator("main");
     await createRole.getByLabel("Management Role Code", { exact: true }).fill("realm_observer");
     await createRole.getByLabel("Management Role Name", { exact: true }).fill("Realm Observer");
     await createRole
@@ -239,7 +248,23 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     ).toBeVisible();
     await createRole.getByRole("button", { name: "Create Management Role", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Realm Observer", exact: true })).toBeVisible();
+    const roleUrl = page.url();
+    await page.reload();
+    await page.getByRole("link", { name: "Edit Management Role", exact: true }).click();
+    await expect(page.getByLabel("Management Role Name", { exact: true })).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Save Management Role", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Realm Observer", exact: true })).toBeVisible();
+    await page.goto(setUrl);
+    await page.getByRole("link", { name: "Edit Resource Set", exact: true }).click();
+    await expect(page.getByLabel("Resource Set Name", { exact: true })).toBeVisible();
+    await page.reload();
+    await page.getByRole("button", { name: "Save Resource Set", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Every Realm Preview", exact: true }),
+    ).toBeVisible();
     await page.goto(memberUrl);
+    await page.getByRole("button", { name: "Grant Management Role", exact: true }).click();
     await page.getByRole("button", { name: "Choose Role and Resource Set", exact: true }).click();
     await page.getByRole("combobox", { name: "Resource Set", exact: true }).click();
     await page.getByRole("option", { name: "Every Realm Preview", exact: true }).click();
@@ -313,6 +338,9 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       memberPage.getByRole("heading", { name: "Page Not Found", exact: true }),
     ).toBeVisible();
     await page.goto(`${owner.tenantUrl}/groups`);
+    await page.getByRole("link", { name: "Create Management Group", exact: true }).click();
+    await expect(page.getByLabel("Group Name", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByLabel("Group Name", { exact: true }).fill("Management Reviewers");
     await page.getByLabel("Group Slug", { exact: true }).fill("management-reviewers");
     await page.getByRole("button", { name: "Create Management Group", exact: true }).click();
@@ -320,12 +348,17 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       page.getByRole("heading", { name: "Management Reviewers", exact: true, level: 1 }),
     ).toBeVisible();
     const groupUrl = page.url();
+    await page.getByRole("button", { name: "Add Management Member", exact: true }).click();
     await page.getByRole("combobox", { name: "Management User", exact: true }).click();
     await page.getByRole("option", { name: "Management Member", exact: true }).click();
-    await page.getByRole("button", { name: "Add Management Member", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Add Management Member", exact: true })
+      .click();
     await expect(
       page.getByRole("button", { name: "Remove Management Member", exact: true }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Grant Management Role", exact: true }).click();
     await page.getByRole("button", { name: "Choose Role and Resource Set", exact: true }).click();
     await page.getByRole("combobox", { name: "Resource Set", exact: true }).click();
     await page.getByRole("option", { name: "Every Realm Preview", exact: true }).click();
@@ -344,6 +377,9 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       memberPage.getByRole("heading", { name: "Scoped Management Realm", exact: true }),
     ).toBeVisible();
     await page.goto(groupUrl);
+    await page.getByRole("link", { name: "Edit Management Group", exact: true }).click();
+    await expect(page.getByLabel("Group Name", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByRole("combobox", { name: "Group Status", exact: true }).click();
     await page.getByRole("option", { name: "Disabled", exact: true }).click();
     await page.getByRole("button", { name: "Save Management Group", exact: true }).click();
@@ -370,9 +406,15 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
       page.getByRole("heading", { name: "Management Users", exact: true, level: 1 }),
     ).toBeVisible();
     const invitedEmail = `pending-${randomUUID()}@example.test`;
+    await page.getByRole("link", { name: "Invite Management User", exact: true }).click();
+    await expect(page.getByLabel("Invitation Email", { exact: true })).toBeVisible();
+    await page.reload();
     await page.getByLabel("Invitation Email", { exact: true }).fill(invitedEmail);
     await page.getByRole("button", { name: "Invite Management User", exact: true }).click();
-    const invitation = page.getByRole("heading", { name: invitedEmail, exact: true }).locator("..");
+    await page.getByRole("link", { name: "View Management Users", exact: true }).click();
+    const invitation = page
+      .getByRole("heading", { name: invitedEmail, exact: true })
+      .locator("xpath=ancestor::tr");
     await expect(invitation).toContainText("pending");
     await invitation.getByRole("button", { name: `Resend ${invitedEmail}`, exact: true }).click();
     await expect(page.getByText("Invitation updated.", { exact: true })).toBeVisible();
@@ -389,23 +431,25 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     await expect(
       memberPage.getByRole("heading", { name: "Management Member Tenant", exact: true }),
     ).toBeVisible();
-    await page.goto(`${owner.tenantUrl}/resource-sets`);
+    await page.goto(roleUrl);
     page.once("dialog", (dialog) => dialog.accept());
     await page
       .getByRole("button", { name: "Delete Realm Observer Management Role", exact: true })
       .click();
     await expect(
-      page.getByRole("status").filter({ hasText: "the role is still mapped" }),
+      page.getByRole("alert").filter({ hasText: "the role is still mapped" }),
     ).toBeVisible();
+    await page.goto(setUrl);
     page.once("dialog", (dialog) => dialog.accept());
     await page
       .getByRole("button", { name: "Delete Every Realm Preview Resource Set", exact: true })
       .click();
     await expect(
       page
-        .getByRole("status")
+        .getByRole("alert")
         .filter({ hasText: "the resource set is still used by a role mapping" }),
     ).toBeVisible();
+    await page.goto(`${owner.tenantUrl}/roles/new`);
     await createRole.getByLabel("Management Role Code", { exact: true }).fill("unused_observer");
     await createRole.getByLabel("Management Role Name", { exact: true }).fill("Unused Observer");
     await createRole
@@ -421,6 +465,7 @@ test("Tenant invitations, Groups, explicit resource-set grants and concurrent id
     await expect(page.getByRole("heading", { name: "Unused Observer", exact: true })).toHaveCount(
       0,
     );
+    await page.goto(`${owner.tenantUrl}/resource-sets/new`);
     await createSet.getByRole("combobox", { name: "Resource Kind", exact: true }).click();
     await page.getByRole("option", { name: "Tenant", exact: true }).click();
     await createSet.getByRole("button", { name: "Add Coverage Selector", exact: true }).click();

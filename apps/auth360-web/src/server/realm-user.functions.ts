@@ -1,3 +1,4 @@
+import { directorySearch } from "@/lib/directory-schema";
 import { createServerFn } from "@tanstack/react-start";
 import { notFound } from "@tanstack/react-router";
 import { ApiFailure } from "./http.server";
@@ -13,24 +14,11 @@ import { getRealm } from "./realm.functions";
 import { clientContext, clientError } from "./client-context.server";
 import { managementApi, standaloneApi, unwrap } from "./api.server";
 
-export const getRealmUsers = createServerFn({ method: "GET" })
+export const getRealmUserContext = createServerFn({ method: "GET" })
   .validator(clientScope)
   .handler(async ({ data }) => {
     const realm = await getRealm({ data });
-    const { config, session, path } = clientContext(data);
-    const users =
-      config.mode === "management"
-        ? unwrap(
-            await managementApi(config, session).GET(
-              "/tenants/{tenant_id}/realms/{realm_id}/users",
-              { params: { path } },
-            ),
-          )
-        : unwrap(
-            await standaloneApi(config, session).GET("/realm/{realm_id}/users", {
-              params: { path },
-            }),
-          );
+    const { config, session } = clientContext(data);
     const permissions = data.tenantId
       ? unwrap(
           await managementApi(config, session).GET("/tenants/{tenant_id}/permissions", {
@@ -40,7 +28,6 @@ export const getRealmUsers = createServerFn({ method: "GET" })
       : [];
     return {
       ...realm,
-      users,
       canManage: !data.tenantId || permissions.includes("user:write"),
       canRecover: !data.tenantId || permissions.includes("user_credentials:write"),
     };
@@ -156,9 +143,12 @@ export const updateRealmUser = createServerFn({ method: "POST" })
             body,
           }),
         );
-      return { error: null };
+      return { error: null, conflict: false };
     } catch (error) {
-      return { error: clientError(error) };
+      return {
+        error: clientError(error),
+        conflict: error instanceof ApiFailure && error.status === 409,
+      };
     }
   });
 export const addRealmIdentifier = createServerFn({ method: "POST" })
@@ -185,4 +175,35 @@ export const addRealmIdentifier = createServerFn({ method: "POST" })
     } catch (error) {
       return { error: clientError(error) };
     }
+  });
+export const getRealmUsers = getRealmUserContext;
+
+export const getRealmUserDirectory = createServerFn({ method: "GET" })
+  .validator(clientScope.extend({ query: directorySearch }))
+  .handler(async ({ data }) => {
+    const context = await getRealmUserContext({ data });
+    const { config, session, path } = clientContext(data);
+    const params = {
+      path,
+      query: {
+        q: data.query.q,
+        sort: data.query.sort,
+        cursor: data.query.cursor,
+        status: data.query.status === "all" ? undefined : data.query.status,
+      },
+    };
+    const directory =
+      config.mode === "management"
+        ? unwrap(
+            await managementApi(config, session).GET(
+              "/tenants/{tenant_id}/realms/{realm_id}/users/directory",
+              { params },
+            ),
+          )
+        : unwrap(
+            await standaloneApi(config, session).GET("/realm/{realm_id}/users/directory", {
+              params,
+            }),
+          );
+    return { ...context, directory, query: data.query };
   });

@@ -211,6 +211,13 @@
       "handler": "create_group"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/groups/directory",
+      "module": "tenant_groups",
+      "router": "router",
+      "handler": "group_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/tenants/{tenant_id}/groups/{group_id}",
       "module": "tenant_groups",
@@ -391,6 +398,13 @@
       "module": "realm_groups",
       "router": "router",
       "handler": "create_group"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/groups/directory",
+      "module": "realm_groups",
+      "router": "router",
+      "handler": "entity_directory"
     },
     {
       "method": "DELETE",
@@ -652,11 +666,25 @@
       "handler": "create_role"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/directory",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "role_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
       "module": "realm_roles",
       "router": "router",
       "handler": "delete_role"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
+      "module": "realm_roles",
+      "router": "router",
+      "handler": "read_role"
     },
     {
       "method": "PATCH",
@@ -723,6 +751,13 @@
     },
     {
       "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/directory",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "entity_directory"
+    },
+    {
+      "method": "GET",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
       "module": "realm_identity",
       "router": "router",
@@ -762,6 +797,13 @@
       "module": "tenant_resource_sets",
       "router": "router",
       "handler": "create_resource_set"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/resource-sets/directory",
+      "module": "tenant_resource_sets",
+      "router": "router",
+      "handler": "set_directory"
     },
     {
       "method": "DELETE",
@@ -848,11 +890,25 @@
       "handler": "create_role"
     },
     {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/roles/directory",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "role_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/tenants/{tenant_id}/roles/{role_id}",
       "module": "tenant_roles",
       "router": "router",
       "handler": "delete_role"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/roles/{role_id}",
+      "module": "tenant_roles",
+      "router": "router",
+      "handler": "read_role"
     },
     {
       "method": "PATCH",
@@ -874,6 +930,20 @@
       "module": "tenant_directory",
       "router": "router",
       "handler": "list_tenant_users"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/users/directory",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "user_directory"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/users/{user_id}",
+      "module": "tenant_directory",
+      "router": "router",
+      "handler": "read_tenant_user"
     },
     {
       "method": "POST",
@@ -1023,6 +1093,13 @@
       "module": "realm_groups",
       "router": "standalone_router",
       "handler": "create_group"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/groups/directory",
+      "module": "realm_groups",
+      "router": "standalone_router",
+      "handler": "entity_directory"
     },
     {
       "method": "DELETE",
@@ -1277,11 +1354,25 @@
       "handler": "create_role"
     },
     {
+      "method": "GET",
+      "path": "/realm/{realm_id}/roles/directory",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "role_directory"
+    },
+    {
       "method": "DELETE",
       "path": "/realm/{realm_id}/roles/{role_id}",
       "module": "realm_roles",
       "router": "standalone_router",
       "handler": "delete_role"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/roles/{role_id}",
+      "module": "realm_roles",
+      "router": "standalone_router",
+      "handler": "read_role"
     },
     {
       "method": "PATCH",
@@ -1345,6 +1436,13 @@
       "module": "realm_identity",
       "router": "standalone_router",
       "handler": "create_user"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/users/directory",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "entity_directory"
     },
     {
       "method": "GET",
