@@ -357,6 +357,19 @@ pub(crate) async fn complete_credential_recovery(
     password: &str,
 ) -> Result<(String, String), KernelError> {
     let verifier = recovery_verifier(state, token)?;
+    // Resolve without a row lock, then lock Realm before recovery/User/session rows.
+    let realm: Option<String> = sqlx::query_scalar(
+        "SELECT realm_id FROM realm_credential_recoveries WHERE token_verifier=$1",
+    )
+    .bind(&verifier)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some(realm) = realm {
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(realm)
+            .execute(&mut **transaction)
+            .await?;
+    }
     let recovery: Option<(String, String, String)> = sqlx::query_as(
         "SELECT id, realm_id, realm_user_id FROM realm_credential_recoveries
          WHERE token_verifier=$1 AND consumed_at IS NULL AND expires_at>NOW()
@@ -447,6 +460,10 @@ pub(crate) async fn set_realm_user_lifecycle(
     status: &str,
     expected_revision: i64,
 ) -> Result<i64, KernelError> {
+    sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(realm_id)
+        .execute(&mut **transaction)
+        .await?;
     let current: Option<(i64, String)> = sqlx::query_as(
         "SELECT revision, status FROM realm_users WHERE realm_id=$1 AND id=$2 FOR UPDATE",
     )

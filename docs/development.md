@@ -268,3 +268,10 @@ fixtures also need a direct or Group Role granting the requested scope IDs.
 Role bodies use `scope_ids`; the Application Permissions endpoints are retired.
 See the [scope cutover guide](migrations/scope-entitlements.md) for existing
 databases and the isolated Python migration test command.
+
+## Identity lifecycle maintenance
+
+The API owns an optional bounded cleanup worker, disabled by default. Configure
+`AUTH360_IDENTITY_CLEANUP_*` in the API environment; the operator CLI requires an
+explicit `DATABASE_URL` and does not load `.env`. See the [lifecycle runbook](runbooks/identity-lifecycle.md)
+for preflight before upgrade, dry-run counts and retention fixtures.

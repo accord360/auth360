@@ -207,3 +207,16 @@ before including records in lists, counts or read mutations. Setup notices recon
 current protocol readiness. The Start BFF consumes generated contracts; SSR includes
 initial summaries and unread metadata, with visible-console polling every 30 seconds.
 See [console operations](console-operations.md) for the runtime contract and rollout.
+
+## Identity lifecycle integrity
+
+OAuth session references bind Realm and User; refresh successors bind Realm and
+family, and issued token references preserve key/subject context. Session and User
+lifecycle mutations serialize with issuance and invalidate refresh families in the
+same transaction. Online introspection and UserInfo recheck current authority.
+Offline JWT verification observes revocation at expiry.
+
+`lifecycle.rs` owns a disabled-by-default cleanup worker and operator-only progress
+metadata. Advisory locking, bounded transactions and whole-family retention preserve
+live authorization, replay evidence, audit and migration provenance. See the
+[lifecycle runbook](runbooks/identity-lifecycle.md).

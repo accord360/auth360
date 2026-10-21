@@ -16,6 +16,7 @@ component-specific commands.
 | [Threat model](threat-model.md) | Trust boundaries and security properties |
 | [Deployment](deployment.md) | Containers, managed/standalone setup, readiness and runtime limits |
 | [CI/CD](ci-cd.md) | Verification gates, image publication and deployment proposals |
+| [Identity lifecycle](runbooks/identity-lifecycle.md) | Context preflight, cleanup, retention and revocation boundaries |
 | [Development key rotation](runbooks/development-key-rotation.md) | Local signing-key rotation |
 | [Template guide](template-guide.md) | Adapting the repository and adding features |
 

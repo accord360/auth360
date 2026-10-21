@@ -221,12 +221,13 @@ pub(crate) async fn verify_password(
          JOIN realm_users u ON u.realm_id = i.realm_id AND u.id = i.realm_user_id
          LEFT JOIN realm_user_credentials c
            ON c.realm_id = u.realm_id AND c.realm_user_id = u.id
-          AND c.status='active' AND c.revoked_at IS NULL
+          AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$3)
          WHERE i.realm_id=$1 AND i.kind='email' AND i.normalized_value=$2
            AND i.disabled_at IS NULL",
     )
     .bind(realm_id)
     .bind(normalized.normalized())
+    .bind(state.now())
     .fetch_optional(state.db())
     .await?;
 
@@ -269,6 +270,14 @@ pub(crate) async fn create_verified_session(
     realm_id: &str,
     admitted: &VerifiedRealmUser,
 ) -> Result<(String, String, DateTime<Utc>), KernelError> {
+    sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(realm_id)
+        .execute(&mut **transaction)
+        .await?;
+    let still_valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2 AND u.status='active' AND r.status='active' AND u.security_revision=$3 AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$4)))").bind(realm_id).bind(&admitted.realm_user_id).bind(admitted.security_revision).bind(state.now()).fetch_one(&mut **transaction).await?;
+    if !still_valid {
+        return Err(KernelError::invalid_credentials());
+    }
     clear_throttle(transaction, realm_id, &admitted.attempt_bucket).await?;
     let session = create_session(
         state,
@@ -337,6 +346,7 @@ struct SessionRow {
     user_security_revision: i64,
     user_status: String,
     realm_status: String,
+    credential_live: bool,
 }
 
 /// Middleware that resolves a Realm session cookie into a `RealmRequestContext`.
@@ -377,13 +387,15 @@ pub(crate) async fn resolve_session(
         "SELECT s.id, s.realm_id, s.realm_user_id, s.revision, s.security_revision,
                 s.expires_at, s.revoked_at,
                 u.security_revision AS user_security_revision, u.status AS user_status,
-                r.status AS realm_status
+                r.status AS realm_status,
+                EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$2)) AS credential_live
          FROM realm_user_sessions s
          JOIN realm_users u ON u.realm_id = s.realm_id AND u.id = s.realm_user_id
          JOIN realms r ON r.id = s.realm_id
          WHERE s.handle_verifier=$1",
     )
     .bind(verifier)
+    .bind(state.now())
     .fetch_optional(state.db())
     .await?;
     let session = session.ok_or_else(KernelError::unauthorized)?;
@@ -401,7 +413,7 @@ pub(crate) async fn resolve_session(
     // A disabled User's sessions are revoked when they are disabled, but a session must not
     // outlive a lifecycle change that some other path made — a migration, an operator's SQL, or a
     // future code path that forgets to sweep. Checked rather than assumed.
-    if session.user_status != "active" {
+    if session.user_status != "active" || !session.credential_live {
         return Err(KernelError::unauthorized());
     }
     // Disabling a Realm ends every session inside it, including ones created before the change.
@@ -431,13 +443,32 @@ async fn logout(
     Json(input): Json<LogoutRequest>,
 ) -> Result<StatusCode, KernelError> {
     let verifier = session_verifier(&state, &input.session_handle.0)?;
-    sqlx::query(
-        "UPDATE realm_user_sessions SET revoked_at=NOW(), revocation_reason='logout'
-         WHERE handle_verifier=$1 AND revoked_at IS NULL",
+    let mut tx = state.db().begin().await?;
+    let source: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT id,realm_id,realm_user_id FROM realm_user_sessions WHERE handle_verifier=$1",
     )
-    .bind(verifier)
-    .execute(state.db())
+    .bind(&verifier)
+    .fetch_optional(&mut *tx)
     .await?;
+    if let Some((id, realm, user)) = source {
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(&realm)
+            .execute(&mut *tx)
+            .await?;
+        let changed=sqlx::query("UPDATE realm_user_sessions SET revoked_at=NOW(),revocation_reason='logout' WHERE realm_id=$1 AND id=$2 AND revoked_at IS NULL").bind(&realm).bind(&id).execute(&mut *tx).await?.rows_affected();
+        if changed > 0 {
+            plane_audit::append(
+                &mut tx,
+                AuditActor::realm_session(&user, Some(&id), &realm),
+                AuditEvent::new(
+                    "realm_session.revoked",
+                    AuditTarget::new("realm_user", &user).in_realm(&realm),
+                ),
+            )
+            .await?;
+        }
+    }
+    tx.commit().await?;
     // Idempotent: logging out twice, or with a handle that was never valid, is not an error and
     // does not reveal whether the handle existed.
     Ok(StatusCode::NO_CONTENT)

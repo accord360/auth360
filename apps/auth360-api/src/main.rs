@@ -39,6 +39,13 @@ async fn main() {
         .await
         .expect("failed to initialize bootstrap administrator");
 
+    let (cleanup_shutdown, cleanup_signal) = tokio::sync::watch::channel(false);
+    let cleanup_worker = tokio::spawn(auth360_api::lifecycle::worker(
+        db.clone(),
+        security.identity_cleanup.clone(),
+        cleanup_signal,
+    ));
+
     let host = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
     let port = std::env::var("PORT")
         .ok()
@@ -61,10 +68,24 @@ async fn main() {
     .with_graceful_shutdown(shutdown_signal())
     .await
     .expect("API server failed");
+    let _ = cleanup_shutdown.send(true);
+    let _ = cleanup_worker.await;
 }
 
 async fn shutdown_signal() {
-    tokio::signal::ctrl_c()
-        .await
-        .expect("failed to install Ctrl+C handler");
+    let interrupt = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl+C handler");
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! { _ = interrupt => {}, _ = terminate => {} }
 }

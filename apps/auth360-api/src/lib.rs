@@ -12,6 +12,7 @@ mod directory;
 mod discovery;
 mod domain;
 mod error;
+pub mod lifecycle;
 mod management_authorization;
 mod management_identity;
 #[cfg(test)]

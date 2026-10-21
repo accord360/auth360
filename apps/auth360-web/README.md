@@ -117,3 +117,8 @@ The header notification bell links to a persistent inbox, and the account menu
 opens My Sessions. Realm User detail pages contain their authorized sessions and
 confirmed revocation controls. Initial metadata is SSR-rendered; visible consoles
 refresh at 30-second intervals. See [console operations](../../docs/console-operations.md).
+
+Session revocation is enforced by the API across refresh, introspection and
+UserInfo. The console session controls keep their existing contracts; lifecycle
+cleanup and its aggregate progress are operator-only. See the [identity lifecycle
+runbook](../../docs/runbooks/identity-lifecycle.md).

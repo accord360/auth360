@@ -149,18 +149,19 @@ credential list and revoke routes both operate on credential metadata only.
 Two things are worth naming explicitly so they are not mistaken for gaps in
 this document rather than gaps in the product:
 
-- **No admin API reads audit history**, and **no admin route lists or
-  revokes individual Realm User sessions** (an administrator can only disable
-  the Realm User outright, which revokes all of them at once). See
-  `management-authorization.md`'s "Known gaps" for the full list.
+- Authorized console operations read activity and list/revoke individual Realm
+  User sessions. Both use current management permissions and retain plane-specific
+  audit attribution; see [console operations](console-operations.md).
 - **No production-grade signing-key custody exists yet.** `rotate_signing_key`
   activates a key through the configured `KeyBackend`, but the only
   implementation today is `local_dev`, which is refused outside
   `ENVIRONMENT=local` — see [`deployment.md`](deployment.md#secret-generation-and-rotation)
   for the KMS/Vault/HSM gap.
 
-Database growth from expired session, signup-verification, invitation, and
-recovery-token rows until operational cleanup is added remains a residual
-risk in both planes. Hiding a control in the UI is never accepted as
-enforcement; every control above is enforced server-side and re-checked
-inside the mutation transaction it protects.
+Expired identity/OAuth records have configurable bounded cleanup, disabled by
+default; see the [lifecycle runbook](runbooks/identity-lifecycle.md). Retained audit,
+issuance and migration evidence still require capacity planning. Consumed refresh
+and code evidence survives the whole lineage validity and retention horizon.
+Online introspection observes current lifecycle state; offline JWT validation can
+accept a revoked authorization until token expiry. Hiding a UI control never
+substitutes for server-side authorization inside the mutation transaction.

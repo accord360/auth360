@@ -287,3 +287,12 @@ required. Deploy API and UI together after migrations are applied. Inbox reads d
 bounded outbox batches, so delivery timing follows console activity rather than a
 background push service. Leave additive schema in place on application rollback.
 See [operations rollout](console-operations.md#rollout-and-verification).
+
+## Identity lifecycle maintenance
+
+Before deploying the lifecycle integrity migration, run the candidate release
+preflight against existing data and rehearse DDL lock duration on a restore.
+The API cleanup worker defaults to disabled. Enable dry-run before apply;
+configuration bounds, batch metrics, backup/restore, replica locking and forward-only
+rollback are in the [lifecycle runbook](runbooks/identity-lifecycle.md).
+SIGINT and SIGTERM shut down HTTP service and cancel the cleanup worker.

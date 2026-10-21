@@ -1407,7 +1407,8 @@ async fn introspect(
         .await
         .map_err(|_| server_error())?
         .ok_or_else(|| OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED))?;
-    require_protocol_issuance_ready(&state, &realm_id).await?;
+    // Existing tokens still need online status when issuance becomes unready
+    // (for example after disabling the last active User). No token is issued here.
     // Authentication happens before the token is evaluated at all (4.3): an unauthenticated
     // caller never reaches the verification below.
     authenticate_realm_client(&state, &realm_id, &headers, request.client_id.as_deref()).await?;
@@ -1443,51 +1444,11 @@ async fn introspect(
     {
         return Ok((response_headers, Json(inactive)).into_response());
     }
-    // A family can be invalidated two ways: `refresh_families.status` (replay detection revokes
-    // the whole family at once) or `refresh_tokens.revoked_at` (client-initiated revocation stamps
-    // every generation individually). Either one must be enough to close introspection.
-    if let Some(family_id) = claims.get("family_id").and_then(serde_json::Value::as_str) {
-        let family_revoked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM refresh_families f
-                JOIN refresh_tokens t ON t.family_id = f.id
-                WHERE f.id=$1 AND (f.status <> 'active' OR t.revoked_at IS NOT NULL)
-             )",
-        )
-        .bind(family_id)
-        .fetch_one(state.db())
+    if !access_token_is_live(&state, &realm_id, &claims)
         .await
-        .map_err(|_| server_error())?;
-        if family_revoked {
-            return Ok((response_headers, Json(inactive)).into_response());
-        }
-    }
-    if claims
-        .get("client_principal")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
+        .map_err(|_| server_error())?
     {
-        let Some((client_id, jti)) = claims
-            .get("client_id")
-            .and_then(serde_json::Value::as_str)
-            .zip(claims.get("jti").and_then(serde_json::Value::as_str))
-        else {
-            return Ok((response_headers, Json(inactive)).into_response());
-        };
-        let live: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM issued_tokens
-             WHERE realm_id=$1 AND client_id=$2 AND token_id=$3 AND client_principal=TRUE
-               AND revoked_at IS NULL AND access_token_expires_at>NOW())",
-        )
-        .bind(&realm_id)
-        .bind(client_id)
-        .bind(jti)
-        .fetch_one(state.db())
-        .await
-        .map_err(|_| server_error())?;
-        if !live {
-            return Ok((response_headers, Json(inactive)).into_response());
-        }
+        return Ok((response_headers, Json(inactive)).into_response());
     }
 
     let audience = claims.get("aud").and_then(|value| {
@@ -1518,6 +1479,36 @@ async fn introspect(
         aud: audience,
     };
     Ok((response_headers, Json(active)).into_response())
+}
+
+/// Online validation requires the original Realm/client/subject/session family to remain live.
+/// Offline JWT verifiers continue to rely on expiry and cannot observe this database state.
+async fn access_token_is_live(
+    state: &AppState,
+    realm_id: &str,
+    claims: &serde_json::Value,
+) -> Result<bool, KernelError> {
+    let Some(client) = claims.get("client_id").and_then(serde_json::Value::as_str) else {
+        return Ok(false);
+    };
+    if claims
+        .get("client_principal")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        let Some(jti) = claims.get("jti").and_then(serde_json::Value::as_str) else {
+            return Ok(false);
+        };
+        return Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM issued_tokens i JOIN oauth_clients c ON c.realm_id=i.realm_id AND c.id=i.client_id JOIN realms r ON r.id=i.realm_id WHERE i.realm_id=$1 AND i.client_id=$2 AND i.token_id=$3 AND i.client_principal AND i.revoked_at IS NULL AND i.access_token_expires_at>$4 AND c.status='active' AND r.status='active')").bind(realm_id).bind(client).bind(jti).bind(state.now()).fetch_one(state.db()).await?);
+    }
+    let Some((family, user)) = claims
+        .get("family_id")
+        .and_then(serde_json::Value::as_str)
+        .zip(claims.get("sub").and_then(serde_json::Value::as_str))
+    else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_families f JOIN realm_user_sessions s ON s.realm_id=f.realm_id AND s.realm_user_id=f.realm_user_id AND s.id=f.realm_user_session_id JOIN realm_users u ON u.realm_id=f.realm_id AND u.id=f.realm_user_id JOIN oauth_clients c ON c.realm_id=f.realm_id AND c.id=f.client_id JOIN realms r ON r.id=f.realm_id WHERE f.realm_id=$1 AND f.client_id=$2 AND f.realm_user_id=$3 AND f.id=$4 AND f.status='active' AND s.revoked_at IS NULL AND s.expires_at>$5 AND s.security_revision=u.security_revision AND u.status='active' AND c.status='active' AND r.status='active' AND NOT EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.realm_id=f.realm_id AND t.family_id=f.id AND t.revoked_at IS NOT NULL) AND EXISTS(SELECT 1 FROM realm_user_credentials d WHERE d.realm_id=u.realm_id AND d.realm_user_id=u.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>$5)))").bind(realm_id).bind(client).bind(user).bind(family).bind(state.now()).fetch_one(state.db()).await?)
 }
 
 /// Verifies a compact ES256 JWT against one of the realm's active or retiring verification keys —
@@ -1718,6 +1709,9 @@ async fn userinfo(
     {
         return Ok(bearer_challenge_response("invalid_token"));
     }
+    if !access_token_is_live(&state, &realm_id, &claims).await? {
+        return Ok(bearer_challenge_response("invalid_token"));
+    }
     let granted: std::collections::BTreeSet<&str> = claims
         .get("scope")
         .and_then(serde_json::Value::as_str)
@@ -1741,18 +1735,21 @@ async fn userinfo(
         ..Default::default()
     };
     if granted.contains("profile") {
-        response.name = sqlx::query_scalar("SELECT display_name FROM realm_users WHERE id=$1")
-            .bind(sub)
-            .fetch_optional(state.db())
-            .await?;
+        response.name =
+            sqlx::query_scalar("SELECT display_name FROM realm_users WHERE id=$1 AND realm_id=$2")
+                .bind(sub)
+                .bind(&realm_id)
+                .fetch_optional(state.db())
+                .await?;
     }
     if granted.contains("email") {
         let identifier: Option<(String, bool)> = sqlx::query_as(
             "SELECT value, verified_at IS NOT NULL
              FROM realm_user_identifiers
-             WHERE realm_user_id=$1 AND kind='email' AND is_primary AND disabled_at IS NULL",
+             WHERE realm_user_id=$1 AND realm_id=$2 AND kind='email' AND is_primary AND disabled_at IS NULL",
         )
         .bind(sub)
+        .bind(&realm_id)
         .fetch_optional(state.db())
         .await?;
         if let Some((email, verified)) = identifier {
@@ -1815,6 +1812,10 @@ async fn end_session(
         && let Some(sub) = claims.get("sub").and_then(serde_json::Value::as_str)
     {
         let mut transaction = state.db().begin().await?;
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(realm_id)
+            .execute(&mut *transaction)
+            .await?;
         let session_ids: Vec<String> = sqlx::query_scalar(
             "UPDATE realm_user_sessions
              SET revoked_at=NOW(), revocation_reason='logout'
@@ -5467,6 +5468,153 @@ mod tests {
         .await;
         assert_eq!(decode::<Value>(inspected).await, json!({"active":false}));
     }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn user_disable_serializes_with_refresh_and_invalidates_online_tokens(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let tokens = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let access = tokens["access_token"].as_str().unwrap().to_owned();
+        let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(&fixture.realm_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE realm_users SET status='disabled',disabled_at=NOW(),security_revision=security_revision+1 WHERE realm_id=$1 AND id=$2")
+            .bind(&fixture.realm_id).bind(&fixture.realm_user_id).execute(&mut *tx).await.unwrap();
+        let app = fixture.app.clone();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let client = fixture.client_id.clone();
+        let waiting = tokio::spawn(async move {
+            send_form(
+                &app,
+                &endpoint,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &client),
+                    ("refresh_token", &refresh),
+                ],
+                None,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished());
+        tx.commit().await.unwrap();
+        assert_eq!(
+            decode::<Value>(waiting.await.unwrap()).await["error"],
+            "invalid_grant"
+        );
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await, json!({"active":false}));
+        let response = fixture
+            .app
+            .clone()
+            .oneshot(
+                Request::get(format!("/realms/{}/oidc/userinfo", fixture.realm_slug))
+                    .header(header::AUTHORIZATION, format!("Bearer {access}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM refresh_families WHERE realm_id=$1 AND status='active'"
+            )
+            .bind(&fixture.realm_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn session_revocation_serializes_with_refresh(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let refresh = acquire_refresh_token(&fixture).await;
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(&fixture.realm_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE realm_user_sessions SET revoked_at=NOW(),revocation_reason='logout' WHERE realm_id=$1").bind(&fixture.realm_id).execute(&mut *tx).await.unwrap();
+        let app = fixture.app.clone();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let client = fixture.client_id.clone();
+        let waiting = tokio::spawn(async move {
+            send_form(
+                &app,
+                &endpoint,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &client),
+                    ("refresh_token", &refresh),
+                ],
+                None,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished());
+        tx.commit().await.unwrap();
+        assert_eq!(
+            decode::<Value>(waiting.await.unwrap()).await["error"],
+            "invalid_grant"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM refresh_tokens WHERE realm_id=$1")
+                .bind(&fixture.realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1,
+            "no replacement generation may be issued after revocation commits"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn session_expiry_immediately_invalidates_online_tokens_and_refresh(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (access, refresh) = acquire_tokens(&fixture).await;
+        sqlx::query(
+            "UPDATE realm_user_sessions SET expires_at=NOW()-INTERVAL '1 second' WHERE realm_id=$1",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await, json!({"active":false}));
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &fixture.client_id),
+                ("refresh_token", &refresh),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(response).await["error"], "invalid_grant");
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn code_exchange_rejects_revoked_and_recreated_scope_identity(pool: PgPool) {
         let fixture = create_fixture(pool.clone(), true).await;

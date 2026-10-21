@@ -118,3 +118,12 @@ use a transactional PostgreSQL outbox and current source authorization. See
 [console operations](../../docs/console-operations.md) for routes, pagination,
 permissions, delivery timing and additive migration rollout. No worker or new
 environment variables are required.
+
+## Identity lifecycle maintenance
+
+`src/lifecycle.rs` owns the optional cleanup worker and safe progress metadata.
+Cleanup defaults to disabled. The operator binary `lifecycle-maintenance` supports
+read-only `preflight` and bounded `cleanup` (dry-run unless `--apply`). Run preflight
+before starting an upgrade against an existing database. See the [lifecycle
+runbook](../../docs/runbooks/identity-lifecycle.md) for configuration, retention,
+remediation, online revocation and rollback.

@@ -147,6 +147,7 @@ pub struct SecurityConfig {
     pub realm_session_key: Option<SecretKey>,
     pub account_session_ttl_seconds: u32,
     pub account_auth_attempts_per_minute: u32,
+    pub identity_cleanup: crate::lifecycle::CleanupConfig,
 }
 
 impl SecurityConfig {
@@ -171,6 +172,7 @@ impl SecurityConfig {
             realm_session_key: None,
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
+            identity_cleanup: crate::lifecycle::CleanupConfig::default(),
         }
     }
 
@@ -272,6 +274,7 @@ impl SecurityConfig {
             realm_session_key,
             account_session_ttl_seconds,
             account_auth_attempts_per_minute,
+            identity_cleanup: crate::lifecycle::CleanupConfig::from_env()?,
         };
         config.validate()?;
         Ok(config)
@@ -454,11 +457,17 @@ impl SecurityConfig {
             realm_session_key: Some(SecretKey::for_tests(41)),
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
+            identity_cleanup: crate::lifecycle::CleanupConfig::default(),
         }
     }
 }
 
-fn parse_u32(name: &str, default: u32, minimum: u32, maximum: u32) -> Result<u32, KernelError> {
+pub(crate) fn parse_u32(
+    name: &str,
+    default: u32,
+    minimum: u32,
+    maximum: u32,
+) -> Result<u32, KernelError> {
     let value = match env::var(name) {
         Ok(value) => value
             .parse::<u32>()

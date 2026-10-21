@@ -851,18 +851,7 @@ async fn resolve_session(
 
     let session = session.ok_or_else(KernelError::unauthorized)?;
 
-    // Validate session lifecycle
-    if session.revoked_at.is_some() || session.expires_at <= state.now() {
-        return Err(KernelError::unauthorized());
-    }
-
-    // Check security revision hasn't changed
-    let current_revision: i64 =
-        sqlx::query_scalar("SELECT security_revision FROM users WHERE id=$1")
-            .bind(&session.user_id)
-            .fetch_one(state.db())
-            .await?;
-    if session.security_revision != current_revision {
+    if !session_is_live(&state, &session).await? {
         return Err(KernelError::unauthorized());
     }
 
@@ -985,16 +974,7 @@ pub(crate) async fn require_management(
 
     let session = session.ok_or_else(KernelError::unauthorized)?;
 
-    if session.revoked_at.is_some() || session.expires_at <= state.now() {
-        return Err(KernelError::unauthorized());
-    }
-
-    let current_revision: i64 =
-        sqlx::query_scalar("SELECT security_revision FROM users WHERE id=$1")
-            .bind(&session.user_id)
-            .fetch_one(state.db())
-            .await?;
-    if session.security_revision != current_revision {
+    if !session_is_live(&state, &session).await? {
         return Err(KernelError::unauthorized());
     }
 
@@ -1025,6 +1005,24 @@ pub(crate) async fn require_management(
 
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
+}
+
+/// Both management session entry points enforce the same current lifecycle and revision.
+async fn session_is_live(state: &AppState, session: &SessionRow) -> Result<bool, KernelError> {
+    let current: Option<(String, i64)> =
+        sqlx::query_as("SELECT status,security_revision FROM users WHERE id=$1")
+            .bind(&session.user_id)
+            .fetch_optional(state.db())
+            .await?;
+    Ok(current.is_some_and(|(status, revision)| {
+        status == "active"
+            && crate::auth_mechanics::session_policy::SessionState {
+                expires_at: session.expires_at,
+                revoked_at: session.revoked_at,
+                security_revision: session.security_revision,
+            }
+            .is_live(state.now(), revision)
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1341,6 +1339,25 @@ pub(crate) mod tests {
         // A console has to be able to say who it is acting as without a second round trip.
         assert_eq!(resolved["display_name"], "Owner");
         assert_eq!(resolved["identifier"], "owner@example.test");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn management_session_rechecks_disabled_user_even_without_revision_change(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = management_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "lifecycle@example.test").await;
+        sqlx::query("UPDATE users SET status='disabled',disabled_at=NOW() WHERE id=$1")
+            .bind(verified["user_id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response = send(
+            &app,
+            "/session/resolve",
+            json!({"session_handle":verified["session_handle"]}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[sqlx::test(migrations = "./migrations")]
