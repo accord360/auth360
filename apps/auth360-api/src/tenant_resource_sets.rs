@@ -21,12 +21,13 @@
 
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::get,
 };
 
-use shared::ConsolePermission;
+use crate::contracts::permissions::ConsolePermission;
+use crate::directory::DirectoryQuery;
 
 use crate::{
     AppState,
@@ -44,6 +45,10 @@ const MAX_RESOURCES_PER_SET: usize = 100;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/tenants/{tenant_id}/resource-sets/directory",
+            get(set_directory),
+        )
         .route(
             "/tenants/{tenant_id}/resource-sets",
             get(list_resource_sets).post(create_resource_set),
@@ -64,7 +69,7 @@ pub(crate) fn router() -> Router<AppState> {
 // Contracts
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ResourceSelector {
     /// One of `tenant`, `realm`, `client`, `group`.
@@ -79,7 +84,7 @@ struct ResourceSelector {
     group_id: Option<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateResourceSetRequest {
     name: String,
@@ -87,7 +92,7 @@ struct CreateResourceSetRequest {
     resources: Vec<ResourceSelector>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct ResourceSetSummary {
     id: String,
     name: String,
@@ -165,6 +170,7 @@ fn validate_selector(resource: &ResourceSelector) -> Result<(), KernelError> {
 // Create, read, list
 // ---------------------------------------------------------------------------
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/resource-sets", operation_id = "tenant_resource_sets_create_resource_set", params(("tenant_id" = String, Path)), request_body = CreateResourceSetRequest, responses((status = 201, description = "Success", body = ResourceSetSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_resource_set(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -302,6 +308,7 @@ fn selectors_for(rows: &[SelectorRow], resource_set_id: &str) -> Vec<ResourceSel
         .collect()
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/resource-sets", operation_id = "tenant_resource_sets_list_resource_sets", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<ResourceSetSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_resource_sets(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -346,6 +353,66 @@ async fn list_resource_sets(
     ))
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ResourceSetDirectory {
+    items: Vec<ResourceSetSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/resource-sets/directory",operation_id="resource_set_directory",params(("tenant_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized resource sets",body=ResourceSetDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn set_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ResourceSetDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::ResourceRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let page = query.validate("resource-sets", &tenant_id, &[])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,description,built_in,revision FROM resource_sets WHERE tenant_id=",
+    );
+    sql.push_bind(&tenant_id);
+    page.append(&mut sql);
+    let mut rows = sql
+        .build_query_as::<ResourceSetRow>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|r| page.cursor(&r.name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let resources = load_resources(&mut tx, &ids).await?;
+    let items = rows
+        .into_iter()
+        .map(|r| ResourceSetSummary {
+            resources: selectors_for(&resources, &r.id),
+            id: r.id,
+            name: r.name,
+            description: r.description,
+            built_in: r.built_in,
+            revision: r.revision,
+        })
+        .collect();
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ResourceSetDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(get, path = "/tenants/{tenant_id}/resource-sets/{resource_set_id}", operation_id = "tenant_resource_sets_read_resource_set", params(("tenant_id" = String, Path), ("resource_set_id" = String, Path)), responses((status = 200, description = "Success", body = ResourceSetSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn read_resource_set(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -389,7 +456,7 @@ async fn read_resource_set(
 // Update and delete
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateResourceSetRequest {
     expected_revision: i64,
@@ -399,6 +466,7 @@ struct UpdateResourceSetRequest {
     resources: Option<Vec<ResourceSelector>>,
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/resource-sets/{resource_set_id}", operation_id = "tenant_resource_sets_update_resource_set", params(("tenant_id" = String, Path), ("resource_set_id" = String, Path)), request_body = UpdateResourceSetRequest, responses((status = 200, description = "Success", body = ResourceSetSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn update_resource_set(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -543,6 +611,7 @@ async fn update_resource_set(
     ))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/resource-sets/{resource_set_id}", operation_id = "tenant_resource_sets_delete_resource_set", params(("tenant_id" = String, Path), ("resource_set_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn delete_resource_set(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -613,7 +682,7 @@ async fn delete_resource_set(
 // Resolution
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct ResolvedResourceSet {
     pub resource_set_id: String,
     /// The revision the resolution was computed at. A mapping submitted against a stale revision
@@ -628,6 +697,7 @@ pub(crate) struct ResolvedResourceSet {
     pub widens_with_new_resources: bool,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/resource-sets/{resource_set_id}/resolution", operation_id = "tenant_resource_sets_resolution", params(("tenant_id" = String, Path), ("resource_set_id" = String, Path)), responses((status = 200, description = "Success", body = ResolvedResourceSet), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn resolution(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

@@ -1,12 +1,14 @@
+use crate::contracts::errors::{ControlErrorBody, ControlErrorResponse, FieldError};
 use axum::{
     Json,
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use shared::{ControlErrorBody, ControlErrorResponse, FieldError};
 
 #[derive(Debug, thiserror::Error)]
 pub enum KernelError {
+    #[error("requested scope is not authorized")]
+    InvalidScope,
     #[error("{message}")]
     Validation {
         message: String,
@@ -113,6 +115,7 @@ impl KernelError {
 
     fn status_and_code(&self) -> (StatusCode, &'static str) {
         match self {
+            Self::InvalidScope => (StatusCode::BAD_REQUEST, "invalid_scope"),
             Self::Validation { .. } => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
             Self::Unauthorized(_) => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
             Self::Forbidden(_) => (StatusCode::FORBIDDEN, "FORBIDDEN"),

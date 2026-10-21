@@ -1,0 +1,64 @@
+## MODIFIED Requirements
+
+### Requirement: Apply a shared visual theme consistently
+The application SHALL apply its colors, typography, spacing, borders, focus states, and component states through one semantic visual theme so a theme update is reflected consistently across every application surface. The theme SHALL expose two independent axes: a **mode** (light or dark) and a **palette** (a named accent and neutral identity). Both axes SHALL be selectable by a user independent of their operating system preference, SHALL persist across sessions on the same device, and SHALL compose, so that every supported palette is defined for both modes. The application SHALL fall back to the operating system's preference when the user has not chosen a mode, and to the default palette when the user has not chosen a palette.
+
+#### Scenario: Application theme changes
+- **WHEN** the application theme's semantic visual values are changed
+- **THEN** shared cards, panels, controls, navigation, and form states reflect the new values consistently without per-screen style overrides
+
+#### Scenario: User picks a theme mode
+- **WHEN** a user selects light or dark mode from the application's theme control
+- **THEN** every application surface immediately reflects the chosen mode and the choice persists the next time the user opens the application on the same device
+
+#### Scenario: User has not chosen a theme mode
+- **WHEN** a user has never selected a theme mode on a device
+- **THEN** the application renders using the operating system's light or dark preference
+
+#### Scenario: User picks a palette
+- **WHEN** a user selects a palette from the application's theme control
+- **THEN** every application surface immediately reflects that palette in the currently active mode, and the choice persists the next time the user opens the application on the same device
+
+#### Scenario: User changes mode after choosing a palette
+- **WHEN** a user switches between light and dark mode while a non-default palette is selected
+- **THEN** the selected palette is retained and rendered in the newly selected mode, and neither choice resets the other
+
+#### Scenario: User has not chosen a palette
+- **WHEN** a user has never selected a palette on a device
+- **THEN** the application renders using the default palette, in the mode the user's own choice or operating-system preference selects
+
+#### Scenario: Stored palette is unrecognized
+- **WHEN** the persisted palette value is absent, unreadable, or does not name a supported palette
+- **THEN** the application renders the default palette rather than an unstyled or partially styled surface
+
+#### Scenario: Theme is applied before first paint
+- **WHEN** a user who has chosen a mode, a palette, or both opens any application surface
+- **THEN** the chosen appearance is applied before the first paint, without a visible flash of the default appearance
+
+## ADDED Requirements
+
+### Requirement: Theme the shared component library from the same semantic tokens
+The application SHALL derive the shared component library's colors — including control surfaces, control text, borders, and focus rings — from the same semantic theme tokens that style the rest of the application, so that a mode or palette selection reaches shared controls and application chrome identically. Where the component library ships an independent color definition, the application SHALL override it in terms of the semantic tokens rather than leaving the two color systems to diverge, and SHALL do so without modifying the vendored file so it remains replaceable.
+
+#### Scenario: User selects a palette
+- **WHEN** a user selects a palette
+- **THEN** shared buttons, inputs, selects, dialogs, tabs, toasts, and pagination controls reflect that palette, rather than retaining the colors of the default or of an independent library palette
+
+#### Scenario: A control receives keyboard focus
+- **WHEN** a shared control receives visible keyboard focus in any mode and palette
+- **THEN** its focus indicator is drawn from the theme's focus token, matching the focus indicator used elsewhere in the application
+
+#### Scenario: The vendored component theme is upgraded
+- **WHEN** the vendored component theme file is replaced by a newer version of the library
+- **THEN** the application's own overrides continue to apply without needing the vendored file to be re-edited
+
+### Requirement: Meet contrast requirements in every mode and palette
+The application SHALL meet WCAG 2.1 AA contrast for body text, muted or secondary text, and accent-on-surface content in every supported combination of mode and palette. A palette SHALL NOT be offered to users until it satisfies this in both modes.
+
+#### Scenario: A supported combination is rendered
+- **WHEN** any supported palette is rendered in either light or dark mode
+- **THEN** body text, muted text, and accent-colored text or indicators against their own backgrounds each meet at least the WCAG 2.1 AA contrast minimum for their size and role
+
+#### Scenario: A palette fails contrast in one mode
+- **WHEN** a candidate palette meets the contrast minimum in one mode but not the other
+- **THEN** it is corrected before release rather than offered in only one mode

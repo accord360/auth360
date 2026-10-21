@@ -22,9 +22,9 @@ CREATE TABLE management_permission_definitions (
 
 A code is `noun:verb` — `realm:read`, `client:write`, `group:read`. The set is
 fixed and seeded by migration; it is not customer-extensible.
-`ConsolePermission` in `packages/shared/src/lib.rs` mirrors it so the API and
-UI cannot disagree about which codes exist, and every database comparison
-uses `canonical_code()`.
+`ConsolePermission` in `apps/auth360-api/src/contracts/permissions.rs` mirrors
+it. The API owns permission resolution and exposes its results through generated
+HTTP contracts; every database comparison uses `canonical_code()`.
 
 A permission code names a verb over a *kind* of resource. It does not name
 *which* resource. So a permission is never granted on its own — it is always
@@ -49,7 +49,7 @@ the two kinds of role:
 
 Seeded directly by
 `20260817000001_expand_management_identity.sql` (`rol_builtin_*` IDs) and
-mirrored by `BuiltInRole` in `packages/shared/src/tenant.rs`, whose
+mirrored by `BuiltInRole` in `apps/auth360-api/src/contracts/permissions.rs`, whose
 `permissions()` the seed migration must stay identical to — a test asserts
 each role's permission count against the migration's seeded rows.
 
@@ -327,25 +327,20 @@ protocol, not a registration model**: `/realms/{slug}/oauth/authorize`,
 `/.well-known/oauth-authorization-server/realms/{slug}` and
 `/realms/{slug}/jwks.json` advertise endpoints once protocol readiness passes
 (`discovery.rs`) — see `architecture.md`'s "OAuth 2.1 / OIDC is issued, not
-just registered". Access tokens carry the Realm's resolved application
-role/permission claims intersected with the approved scope set; management
-permissions and Tenant mappings are never token claims, and a Realm's OIDC
-configuration endpoint continues to report not-found (no OIDC identity claims
-are issued — see the change's non-goals).
+just registered". API scopes are qualified by Resource Server slug. Delegated
+issuance intersects the User's effective Realm Role scope entitlements, the
+Client's allowed access and requested/consented scopes. Management permissions
+and Tenant mappings never become application identity claims. Ready OIDC-enabled
+Realms publish configuration and issue ID tokens for `openid`, with UserInfo and
+logout support; see [protocol standards](standards.md). Online lifecycle checks
+and offline JWT expiry limits are documented in the [lifecycle runbook](runbooks/identity-lifecycle.md).
 
 ## Known gaps
 
-- **No production-grade signing-key backend exists.** `realm_oauth_admin.rs`
-  does create Clients, resource servers, scopes, and signing keys through
-  real, permission-gated management routes (see "Endpoint surface" above),
-  but signing-key generation only works through the `local_dev` `KeyBackend`
-  (`signing.rs`), which the API refuses outside `ENVIRONMENT=local`. A
-  KMS/Vault/HSM-backed `KeyBackend` is a documented gap for a future change —
-  see [`deployment.md`](deployment.md#secret-generation-and-rotation).
-- **No admin API reads audit history.** `plane_audit.rs` is write-only; the
-  console's "Attributed activity" panels render a documented placeholder
-  until a read API exists.
-- **No admin session listing or revocation exists for Realm Users.**
-  `realm_identity.rs` has no session endpoints; an administrator can disable
-  a Realm User (which revokes their sessions) but cannot list or selectively
-  revoke individual sessions.
+- Production signing and credential custody use AWS KMS, gated by Realm-scoped
+  `keys:rotate` authority. Administrative reads never return stored credential
+  values. See [production custody](production-custody.md).
+
+Authorized activity reads and Realm User session listing/revocation are supplied
+by `console_operations.rs` in both modes. These use current resource permissions
+and plane-specific attribution; see [console operations](console-operations.md).

@@ -18,13 +18,14 @@
 //! until the cutover at section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
+use crate::directory::DirectoryQuery;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, patch, post},
+    routing::{get, post},
 };
-use shared::ConsolePermission;
 
 use crate::{
     AppState,
@@ -44,13 +45,14 @@ const MAX_ROLE_MAPPINGS: i64 = 500;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route("/tenants/{tenant_id}/roles/directory", get(role_directory))
         .route(
             "/tenants/{tenant_id}/roles",
             get(list_roles).post(create_role),
         )
         .route(
             "/tenants/{tenant_id}/roles/{role_id}",
-            patch(update_role).delete(delete_role),
+            get(read_role).patch(update_role).delete(delete_role),
         )
         .route(
             "/tenants/{tenant_id}/role-mappings/users",
@@ -74,23 +76,27 @@ pub(crate) fn router() -> Router<AppState> {
 // Roles
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantCreateRoleRequest)]
 struct CreateRoleRequest {
     code: String,
     name: String,
+    #[schema(value_type = Vec<String>)]
     permissions: Vec<ConsolePermission>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantUpdateRoleRequest)]
 struct UpdateRoleRequest {
     expected_version: i64,
     name: Option<String>,
+    #[schema(value_type = Vec<String>)]
     permissions: Vec<ConsolePermission>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
 struct RoleSummary {
     id: String,
     code: String,
@@ -111,6 +117,79 @@ struct RoleRow {
     permits_platform_scope: bool,
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ManagementRoleDirectory {
+    items: Vec<RoleSummary>,
+    next_cursor: Option<String>,
+}
+const ROLE_PAGE_SELECT: &str = "SELECT r.id,r.code,r.name,r.version,r.built_in,r.permits_platform_scope,ARRAY(SELECT permission_code FROM role_permission_mappings m WHERE m.role_id=r.id ORDER BY permission_code) AS permissions FROM roles r WHERE (r.built_in OR r.tenant_id=";
+#[utoipa::path(get,path="/tenants/{tenant_id}/roles/directory",operation_id="management_role_directory",params(("tenant_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized roles",body=ManagementRoleDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn role_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ManagementRoleDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let page = query.validate("management-roles", &tenant_id, &[])?;
+    let mut sql = sqlx::QueryBuilder::new(ROLE_PAGE_SELECT);
+    sql.push_bind(&tenant_id).push(")");
+    page.append_columns(&mut sql, "r.name", "r.id");
+    let mut items = sql
+        .build_query_as::<RoleSummary>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|r| page.cursor(&r.name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ManagementRoleDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/roles/{role_id}",operation_id="management_role_read",params(("tenant_id"=String,Path),("role_id"=String,Path)),responses((status=200,description="Role detail",body=RoleSummary),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn read_role(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path((tenant_id, role_id)): Path<(String, String)>,
+) -> Result<(HeaderMap, Json<RoleSummary>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::RoleRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let mut sql = sqlx::QueryBuilder::new(ROLE_PAGE_SELECT);
+    sql.push_bind(&tenant_id)
+        .push(") AND r.id=")
+        .push_bind(&role_id);
+    let item = sql
+        .build_query_as::<RoleSummary>()
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| KernelError::not_found("role"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
+}
 /// Matches the `roles.code` CHECK, so a malformed code fails as validation rather than as an
 /// opaque constraint violation.
 fn validate_role_code(value: &str) -> Result<String, KernelError> {
@@ -131,6 +210,7 @@ fn validate_role_code(value: &str) -> Result<String, KernelError> {
 }
 
 /// Lists the roles a Tenant can use: every built-in role plus its own custom ones.
+#[utoipa::path(get, path = "/tenants/{tenant_id}/roles", operation_id = "tenant_roles_list_roles", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<RoleSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_roles(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -186,6 +266,7 @@ async fn list_roles(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/roles", operation_id = "tenant_roles_create_role", params(("tenant_id" = String, Path)), request_body = CreateRoleRequest, responses((status = 201, description = "Success", body = RoleSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -305,6 +386,7 @@ async fn create_role(
 /// Role mappings are deliberately a precondition rather than something silently rewritten: an
 /// edit can otherwise change another administrator's effective authority without any review of
 /// the assignment that grants it.
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/roles/{role_id}", operation_id = "tenant_roles_update_role", params(("tenant_id" = String, Path), ("role_id" = String, Path)), request_body = UpdateRoleRequest, responses((status = 200, description = "Success", body = RoleSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn update_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -423,6 +505,7 @@ async fn update_role(
     ))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/roles/{role_id}", operation_id = "tenant_roles_delete_role", params(("tenant_id" = String, Path), ("role_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn delete_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -481,7 +564,7 @@ async fn delete_role(
 // Role mappings
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateUserRoleMappingRequest {
     user_id: String,
@@ -492,7 +575,7 @@ struct CreateUserRoleMappingRequest {
     expected_resource_set_revision: i64,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateGroupRoleMappingRequest {
     group_id: String,
@@ -501,7 +584,8 @@ struct CreateGroupRoleMappingRequest {
     expected_resource_set_revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = TenantRoleMappingCreated)]
 struct RoleMappingCreated {
     mapping_id: String,
     role_id: String,
@@ -509,7 +593,7 @@ struct RoleMappingCreated {
     resource_set_revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct UserRoleMappingSummary {
     mapping_id: String,
     user_id: String,
@@ -519,7 +603,7 @@ struct UserRoleMappingSummary {
     revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupRoleMappingSummary {
     mapping_id: String,
     group_id: String,
@@ -600,6 +684,7 @@ async fn require_grantable(
     .await
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/users", operation_id = "tenant_roles_create_user_role_mapping", params(("tenant_id" = String, Path)), request_body = CreateUserRoleMappingRequest, responses((status = 201, description = "Success", body = RoleMappingCreated), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_user_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -681,6 +766,7 @@ async fn create_user_role_mapping(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/groups", operation_id = "tenant_roles_create_group_role_mapping", params(("tenant_id" = String, Path)), request_body = CreateGroupRoleMappingRequest, responses((status = 201, description = "Success", body = RoleMappingCreated), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_group_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -759,6 +845,7 @@ async fn create_group_role_mapping(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/role-mappings/users", operation_id = "tenant_roles_list_user_role_mappings", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<UserRoleMappingSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_user_role_mappings(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -808,6 +895,7 @@ async fn list_user_role_mappings(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/role-mappings/groups", operation_id = "tenant_roles_list_group_role_mappings", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<GroupRoleMappingSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_group_role_mappings(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -857,6 +945,7 @@ async fn list_group_role_mappings(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/users/{mapping_id}/revoke", operation_id = "tenant_roles_revoke_user_role_mapping", params(("tenant_id" = String, Path), ("mapping_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_user_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -876,6 +965,7 @@ async fn revoke_user_role_mapping(
     .await
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/role-mappings/groups/{mapping_id}/revoke", operation_id = "tenant_roles_revoke_group_role_mapping", params(("tenant_id" = String, Path), ("mapping_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn revoke_group_role_mapping(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

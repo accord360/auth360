@@ -1,7 +1,7 @@
 services:
   postgres:
     image: postgres:17-alpine
-    profiles: ["apps", "app_deps", "full"]
+    profiles: ["apps", "app_deps", "full", "web", "full-web"]
     environment:
       POSTGRES_DB: auth360
       POSTGRES_USER: postgres
@@ -17,7 +17,7 @@ services:
       retries: 15
 
   api:
-    profiles: ["apps", "full"]
+    profiles: ["apps", "full", "web", "full-web"]
     build:
       context: .
       dockerfile: apps/auth360-api/Dockerfile
@@ -57,28 +57,25 @@ services:
       timeout: 3s
       retries: 10
 
-  ui:
-    profiles: ["apps", "full"]
+  web:
+    profiles: ["apps", "full", "web", "full-web"]
     build:
       context: .
-      dockerfile: apps/auth360-ui/Dockerfile
+      dockerfile: apps/auth360-web/Dockerfile
     environment:
       API_URL: http://api:3001
       ENVIRONMENT: local
-      IP: 0.0.0.0
+      HOST: 0.0.0.0
       PORT: 3000
       AUTH360_UI_ACCESS_MODE: management
+      AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
       AUTH360_UI_SECURE_COOKIES: "false"
     ports:
       - "3000:3000"
+    stop_grace_period: 30s
     depends_on:
       api:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
   # A standalone single-Realm IdP is its own deployment, with its own database, so it never
   # shares state with the managed `apps` profile above. Bootstrap needs the target Realm row to
@@ -87,7 +84,7 @@ services:
   # docs/deployment.md's standalone section to seed the Realm and enable bootstrap.
   postgres-standalone:
     image: postgres:17-alpine
-    profiles: ["standalone"]
+    profiles: ["standalone", "standalone-web"]
     environment:
       POSTGRES_DB: auth360_standalone
       POSTGRES_USER: postgres
@@ -103,7 +100,7 @@ services:
       retries: 15
 
   api-standalone:
-    profiles: ["standalone"]
+    profiles: ["standalone", "standalone-web"]
     build:
       context: .
       dockerfile: apps/auth360-api/Dockerfile
@@ -136,38 +133,32 @@ services:
       timeout: 3s
       retries: 10
 
-  ui-standalone:
-    profiles: ["standalone"]
+  web-standalone:
+    profiles: ["standalone", "standalone-web"]
     build:
       context: .
-      dockerfile: apps/auth360-ui/Dockerfile
+      dockerfile: apps/auth360-web/Dockerfile
     environment:
       API_URL: http://api-standalone:3001
       ENVIRONMENT: local
-      IP: 0.0.0.0
+      HOST: 0.0.0.0
       PORT: 3000
       AUTH360_UI_ACCESS_MODE: standalone
-      # Set to the Realm id (rlm_...) minted when the standalone Realm row is seeded.
-      AUTH360_UI_STANDALONE_REALM_ID: ""
+      AUTH360_UI_STANDALONE_REALM_ID: "${AUTH360_UI_STANDALONE_REALM_ID:-}"
+      AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3010
       AUTH360_UI_SECURE_COOKIES: "false"
     ports:
       - "3010:3000"
+    stop_grace_period: 30s
     depends_on:
       api-standalone:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:3000/health"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
 
   test:
     image: rust:1.96.1-slim-bookworm
-    profiles: ["test", "full"]
+    profiles: ["test", "full", "full-web"]
     working_dir: /app
-    command: >-
-      sh -c "cargo test --locked --workspace --exclude auth360-ui &&
-      cargo check --locked -p auth360-ui --no-default-features --features server"
+    command: cargo test --locked --workspace
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres-test:5432/auth360_test
     volumes:
@@ -180,7 +171,7 @@ services:
 
   postgres-test:
     image: postgres:17-alpine
-    profiles: ["test", "app_deps", "full"]
+    profiles: ["test", "app_deps", "full", "full-web"]
     environment:
       POSTGRES_DB: auth360_test
       POSTGRES_USER: postgres

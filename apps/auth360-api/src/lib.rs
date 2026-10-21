@@ -3,12 +3,19 @@ mod bootstrap;
 mod client_access;
 mod communication;
 pub mod config;
+mod console_operations;
 mod context;
+pub mod contracts;
+pub mod custody_config;
 #[cfg(test)]
 mod cutover_parity_tests;
+mod directory;
 mod discovery;
 mod domain;
 mod error;
+mod federation;
+mod kms;
+pub mod lifecycle;
 mod management_authorization;
 mod management_identity;
 #[cfg(test)]
@@ -16,6 +23,7 @@ mod management_plane_tests;
 #[cfg(test)]
 mod migration_tests;
 mod oauth;
+pub mod openapi;
 mod password;
 mod plane_audit;
 mod realm_authentication;
@@ -25,6 +33,8 @@ mod realm_oauth_admin;
 #[cfg(test)]
 mod realm_plane_tests;
 mod realm_roles;
+mod scope_authority;
+mod secret_custody;
 mod signing;
 mod tenant_directory;
 mod tenant_groups;
@@ -35,6 +45,7 @@ mod tenant_roles;
 
 use std::{iter, sync::Arc};
 
+use crate::contracts::errors::ApiError;
 use axum::{
     Json, Router,
     extract::State,
@@ -46,7 +57,6 @@ use axum::{
 use config::{DeploymentMode, SecurityConfig};
 use domain::{Clock, RandomSource, RingRandomSource, SystemClock};
 use error::KernelError;
-use shared::ApiError;
 use signing::{KeyBackend, LocalDevelopmentKeyBackend};
 use sqlx::PgPool;
 use tower_http::{sensitive_headers::SetSensitiveRequestHeadersLayer, trace::TraceLayer};
@@ -92,6 +102,8 @@ pub struct AppState {
     db: PgPool,
     security: Arc<SecurityConfig>,
     key_backend: Option<Arc<dyn KeyBackend>>,
+    custody: Option<Arc<secret_custody::EnvelopeStore>>,
+    federation_http: Arc<dyn federation::protocol::Transport>,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
     communication: Arc<dyn communication::CommunicationPort>,
@@ -131,6 +143,8 @@ impl AppState {
             db,
             security: Arc::new(security),
             key_backend,
+            custody: None,
+            federation_http: Arc::new(federation::protocol::PublicHttp),
             clock: Arc::new(SystemClock),
             random: Arc::new(RingRandomSource),
             communication,
@@ -140,6 +154,38 @@ impl AppState {
         }
     }
 
+    pub async fn initialize_custody(&mut self) -> Result<(), crate::error::KernelError> {
+        if let Some(config) = &self.security.custody {
+            let transport = kms::AwsKms::connect(&config.region).await?;
+            self.key_backend = Some(Arc::new(signing::KmsKeyBackend {
+                transport: transport.clone(),
+                keys: config.signing_keys.clone(),
+            }));
+            self.custody = Some(Arc::new(secret_custody::EnvelopeStore {
+                transport,
+                keys: config.wrapping_keys.clone(),
+            }));
+            tokio::time::timeout(std::time::Duration::from_secs(30), self.custody_ready())
+                .await
+                .map_err(|_| kms::unavailable())??;
+        }
+        Ok(())
+    }
+    async fn custody_ready(&self) -> Result<(), crate::error::KernelError> {
+        if let Some(config) = &self.security.custody {
+            let store = self.custody.as_ref().ok_or_else(kms::unavailable)?;
+            for key in &config.signing_keys {
+                signing::public_jwk_from_spki(
+                    &store.transport.public_key(key).await?,
+                    "readiness",
+                )?;
+            }
+            for key in &config.wrapping_keys {
+                store.transport.wrapping_ready(key).await?;
+            }
+        }
+        Ok(())
+    }
     pub(crate) fn db(&self) -> &PgPool {
         &self.db
     }
@@ -211,19 +257,28 @@ fn identity_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/ready", get(ready))
         .merge(management_identity::public_router())
+        .merge(federation::api::router())
+        .merge(federation::account::router())
         .merge(realm_identity::public_router())
         .merge(realm_authentication::public_router())
         .merge(oauth::public_router())
         .merge(discovery::router());
-    let self_service = management_identity::self_service_router().route_layer(
-        middleware::from_fn_with_state(state.clone(), management_identity::require_management),
-    );
+    let self_service = management_identity::self_service_router()
+        .merge(console_operations::self_service_router())
+        .merge(federation::providers::management_router())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            management_identity::require_management,
+        ));
     let realm_core = match state.security.deployment_mode {
         DeploymentMode::Managed => realm_identity::router()
+            .merge(console_operations::router())
             .merge(realm_groups::router())
             .merge(realm_roles::router())
             .merge(client_access::router())
             .merge(realm_oauth_admin::router())
+            .merge(secret_custody::router())
+            .merge(federation::providers::router())
             .merge(tenant_onboarding::router())
             .merge(tenant_directory::router())
             .merge(tenant_groups::router())
@@ -232,10 +287,13 @@ fn identity_router(state: AppState) -> Router {
             .merge(tenant_roles::router())
             .merge(management_authorization::router()),
         DeploymentMode::Standalone => realm_identity::standalone_router()
+            .merge(console_operations::standalone_router())
             .merge(realm_groups::standalone_router())
             .merge(realm_roles::standalone_router())
             .merge(client_access::standalone_router())
-            .merge(realm_oauth_admin::standalone_router()),
+            .merge(realm_oauth_admin::standalone_router())
+            .merge(secret_custody::standalone_router())
+            .merge(federation::providers::standalone_router()),
     }
     .route_layer(middleware::from_fn_with_state(
         state.clone(),
@@ -252,11 +310,13 @@ fn identity_router(state: AppState) -> Router {
         )))
 }
 
+#[utoipa::path(get, path = "/health", responses((status = 200, description = "Database reachable", body = String, content_type = "text/plain"), (status = 500, description = "Database unavailable")))]
 async fn health(State(state): State<AppState>) -> Result<&'static str, LegacyError> {
     sqlx::query("SELECT 1").execute(&state.db).await?;
     Ok("ok")
 }
 
+#[utoipa::path(get, path = "/ready", responses((status = 200, description = "Deployment ready", body = String, content_type = "text/plain"), (status = 503, description = "Deployment prerequisites unavailable", body = String, content_type = "text/plain")))]
 async fn ready(State(state): State<AppState>) -> Response {
     if sqlx::query("SELECT 1").execute(&state.db).await.is_err() {
         return (StatusCode::SERVICE_UNAVAILABLE, "database unavailable").into_response();
@@ -287,6 +347,12 @@ async fn ready(State(state): State<AppState>) -> Response {
         return (StatusCode::SERVICE_UNAVAILABLE, "bootstrap is not ready").into_response();
     }
 
+    if !matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(6), state.custody_ready()).await,
+        Ok(Ok(()))
+    ) {
+        return (StatusCode::SERVICE_UNAVAILABLE, "key custody is not ready").into_response();
+    }
     if state.security.deployment_mode == DeploymentMode::Standalone {
         let Some(slug) = state.security.standalone_realm_slug.as_deref() else {
             return (
@@ -311,7 +377,7 @@ async fn ready(State(state): State<AppState>) -> Response {
             )
                 .into_response();
         };
-        if state.key_backend().is_none()
+        if !matches!(signing::usable_key_count(state.db(), &state, &realm_id).await,Ok(count) if count>0)
             || !matches!(
                 discovery::protocol_issuance_ready(state.db(), &realm_id).await,
                 Ok(true)
@@ -460,15 +526,15 @@ mod router_tests {
              ) VALUES(
                 'key_ready', 'rlm_ready', 'ready-key', 'ES256', 'active',
                 '{\"kty\":\"EC\",\"crv\":\"P-256\"}'::jsonb, E'\\\\x00',
-                decode('000000000000000000000000', 'hex'), 'test', NOW()
+                decode('000000000000000000000000', 'hex'), 'local-dev:test', NOW()
              )",
         )
         .execute(&pool)
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO resource_servers(id, realm_id, name, audience)
-             VALUES('res_ready', 'rlm_ready', 'Ready API', 'https://api.example.test')",
+            "INSERT INTO resource_servers(id, realm_id, name, audience,slug)
+             VALUES('res_ready', 'rlm_ready', 'Ready API', 'https://api.example.test','api')",
         )
         .execute(&pool)
         .await

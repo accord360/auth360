@@ -25,13 +25,13 @@
 
 use std::collections::BTreeSet;
 
+use crate::contracts::permissions::ConsolePermission;
 use axum::{
     Extension, Json, Router,
     extract::{Path, State},
     http::HeaderMap,
     routing::get,
 };
-use shared::ConsolePermission;
 
 use crate::{
     AppState, context::ManagementRequestContext, error::KernelError,
@@ -424,14 +424,14 @@ pub(crate) async fn effective_permissions(
     Ok(codes.into_iter().collect())
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct EffectiveAuthority {
     tenant_id: String,
     authorization_revision: i64,
     permissions: Vec<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct PermissionCatalogEntry {
     code: String,
     title: String,
@@ -445,6 +445,18 @@ struct PermissionCatalogEntry {
 /// route cannot become an alternate authority-discovery surface. Whether each entry can actually
 /// be composed is calculated from current Tenant-wide authority; role creation still rechecks it
 /// inside its own mutation transaction.
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/permission-catalog", operation_id = "management_authorization_list_permission_catalog", tag = "management_authorization",
+    params(("tenant_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<PermissionCatalogEntry>),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn list_permission_catalog(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -485,6 +497,18 @@ async fn list_permission_catalog(
 ///
 /// Requires only an active mapping, not a permission: a User is always allowed to know what they
 /// themselves may do.
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/permissions", operation_id = "management_authorization_list_permissions", tag = "management_authorization",
+    params(("tenant_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = EffectiveAuthority),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn list_permissions(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

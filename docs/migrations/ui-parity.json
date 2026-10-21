@@ -1,0 +1,633 @@
+{
+  "pages": [
+    {
+      "path": "/",
+      "replacement": "/",
+      "mode": "both",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/register",
+      "replacement": "/register",
+      "mode": "both",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/console",
+      "replacement": "/console",
+      "mode": "both",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants",
+      "replacement": "/tenants",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id",
+      "replacement": "/tenants/:tenant_id",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/groups",
+      "replacement": "/tenants/:tenant_id/groups",
+      "mode": "managed",
+      "journey": "group-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/groups/:group_id",
+      "replacement": "/tenants/:tenant_id/groups/:group_id",
+      "mode": "managed",
+      "journey": "group-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/users",
+      "replacement": "/tenants/:tenant_id/users",
+      "mode": "managed",
+      "journey": "user-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/users/:user_id",
+      "replacement": "/tenants/:tenant_id/users/:user_id",
+      "mode": "managed",
+      "journey": "user-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets",
+      "replacement": "/tenants/:tenant_id/resource-sets",
+      "mode": "managed",
+      "journey": "management-authorization",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/users",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/users",
+      "mode": "managed",
+      "journey": "user-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/users/:realm_user_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/users/:realm_user_id",
+      "mode": "managed",
+      "journey": "user-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/groups",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/groups",
+      "mode": "managed",
+      "journey": "group-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/groups/:group_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/groups/:group_id",
+      "mode": "managed",
+      "journey": "group-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles",
+      "mode": "managed",
+      "journey": "role-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources",
+      "mode": "managed",
+      "journey": "resource-scope-management",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id",
+      "mode": "managed",
+      "journey": "resource-scope-management",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/clients",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/clients",
+      "mode": "managed",
+      "journey": "oauth-client-onboarding",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/clients/:client_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/clients/:client_id",
+      "mode": "managed",
+      "journey": "oauth-client-onboarding",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/users",
+      "replacement": "/realm/:realm_id/users",
+      "mode": "standalone",
+      "journey": "user-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/users/:realm_user_id",
+      "replacement": "/realm/:realm_id/users/:realm_user_id",
+      "mode": "standalone",
+      "journey": "user-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/groups",
+      "replacement": "/realm/:realm_id/groups",
+      "mode": "standalone",
+      "journey": "group-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/groups/:group_id",
+      "replacement": "/realm/:realm_id/groups/:group_id",
+      "mode": "standalone",
+      "journey": "group-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/roles",
+      "replacement": "/realm/:realm_id/roles",
+      "mode": "standalone",
+      "journey": "role-administration",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/resources",
+      "replacement": "/realm/:realm_id/resources",
+      "mode": "standalone",
+      "journey": "resource-scope-management",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id",
+      "replacement": "/realm/:realm_id/resources/:resource_id",
+      "mode": "standalone",
+      "journey": "resource-scope-management",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/clients",
+      "replacement": "/realm/:realm_id/clients",
+      "mode": "standalone",
+      "journey": "oauth-client-onboarding",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id/clients/:client_id",
+      "replacement": "/realm/:realm_id/clients/:client_id",
+      "mode": "standalone",
+      "journey": "oauth-client-onboarding",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/realm/:realm_id",
+      "replacement": "/realm/:realm_id",
+      "mode": "standalone",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/:..segments",
+      "replacement": "/:..segments",
+      "mode": "both",
+      "journey": "navigation-and-authentication",
+      "acceptance": "SSR deep link, hydrated navigation, authorized/unauthorized/not-found states; feature mutations follow accepted specs"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/realm/:realm_id/resources/new",
+      "replacement": "/realm/:realm_id/resources/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id/edit",
+      "replacement": "/realm/:realm_id/resources/:resource_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "Dedicated reusable create/edit form, SSR authorization, cancel and unsaved-change confirmation; revision-safe updates"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/clients/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/clients/new",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/clients/:client_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/clients/:client_id/edit",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/realm/:realm_id/clients/new",
+      "replacement": "/realm/:realm_id/clients/new",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/realm/:realm_id/clients/:client_id/edit",
+      "replacement": "/realm/:realm_id/clients/:client_id/edit",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated reusable create/edit form, callback validation, SSR authorization, revision conflicts and one-time credentials"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/new",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
+      "mode": "managed",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id/scopes",
+      "replacement": "/realm/:realm_id/resources/:resource_id/scopes",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id/scopes/new",
+      "replacement": "/realm/:realm_id/resources/:resource_id/scopes/new",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id",
+      "replacement": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
+      "replacement": "/realm/:realm_id/resources/:resource_id/scopes/:scope_id/edit",
+      "mode": "standalone",
+      "journey": "client-onboarding",
+      "acceptance": "Dedicated Resource Server-qualified Scope pages, SSR reload, parent isolation and in-use deletion conflicts"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms",
+      "replacement": "/tenants/:tenant_id/realms",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "Paginated Realm directory and dedicated SSR creation; sidebar selector refresh and authorized context"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/new",
+      "replacement": "/tenants/:tenant_id/realms/new",
+      "mode": "managed",
+      "journey": "navigation-and-authentication",
+      "acceptance": "Paginated Realm directory and dedicated SSR creation; sidebar selector refresh and authorized context"
+    },
+    {
+      "path": "/tenants/:tenant_id/users/invite",
+      "replacement": "/tenants/:tenant_id/users/invite",
+      "mode": "managed",
+      "journey": "management-administration",
+      "acceptance": "SSR dedicated invitation or Group editor, dirty cancellation, revisions and Tenant authorization"
+    },
+    {
+      "path": "/tenants/:tenant_id/groups/new",
+      "replacement": "/tenants/:tenant_id/groups/new",
+      "mode": "managed",
+      "journey": "management-administration",
+      "acceptance": "SSR dedicated invitation or Group editor, dirty cancellation, revisions and Tenant authorization"
+    },
+    {
+      "path": "/tenants/:tenant_id/groups/:group_id/edit",
+      "replacement": "/tenants/:tenant_id/groups/:group_id/edit",
+      "mode": "managed",
+      "journey": "management-administration",
+      "acceptance": "SSR dedicated invitation or Group editor, dirty cancellation, revisions and Tenant authorization"
+    },
+    {
+      "path": "/realm/:realm_id/groups/:group_id/edit",
+      "replacement": "/realm/:realm_id/groups/:group_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/groups/new",
+      "replacement": "/realm/:realm_id/groups/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/roles/:role_id",
+      "replacement": "/realm/:realm_id/roles/:role_id",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/roles/:role_id/edit",
+      "replacement": "/realm/:realm_id/roles/:role_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/roles/new",
+      "replacement": "/realm/:realm_id/roles/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/users/:realm_user_id/edit",
+      "replacement": "/realm/:realm_id/users/:realm_user_id/edit",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/realm/:realm_id/users/new",
+      "replacement": "/realm/:realm_id/users/new",
+      "mode": "standalone",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/groups/:group_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/groups/:group_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/groups/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/groups/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles/:role_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/roles/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/roles/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/users/:realm_user_id/edit",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/users/:realm_user_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/realms/:realm_id/users/new",
+      "replacement": "/tenants/:tenant_id/realms/:realm_id/users/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets/:set_id",
+      "replacement": "/tenants/:tenant_id/resource-sets/:set_id",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets/:set_id/edit",
+      "replacement": "/tenants/:tenant_id/resource-sets/:set_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/resource-sets/new",
+      "replacement": "/tenants/:tenant_id/resource-sets/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles/:role_id",
+      "replacement": "/tenants/:tenant_id/roles/:role_id",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles/:role_id/edit",
+      "replacement": "/tenants/:tenant_id/roles/:role_id/edit",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles",
+      "replacement": "/tenants/:tenant_id/roles",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/tenants/:tenant_id/roles/new",
+      "replacement": "/tenants/:tenant_id/roles/new",
+      "mode": "managed",
+      "journey": "resource-administration",
+      "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/account/notifications",
+      "replacement": "/account/notifications",
+      "mode": "both",
+      "journey": "console-operations",
+      "acceptance": "SSR initial metadata, owned session revocation, persistent notification read state, safe source links and retry states"
+    },
+    {
+      "path": "/account/sessions",
+      "replacement": "/account/sessions",
+      "mode": "both",
+      "journey": "console-operations",
+      "acceptance": "SSR initial metadata, owned session revocation, persistent notification read state, safe source links and retry states"
+    }
+  ],
+  "server_routes": [
+    {
+      "method": "GET",
+      "path": "/auth/start",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "start_login"
+    },
+    {
+      "method": "GET",
+      "path": "/login",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "login_page"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/interaction/login",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "authenticate_interaction"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/interaction/consent",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "decide_interaction_consent"
+    },
+    {
+      "method": "GET",
+      "path": "/signup",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "verify_signup_link"
+    },
+    {
+      "method": "GET",
+      "path": "/recover",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "recovery_page"
+    },
+    {
+      "method": "POST",
+      "path": "/recover",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "complete_recovery"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/authenticate",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "authenticate"
+    },
+    {
+      "method": "GET",
+      "path": "/logout",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "logout_page"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/logout",
+      "module": "auth/server",
+      "router": "router",
+      "handler": "logout"
+    }
+  ],
+  "accepted_specs": [
+    "admin-console-users",
+    "application-visual-consistency",
+    "authorization-server-discovery",
+    "client-user-assignment",
+    "customer-account-onboarding",
+    "first-admin-bootstrap",
+    "hosted-login-consent",
+    "management-authorization",
+    "management-console-usability",
+    "management-user-directory",
+    "oauth-authorization-code",
+    "oauth-client-credentials",
+    "oauth-client-management",
+    "oauth-resource-server-example",
+    "oauth-token-introspection",
+    "oauth-token-revocation",
+    "oidc-session-management",
+    "openid-connect-discovery",
+    "realm-application-authorization",
+    "realm-group-directory",
+    "realm-management",
+    "realm-oauth-onboarding",
+    "realm-user-directory",
+    "resource-scope-management",
+    "resource-set-authorization",
+    "security-audit",
+    "service-health",
+    "signing-key-management",
+    "standalone-idp-deployment",
+    "tenant-management"
+  ]
+}

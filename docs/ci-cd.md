@@ -12,16 +12,23 @@ The workflows deliberately separate verification from delivery:
 
 ## Continuous integration
 
-CI runs formatting, Clippy, and tests with PostgreSQL. It checks the Dioxus SSR
-server and WebAssembly client independently, then builds both production
-Dockerfiles. Cargo commands use the committed lockfile and warnings fail the
-build.
+CI runs formatting, Clippy, and tests with PostgreSQL. It builds the API and Start SSR images. Cargo commands use the committed lockfile and warnings
+fail the build.
+
+The web job uses pinned Vite+ 1.3.0, Node from `.node-version`, and pnpm from
+`package.json` through `setup-vp`. It runs `vp check`, `vp run typecheck`,
+`vp test run`, `vp run contracts:check`, contract reference regression tests,
+and production browser journeys in both deployment modes. Python owns fixture
+orchestration and build/runtime secret canaries. The Start container also runs
+the isolated TLS/origin/cookie/correlation/shutdown check. Exact local commands
+and fixture prerequisites are in the [migration runbook](migrations/ui-migration.md).
 
 Protect `main` in GitHub and require these checks before merging:
 
 - `Rust checks`
+- `Start SSR, contracts and browser journeys`
 - `Build API image`
-- `Build UI SSR image`
+- `Build Start SSR image`
 
 Also require pull-request approval, dismiss stale approvals, block force pushes,
 require conversation resolution, and enable the merge queue if the repository
@@ -32,7 +39,7 @@ receives concurrent changes.
 A published GitHub release builds and pushes:
 
 - `ghcr.io/<owner>/<repository>-api`
-- `ghcr.io/<owner>/<repository>-ui`
+- `ghcr.io/<owner>/<repository>-web`
 
 Each image receives an immutable `sha-<commit>` tag. Releases also receive the
 release's semantic-version tag, its `major.minor` tag, and `latest` for a

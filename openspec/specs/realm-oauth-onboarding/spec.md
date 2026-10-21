@@ -51,6 +51,10 @@ The Realm overview SHALL show a guided checklist for an active signing key, a re
 - **WHEN** the caller can read the Realm but lacks permission for an incomplete checklist action
 - **THEN** the overview shows the incomplete state without offering the unauthorized mutation
 
+#### Scenario: A readiness-checklist action fails
+- **WHEN** an administrator activates an embedded checklist action (for example generating a signing key) and the request fails, including a server-side configuration error
+- **THEN** the overview surfaces the failure through the shared toast or inline error component with a message specific enough to act on, the checklist item remains visibly incomplete, and the action can be retried without reloading the page
+
 ### Requirement: Provide grant-appropriate runnable examples
 The overview SHALL generate copyable environment values and commands from the selected Realm, Client, resource audience, scope, and callback URI. Machine Clients SHALL receive a client-credentials token request; interactive Clients SHALL receive an S256 PKCE authorization and code-exchange walkthrough. Both SHALL include a Bearer request compatible with the basic resource-server example.
 

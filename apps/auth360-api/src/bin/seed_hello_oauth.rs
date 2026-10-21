@@ -101,8 +101,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
-        "INSERT INTO resource_servers(id,realm_id,name,audience,status)
-         VALUES($1,$2,'Hello resource server','hello-api','active')",
+        "INSERT INTO resource_servers(id,realm_id,name,audience,status,slug)
+         VALUES($1,$2,'Hello resource server','hello-api','active','hello')",
     )
     .bind(RESOURCE_ID)
     .bind(REALM_ID)
@@ -110,7 +110,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
     sqlx::query(
         "INSERT INTO scopes(id,realm_id,resource_server_id,name,description)
-         VALUES($1,$2,$3,'hello:read','Read the hello route')",
+         VALUES($1,$2,$3,'read','Read the hello route')",
     )
     .bind(SCOPE_ID)
     .bind(REALM_ID)
@@ -163,10 +163,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .bind(USER_ID)
     .execute(&mut *transaction)
     .await?;
-    sqlx::query("INSERT INTO realm_permissions(realm_id,code) VALUES($1,'hello:read')")
-        .bind(REALM_ID)
-        .execute(&mut *transaction)
-        .await?;
     sqlx::query(
         "INSERT INTO realm_roles(id,realm_id,code,name,created_by_user_id)
          VALUES($1,$2,'hello_reader','Hello reader',$3)",
@@ -177,8 +173,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .execute(&mut *transaction)
     .await?;
     sqlx::query(
-        "INSERT INTO realm_role_permission_mappings(id,realm_id,realm_role_id,permission_code)
-         VALUES('rrpm_hello_e2e',$1,$2,'hello:read')",
+        "INSERT INTO realm_role_scope_mappings(realm_id,realm_role_id,scope_id)
+         VALUES($1,$2,'scp_hello_read')",
     )
     .bind(REALM_ID)
     .bind(ROLE_ID)
@@ -211,9 +207,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query(
         "INSERT INTO authorization_codes(
             id,realm_id,client_id,realm_user_id,realm_user_session_id,code_verifier_digest,
-            redirect_uri,code_challenge,code_challenge_method,scopes,expires_at
+            redirect_uri,code_challenge,code_challenge_method,scopes,expires_at,scope_bindings
          ) VALUES('azc_hello_e2e',$1,$2,$3,$4,$5,$6,$7,'S256',ARRAY['hello:read','openid'],
-                  NOW()+INTERVAL '10 minutes')",
+                  NOW()+INTERVAL '10 minutes', '[{\"scope_id\":\"scp_hello_read\",\"qualified_name\":\"hello:read\",\"audience\":\"hello-api\"}]'::jsonb)",
     )
     .bind(REALM_ID)
     .bind(CLIENT_ID)

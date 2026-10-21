@@ -1,37 +1,19 @@
-//! Realm application roles, permissions, and the mappings that confer them.
-//!
-//! This is the application plane's authorization vocabulary, and it is deliberately not the
-//! management one. A Realm defines its own permission codes; a Realm role is composed only from
-//! permissions defined in its own Realm; and no code that names an Auth360 management permission
-//! may be defined at all.
-//!
-//! That last rule is enforced three times over, on purpose: `RealmPermissionCode` refuses the
-//! management vocabulary at the wire boundary, the `realm_permissions` CHECK refuses it at the
-//! database, and the composite foreign key confines a role to its own Realm's permissions. A
-//! console permission therefore cannot become an application role member — or a token claim — by
-//! any route, including one a future handler forgets to guard.
-//!
-//! Effective application authority is the union of direct `realm_user_role_mappings` and roles
-//! held by active Groups the User belongs to, mirroring the management plane's rule without
-//! sharing a single row with it.
-//!
-//! This module is not yet routed: `unified_identity` remains authoritative until the cutover at
-//! section 12.2.
-#![allow(dead_code)]
+//! Realm-local Roles bundle Resource Server scopes as User entitlements.
+//! Management authority never participates in application authorization.
 
-use std::collections::BTreeSet;
-
+use crate::contracts::permissions::ConsolePermission;
+use crate::contracts::scopes::ResourceScopeSummary;
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, patch, post},
+    routing::{get, post},
 };
-use shared::{ConsolePermission, realm::RealmPermissionCode};
 
 use crate::{
     AppState,
     context::ManagementRequestContext,
+    directory::DirectoryQuery,
     domain::{new_id, validate_name},
     error::KernelError,
     management_identity::no_store_headers,
@@ -40,15 +22,18 @@ use crate::{
 };
 
 const MAX_REALM_ROLES: i64 = 200;
-const MAX_REALM_PERMISSIONS: i64 = 500;
 /// A role naming more permissions than this is one nobody reviews.
-const MAX_PERMISSIONS_PER_ROLE: usize = 100;
+const MAX_SCOPES_PER_ROLE: usize = 100;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
-            "/tenants/{tenant_id}/realms/{realm_id}/permissions",
-            get(list_permissions).post(define_permission),
+            "/tenants/{tenant_id}/realms/{realm_id}/roles/scope-catalog",
+            get(scope_catalog),
+        )
+        .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/roles/directory",
+            get(role_directory),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles",
@@ -56,7 +41,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",
-            patch(update_role).delete(delete_role),
+            get(read_role).patch(update_role).delete(delete_role),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users",
@@ -82,14 +67,12 @@ pub(crate) fn router() -> Router<AppState> {
 
 pub(crate) fn standalone_router() -> Router<AppState> {
     Router::new()
-        .route(
-            "/realm/{realm_id}/permissions",
-            get(list_permissions).post(define_permission),
-        )
+        .route("/realm/{realm_id}/roles/scope-catalog", get(scope_catalog))
+        .route("/realm/{realm_id}/roles/directory", get(role_directory))
         .route("/realm/{realm_id}/roles", get(list_roles).post(create_role))
         .route(
             "/realm/{realm_id}/roles/{role_id}",
-            patch(update_role).delete(delete_role),
+            get(read_role).patch(update_role).delete(delete_role),
         )
         .route(
             "/realm/{realm_id}/roles/{role_id}/users",
@@ -140,133 +123,30 @@ struct RealmRoleGroupPath {
 }
 
 // ---------------------------------------------------------------------------
-// Permissions
-// ---------------------------------------------------------------------------
-
-#[derive(Debug, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DefinePermissionRequest {
-    /// Parsed by `RealmPermissionCode`, so a management code is refused before any handler logic
-    /// runs and the response says which rule it broke.
-    code: RealmPermissionCode,
-    description: Option<String>,
-}
-
-#[derive(Debug, serde::Serialize)]
-struct RealmPermissionSummary {
-    code: String,
-    description: Option<String>,
-}
-
-async fn define_permission(
-    State(state): State<AppState>,
-    Extension(context): Extension<ManagementRequestContext>,
-    Path(RealmPath {
-        tenant_id,
-        realm_id,
-    }): Path<RealmPath>,
-    Json(input): Json<DefinePermissionRequest>,
-) -> Result<(StatusCode, HeaderMap, Json<RealmPermissionSummary>), KernelError> {
-    let mut transaction = state.db().begin().await?;
-    require_realm_authority(
-        &mut transaction,
-        &context,
-        tenant_id.as_deref(),
-        &realm_id,
-        ConsolePermission::RoleManage,
-    )
-    .await?;
-
-    sqlx::query("INSERT INTO realm_permissions(realm_id, code, description) VALUES($1, $2, $3)")
-        .bind(&realm_id)
-        .bind(input.code.as_str())
-        .bind(input.description.as_deref())
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| KernelError::from_write(error, "that permission is already defined"))?;
-
-    audit(
-        &mut transaction,
-        &context,
-        tenant_id.as_deref(),
-        &realm_id,
-        "realm_permission.defined",
-        "realm_permission",
-        input.code.as_str(),
-    )
-    .await?;
-    transaction.commit().await?;
-
-    Ok((
-        StatusCode::CREATED,
-        no_store_headers(),
-        Json(RealmPermissionSummary {
-            code: input.code.into_string(),
-            description: input.description,
-        }),
-    ))
-}
-
-async fn list_permissions(
-    State(state): State<AppState>,
-    Extension(context): Extension<ManagementRequestContext>,
-    Path(RealmPath {
-        tenant_id,
-        realm_id,
-    }): Path<RealmPath>,
-) -> Result<(HeaderMap, Json<Vec<RealmPermissionSummary>>), KernelError> {
-    let mut connection = state.db().acquire().await?;
-    require_realm_authority(
-        &mut connection,
-        &context,
-        tenant_id.as_deref(),
-        &realm_id,
-        ConsolePermission::RoleRead,
-    )
-    .await?;
-
-    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
-        "SELECT code, description FROM realm_permissions
-         WHERE realm_id=$1 ORDER BY code LIMIT $2",
-    )
-    .bind(&realm_id)
-    .bind(MAX_REALM_PERMISSIONS)
-    .fetch_all(&mut *connection)
-    .await?;
-
-    Ok((
-        no_store_headers(),
-        Json(
-            rows.into_iter()
-                .map(|(code, description)| RealmPermissionSummary { code, description })
-                .collect(),
-        ),
-    ))
-}
-
-// ---------------------------------------------------------------------------
 // Roles
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = CreateRealmRoleRequest)]
 struct CreateRoleRequest {
     code: String,
     name: String,
     description: Option<String>,
-    permissions: Vec<RealmPermissionCode>,
+    scope_ids: Vec<String>,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = UpdateRealmRoleRequest)]
 struct UpdateRoleRequest {
     expected_revision: i64,
     name: Option<String>,
     description: Option<String>,
-    permissions: Vec<RealmPermissionCode>,
+    scope_ids: Vec<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema, sqlx::FromRow)]
 struct RealmRoleSummary {
     id: String,
     realm_id: String,
@@ -274,9 +154,169 @@ struct RealmRoleSummary {
     name: String,
     description: Option<String>,
     revision: i64,
-    permissions: Vec<String>,
+    #[sqlx(json)]
+    scopes: Vec<ResourceScopeSummary>,
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct RealmRoleDirectory {
+    items: Vec<RealmRoleSummary>,
+    next_cursor: Option<String>,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct RoleScopeCatalog {
+    items: Vec<ResourceScopeSummary>,
+    next_cursor: Option<String>,
+    requires_scope_cutover: bool,
+}
+
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/roles/scope-catalog",operation_id="realm_role_scope_catalog",params(("tenant_id"=String,Path),("realm_id"=String,Path),DirectoryQuery),responses((status=200,description="Realm Role scope choices",body=RoleScopeCatalog)),security(("managementSession"=[])))]
+async fn scope_catalog(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<RoleScopeCatalog>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let page = query.validate("role-scope-catalog", &realm_id, &[])?;
+    let requires_scope_cutover = sqlx::query_scalar::<_, bool>(
+        "SELECT scope_authorization_model <> 'active' FROM realms WHERE id=$1",
+    )
+    .bind(&realm_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT s.id,s.resource_server_id,r.slug AS resource_server_slug,s.name,r.slug || ':' || s.name AS qualified_name,s.description,r.status AS resource_status FROM scopes s JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id WHERE r.slug IS NOT NULL AND s.realm_id=",
+    );
+    sql.push_bind(&realm_id);
+    page.append_columns(&mut sql, "(r.slug || ':' || s.name)", "s.id");
+    let mut items = sql
+        .build_query_as::<ResourceScopeSummary>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|s| page.cursor(&s.qualified_name, &s.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(RoleScopeCatalog {
+            items,
+            next_cursor,
+            requires_scope_cutover,
+        }),
+    ))
+}
+
+async fn set_role_scopes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    realm: &str,
+    role: &str,
+    ids: &[String],
+) -> Result<(), KernelError> {
+    for id in ids {
+        let mapped = sqlx::query("INSERT INTO realm_role_scope_mappings(realm_id,realm_role_id,scope_id) SELECT $1,$2,s.id FROM scopes s JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id WHERE s.realm_id=$1 AND s.id=$3 AND r.slug IS NOT NULL")
+            .bind(realm).bind(role).bind(id).execute(&mut **tx).await?;
+        if mapped.rows_affected() != 1 {
+            return Err(KernelError::not_found("scope"));
+        }
+    }
+    Ok(())
+}
+
+const ROLE_SELECT: &str = "SELECT r.id,r.realm_id,r.code,r.name,r.description,r.revision,COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'resource_server_id',rs.id,'resource_server_slug',rs.slug,'name',s.name,'qualified_name',rs.slug || ':' || s.name,'description',s.description,'resource_status',rs.status) ORDER BY rs.slug,s.name,s.id) FROM realm_role_scope_mappings m JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id JOIN resource_servers rs ON rs.realm_id=s.realm_id AND rs.id=s.resource_server_id WHERE m.realm_id=r.realm_id AND m.realm_role_id=r.id AND rs.slug IS NOT NULL),'[]') AS scopes FROM realm_roles r WHERE r.realm_id=";
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/roles/directory",operation_id="realm_role_directory",params(("tenant_id"=String,Path),("realm_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized Realm roles",body=RealmRoleDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn role_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<RealmRoleDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let page = query.validate("realm-roles", &realm_id, &[])?;
+    let mut sql = sqlx::QueryBuilder::new(ROLE_SELECT);
+    sql.push_bind(&realm_id);
+    page.append_columns(&mut sql, "r.name", "r.id");
+    let mut items = sql
+        .build_query_as::<RealmRoleSummary>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|r| page.cursor(&r.name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(RealmRoleDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}",operation_id="realm_role_read",params(("tenant_id"=String,Path),("realm_id"=String,Path),("role_id"=String,Path)),responses((status=200,description="Realm role detail",body=RealmRoleSummary),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn read_role(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmRolePath {
+        tenant_id,
+        realm_id,
+        role_id,
+    }): Path<RealmRolePath>,
+) -> Result<(HeaderMap, Json<RealmRoleSummary>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::RoleRead,
+    )
+    .await?;
+    let mut sql = sqlx::QueryBuilder::new(ROLE_SELECT);
+    sql.push_bind(&realm_id)
+        .push(" AND r.id=")
+        .push_bind(&role_id);
+    let item = sql
+        .build_query_as::<RealmRoleSummary>()
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| KernelError::not_found("Realm role"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
+}
 fn validate_role_code(value: &str) -> Result<String, KernelError> {
     let trimmed = value.trim().to_ascii_lowercase();
     let valid = (2..=63).contains(&trimmed.len())
@@ -294,6 +334,7 @@ fn validate_role_code(value: &str) -> Result<String, KernelError> {
     }
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = CreateRoleRequest, responses((status = 201, description = "Success", body = RealmRoleSummary)), security(("managementSession" = [])))]
 async fn create_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -305,10 +346,18 @@ async fn create_role(
 ) -> Result<(StatusCode, HeaderMap, Json<RealmRoleSummary>), KernelError> {
     let code = validate_role_code(&input.code)?;
     let name = validate_name(&input.name)?;
-    if input.permissions.is_empty() || input.permissions.len() > MAX_PERMISSIONS_PER_ROLE {
+    if input.scope_ids.is_empty()
+        || input.scope_ids.len() > MAX_SCOPES_PER_ROLE
+        || input
+            .scope_ids
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != input.scope_ids.len()
+    {
         return Err(KernelError::field_validation(
-            "permissions",
-            "a role must name between 1 and 100 permissions",
+            "scope_ids",
+            "a Role must name between 1 and 100 distinct scope IDs",
         ));
     }
 
@@ -337,24 +386,7 @@ async fn create_role(
     .await
     .map_err(|error| KernelError::from_write(error, "role code is already used in this realm"))?;
 
-    for permission in &input.permissions {
-        // The composite foreign key requires the permission to be defined in *this* Realm, so
-        // borrowing another Realm's vocabulary fails here rather than resolving to nothing later.
-        sqlx::query(
-            "INSERT INTO realm_role_permission_mappings(
-                id, realm_id, realm_role_id, permission_code
-             ) VALUES($1, $2, $3, $4)",
-        )
-        .bind(new_id("rrpm"))
-        .bind(&realm_id)
-        .bind(&role_id)
-        .bind(permission.as_str())
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| {
-            KernelError::from_write(error, "that permission is not defined in this realm")
-        })?;
-    }
+    set_role_scopes(&mut transaction, &realm_id, &role_id, &input.scope_ids).await?;
 
     audit(
         &mut transaction,
@@ -366,27 +398,16 @@ async fn create_role(
         &role_id,
     )
     .await?;
+    let item = sqlx::query_as::<_, RealmRoleSummary>(&format!("{ROLE_SELECT}$1 AND r.id=$2"))
+        .bind(&realm_id)
+        .bind(&role_id)
+        .fetch_one(&mut *transaction)
+        .await?;
     transaction.commit().await?;
-
-    Ok((
-        StatusCode::CREATED,
-        no_store_headers(),
-        Json(RealmRoleSummary {
-            id: role_id,
-            realm_id,
-            code,
-            name,
-            description: input.description,
-            revision: 1,
-            permissions: input
-                .permissions
-                .into_iter()
-                .map(RealmPermissionCode::into_string)
-                .collect(),
-        }),
-    ))
+    Ok((StatusCode::CREATED, no_store_headers(), Json(item)))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/roles", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<RealmRoleSummary>)), security(("managementSession" = [])))]
 async fn list_roles(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -405,47 +426,16 @@ async fn list_roles(
     )
     .await?;
 
-    let rows: Vec<(String, String, String, Option<String>, i64)> = sqlx::query_as(
-        "SELECT id, code, name, description, revision FROM realm_roles
-         WHERE realm_id=$1 ORDER BY code LIMIT $2",
-    )
-    .bind(&realm_id)
-    .bind(MAX_REALM_ROLES)
-    .fetch_all(&mut *connection)
-    .await?;
-
-    let ids: Vec<String> = rows.iter().map(|row| row.0.clone()).collect();
-    let permissions: Vec<(String, String)> = sqlx::query_as(
-        "SELECT realm_role_id, permission_code FROM realm_role_permission_mappings
-         WHERE realm_id=$1 AND realm_role_id = ANY($2) ORDER BY realm_role_id, permission_code",
-    )
-    .bind(&realm_id)
-    .bind(&ids)
-    .fetch_all(&mut *connection)
-    .await?;
-
-    Ok((
-        no_store_headers(),
-        Json(
-            rows.into_iter()
-                .map(|(id, code, name, description, revision)| RealmRoleSummary {
-                    permissions: permissions
-                        .iter()
-                        .filter(|(role_id, _)| *role_id == id)
-                        .map(|(_, permission)| permission.clone())
-                        .collect(),
-                    id,
-                    realm_id: realm_id.clone(),
-                    code,
-                    name,
-                    description,
-                    revision,
-                })
-                .collect(),
-        ),
-    ))
+    let rows =
+        sqlx::query_as::<_, RealmRoleSummary>(&format!("{ROLE_SELECT}$1 ORDER BY r.code LIMIT $2"))
+            .bind(&realm_id)
+            .bind(MAX_REALM_ROLES)
+            .fetch_all(&mut *connection)
+            .await?;
+    Ok((no_store_headers(), Json(rows)))
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), request_body = UpdateRoleRequest, responses((status = 200, description = "Success", body = RealmRoleSummary)), security(("managementSession" = [])))]
 async fn update_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -457,10 +447,18 @@ async fn update_role(
     Json(input): Json<UpdateRoleRequest>,
 ) -> Result<(HeaderMap, Json<RealmRoleSummary>), KernelError> {
     let name = input.name.as_deref().map(validate_name).transpose()?;
-    if input.permissions.is_empty() || input.permissions.len() > MAX_PERMISSIONS_PER_ROLE {
+    if input.scope_ids.is_empty()
+        || input.scope_ids.len() > MAX_SCOPES_PER_ROLE
+        || input
+            .scope_ids
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != input.scope_ids.len()
+    {
         return Err(KernelError::field_validation(
-            "permissions",
-            "a role must name between 1 and 100 permissions",
+            "scope_ids",
+            "a Role must name between 1 and 100 distinct scope IDs",
         ));
     }
 
@@ -483,7 +481,7 @@ async fn update_role(
     .bind(&role_id)
     .fetch_optional(&mut *transaction)
     .await?;
-    let (revision, current_name, current_description, code) =
+    let (revision, current_name, current_description, _code) =
         current.ok_or_else(|| KernelError::not_found("realm role"))?;
     if revision != input.expected_revision {
         return Err(KernelError::revision_conflict(
@@ -492,46 +490,17 @@ async fn update_role(
         ));
     }
 
-    let mapped: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM realm_user_role_mappings
-                 WHERE realm_id=$1 AND realm_role_id=$2 AND revoked_at IS NULL)
-              + (SELECT count(*) FROM realm_group_role_mappings
-                 WHERE realm_id=$1 AND realm_role_id=$2 AND revoked_at IS NULL)",
-    )
-    .bind(&realm_id)
-    .bind(&role_id)
-    .fetch_one(&mut *transaction)
-    .await?;
-    if mapped > 0 {
-        return Err(KernelError::conflict("the role is still mapped"));
-    }
-
     let name = name.unwrap_or(current_name);
     let description = input.description.or(current_description);
     sqlx::query(
-        "DELETE FROM realm_role_permission_mappings
+        "DELETE FROM realm_role_scope_mappings
          WHERE realm_id=$1 AND realm_role_id=$2",
     )
     .bind(&realm_id)
     .bind(&role_id)
     .execute(&mut *transaction)
     .await?;
-    for permission in &input.permissions {
-        sqlx::query(
-            "INSERT INTO realm_role_permission_mappings(
-                id, realm_id, realm_role_id, permission_code
-             ) VALUES($1, $2, $3, $4)",
-        )
-        .bind(new_id("rrpm"))
-        .bind(&realm_id)
-        .bind(&role_id)
-        .bind(permission.as_str())
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| {
-            KernelError::from_write(error, "that permission is not defined in this realm")
-        })?;
-    }
+    set_role_scopes(&mut transaction, &realm_id, &role_id, &input.scope_ids).await?;
     sqlx::query(
         "UPDATE realm_roles
          SET name=$3, description=$4, revision=revision+1, updated_at=NOW()
@@ -554,26 +523,16 @@ async fn update_role(
         &role_id,
     )
     .await?;
+    let item = sqlx::query_as::<_, RealmRoleSummary>(&format!("{ROLE_SELECT}$1 AND r.id=$2"))
+        .bind(&realm_id)
+        .bind(&role_id)
+        .fetch_one(&mut *transaction)
+        .await?;
     transaction.commit().await?;
-
-    Ok((
-        no_store_headers(),
-        Json(RealmRoleSummary {
-            id: role_id,
-            realm_id,
-            code,
-            name,
-            description,
-            revision: revision + 1,
-            permissions: input
-                .permissions
-                .into_iter()
-                .map(RealmPermissionCode::into_string)
-                .collect(),
-        }),
-    ))
+    Ok((no_store_headers(), Json(item)))
 }
 
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn delete_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -634,23 +593,27 @@ async fn delete_role(
 // Role mappings
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = GrantRealmUserRoleRequest)]
 struct GrantUserRoleRequest {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = GrantRealmGroupRoleRequest)]
 struct GrantGroupRoleRequest {
     realm_group_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmRoleMappingCreated)]
 struct RoleMappingCreated {
     mapping_id: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), request_body = GrantUserRoleRequest, responses((status = 201, description = "Success", body = RoleMappingCreated)), security(("managementSession" = [])))]
 async fn grant_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -713,6 +676,7 @@ async fn grant_user_role(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/groups", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path)), request_body = GrantGroupRoleRequest, responses((status = 201, description = "Success", body = RoleMappingCreated)), security(("managementSession" = [])))]
 async fn grant_group_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -775,6 +739,7 @@ async fn grant_group_role(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/users/{realm_user_id}/revoke", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path), ("realm_user_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn revoke_user_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -821,6 +786,7 @@ async fn revoke_user_role(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/roles/{role_id}/groups/{realm_group_id}/revoke", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("role_id" = String, Path), ("realm_group_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn revoke_group_role(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -876,7 +842,7 @@ struct AuthorityQuery {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct EffectiveApplicationAuthority {
     pub realm_id: String,
     pub realm_user_id: String,
@@ -884,11 +850,11 @@ pub(crate) struct EffectiveApplicationAuthority {
     /// Client access keeps them apart: an administrator removing one needs to know which.
     pub direct_roles: Vec<String>,
     pub group_roles: Vec<String>,
-    /// The union of the permissions those roles confer. These are the codes that become token
-    /// claims at 8.7, and they can never be management permissions.
-    pub permissions: Vec<String>,
+    /// Effective same-Realm API scope entitlements, with exact resource ownership.
+    pub scopes: Vec<ResourceScopeSummary>,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/effective-authority", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Query)), responses((status = 200, description = "Success", body = EffectiveApplicationAuthority)), security(("managementSession" = [])))]
 async fn effective_authority(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -936,7 +902,7 @@ pub(crate) async fn resolve(
             realm_user_id: realm_user_id.to_owned(),
             direct_roles: Vec::new(),
             group_roles: Vec::new(),
-            permissions: Vec::new(),
+            scopes: Vec::new(),
         });
     }
 
@@ -966,37 +932,27 @@ pub(crate) async fn resolve(
     .fetch_all(&mut *executor)
     .await?;
 
-    let permissions: Vec<String> = sqlx::query_scalar(
-        "SELECT DISTINCT p.permission_code
-         FROM realm_role_permission_mappings p
-         WHERE p.realm_id=$1 AND p.realm_role_id IN (
-            SELECT m.realm_role_id FROM realm_user_role_mappings m
-            WHERE m.realm_id=$1 AND m.realm_user_id=$2 AND m.revoked_at IS NULL
+    let scopes = sqlx::query_as::<_, ResourceScopeSummary>(
+        "SELECT DISTINCT s.id,s.resource_server_id,rs.slug AS resource_server_slug,s.name,rs.slug || ':' || s.name AS qualified_name,s.description,rs.status AS resource_status
+         FROM realm_role_scope_mappings p
+         JOIN scopes s ON s.realm_id=p.realm_id AND s.id=p.scope_id
+         JOIN resource_servers rs ON rs.realm_id=s.realm_id AND rs.id=s.resource_server_id
+         WHERE p.realm_id=$1 AND rs.status='active' AND rs.slug IS NOT NULL AND p.realm_role_id IN (
+            SELECT m.realm_role_id FROM realm_user_role_mappings m WHERE m.realm_id=$1 AND m.realm_user_id=$2 AND m.revoked_at IS NULL
             UNION
             SELECT m.realm_role_id FROM realm_group_role_mappings m
-            JOIN realm_groups g ON g.realm_id = m.realm_id AND g.id = m.realm_group_id
-            JOIN realm_group_user_mappings gm
-              ON gm.realm_id = m.realm_id AND gm.realm_group_id = m.realm_group_id
-            WHERE m.realm_id=$1 AND gm.realm_user_id=$2 AND m.revoked_at IS NULL
-              AND g.status='active'
-         )
-         ORDER BY p.permission_code",
-    )
-    .bind(realm_id)
-    .bind(realm_user_id)
-    .fetch_all(&mut *executor)
-    .await?;
+            JOIN realm_groups g ON g.realm_id=m.realm_id AND g.id=m.realm_group_id
+            JOIN realm_group_user_mappings gm ON gm.realm_id=m.realm_id AND gm.realm_group_id=m.realm_group_id
+            WHERE m.realm_id=$1 AND gm.realm_user_id=$2 AND m.revoked_at IS NULL AND g.status='active'
+         ) ORDER BY qualified_name,s.id"
+    ).bind(realm_id).bind(realm_user_id).fetch_all(&mut *executor).await?;
 
     Ok(EffectiveApplicationAuthority {
         realm_id: realm_id.to_owned(),
         realm_user_id: realm_user_id.to_owned(),
         direct_roles,
         group_roles,
-        permissions: permissions
-            .into_iter()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
+        scopes,
     })
 }
 
@@ -1032,7 +988,6 @@ mod tests {
         middleware::from_fn_with_state,
     };
     use serde_json::{Value, json};
-    use shared::ConsolePermission;
     use sqlx::PgPool;
     use tower::ServiceExt;
 
@@ -1135,21 +1090,29 @@ mod tests {
     }
 
     async fn define(
-        app: &Router,
-        session: &str,
-        tenant: &str,
-        realm_id: &str,
+        pool: &PgPool,
+        _app: &Router,
+        _session: &str,
+        _tenant: &str,
+        realm: &str,
         code: &str,
     ) -> StatusCode {
-        send(
-            app,
-            Method::POST,
-            &format!("/tenants/{tenant}/realms/{realm_id}/permissions"),
-            session,
-            Some(json!({ "code": code })),
+        let resource = format!("res_{realm}");
+        sqlx::query("INSERT INTO resource_servers(id,realm_id,name,audience,slug) VALUES($1,$2,'Role API',$3,'api') ON CONFLICT(id) DO NOTHING")
+            .bind(&resource).bind(realm).bind(format!("https://example.test/{realm}")).execute(pool).await.unwrap();
+        sqlx::query("INSERT INTO scopes(id,realm_id,resource_server_id,name,description) VALUES($1,$2,$3,$4,'Role capability')")
+            .bind(format!("scp_{realm}_{}",code.replace(':',"_"))).bind(realm).bind(&resource).bind(code).execute(pool).await.unwrap();
+        StatusCode::CREATED
+    }
+    fn effective_codes(value: &Value) -> Value {
+        json!(
+            value["scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| s["name"].as_str().unwrap())
+                .collect::<Vec<_>>()
         )
-        .await
-        .status()
     }
 
     async fn authority(
@@ -1175,10 +1138,10 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn a_realm_role_cannot_be_composed_from_management_permissions(pool: PgPool) {
+    async fn retired_permissions_and_legacy_role_payloads_are_rejected(pool: PgPool) {
         let communication = Arc::new(TestCommunication::default());
         let app = roles_app(pool.clone(), communication.clone());
-        let (session, tenant, realm_id, _) = fixture(
+        let (session, tenant, realm, _) = fixture(
             &app,
             &pool,
             &communication,
@@ -1186,41 +1149,45 @@ mod tests {
             "production",
         )
         .await;
-
-        // Every management permission is refused at the wire boundary, in both spellings.
-        for permission in ConsolePermission::ALL {
-            let status = define(
-                &app,
-                &session,
-                &tenant,
-                &realm_id,
-                permission.canonical_code(),
-            )
-            .await;
-            assert_eq!(
-                status,
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "{} must not be definable as an application permission",
-                permission.canonical_code()
-            );
-        }
-
-        // The database refuses it too, so a handler that skipped the contract could not store one.
-        let forced = sqlx::query("INSERT INTO realm_permissions(realm_id, code) VALUES($1, $2)")
-            .bind(&realm_id)
-            .bind("realm:write")
+        let retired = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm}/permissions"),
+            &session,
+            Some(json!({"code":"invoices:read"})),
+        )
+        .await;
+        assert_eq!(retired.status(), StatusCode::NOT_FOUND);
+        let legacy = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm}/roles"),
+            &session,
+            Some(json!({"code":"reader","name":"Reader","permissions":["invoices:read"]})),
+        )
+        .await;
+        assert_eq!(legacy.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let foreign = send(
+            &app,
+            Method::POST,
+            &format!("/tenants/{tenant}/realms/{realm}/roles"),
+            &session,
+            Some(json!({"code":"reader","name":"Reader","scope_ids":["role:write"]})),
+        )
+        .await;
+        assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
+        let catalog_path = format!("/tenants/{tenant}/realms/{realm}/roles/scope-catalog");
+        let active: Value =
+            decode(send(&app, Method::GET, &catalog_path, &session, None).await).await;
+        assert_eq!(active["requires_scope_cutover"], false);
+        sqlx::query("UPDATE realms SET scope_authorization_model='pending' WHERE id=$1")
+            .bind(&realm)
             .execute(&pool)
-            .await;
-        assert!(
-            forced.is_err(),
-            "the CHECK must reserve the management vocabulary independently"
-        );
-
-        // An ordinary application permission is fine.
-        assert_eq!(
-            define(&app, &session, &tenant, &realm_id, "invoices:read").await,
-            StatusCode::CREATED
-        );
+            .await
+            .unwrap();
+        let pending: Value =
+            decode(send(&app, Method::GET, &catalog_path, &session, None).await).await;
+        assert_eq!(pending["requires_scope_cutover"], true);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1237,7 +1204,7 @@ mod tests {
         .await;
 
         for code in ["invoices:read", "invoices:write", "reports:read"] {
-            define(&app, &session, &tenant, &realm_id, code).await;
+            define(&pool, &app, &session, &tenant, &realm_id, code).await;
         }
 
         let reader: Value = decode(
@@ -1249,7 +1216,7 @@ mod tests {
                 Some(json!({
                     "code": "invoice_reader",
                     "name": "Invoice Reader",
-                    "permissions": ["invoices:read"]
+                    "scope_ids": [format!("scp_{}_invoices_read",realm_id)]
                 })),
             )
             .await,
@@ -1264,7 +1231,7 @@ mod tests {
                 Some(json!({
                     "code": "invoice_writer",
                     "name": "Invoice Writer",
-                    "permissions": ["invoices:write", "reports:read"]
+                    "scope_ids": [format!("scp_{}_invoices_write",realm_id), format!("scp_{}_reports_read",realm_id)]
                 })),
             )
             .await,
@@ -1321,7 +1288,7 @@ mod tests {
         assert_eq!(held["direct_roles"], json!(["invoice_reader"]));
         assert_eq!(held["group_roles"], json!(["invoice_writer"]));
         assert_eq!(
-            held["permissions"],
+            effective_codes(&held),
             json!(["invoices:read", "invoices:write", "reports:read"])
         );
 
@@ -1336,7 +1303,7 @@ mod tests {
         .await;
         let held = authority(&app, &session, &tenant, &realm_id, &user_id).await;
         assert_eq!(held["group_roles"], json!([]));
-        assert_eq!(held["permissions"], json!(["invoices:read"]));
+        assert_eq!(effective_codes(&held), json!(["invoices:read"]));
 
         // A disabled Realm User holds nothing at all.
         sqlx::query("UPDATE realm_users SET status='disabled', disabled_at=NOW() WHERE id=$1")
@@ -1346,11 +1313,11 @@ mod tests {
             .unwrap();
         let held = authority(&app, &session, &tenant, &realm_id, &user_id).await;
         assert_eq!(held["direct_roles"], json!([]));
-        assert_eq!(held["permissions"], json!([]));
+        assert_eq!(effective_codes(&held), json!([]));
     }
 
     #[sqlx::test(migrations = "./migrations")]
-    async fn an_unmapped_realm_role_can_be_updated_but_a_mapped_role_cannot(pool: PgPool) {
+    async fn realm_role_updates_preserve_mappings_and_reject_stale_revisions(pool: PgPool) {
         let communication = Arc::new(TestCommunication::default());
         let app = roles_app(pool.clone(), communication.clone());
         let (session, tenant, realm_id, user_id) = fixture(
@@ -1362,11 +1329,11 @@ mod tests {
         )
         .await;
         assert_eq!(
-            define(&app, &session, &tenant, &realm_id, "invoices:read").await,
+            define(&pool, &app, &session, &tenant, &realm_id, "invoices:read").await,
             StatusCode::CREATED
         );
         assert_eq!(
-            define(&app, &session, &tenant, &realm_id, "invoices:write").await,
+            define(&pool, &app, &session, &tenant, &realm_id, "invoices:write").await,
             StatusCode::CREATED
         );
         let role: Value = decode(
@@ -1378,7 +1345,7 @@ mod tests {
                 Some(json!({
                     "code": "invoice_reader",
                     "name": "Invoice Reader",
-                    "permissions": ["invoices:read"]
+                    "scope_ids": [format!("scp_{}_invoices_read",realm_id)]
                 })),
             )
             .await,
@@ -1395,7 +1362,7 @@ mod tests {
                 Some(json!({
                     "expected_revision": 1,
                     "name": "Invoice Editor",
-                    "permissions": ["invoices:write"]
+                    "scope_ids": [format!("scp_{}_invoices_write",realm_id)]
                 })),
             )
             .await,
@@ -1403,7 +1370,7 @@ mod tests {
         .await;
         assert_eq!(updated["name"], "Invoice Editor");
         assert_eq!(updated["revision"], 2);
-        assert_eq!(updated["permissions"], json!(["invoices:write"]));
+        assert_eq!(effective_codes(&updated), json!(["invoices:write"]));
 
         let stale = send(
             &app,
@@ -1412,7 +1379,7 @@ mod tests {
             &session,
             Some(json!({
                 "expected_revision": 1,
-                "permissions": ["invoices:read"]
+                "scope_ids": [format!("scp_{}_invoices_read",realm_id)]
             })),
         )
         .await;
@@ -1434,11 +1401,15 @@ mod tests {
             &session,
             Some(json!({
                 "expected_revision": 2,
-                "permissions": ["invoices:read"]
+                "scope_ids": [format!("scp_{}_invoices_read",realm_id)]
             })),
         )
         .await;
-        assert_eq!(mapped.status(), StatusCode::CONFLICT);
+        assert_eq!(mapped.status(), StatusCode::OK);
+        assert_eq!(
+            authority(&app, &session, &tenant, &realm_id, &user_id).await["scopes"][0]["name"],
+            "invoices:read"
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1471,7 +1442,7 @@ mod tests {
         // The Realm User has no application authority, and the owner's management authority
         // contributes none of it.
         let held = authority(&app, &session, &tenant, &realm_id, &user_id).await;
-        assert_eq!(held["permissions"], json!([]));
+        assert_eq!(effective_codes(&held), json!([]));
         assert_eq!(held["direct_roles"], json!([]));
 
         // A management role cannot be mapped to a Realm User: the tables do not reference each
@@ -1506,8 +1477,9 @@ mod tests {
         let (other_session, other_tenant, other_realm, _) =
             fixture(&app, &pool, &communication, "other@example.test", "other").await;
 
-        define(&app, &session, &tenant, &realm_id, "invoices:read").await;
+        define(&pool, &app, &session, &tenant, &realm_id, "invoices:read").await;
         define(
+            &pool,
             &app,
             &other_session,
             &other_tenant,
@@ -1519,6 +1491,7 @@ mod tests {
         // The same code in two Realms is two independent permissions.
         assert_eq!(
             define(
+                &pool,
                 &app,
                 &other_session,
                 &other_tenant,
@@ -1538,7 +1511,7 @@ mod tests {
             Some(json!({
                 "code": "thief",
                 "name": "Thief",
-                "permissions": ["secrets:read"]
+                "scope_ids": [format!("scp_{}_secrets_read",other_realm)]
             })),
         )
         .await;
@@ -1565,7 +1538,7 @@ mod tests {
             "production",
         )
         .await;
-        define(&app, &session, &tenant, &realm_id, "invoices:read").await;
+        define(&pool, &app, &session, &tenant, &realm_id, "invoices:read").await;
 
         let role: Value = decode(
             send(
@@ -1576,7 +1549,7 @@ mod tests {
                 Some(json!({
                     "code": "invoice_reader",
                     "name": "Invoice Reader",
-                    "permissions": ["invoices:read"]
+                    "scope_ids": [format!("scp_{}_invoices_read",realm_id)]
                 })),
             )
             .await,

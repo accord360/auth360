@@ -1,3 +1,4 @@
+use crate::contracts::oauth::{AuthorizationServerMetadata, JwkSet, OidcProviderMetadata};
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -6,7 +7,6 @@ use axum::{
     routing::get,
 };
 use serde_json::Value;
-use shared::{AuthorizationServerMetadata, JwkSet, OidcProviderMetadata};
 use sqlx::FromRow;
 
 use crate::{AppState, error::KernelError};
@@ -32,13 +32,15 @@ struct DiscoveryRealm {
     key_set_revision: i64,
 }
 
+#[utoipa::path(get, path = "/.well-known/oauth-authorization-server/realms/{slug}", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = AuthorizationServerMetadata), (status = 404, description = "Realm or protocol unavailable", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn authorization_server_metadata(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
     let issuer = state.security().realm_issuer(&realm.slug);
-    let issuance_ready = protocol_issuance_ready(state.db(), &realm.id).await?;
+    let issuance_ready = crate::signing::usable_key_count(state.db(), &state, &realm.id).await? > 0
+        && protocol_issuance_ready(state.db(), &realm.id).await?;
     let authentication_methods = if issuance_ready {
         sqlx::query_scalar(
             "SELECT DISTINCT token_endpoint_auth_method
@@ -116,18 +118,26 @@ async fn scopes_supported(
     if !issuance_ready {
         return Ok(Vec::new());
     }
-    sqlx::query_scalar(
-        "SELECT DISTINCT s.name
+    let mut scopes: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT r.slug || ':' || s.name AS name
          FROM scopes s
          JOIN resource_servers r
            ON r.realm_id = s.realm_id AND r.id = s.resource_server_id AND r.status = 'active'
-         WHERE s.realm_id = $1
-         ORDER BY s.name",
+         WHERE s.realm_id = $1 AND r.slug IS NOT NULL
+         ORDER BY name",
     )
     .bind(realm_id)
     .fetch_all(state.db())
     .await
-    .map_err(Into::into)
+    .map_err(KernelError::from)?;
+    scopes.extend(
+        crate::contracts::scopes::INTRINSIC_OIDC_SCOPES
+            .iter()
+            .map(|scope| (*scope).to_owned()),
+    );
+    scopes.sort();
+    scopes.dedup();
+    Ok(scopes)
 }
 
 /// One conservative Realm-scoped predicate used by both public discovery and the administrator's
@@ -144,7 +154,7 @@ pub(crate) async fn protocol_issuance_ready<'e>(
                 SELECT 1 FROM identity_plane_migration_gate
                 WHERE singleton=TRUE AND phase IN ('cutover', 'cleaned')
             )
-            AND EXISTS(SELECT 1 FROM realms WHERE id=$1 AND status='active')
+            AND EXISTS(SELECT 1 FROM realms WHERE id=$1 AND status='active' AND scope_authorization_model='active')
             AND EXISTS(
                 SELECT 1 FROM signing_keys
                 WHERE realm_id=$1 AND status='active' AND not_before<=NOW()
@@ -168,9 +178,7 @@ pub(crate) async fn protocol_issuance_ready<'e>(
                       AND EXISTS(
                           SELECT 1 FROM realm_users u
                           WHERE u.realm_id=c.realm_id AND u.status='active'
-                            AND EXISTS(SELECT 1 FROM realm_user_credentials d
-                                WHERE d.realm_id=u.realm_id AND d.realm_user_id=u.id
-                                  AND d.status='active' AND d.revoked_at IS NULL)
+                            AND realm_user_has_login_method(u.realm_id,u.id,NOW())
                       )
                 )
                 OR EXISTS(
@@ -207,6 +215,7 @@ pub(crate) async fn protocol_issuance_ready<'e>(
     .map_err(Into::into)
 }
 
+#[utoipa::path(get, path = "/realms/{slug}/jwks.json", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = JwkSet), (status = 404, description = "Realm or protocol unavailable", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn jwks(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -236,12 +245,15 @@ async fn jwks(
 /// no separate per-realm toggle, so "OIDC ready" and "OAuth issuance ready" are the same
 /// condition; a realm that is not ready gets a not-found response rather than a partial document,
 /// exactly like the OAuth metadata endpoint's own "not yet ready" behavior.
+#[utoipa::path(get, path = "/realms/{slug}/.well-known/openid-configuration", params(("slug" = String, Path)), responses((status = 200, description = "Public Realm metadata", body = OidcProviderMetadata), (status = 404, description = "Realm or protocol unavailable", body = crate::contracts::errors::ControlErrorResponse)))]
 async fn openid_configuration(
     State(state): State<AppState>,
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
-    if !protocol_issuance_ready(state.db(), &realm.id).await? {
+    if crate::signing::usable_key_count(state.db(), &state, &realm.id).await? == 0
+        || !protocol_issuance_ready(state.db(), &realm.id).await?
+    {
         return Err(KernelError::not_found("OpenID Provider configuration"));
     }
     let issuer = state.security().realm_issuer(&realm.slug);

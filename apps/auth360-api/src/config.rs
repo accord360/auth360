@@ -147,6 +147,8 @@ pub struct SecurityConfig {
     pub realm_session_key: Option<SecretKey>,
     pub account_session_ttl_seconds: u32,
     pub account_auth_attempts_per_minute: u32,
+    pub custody: Option<crate::custody_config::CustodyConfig>,
+    pub identity_cleanup: crate::lifecycle::CleanupConfig,
 }
 
 impl SecurityConfig {
@@ -171,6 +173,8 @@ impl SecurityConfig {
             realm_session_key: None,
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
+            custody: None,
+            identity_cleanup: crate::lifecycle::CleanupConfig::default(),
         }
     }
 
@@ -186,7 +190,7 @@ impl SecurityConfig {
             .transpose()?;
         let signing_backend = env::var("AUTH360_SIGNING_BACKEND").unwrap_or_else(|_| "none".into());
         let development_key_encryption_key = match signing_backend.as_str() {
-            "none" => None,
+            "none" | "aws_kms" => None,
             "local_dev" if environment.is_local() => {
                 let value = required_secret("AUTH360_DEV_KEY_ENCRYPTION_KEY")?;
                 Some(SecretKey::decode("AUTH360_DEV_KEY_ENCRYPTION_KEY", &value)?)
@@ -198,7 +202,7 @@ impl SecurityConfig {
             }
             _ => {
                 return Err(KernelError::configuration(
-                    "AUTH360_SIGNING_BACKEND must be none or local_dev",
+                    "AUTH360_SIGNING_BACKEND must be none, local_dev or aws_kms",
                 ));
             }
         };
@@ -272,12 +276,28 @@ impl SecurityConfig {
             realm_session_key,
             account_session_ttl_seconds,
             account_auth_attempts_per_minute,
+            custody: if signing_backend == "aws_kms" {
+                Some(crate::custody_config::CustodyConfig::from_env()?)
+            } else {
+                None
+            },
+            identity_cleanup: crate::lifecycle::CleanupConfig::from_env()?,
         };
         config.validate()?;
         Ok(config)
     }
 
     fn validate(&self) -> Result<(), KernelError> {
+        if self.development_key_encryption_key.is_some()
+            && (!self.environment.is_local() || self.custody.is_some())
+        {
+            return Err(KernelError::configuration(
+                "local signing cannot be combined with production custody or non-local environments",
+            ));
+        }
+        if let Some(custody) = &self.custody {
+            custody.validate()?;
+        }
         let required = [
             (
                 "AUTH360_CLIENT_SECRET_KEY",
@@ -454,11 +474,18 @@ impl SecurityConfig {
             realm_session_key: Some(SecretKey::for_tests(41)),
             account_session_ttl_seconds: 28_800,
             account_auth_attempts_per_minute: 20,
+            custody: None,
+            identity_cleanup: crate::lifecycle::CleanupConfig::default(),
         }
     }
 }
 
-fn parse_u32(name: &str, default: u32, minimum: u32, maximum: u32) -> Result<u32, KernelError> {
+pub(crate) fn parse_u32(
+    name: &str,
+    default: u32,
+    minimum: u32,
+    maximum: u32,
+) -> Result<u32, KernelError> {
     let value = match env::var(name) {
         Ok(value) => value
             .parse::<u32>()
@@ -628,6 +655,34 @@ fn required_secret(name: &str) -> Result<String, KernelError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn custody_configuration_never_allows_a_local_fallback() {
+        let mut config = super::SecurityConfig::for_tests("test");
+        config.environment = super::RuntimeEnvironment::Prod;
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("local signing")
+        );
+        config.environment = super::RuntimeEnvironment::Local;
+        config.custody = Some(crate::custody_config::CustodyConfig {
+            region: "us-east-1".into(),
+            signing_keys: vec!["arn:aws:kms:us-east-1:123456789012:key/sign".into()],
+            wrapping_keys: vec!["arn:aws:kms:us-east-1:123456789012:key/wrap".into()],
+        });
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("local signing")
+        );
+        config.development_key_encryption_key = None;
+        assert!(config.validate().is_ok());
+    }
+
     use url::Url;
 
     use super::{CommunicationMode, DeploymentMode, RuntimeEnvironment, SecretKey, SecurityConfig};

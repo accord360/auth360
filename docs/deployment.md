@@ -1,14 +1,30 @@
 # Containers and deployment
 
+The [API](../apps/auth360-api/README.md) and
+[web](../apps/auth360-web/README.md) READMEs describe each deployable. This guide
+owns environment, bootstrap, readiness and deployment procedures; see the
+[docs index](README.md) for other operational references.
+
 ## Images
 
-Both Dockerfiles use the repository root as their build context because both
-apps depend on `packages/shared`.
+Use the repository root as the build context. The Start SSR image is independent
+of Rust/WASM frontend tooling; the Dioxus image remains a rollback artifact
+during the migration window.
 
 ```sh
 docker build -f apps/auth360-api/Dockerfile -t auth360-api .
-docker build -f apps/auth360-ui/Dockerfile -t auth360-ui .
+docker build -f apps/auth360-web/Dockerfile -t auth360-web .
 ```
+
+Start deployment profiles are `web`/`full-web` (managed) and `standalone-web`.
+`apps`/`full` and `standalone` now run Start; `web`/`full-web` and
+`standalone-web` remain profile aliases. The retired Dioxus source is no longer
+a build input; the migration runbook records the retained rollback image. See the
+[migration runbook](migrations/ui-migration.md#transition-deployment-configuration)
+for exact runtime configuration, bootstrap/readiness requirements, TLS/origin
+handling, graceful shutdown, request correlation, and the release/rollback gate.
+The local TLS/image rehearsal is `python3 scripts/web-runtime-checks.py` after
+building `auth360-web-migration-check` from the Start Dockerfile.
 
 ## Deployment modes
 
@@ -23,7 +39,7 @@ Both modes require the same fail-closed key material:
 
 | Variable | Purpose |
 | --- | --- |
-| `AUTH360_CLIENT_SECRET_KEY` | Encrypts stored OAuth Client secrets |
+| `AUTH360_CLIENT_SECRET_KEY` | Keys HMAC verifiers for OAuth Client secrets; plaintext secrets are not stored |
 | `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` | Management-plane password pepper |
 | `AUTH360_ACCOUNT_SESSION_KEY` | Management-plane session verifier key |
 | `AUTH360_REALM_CREDENTIAL_PEPPER` | Realm-plane password pepper |
@@ -194,7 +210,7 @@ docker compose down --volumes
 ## Secret generation and rotation
 
 Generate each key as 32 random bytes, unpadded base64url-encoded — e.g.
-`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`. Never reuse a value
+`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`. Never reuse a value
 across the management/Realm pair or across environments.
 
 | Rotating this... | ...does this |
@@ -202,24 +218,19 @@ across the management/Realm pair or across environments.
 | `AUTH360_ACCOUNT_SESSION_KEY` | Invalidates every outstanding management session handle deployment-wide. Prefer exact per-User session revocation for an ordinary incident response; treat a full key rotation as a blunt, deployment-wide action. |
 | `AUTH360_REALM_SESSION_KEY` | Same, scoped to Realm-plane application sessions only — management sessions are unaffected, and vice versa. |
 | `AUTH360_ACCOUNT_CREDENTIAL_PEPPER` / `AUTH360_REALM_CREDENTIAL_PEPPER` | Invalidates every stored password verifier in that plane. This is not an online recovery action — it requires a planned credential-reprovisioning path for every affected User. |
-| `AUTH360_CLIENT_SECRET_KEY` | Breaks decryption of every stored Client secret. Requires reissuing Client secrets. |
+| `AUTH360_CLIENT_SECRET_KEY` | Invalidates stored Client-secret HMAC verifiers. Requires reissuing Client secrets. |
 | `AUTH360_DEV_KEY_ENCRYPTION_KEY` | Local-only. If lost, every `local_dev`-encrypted signing key becomes unrecoverable — generate and seed a new one (see "Standalone" above); do not change or reuse the Realm's issuer while doing so. |
 
 All API replicas sharing one database must use identical values for every
 key above, or a session/verifier issued by one replica will not resolve on
 another. Rolling restarts with unchanged keys preserve established sessions.
 
-**Signing-key rotation has no production-grade backend today.** The console's
-"Generate signing key" action (`POST {realm-prefix}/signing-keys`, gated by
-`ConsolePermission::KeysRotate`) retires the current active key with a
-24-hour verification grace period and activates a new one through the
-configured `KeyBackend` — a real rotation path, not just initial seeding. But
-the only `KeyBackend` implementation is `local_dev`, which is explicitly
-forbidden outside `ENVIRONMENT=local`; a production deployment needs a
-KMS/Vault/HSM-backed `KeyBackend`, which is a documented gap for a future
-change. See "Standalone" above and
-[`runbooks/development-key-rotation.md`](runbooks/development-key-rotation.md)
-for the current, local-only workaround.
+**Production signing uses AWS KMS.** The permission-gated signing-key activation
+route imports a pre-provisioned P-256 public key and keeps private signing in KMS.
+Rotation preserves verification overlap for old tokens. See the
+[production custody runbook](production-custody.md) for configuration, IAM and
+lifecycle operations. The [local rotation runbook](runbooks/development-key-rotation.md)
+remains limited to local development.
 
 ## Production notes
 
@@ -234,10 +245,15 @@ for the current, local-only workaround.
   [`ci-cd.md`](ci-cd.md) for registry and GitOps configuration.
 - `/ready` fails closed until the identity-plane cutover and this process's
   own bootstrap both report complete — see "Readiness diagnostics" above.
-- The browser receives only a verifier-backed `HttpOnly` session cookie for
+- Authentication gives the browser a verifier-backed `HttpOnly` session cookie for
   whichever plane it authenticated against. Session handles, credential
   verifiers, and Client secrets must never enter browser storage, SSR
   payloads, or container logs.
+- The management console also uses `auth360-console-context`, a non-authorizing
+  HttpOnly, SameSite=Lax preference cookie. It contains a user ID and at most 16
+  Tenant/Realm ID selections, expires after 30 days and follows
+  `AUTH360_UI_SECURE_COOKIES`. SSR validates restored selections through the API;
+  the cookie contains no credentials and never substitutes for a session.
 - Production UI instances require `AUTH360_UI_ACCESS_MODE=management` (or
   `standalone`, matching the API's deployment mode) and
   `AUTH360_UI_SECURE_COOKIES=true`. See
@@ -245,3 +261,47 @@ for the current, local-only workaround.
   session cookie is resolved and authorized, and
   [`architecture.md`](architecture.md) for the console UI's shared Realm
   screens.
+
+The UI repository cutover is complete. Track external deployment and observation
+with the [production rollout checklist](migrations/production-rollout.md).
+
+## Resource scope entitlement upgrade
+
+Upgraded Realms fail protocol readiness until their reviewed scope entitlement
+cutover completes. Drain old issuers, coordinate downstream model-marker
+validation, preserve existing assignments and require fresh consent using the
+[scope entitlement migration procedure](migrations/scope-entitlements.md).
+Preparation is automatic on startup; destructive finalization is a separate
+operator action after all Realms are migrated.
+
+## Console operations rollout
+
+The operations dashboard adds an embedded additive migration and PostgreSQL
+notification outbox; no queue service, worker process or environment variables are
+required. Deploy API and UI together after migrations are applied. Inbox reads drain
+bounded outbox batches, so delivery timing follows console activity rather than a
+background push service. Leave additive schema in place on application rollback.
+See [operations rollout](console-operations.md#rollout-and-verification).
+
+## Identity lifecycle maintenance
+
+Before deploying the lifecycle integrity migration, run the candidate release
+preflight against existing data and rehearse DDL lock duration on a restore.
+The API cleanup worker defaults to disabled. Enable dry-run before apply;
+configuration bounds, batch metrics, backup/restore, replica locking and forward-only
+rollback are in the [lifecycle runbook](runbooks/identity-lifecycle.md).
+SIGINT and SIGTERM shut down HTTP service and cancel the cleanup worker.
+
+## AWS KMS custody
+
+For production signing, configure the AWS KMS adapter and workload credentials
+using the [custody runbook](production-custody.md). It covers least privilege,
+forward-only migration, readiness, key overlap and credential rewrapping.
+
+## Federated login deployment
+
+Register exact callbacks using `AUTH360_PUBLIC_UI_ORIGIN` and configure encrypted
+provider client secrets through custody. Outbound provider traffic requires public
+HTTPS DNS endpoints; private providers and proxy forwarding are unsupported.
+Provider records start disabled with signup closed. Follow the
+[federation rollout and setup guide](federated-authentication.md) for both modes.

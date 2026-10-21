@@ -3,23 +3,27 @@
 //! Managed and standalone routes intentionally bind the same handlers.  Tenant authority is a
 //! route concern; all data queries are constrained by the resolved Realm ID.
 
+use crate::contracts::onboarding::{
+    OAuthClientOnboardingSummary, RealmOnboardingItem, RealmOnboardingRealm, RealmOnboardingState,
+    RealmOnboardingSummary, RealmProtocolEndpoint, RealmResourceScopeSummary,
+};
+use crate::contracts::permissions::ConsolePermission;
+use crate::contracts::realm::{
+    ClientAuthMethod, LifecycleStatus, OAuthApplicationType, OAuthClientType, RealmSecurityConfig,
+};
+use crate::contracts::scopes::validate_resource_slug;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{delete, get, patch, post},
 };
 use chrono::{DateTime, Utc};
-use shared::{
-    ClientAuthMethod, ConsolePermission, LifecycleStatus, OAuthApplicationType,
-    OAuthClientOnboardingSummary, OAuthClientType, RealmOnboardingItem, RealmOnboardingRealm,
-    RealmOnboardingState, RealmOnboardingSummary, RealmProtocolEndpoint, RealmResourceScopeSummary,
-    RealmSecurityConfig,
-};
 
 use crate::{
     AppState,
     context::ManagementRequestContext,
+    directory::DirectoryQuery,
     domain::{
         client_preset, new_id, validate_audience, validate_client_update, validate_name,
         validate_redirect_uri, validate_scope_name, validate_security_config,
@@ -43,8 +47,12 @@ fn routes(prefix: &'static str) -> Router<AppState> {
             get(list_clients).post(create_client),
         )
         .route(
+            &format!("{prefix}/oauth-clients/directory"),
+            get(client_directory),
+        )
+        .route(
             &format!("{prefix}/oauth-clients/{{client_id}}"),
-            patch(update_client),
+            get(read_client).patch(update_client),
         )
         .route(
             &format!("{prefix}/oauth-clients/{{client_id}}/redirect-uris"),
@@ -67,8 +75,22 @@ fn routes(prefix: &'static str) -> Router<AppState> {
             get(list_resources).post(create_resource),
         )
         .route(
+            &format!("{prefix}/resources/directory"),
+            get(resource_directory),
+        )
+        .route(
             &format!("{prefix}/resources/{{resource_id}}"),
-            patch(update_resource).delete(delete_resource),
+            get(read_resource)
+                .patch(update_resource)
+                .delete(delete_resource),
+        )
+        .route(
+            &format!("{prefix}/resources/{{resource_id}}/summary"),
+            get(resource_summary),
+        )
+        .route(
+            &format!("{prefix}/resources/{{resource_id}}/scopes/directory"),
+            get(scope_directory),
         )
         .route(&format!("{prefix}/signing-keys"), post(rotate_signing_key))
         .route(
@@ -77,7 +99,7 @@ fn routes(prefix: &'static str) -> Router<AppState> {
         )
         .route(
             &format!("{prefix}/resources/{{resource_id}}/scopes/{{scope_id}}"),
-            patch(update_scope).delete(delete_scope),
+            get(read_scope).patch(update_scope).delete(delete_scope),
         )
         .route(
             &format!("{prefix}/oauth-clients/{{client_id}}/scopes/{{scope_id}}"),
@@ -86,6 +108,340 @@ fn routes(prefix: &'static str) -> Router<AppState> {
         .route(&format!("{prefix}/security"), patch(update_security))
 }
 
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct ClientDirectoryItem {
+    id: String,
+    name: String,
+    application_type: String,
+    status: String,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ClientDirectory {
+    items: Vec<ClientDirectoryItem>,
+    next_cursor: Option<String>,
+}
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct ResourceDirectoryItem {
+    id: String,
+    slug: Option<String>,
+    name: String,
+    audience: String,
+    status: String,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ResourceDirectory {
+    items: Vec<ResourceDirectoryItem>,
+    next_cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/directory", operation_id = "realm_oauth_client_directory", tag = "Realm directories",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), DirectoryQuery),
+    responses((status = 200, description = "Authorized directory page", body = ClientDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Realm unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn client_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ClientDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let page = query.validate("clients", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,application_type,status FROM oauth_clients WHERE realm_id=",
+    );
+    sql.push_bind(&realm_id);
+    page.append(&mut sql);
+    let mut items = sql
+        .build_query_as::<ClientDirectoryItem>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.name, &item.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ClientDirectory { items, next_cursor }),
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/directory", operation_id = "realm_oauth_resource_directory", tag = "Realm directories",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), DirectoryQuery),
+    responses((status = 200, description = "Authorized directory page", body = ResourceDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Realm unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn resource_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ResourceDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let page = query.validate("resources", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,slug,name,audience,status FROM resource_servers WHERE realm_id=",
+    );
+    sql.push_bind(&realm_id);
+    page.append(&mut sql);
+    let mut items = sql
+        .build_query_as::<ResourceDirectoryItem>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.name, &item.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ResourceDirectory { items, next_cursor }),
+    ))
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}", operation_id = "realm_oauth_read_client", tag = "Realm details",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    responses((status = 200, description = "Authorized detail", body = ClientView), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn read_client(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+) -> Result<(HeaderMap, Json<ClientView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let row = sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Resource"))?;
+    let result = client_view(&mut tx, &realm_id, row).await?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(result)))
+}
+
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}", operation_id = "realm_oauth_read_resource", tag = "Realm details",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)),
+    responses((status = 200, description = "Authorized detail", body = ResourceView), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)),
+    security(("managementSession" = []))
+)]
+async fn read_resource(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+) -> Result<(HeaderMap, Json<ResourceView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let row: ResourceRow = sqlx::query_as("SELECT id,name,audience,status,require_dpop,config_revision,slug FROM resource_servers WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&resource_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Resource"))?;
+    let scopes = resource_scopes(&mut tx, &realm_id, &resource_id).await?;
+    let result = ResourceView {
+        id: row.0,
+        name: row.1,
+        audience: row.2,
+        status: row.3,
+        require_dpop: row.4,
+        config_revision: row.5,
+        slug: row.6,
+        scopes,
+    };
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(result)))
+}
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
+struct ResourceMetadata {
+    id: String,
+    slug: Option<String>,
+    name: String,
+    audience: String,
+    status: String,
+    require_dpop: bool,
+    config_revision: i64,
+    scope_count: i64,
+}
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ScopeDirectory {
+    items: Vec<ScopeView>,
+    next_cursor: Option<String>,
+}
+
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/summary", operation_id = "realm_oauth_resource_summary", tag = "Realm resources",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)),
+ responses((status = 200, description = "Authorized resource projection", body = ResourceMetadata), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn resource_summary(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+) -> Result<(HeaderMap, Json<ResourceMetadata>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let item = sqlx::query_as::<_, ResourceMetadata>("SELECT id,slug,name,audience,status,require_dpop,config_revision,(SELECT count(*) FROM scopes s WHERE s.realm_id=r.realm_id AND s.resource_server_id=r.id) AS scope_count FROM resource_servers r WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&resource_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("resource"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
+}
+
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/directory", operation_id = "realm_oauth_scope_directory", tag = "Realm resources",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), DirectoryQuery),
+ responses((status = 200, description = "Authorized resource projection", body = ScopeDirectory), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn scope_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourcePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+    }): Path<ResourcePath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ScopeDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    if !sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM resource_servers WHERE realm_id=$1 AND id=$2)",
+    )
+    .bind(&realm_id)
+    .bind(&resource_id)
+    .fetch_one(&mut *tx)
+    .await?
+    {
+        return Err(KernelError::not_found("resource"));
+    }
+    let page = query.validate("scopes", &format!("{realm_id}:{resource_id}"), &[])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,description,(SELECT r.slug || ':' || scopes.name FROM resource_servers r WHERE r.realm_id=scopes.realm_id AND r.id=scopes.resource_server_id) AS qualified_name FROM scopes WHERE realm_id=",
+    );
+    sql.push_bind(&realm_id)
+        .push(" AND resource_server_id=")
+        .push_bind(&resource_id);
+    page.append(&mut sql);
+    let mut items = sql
+        .build_query_as::<ScopeView>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = items.len() > page.limit;
+    items.truncate(page.limit);
+    let next_cursor = if more {
+        items
+            .last()
+            .map(|item| page.cursor(&item.name, &item.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ScopeDirectory { items, next_cursor }),
+    ))
+}
+
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}", operation_id = "realm_oauth_read_scope", tag = "Realm resources",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), ("scope_id" = String, Path)),
+ responses((status = 200, description = "Authorized resource projection", body = ScopeView), (status = 400, description = "Invalid query", body = crate::contracts::errors::ControlErrorResponse), (status = 401, description = "Session required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
+async fn read_scope(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ResourceScopePath {
+        tenant_id,
+        realm_id,
+        resource_id,
+        scope_id,
+    }): Path<ResourceScopePath>,
+) -> Result<(HeaderMap, Json<ScopeView>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ResourceRead,
+    )
+    .await?;
+    realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
+    let item = sqlx::query_as::<_, ScopeView>("SELECT id,name,description,(SELECT r.slug || ':' || scopes.name FROM resource_servers r WHERE r.realm_id=scopes.realm_id AND r.id=scopes.resource_server_id) AS qualified_name FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3").bind(&realm_id).bind(&resource_id).bind(&scope_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("scope"))?;
+    tx.commit().await?;
+    Ok((no_store_headers(), Json(item)))
+}
 #[derive(serde::Deserialize)]
 struct RealmPath {
     tenant_id: Option<String>,
@@ -132,7 +488,7 @@ struct ResourceScopePath {
     scope_id: String,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct SigningKeyView {
     id: String,
     kid: String,
@@ -163,7 +519,7 @@ async fn realm_exists(
         .map(|_| ())
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateClient {
     name: String,
@@ -173,13 +529,13 @@ struct CreateClient {
     #[serde(default)]
     require_dpop: bool,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct CallbackView {
     id: String,
     redirect_uri: String,
     created_at: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct CredentialView {
     id: String,
     status: String,
@@ -187,14 +543,15 @@ struct CredentialView {
     expires_at: Option<String>,
     revoked_at: Option<String>,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct AllowedScopeView {
     scope_id: String,
+    qualified_name: Option<String>,
     name: String,
     resource_server_id: String,
     audience: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct ClientView {
     id: String,
     name: String,
@@ -269,8 +626,8 @@ async fn client_view(
             created_at: created_at.to_rfc3339(),
         })
         .collect();
-    let scope_rows: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT s.id,s.name,s.resource_server_id,r.audience
+    let scope_rows: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT s.id,s.name,s.resource_server_id,r.audience,r.slug || ':' || s.name
          FROM client_scope_mappings m
          JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
          JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
@@ -283,7 +640,8 @@ async fn client_view(
     let allowed_scopes = scope_rows
         .into_iter()
         .map(
-            |(scope_id, name, resource_server_id, audience)| AllowedScopeView {
+            |(scope_id, name, resource_server_id, audience, qualified_name)| AllowedScopeView {
+                qualified_name,
                 scope_id,
                 name,
                 resource_server_id,
@@ -306,6 +664,18 @@ async fn client_view(
         allowed_scopes,
     })
 }
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients", operation_id = "realm_oauth_list_clients", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<ClientView>),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_clients(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -332,6 +702,19 @@ async fn list_clients(
     tx.commit().await?;
     Ok((no_store_headers(), Json(result)))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients", operation_id = "realm_oauth_create_client", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    request_body = CreateClient,
+    responses(
+        (status = 201, description = "Success", body = ClientView),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_client(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -372,7 +755,7 @@ async fn create_client(
     Ok((StatusCode::CREATED, no_store_headers(), Json(view)))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateClient {
     expected_revision: i64,
@@ -385,6 +768,19 @@ struct UpdateClient {
     require_pkce: bool,
     require_dpop: bool,
 }
+#[utoipa::path(
+    patch, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}", operation_id = "realm_oauth_update_client", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = UpdateClient,
+    responses(
+        (status = 200, description = "Success", body = ClientView),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn update_client(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -437,10 +833,23 @@ async fn update_client(
     Ok((no_store_headers(), Json(view)))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct RedirectInput {
     redirect_uri: String,
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris", operation_id = "realm_oauth_add_redirect_uri", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = RedirectInput,
+    responses(
+        (status = 201, description = "Callback registered; empty response body"),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn add_redirect_uri(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -469,6 +878,18 @@ async fn add_redirect_uri(
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers()))
 }
+#[utoipa::path(
+    delete, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/redirect-uris/{redirect_uri_id}", operation_id = "realm_oauth_remove_redirect_uri", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("redirect_uri_id" = String, Path)),
+    responses(
+        (status = 200, description = "Updated Client", body = ClientView),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn remove_redirect_uri(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -509,16 +930,29 @@ async fn remove_redirect_uri(
     tx.commit().await?;
     Ok((no_store_headers(), Json(view)))
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct CredentialInput {
     expires_at: Option<String>,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct CreatedCredential {
     id: String,
     secret: String,
     expires_at: Option<String>,
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials", operation_id = "realm_oauth_create_credential", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = CredentialInput,
+    responses(
+        (status = 201, description = "Success", body = CreatedCredential),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -606,6 +1040,18 @@ fn credential_view(
         revoked_at: revoked_at.map(|value| value.to_rfc3339()),
     }
 }
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials", operation_id = "realm_oauth_list_credentials", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<CredentialView>),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_credentials(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -646,6 +1092,18 @@ async fn list_credentials(
         Json(rows.into_iter().map(credential_view).collect()),
     ))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/credentials/{credential_id}/revoke", operation_id = "realm_oauth_revoke_credential", tag = "Realm OAuth Clients",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("credential_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = CredentialView),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Client or Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration revision conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn revoke_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -682,27 +1140,39 @@ async fn revoke_credential(
     Ok((no_store_headers(), Json(credential_view(row))))
 }
 
-#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+#[derive(utoipa::ToSchema)]
+struct OAuthCreatedId {
+    id: String,
+}
+
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 struct CreateResource {
+    slug: String,
     name: String,
     audience: String,
     #[serde(default)]
     require_dpop: bool,
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct CreateScope {
     name: String,
     description: String,
 }
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct ScopeView {
     id: String,
+    qualified_name: Option<String>,
     name: String,
     description: String,
 }
-#[derive(serde::Serialize)]
+type ResourceRow = (String, String, String, String, bool, i64, Option<String>);
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
 struct ResourceView {
     id: String,
+    slug: Option<String>,
     name: String,
     audience: String,
     status: String,
@@ -715,8 +1185,8 @@ async fn resource_scopes(
     realm_id: &str,
     resource_id: &str,
 ) -> Result<Vec<ScopeView>, KernelError> {
-    let scope_rows: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT id,name,description FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 ORDER BY name,id",
+    let scope_rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT id,name,description,(SELECT r.slug || ':' || scopes.name FROM resource_servers r WHERE r.realm_id=scopes.realm_id AND r.id=scopes.resource_server_id) AS qualified_name FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 ORDER BY name,id",
     )
     .bind(realm_id)
     .bind(resource_id)
@@ -724,13 +1194,26 @@ async fn resource_scopes(
     .await?;
     Ok(scope_rows
         .into_iter()
-        .map(|(id, name, description)| ScopeView {
+        .map(|(id, name, description, qualified_name)| ScopeView {
+            qualified_name,
             id,
             name,
             description,
         })
         .collect())
 }
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/resources", operation_id = "realm_oauth_admin_list_resources", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<ResourceView>),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_resources(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -749,14 +1232,14 @@ async fn list_resources(
     )
     .await?;
     realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
-    let rows: Vec<(String, String, String, String, bool, i64)> = sqlx::query_as(
-        "SELECT id,name,audience,status,require_dpop,config_revision FROM resource_servers WHERE realm_id=$1 ORDER BY name,id LIMIT 100",
+    let rows: Vec<ResourceRow> = sqlx::query_as(
+        "SELECT id,name,audience,status,require_dpop,config_revision,slug FROM resource_servers WHERE realm_id=$1 ORDER BY name,id LIMIT 100",
     )
     .bind(&realm_id)
     .fetch_all(&mut *tx)
     .await?;
     let mut result = Vec::with_capacity(rows.len());
-    for (id, name, audience, status, require_dpop, config_revision) in rows {
+    for (id, name, audience, status, require_dpop, config_revision, slug) in rows {
         let scopes = resource_scopes(&mut tx, &realm_id, &id).await?;
         result.push(ResourceView {
             id,
@@ -765,12 +1248,26 @@ async fn list_resources(
             status,
             require_dpop,
             config_revision,
+            slug,
             scopes,
         });
     }
     tx.commit().await?;
     Ok((no_store_headers(), Json(result)))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/resources", operation_id = "realm_oauth_admin_create_resource", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    request_body = CreateResource,
+    responses(
+        (status = 201, description = "Success", body = OAuthCreatedId),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_resource(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -780,6 +1277,7 @@ async fn create_resource(
     }): Path<RealmPath>,
     Json(input): Json<CreateResource>,
 ) -> Result<(StatusCode, HeaderMap, Json<serde_json::Value>), KernelError> {
+    validate_resource_slug(&input.slug)?;
     let name = validate_name(&input.name)?;
     validate_audience(&input.audience)?;
     let mut tx = state.db().begin().await?;
@@ -792,7 +1290,7 @@ async fn create_resource(
     )
     .await?;
     let id = new_id("res");
-    sqlx::query("INSERT INTO resource_servers(id,realm_id,name,audience,require_dpop) VALUES($1,$2,$3,$4,$5)").bind(&id).bind(&realm_id).bind(name).bind(input.audience).bind(input.require_dpop).execute(&mut *tx).await.map_err(|error|KernelError::from_write(error,"resource audience already exists"))?;
+    sqlx::query("INSERT INTO resource_servers(id,realm_id,name,audience,require_dpop,slug) VALUES($1,$2,$3,$4,$5,$6)").bind(&id).bind(&realm_id).bind(name).bind(input.audience).bind(input.require_dpop).bind(&input.slug).execute(&mut *tx).await.map_err(|error|KernelError::from_write(error,"resource audience or slug already exists"))?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -800,7 +1298,7 @@ async fn create_resource(
         Json(serde_json::json!({"id":id})),
     ))
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateResource {
     expected_revision: i64,
@@ -809,6 +1307,7 @@ struct UpdateResource {
     require_dpop: bool,
     status: LifecycleStatus,
 }
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)), request_body = UpdateResource, responses((status = 200, description = "Success", body = ResourceView)), security(("managementSession" = [])))]
 async fn update_resource(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -847,8 +1346,8 @@ async fn update_resource(
             input.expected_revision,
         ));
     }
-    let row: (String, String, String, String, bool, i64) = sqlx::query_as(
-        "SELECT id,name,audience,status,require_dpop,config_revision FROM resource_servers WHERE realm_id=$1 AND id=$2",
+    let row: ResourceRow = sqlx::query_as(
+        "SELECT id,name,audience,status,require_dpop,config_revision,slug FROM resource_servers WHERE realm_id=$1 AND id=$2",
     )
     .bind(&realm_id)
     .bind(&resource_id)
@@ -865,10 +1364,12 @@ async fn update_resource(
             status: row.3,
             require_dpop: row.4,
             config_revision: row.5,
+            slug: row.6,
             scopes,
         }),
     ))
 }
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn delete_resource(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -922,6 +1423,17 @@ async fn delete_resource(
 /// no permissive fallback: a missing/unsupported backend is a configuration error, not a weaker
 /// key or a key written to application logs. The previous active key becomes retiring and remains
 /// publishable through its bounded verify window.
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/signing-keys", operation_id = "realm_rotate_signing_key", tag = "Realm Signing Keys",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 201, description = "Activated public signing-key metadata", body = SigningKeyView),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Realm unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Signing backend configuration required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn rotate_signing_key(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -931,9 +1443,7 @@ async fn rotate_signing_key(
     }): Path<RealmPath>,
 ) -> Result<(StatusCode, HeaderMap, Json<SigningKeyView>), KernelError> {
     let backend = state.key_backend().ok_or_else(|| {
-        KernelError::configuration(
-            "signing-key generation requires a configured local development backend",
-        )
+        KernelError::configuration("signing-key activation requires a configured signing backend")
     })?;
     let mut tx = state.db().begin().await?;
     authorize(
@@ -951,20 +1461,42 @@ async fn rotate_signing_key(
         &realm_id[realm_id.len().saturating_sub(8)..],
         &key_id[key_id.len().saturating_sub(8)..]
     );
-    let generated = backend.generate_es256(&kid)?;
+    // Serialize activation and forbid reusing a configured remote key in another Realm.
+    sqlx::query("SELECT pg_advisory_xact_lock(6636001)")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(&realm_id)
+        .execute(&mut *tx)
+        .await?;
+    let used: Vec<String> =
+        sqlx::query_scalar("SELECT backend_ref FROM signing_keys WHERE backend_kind='aws_kms'")
+            .fetch_all(&mut *tx)
+            .await?;
+    let generated = backend.generate_es256(&kid, &used).await?;
+    let remote = generated.backend_ref.starts_with("arn:");
     sqlx::query(
-        "UPDATE signing_keys SET status='retiring', sign_until=NOW(), verify_until=NOW()+INTERVAL '24 hours'
+        "UPDATE signing_keys SET status='retiring', sign_until=NOW(), verify_until=GREATEST(NOW()+INTERVAL '24 hours',COALESCE((SELECT max(i.access_token_expires_at) FROM issued_tokens i WHERE i.signing_key_id=signing_keys.id),NOW()))
          WHERE realm_id=$1 AND status='active'",
     ).bind(&realm_id).execute(&mut *tx).await?;
     let created_at: DateTime<Utc> = sqlx::query_scalar(
-        "INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before)
-         VALUES($1,$2,$3,'ES256','active',$4,$5,$6,$7,NOW()) RETURNING created_at",
-    ).bind(&key_id).bind(&realm_id).bind(&kid).bind(generated.public_jwk).bind(generated.encrypted_private_key).bind(generated.encryption_nonce.to_vec()).bind(generated.backend_ref).fetch_one(&mut *tx).await?;
+        "INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before,backend_kind)
+         VALUES($1,$2,$3,'ES256','active',$4,$5,$6,$7,NOW(),$8) RETURNING created_at",
+    ).bind(&key_id).bind(&realm_id).bind(&kid).bind(generated.public_jwk).bind((!remote).then_some(generated.encrypted_private_key)).bind((!remote).then_some(generated.encryption_nonce.to_vec())).bind(generated.backend_ref).bind(if remote{"aws_kms"}else{"local_dev"}).fetch_one(&mut *tx).await?;
     sqlx::query(
         "UPDATE realms SET key_set_revision=key_set_revision+1, updated_at=NOW() WHERE id=$1",
     )
     .bind(&realm_id)
     .execute(&mut *tx)
+    .await?;
+    crate::plane_audit::append(
+        &mut tx,
+        crate::plane_audit::AuditActor::management(&context, tenant_id.as_deref()),
+        crate::plane_audit::AuditEvent::new(
+            "signing_key.activated",
+            crate::plane_audit::AuditTarget::new("signing_key", &key_id).in_realm(&realm_id),
+        ),
+    )
     .await?;
     tx.commit().await?;
     Ok((
@@ -978,6 +1510,19 @@ async fn rotate_signing_key(
         }),
     ))
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes", operation_id = "realm_oauth_admin_create_scope", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path)),
+    request_body = CreateScope,
+    responses(
+        (status = 201, description = "Success", body = OAuthCreatedId),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1011,12 +1556,12 @@ async fn create_scope(
         Json(serde_json::json!({"id":id})),
     ))
 }
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateScope {
-    name: String,
     description: String,
 }
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), ("scope_id" = String, Path)), request_body = UpdateScope, responses((status = 200, description = "Success", body = ScopeView)), security(("managementSession" = [])))]
 async fn update_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1028,7 +1573,6 @@ async fn update_scope(
     }): Path<ResourceScopePath>,
     Json(input): Json<UpdateScope>,
 ) -> Result<(HeaderMap, Json<ScopeView>), KernelError> {
-    validate_scope_name(&input.name)?;
     let description = validate_name(&input.description)?;
     let mut tx = state.db().begin().await?;
     authorize(
@@ -1040,31 +1584,29 @@ async fn update_scope(
     )
     .await?;
     let changed = sqlx::query(
-        "UPDATE scopes SET name=$4,description=$5 WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3",
+        "UPDATE scopes SET description=$4 WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3",
     )
     .bind(&realm_id)
     .bind(&resource_id)
     .bind(&scope_id)
-    .bind(&input.name)
     .bind(&description)
     .execute(&mut *tx)
     .await
     .map_err(|error| {
-        KernelError::from_write(error, "a scope with that name already exists on this resource server")
+        KernelError::from_write(
+            error,
+            "a scope with that name already exists on this resource server",
+        )
     })?;
     if changed.rows_affected() == 0 {
         return Err(KernelError::not_found("scope"));
     }
+    let item = sqlx::query_as::<_, ScopeView>("SELECT id,name,description,(SELECT r.slug || ':' || scopes.name FROM resource_servers r WHERE r.realm_id=scopes.realm_id AND r.id=scopes.resource_server_id) AS qualified_name FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3")
+        .bind(&realm_id).bind(&resource_id).bind(&scope_id).fetch_one(&mut *tx).await?;
     tx.commit().await?;
-    Ok((
-        no_store_headers(),
-        Json(ScopeView {
-            id: scope_id,
-            name: input.name,
-            description,
-        }),
-    ))
+    Ok((no_store_headers(), Json(item)))
 }
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("resource_id" = String, Path), ("scope_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn delete_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1096,7 +1638,7 @@ async fn delete_scope(
         return Err(KernelError::not_found("scope"));
     }
     let allowed: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM client_scope_mappings WHERE realm_id=$1 AND scope_id=$2)",
+        "SELECT EXISTS(SELECT 1 FROM client_scope_mappings WHERE realm_id=$1 AND scope_id=$2) OR EXISTS(SELECT 1 FROM realm_role_scope_mappings WHERE realm_id=$1 AND scope_id=$2)",
     )
     .bind(&realm_id)
     .bind(&scope_id)
@@ -1104,7 +1646,7 @@ async fn delete_scope(
     .await?;
     if allowed {
         return Err(KernelError::conflict(
-            "revoke this scope from every client before deleting it",
+            "remove this scope from every Client and Role before deleting it",
         ));
     }
     sqlx::query("DELETE FROM scopes WHERE realm_id=$1 AND resource_server_id=$2 AND id=$3")
@@ -1116,6 +1658,18 @@ async fn delete_scope(
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}", operation_id = "realm_oauth_admin_allow_scope", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("scope_id" = String, Path)),
+    responses(
+        (status = 201, description = "Success"),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn allow_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1145,6 +1699,18 @@ async fn allow_scope(
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers()))
 }
+#[utoipa::path(
+    delete, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}/scopes/{scope_id}", operation_id = "realm_oauth_admin_revoke_scope", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("scope_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = ClientView),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn revoke_scope(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1188,11 +1754,12 @@ async fn revoke_scope(
     Ok((no_store_headers(), Json(view)))
 }
 
-#[derive(serde::Deserialize)]
+#[derive(serde::Deserialize, utoipa::ToSchema)]
 struct SecurityUpdate {
     expected_revision: i64,
     security: RealmSecurityConfig,
 }
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/security", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = SecurityUpdate, responses((status = 200, description = "Success", body = RealmSecurityConfig)), security(("managementSession" = [])))]
 async fn update_security(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1224,6 +1791,18 @@ async fn update_security(
     Ok((no_store_headers(), Json(input.security)))
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/onboarding", operation_id = "realm_oauth_admin_onboarding", tag = "realm_oauth_admin",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = RealmOnboardingSummary),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Management session required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Revision or uniqueness conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security(("managementSession" = []))
+)]
 async fn onboarding(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1258,8 +1837,8 @@ async fn onboarding(
     let issuer = state.security().realm_issuer(&slug);
     let security: RealmSecurityConfig =
         serde_json::from_value(security_value).map_err(|_| KernelError::Internal)?;
-    let key_count:i64=sqlx::query_scalar("SELECT count(*) FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
-    let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL)").bind(&realm_id).fetch_one(&mut *tx).await?;
+    let key_count = crate::signing::usable_key_count(&mut *tx, &state, &realm_id).await?;
+    let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND realm_user_has_login_method(u.realm_id,u.id,NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
     let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW())) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
     let clients = client_rows
         .into_iter()
@@ -1276,7 +1855,7 @@ async fn onboarding(
             })
         })
         .collect::<Result<Vec<_>, KernelError>>()?;
-    let scope_rows:Vec<(String,String,String,String)>=sqlx::query_as("SELECT r.id,r.audience,s.id,s.name FROM scopes s JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id WHERE s.realm_id=$1 AND r.status='active' ORDER BY r.audience,s.name LIMIT 100").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let scope_rows:Vec<(String,String,String,String)>=sqlx::query_as("SELECT r.id,r.audience,s.id,r.slug || ':' || s.name FROM scopes s JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id WHERE s.realm_id=$1 AND r.status='active' AND r.slug IS NOT NULL ORDER BY r.audience,s.name LIMIT 100").bind(&realm_id).fetch_all(&mut *tx).await?;
     let scopes = scope_rows
         .into_iter()
         .map(
@@ -1288,7 +1867,8 @@ async fn onboarding(
             },
         )
         .collect::<Vec<_>>();
-    let ready = crate::discovery::protocol_issuance_ready(&mut *tx, &realm_id).await?;
+    let ready =
+        key_count > 0 && crate::discovery::protocol_issuance_ready(&mut *tx, &realm_id).await?;
     let endpoints = endpoint_list(&issuer, &state.security().realm_discovery_url(&slug), ready);
     // Resolve each action independently. A Realm reader can see the live readiness state without
     // being offered mutations they cannot perform; this uses the same Realm-scoped authority
@@ -1602,6 +2182,370 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn qualified_scope_pages_preserve_parent_boundaries_and_retire_permissions(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let router = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&router, &communication, "client-admin").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        let mut resources = Vec::new();
+        for index in 0..2 {
+            let created: Value = decode(send(&router, Method::POST, &format!("{base}/resources"), Some(&session), Some(json!({ "name": format!("Resource {index}"), "slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience": format!("https://resource-{index}.example.test"), "require_dpop": false }))).await).await;
+            resources.push(created["id"].as_str().unwrap().to_owned());
+        }
+        let mut scope_ids = Vec::new();
+        for index in 0..30 {
+            let created: Value = decode(send(&router, Method::POST, &format!("{base}/resources/{}/scopes", resources[0]), Some(&session), Some(json!({ "name": format!("orders:read_{index:02}"), "description": format!("Scope {index}") }))).await).await;
+            scope_ids.push(created["id"].as_str().unwrap().to_owned());
+            assert_eq!(send(&router, Method::POST, &format!("{base}/permissions"), Some(&session), Some(json!({ "code": format!("orders:read_{index:02}"), "description": format!("Permission {index}") }))).await.status(), StatusCode::NOT_FOUND);
+        }
+        let summary: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/{}/summary", resources[0]),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(summary["scope_count"], 30);
+        assert!(summary.get("scopes").is_none());
+        let page: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?limit=25",
+                    resources[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(page["items"].as_array().unwrap().len(), 25);
+        let cursor = page["next_cursor"].as_str().unwrap();
+        let second: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?cursor={cursor}",
+                    resources[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(second["items"].as_array().unwrap().len(), 5);
+        assert_eq!(second["items"][0]["id"], scope_ids[25]);
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?cursor={cursor}",
+                    resources[1]
+                ),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/{}/scopes/{}", resources[1], scope_ids[0]),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let filtered: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "{base}/resources/{}/scopes/directory?q=READ_2&sort=name_desc",
+                    resources[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"][0]["name"], "orders:read_29");
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/permissions/directory"),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let client: Value = decode(
+            send(
+                &router,
+                Method::POST,
+                &format!("{base}/oauth-clients"),
+                Some(&session),
+                Some(json!({ "name": "Scope consumer", "application_type": "machine_to_machine" })),
+            )
+            .await,
+        )
+        .await;
+        let client_id = client["id"].as_str().unwrap();
+        assert!(
+            send(
+                &router,
+                Method::POST,
+                &format!("{base}/oauth-clients/{client_id}/scopes/{}", scope_ids[0]),
+                Some(&session),
+                None
+            )
+            .await
+            .status()
+            .is_success()
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::DELETE,
+                &format!("{base}/resources/{}/scopes/{}", resources[0], scope_ids[0]),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
+        let (foreign_session, foreign_tenant, foreign_realm) =
+            realm(&router, &communication, "foreign-permission").await;
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/permissions/orders%3Aread_00"),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "/tenants/{foreign_tenant}/realms/{foreign_realm}/resources/{}/summary",
+                    resources[0]
+                ),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let user: String = sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id) VALUES('urm_scope_standalone',$1,'rol_builtin_realm_administrator',FALSE,$2)").bind(user).bind(&realm_id).execute(&pool).await.unwrap();
+        let standalone = standalone_app(pool, communication);
+        let direct: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!(
+                    "/realm/{realm_id}/resources/{}/scopes/{}",
+                    resources[0], scope_ids[0]
+                ),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(direct["name"], "orders:read_00");
+        assert_eq!(
+            send(
+                &standalone,
+                Method::GET,
+                &format!("/realm/{realm_id}/permissions/orders%3Aread_00"),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn directories_page_stably_filter_and_reject_foreign_context(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let router = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&router, &communication, "client-admin").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        let mut resource_ids = Vec::new();
+        for index in 0..103 {
+            let created: Value = decode(send(&router, Method::POST, &format!("{base}/resources"), Some(&session), Some(json!({"name": format!("API {index:03}"), "slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience": format!("https://api-{index}.example.test"), "require_dpop": false}))).await).await;
+            resource_ids.push(created["id"].as_str().unwrap().to_owned());
+        }
+        for name in ["Same", "Same", "Zebra"] {
+            let response = send(
+                &router,
+                Method::POST,
+                &format!("{base}/oauth-clients"),
+                Some(&session),
+                Some(json!({"name": name,"application_type":"machine_to_machine"})),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::CREATED);
+        }
+        let mut seen = Vec::new();
+        let mut uri = format!("{base}/resources/directory?limit=25");
+        loop {
+            let response = send(&router, Method::GET, &uri, Some(&session), None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            let page: Value = decode(response).await;
+            seen.extend(
+                page["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| row["id"].as_str().unwrap().to_owned()),
+            );
+            if let Some(cursor) = page["next_cursor"].as_str() {
+                uri = format!("{base}/resources/directory?limit=25&cursor={cursor}");
+            } else {
+                break;
+            }
+        }
+        assert_eq!(seen, resource_ids);
+        let detail: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/{}", resource_ids[102]),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(detail["name"], "API 102");
+        let filtered: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/directory?q=API%2010&sort=name_desc&status=active"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 3);
+        assert_eq!(filtered["items"][0]["name"], "API 102");
+        let first: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/oauth-clients/directory?limit=1"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let second: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/oauth-clients/directory?limit=1&cursor={cursor}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(first["items"][0]["name"], second["items"][0]["name"]);
+        assert_ne!(first["items"][0]["id"], second["items"][0]["id"]);
+        for query in [
+            format!("{base}/resources/directory?cursor={cursor}"),
+            format!("{base}/oauth-clients/directory?cursor={cursor}&q=changed"),
+            format!("{base}/resources/directory?limit=101"),
+        ] {
+            assert_eq!(
+                send(&router, Method::GET, &query, Some(&session), None)
+                    .await
+                    .status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let (foreign_session, foreign_tenant, foreign_realm) =
+            realm(&router, &communication, "directory-foreign").await;
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/resources/directory"),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(
+                &router,
+                Method::GET,
+                &format!(
+                    "/tenants/{foreign_tenant}/realms/{foreign_realm}/resources/{}",
+                    resource_ids[0]
+                ),
+                Some(&foreign_session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let user: String = sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id) VALUES('urm_directory_standalone',$1,'rol_builtin_realm_administrator',FALSE,$2)").bind(user).bind(&realm_id).execute(&pool).await.unwrap();
+        let standalone = standalone_app(pool, communication);
+        let page: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!("/realm/{realm_id}/resources/directory?limit=1"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(page["items"][0]["id"], resource_ids[0]);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn client_management_is_revision_safe_scoped_and_never_persists_the_one_time_secret(
         pool: PgPool,
     ) {
@@ -1785,7 +2729,7 @@ mod tests {
                 Some(&session),
                 Some(json!({
                     "name": "Lifecycle API",
-                    "audience": "https://api.lifecycle.test",
+                    "slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience": "https://api.lifecycle.test",
                     "require_dpop": false
                 })),
             )
@@ -1857,7 +2801,7 @@ mod tests {
                     "/tenants/{tenant}/realms/{realm_id}/resources/{resource_id}/scopes/{scope_id}"
                 ),
                 Some(&session),
-                Some(json!({ "name": "lifecycle:read", "description": "Read lifecycle data" })),
+                Some(json!({ "description": "Read lifecycle data" })),
             )
             .await,
         )
@@ -2263,7 +3207,7 @@ mod tests {
                 Some(&session),
                 Some(json!({
                     "name": "Hello API",
-                    "audience": "https://api.example.test",
+                    "slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience": "https://api.example.test",
                     "require_dpop": false
                 })),
             )
@@ -2288,7 +3232,7 @@ mod tests {
             Some(&session),
             Some(json!({
                 "name": "Duplicate audience",
-                "audience": "https://api.example.test",
+                "slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience": "https://api.example.test",
                 "require_dpop": false
             })),
         )
@@ -2346,7 +3290,7 @@ mod tests {
             Some(&session),
             Some(json!({
                 "name": "Foreign",
-                "audience": "https://foreign.example.test",
+                "slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience": "https://foreign.example.test",
                 "require_dpop": false
             })),
         )
@@ -2407,7 +3351,7 @@ mod tests {
                     && endpoint["url"].is_null())
         );
 
-        let resource: Value = decode(send(&app, Method::POST, &format!("/tenants/{tenant}/realms/{realm_id}/resources"), Some(&session), Some(json!({"name":"API","audience":"https://api.onboarding.test","require_dpop":false}))).await).await;
+        let resource: Value = decode(send(&app, Method::POST, &format!("/tenants/{tenant}/realms/{realm_id}/resources"), Some(&session), Some(json!({"name":"API","slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience":"https://api.onboarding.test","require_dpop":false}))).await).await;
         let scope: Value = decode(
             send(
                 &app,
@@ -2559,7 +3503,7 @@ mod tests {
         let (session, tenant, realm_id) = realm(&app, &communication, "expired-credential").await;
         let onboarding_uri = format!("/tenants/{tenant}/realms/{realm_id}/onboarding");
 
-        let resource: Value = decode(send(&app, Method::POST, &format!("/tenants/{tenant}/realms/{realm_id}/resources"), Some(&session), Some(json!({"name":"API","audience":"https://api.expired.test","require_dpop":false}))).await).await;
+        let resource: Value = decode(send(&app, Method::POST, &format!("/tenants/{tenant}/realms/{realm_id}/resources"), Some(&session), Some(json!({"name":"API","slug": format!("api-{}",uuid::Uuid::new_v4().simple()), "audience":"https://api.expired.test","require_dpop":false}))).await).await;
         let scope: Value = decode(
             send(
                 &app,
@@ -2771,5 +3715,281 @@ mod tests {
         )
         .await;
         assert_eq!(unsupported_oidc.status(), StatusCode::BAD_REQUEST);
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn remaining_directories_keep_pagination_detail_and_authority_in_both_modes(
+        pool: PgPool,
+    ) {
+        let communication = Arc::new(TestCommunication::default());
+        let router = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&router, &communication, "client-admin").await;
+        let (foreign, foreign_tenant, foreign_realm) =
+            realm(&router, &communication, "other-directories").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        let resource: Value=decode(send(&router,Method::POST,&format!("{base}/resources"),Some(&session),Some(json!({"slug":"paged","name":"Paged API","audience":"https://pages.example.test"}))).await).await;
+        let resource_id = resource["id"].as_str().unwrap();
+        let scope: Value = decode(
+            send(
+                &router,
+                Method::POST,
+                &format!("{base}/resources/{resource_id}/scopes"),
+                Some(&session),
+                Some(json!({"name":"read","description":"Read pages"})),
+            )
+            .await,
+        )
+        .await;
+        let scope_id = scope["id"].as_str().unwrap();
+        let mut last_role = String::new();
+        let mut last_management_role = String::new();
+        for index in 0..30 {
+            for (path, input) in [
+                (
+                    format!("{base}/users"),
+                    json!({"display_name":format!("Paged {index:02}"),"email":format!("paged-{index}@example.test")}),
+                ),
+                (
+                    format!("{base}/groups"),
+                    json!({"name":format!("Paged {index:02}"),"slug":format!("paged-{index:02}")}),
+                ),
+                (
+                    format!("{base}/roles"),
+                    json!({"name":format!("Paged {index:02}"),"code":format!("paged_{index:02}"),"scope_ids":[scope_id]}),
+                ),
+                (
+                    format!("/tenants/{tenant}/roles"),
+                    json!({"name":format!("Paged {index:02}"),"code":format!("paged_{index:02}"),"permissions":["realm:read"]}),
+                ),
+                (
+                    format!("/tenants/{tenant}/resource-sets"),
+                    json!({"name":format!("Paged {index:02}"),"resources":[{"kind":"realm","selector":"all_of_kind"}]}),
+                ),
+            ] {
+                let response =
+                    send(&router, Method::POST, &path, Some(&session), Some(input)).await;
+                assert_eq!(response.status(), StatusCode::CREATED, "{path}");
+                let item: Value = decode(response).await;
+                if path == format!("{base}/roles") {
+                    last_role = item["id"].as_str().unwrap().to_owned();
+                }
+                if path == format!("/tenants/{tenant}/roles") {
+                    last_management_role = item["id"].as_str().unwrap().to_owned();
+                }
+            }
+        }
+        for path in [
+            format!("{base}/users/directory"),
+            format!("{base}/groups/directory"),
+            format!("{base}/roles/directory"),
+            format!("/tenants/{tenant}/roles/directory"),
+            format!("/tenants/{tenant}/resource-sets/directory"),
+        ] {
+            let first: Value = decode(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{path}?q=Paged"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(first["items"].as_array().unwrap().len(), 25, "{path}");
+            let cursor = first["next_cursor"].as_str().unwrap();
+            let last: Value = decode(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{path}?q=Paged&cursor={cursor}"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(last["items"].as_array().unwrap().len(), 5, "{path}");
+            assert!(last["next_cursor"].is_null());
+            assert_eq!(
+                send(&router, Method::GET, &path, Some(&foreign), None)
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+            let foreign_path = path
+                .replace(&tenant, &foreign_tenant)
+                .replace(&realm_id, &foreign_realm);
+            assert_eq!(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{foreign_path}?q=Paged&cursor={cursor}"),
+                    Some(&foreign),
+                    None
+                )
+                .await
+                .status(),
+                StatusCode::BAD_REQUEST
+            );
+            let filtered: Value = decode(
+                send(
+                    &router,
+                    Method::GET,
+                    &format!("{path}?q=Paged%202&sort=name_desc"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(filtered["items"].as_array().unwrap().len(), 10);
+        }
+        let role: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("{base}/roles/{last_role}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(role["code"], "paged_29");
+        let management_role: Value = decode(
+            send(
+                &router,
+                Method::GET,
+                &format!("/tenants/{tenant}/roles/{last_management_role}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(management_role["permissions"], json!(["realm:read"]));
+        let user:String=sqlx::query_scalar("SELECT user_id FROM user_identifiers WHERE normalized_value='client-admin@example.test'").fetch_one(&pool).await.unwrap();
+        sqlx::query("INSERT INTO user_role_mappings(id,user_id,role_id,platform_scoped,realm_id) VALUES('urm_remaining_directories',$1,'rol_builtin_realm_administrator',FALSE,$2)").bind(user).bind(&realm_id).execute(&pool).await.unwrap();
+        let standalone = standalone_app(pool, communication);
+        for collection in ["users", "groups", "roles"] {
+            let page: Value = decode(
+                send(
+                    &standalone,
+                    Method::GET,
+                    &format!("/realm/{realm_id}/{collection}/directory?q=Paged&limit=5"),
+                    Some(&session),
+                    None,
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(page["items"].as_array().unwrap().len(), 5);
+            assert!(page["next_cursor"].is_string());
+        }
+        let role: Value = decode(
+            send(
+                &standalone,
+                Method::GET,
+                &format!("/realm/{realm_id}/roles/{last_role}"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(role["code"], "paged_29");
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn resource_scope_identity_and_role_catalog_are_explicit(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "scope-identity").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}");
+        for slug in ["", "Bad", "api-", "1api"] {
+            let response = send(
+                &app,
+                Method::POST,
+                &format!("{base}/resources"),
+                Some(&session),
+                Some(
+                    json!({"slug":slug,"name":"Invalid","audience":"https://invalid.example.test"}),
+                ),
+            )
+            .await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        }
+        let mut ids = Vec::new();
+        for slug in ["billing", "reports"] {
+            let resource:Value=decode(send(&app,Method::POST,&format!("{base}/resources"),Some(&session),Some(json!({"slug":slug,"name":slug,"audience":format!("https://{slug}.example.test")}))).await).await;
+            let id = resource["id"].as_str().unwrap();
+            let duplicate=send(&app,Method::POST,&format!("{base}/resources"),Some(&session),Some(json!({"slug":slug,"name":"Duplicate","audience":format!("https://duplicate-{slug}.example.test")}))).await;
+            assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+            let scope: Value = decode(
+                send(
+                    &app,
+                    Method::POST,
+                    &format!("{base}/resources/{id}/scopes"),
+                    Some(&session),
+                    Some(json!({"name":"read","description":"Read records"})),
+                )
+                .await,
+            )
+            .await;
+            let scope_id = scope["id"].as_str().unwrap().to_owned();
+            let renamed = send(
+                &app,
+                Method::PATCH,
+                &format!("{base}/resources/{id}/scopes/{scope_id}"),
+                Some(&session),
+                Some(json!({"name":"write","description":"Write"})),
+            )
+            .await;
+            assert_eq!(renamed.status(), StatusCode::UNPROCESSABLE_ENTITY);
+            let changed: Value = decode(
+                send(
+                    &app,
+                    Method::PATCH,
+                    &format!("{base}/resources/{id}/scopes/{scope_id}"),
+                    Some(&session),
+                    Some(json!({"description":"Updated description"})),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(changed["name"], "read");
+            assert_eq!(changed["qualified_name"], format!("{slug}:read"));
+            ids.push((id.to_owned(), scope_id));
+        }
+        let catalog: Value = decode(
+            send(
+                &app,
+                Method::GET,
+                &format!("{base}/roles/scope-catalog?limit=1"),
+                Some(&session),
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(catalog["items"][0]["qualified_name"], "billing:read");
+        assert!(catalog["next_cursor"].is_string());
+        let role = send(
+            &app,
+            Method::POST,
+            &format!("{base}/roles"),
+            Some(&session),
+            Some(json!({"code":"reader","name":"Reader","scope_ids":[ids[0].1,ids[1].1]})),
+        )
+        .await;
+        assert_eq!(role.status(), StatusCode::CREATED);
+        let removed = send(
+            &app,
+            Method::DELETE,
+            &format!("{base}/resources/{}/scopes/{}", ids[0].0, ids[0].1),
+            Some(&session),
+            None,
+        )
+        .await;
+        assert_eq!(removed.status(), StatusCode::CONFLICT);
     }
 }

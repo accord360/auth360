@@ -18,13 +18,13 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
 use axum::{
     Extension, Json, Router,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use shared::ConsolePermission;
 
 use crate::{
     AppState,
@@ -139,24 +139,38 @@ async fn require_client_in_realm(
 // Grants
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct GrantUserAccessRequest {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct GrantGroupAccessRequest {
     realm_group_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct AccessGranted {
     mapping_id: String,
     revision: i64,
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/users", operation_id = "client_access_grant_user_access", tag = "client_access",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    request_body = GrantUserAccessRequest,
+    responses(
+        (status = 201, description = "Success", body = AccessGranted),
+        (status = 200, description = "Success", body = AccessGranted),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn grant_user_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -250,6 +264,7 @@ async fn grant_user_access(
     ))
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/groups", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)), request_body = GrantGroupAccessRequest, responses((status = 201, description = "Success", body = AccessGranted), (status = 200, description = "Already granted", body = AccessGranted)), security(("managementSession" = [])))]
 async fn grant_group_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -340,6 +355,18 @@ async fn grant_group_access(
     ))
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/users/{realm_user_id}/revoke", operation_id = "client_access_revoke_user_access", tag = "client_access",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("realm_user_id" = String, Path)),
+    responses(
+        (status = 204, description = "Success"),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn revoke_user_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -388,6 +415,7 @@ async fn revoke_user_access(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/groups/{realm_group_id}/revoke", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("realm_group_id" = String, Path)), responses((status = 204, description = "Success")), security(("managementSession" = [])))]
 async fn revoke_group_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -440,13 +468,13 @@ async fn revoke_group_access(
 // Listing and resolution
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct ClientAccessListing {
     direct: Vec<DirectAccess>,
     groups: Vec<GroupAccess>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct DirectAccess {
     mapping_id: String,
     realm_user_id: String,
@@ -454,7 +482,7 @@ struct DirectAccess {
     revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupAccess {
     mapping_id: String,
     realm_group_id: String,
@@ -463,6 +491,18 @@ struct GroupAccess {
     member_count: i64,
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access", operation_id = "client_access_list_access", tag = "client_access",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = ClientAccessListing),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -548,7 +588,7 @@ struct ResolutionQuery {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct ResolvedClientAccess {
     pub realm_user_id: String,
     pub client_id: String,
@@ -560,6 +600,7 @@ pub(crate) struct ResolvedClientAccess {
     pub has_access: bool,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/realms/{realm_id}/clients/{client_id}/access/resolution", params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path), ("realm_user_id" = String, Query)), responses((status = 200, description = "Success", body = ResolvedClientAccess)), security(("managementSession" = [])))]
 async fn resolve_access(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,

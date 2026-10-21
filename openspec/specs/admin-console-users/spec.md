@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the capability-gated Dioxus administration experience for backed Realm User lifecycle and password operations through the existing secure server-function BFF.
+Defines the capability-gated administration experience for backed Realm User lifecycle and password operations through the existing secure server-function BFF.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ The console SHALL keep management and Realm credentials, management API credenti
 - **THEN** it receives only the opaque HttpOnly BFF session handle required for same-origin requests
 
 ### Requirement: Make user-useful values consistently copyable
-The console SHALL present a shared Dioxus clipboard-icon control on displayed identifiers, issuers, URLs, commands, JSON or code blocks, and intentionally displayed one-time values. Credentials, session handles, stored verifiers, tokens, and prohibited values SHALL remain absent.
+The console SHALL present a shared clipboard-icon control on displayed identifiers, issuers, URLs, commands, JSON or code blocks, and intentionally displayed one-time values. Credentials, session handles, stored verifiers, tokens, and prohibited values SHALL remain absent.
 
 #### Scenario: User copies a JSON block
 - **WHEN** the console renders a JSON or code block

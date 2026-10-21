@@ -16,11 +16,24 @@ updates:
       workflow-actions:
         patterns: ["*"]
 
-  - package-ecosystem: docker
+  - package-ecosystem: npm
     directory: /
+    schedule:
+      interval: weekly
+    groups:
+      frontend-dependencies:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /apps/auth360-api
     schedule:
       interval: weekly
     groups:
       container-images:
         patterns: ["*"]
 
+
+  - package-ecosystem: docker
+    directory: /apps/auth360-web
+    schedule:
+      interval: weekly

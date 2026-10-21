@@ -55,6 +55,8 @@ struct JwtHeader {
 
 #[derive(Deserialize)]
 struct AccessTokenClaims {
+    #[serde(default)]
+    authz_model: Option<String>,
     iss: String,
     #[serde(default)]
     aud: Audience,
@@ -241,7 +243,8 @@ fn validate_claims(
     claims: &AccessTokenClaims,
     now: i64,
 ) -> Result<(), StatusCode> {
-    if claims.iss != requirements.issuer
+    if claims.authz_model.as_deref() != Some("resource_scopes_v1")
+        || claims.iss != requirements.issuer
         || !claims.aud.contains(requirements.audience)
         || claims.exp <= now
     {
@@ -358,6 +361,7 @@ mod tests {
         let header = URL_SAFE_NO_PAD.encode(r#"{"alg":"ES256","kid":"test-key"}"#);
         let claims = URL_SAFE_NO_PAD.encode(
             serde_json::json!({
+                "authz_model": "resource_scopes_v1",
                 "iss": issuer,
                 "aud": audience,
                 "exp": exp,
@@ -536,7 +540,7 @@ mod tests {
             .is_err()
         );
         let claims: AccessTokenClaims = serde_json::from_str(
-            r#"{"iss":"http://auth360.test/realms/demo","aud":"hello-api","exp":2000,"scope":"profile hello:read"}"#,
+            r#"{"authz_model":"resource_scopes_v1","iss":"http://auth360.test/realms/demo","aud":"hello-api","exp":2000,"scope":"profile hello:read"}"#,
         )
         .expect("claims deserialize");
         assert_eq!(claims.scope, "profile hello:read");
@@ -556,5 +560,21 @@ mod tests {
             )
             .is_ok()
         );
+    }
+    #[test]
+    fn access_model_marker_is_required_even_without_a_scope_requirement() {
+        for marker in [None, Some("legacy"), Some("resource_scopes_v1")] {
+            let claims = AccessTokenClaims {
+                authz_model: marker.map(str::to_owned),
+                iss: "http://auth360.test/realms/demo".into(),
+                aud: Audience::One("hello-api".into()),
+                exp: 2000,
+                scope: "hello:read".into(),
+            };
+            assert_eq!(
+                super::validate_claims(requirements(None), &claims, 1000).is_ok(),
+                marker == Some("resource_scopes_v1")
+            );
+        }
     }
 }

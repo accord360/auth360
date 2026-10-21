@@ -16,7 +16,7 @@ threats that exist within each plane on its own.
 
 ## Trust boundaries
 
-- management User browser to the Dioxus same-origin BFF, and BFF to the management API
+- management User browser to the Start same-origin BFF, and BFF to the management API
 - anonymous caller to the public management `/signup/*`, `/authenticate`, `/session/*` routes
 - Realm application user to a Realm's hosted login/consent and `/realm/*` authentication routes
 - public standards client to a Realm's discovery/JWKS/token endpoints
@@ -96,26 +96,26 @@ existing credential — the row already reads `completed`. See
 
 ## SSR / hydration leakage
 
-The Dioxus UI server holds management and Realm session cookies as
-`HttpOnly` (`apps/auth360-ui/src/auth/server.rs`) and never places a session
-handle, verifier, credential, or bootstrap input in server-rendered or
-hydrated state:
+The Start server holds the compatible management session in an HttpOnly cookie
+(`apps/auth360-web/src/server/auth.server.tsx`). API calls and private runtime
+configuration remain server-only. Loaders/functions project safe display data;
+one-time Client credentials appear only in the explicit transient creation
+response, never a loader, persisted browser cache or subsequent SSR response.
 
-- Recovery and hosted-consent forms are deliberately server-rendered only,
-  with no `initial_dioxus_hydration_data` blob — proven directly by
-  `recovery_form_is_server_rendered_without_hydration_or_persisted_secrets`
-  and the equivalent hosted-login test, both asserting the marker string is
-  absent from the document.
-- A spent or invalid verification link's failure page is asserted to
-  disclose no token or secret (`verification_failure_pages_disclose_no_token_or_secret`).
-- `packages/shared`'s `secret_shaped_fields_are_always_secret_input_typed`
-  test (exercised from `apps/auth360-ui/src/api/identity.rs`) asserts every
-  contract field carrying a credential, verifier, or token uses `SecretInput`,
-  whose `Debug` impl always renders `[REDACTED]` regardless of what a future
-  field addition forgets to guard by hand.
-- Session cookies set `HttpOnly`, and the logout response clears them the
-  same way (`cookie.contains("HttpOnly")` assertions on both the set and
-  clear paths).
+- Verification, recovery and hosted login/consent are native server documents,
+  without Start hydration scripts. Passwords/link handles required by those
+  forms are not copied into hydrated application state.
+- Invalid, consumed and expired links use indistinguishable bounded failure
+  pages. Logout revokes the API-owned session and clears compatible cookies.
+- API-owned secret transport values retain redacted Debug behavior. Generated
+  TypeScript types do not authorize exposing secret-bearing responses.
+- Production browser checks cover simultaneous identities, delayed context
+  switching, permission revocation, browser caches/storage, HTML/function
+  responses, clipboard denial and secret canaries. Published assets/maps and
+  captured diagnostics are also scanned with synthetic server-only values.
+- TLS/runtime checks verify Secure/HttpOnly cookie attributes, exact trusted
+  origins, CSRF rejection, missing configuration and request correlation. Normal
+  diagnostic logs exclude request credentials and sensitive payloads.
 
 ## Final-administrator loss
 
@@ -149,18 +149,18 @@ credential list and revoke routes both operate on credential metadata only.
 Two things are worth naming explicitly so they are not mistaken for gaps in
 this document rather than gaps in the product:
 
-- **No admin API reads audit history**, and **no admin route lists or
-  revokes individual Realm User sessions** (an administrator can only disable
-  the Realm User outright, which revokes all of them at once). See
-  `management-authorization.md`'s "Known gaps" for the full list.
-- **No production-grade signing-key custody exists yet.** `rotate_signing_key`
-  activates a key through the configured `KeyBackend`, but the only
-  implementation today is `local_dev`, which is refused outside
-  `ENVIRONMENT=local` — see [`deployment.md`](deployment.md#secret-generation-and-rotation)
-  for the KMS/Vault/HSM gap.
+- Authorized console operations read activity and list/revoke individual Realm
+  User sessions. Both use current management permissions and retain plane-specific
+  audit attribution; see [console operations](console-operations.md).
+- Production signing and recoverable external credentials use AWS KMS and
+  context-bound envelope encryption. No plaintext cache or administrative decrypt
+  endpoint exists. KMS outage fails closed; cloud IAM and key-policy verification
+  remain deployment responsibilities. See [production custody](production-custody.md).
 
-Database growth from expired session, signup-verification, invitation, and
-recovery-token rows until operational cleanup is added remains a residual
-risk in both planes. Hiding a control in the UI is never accepted as
-enforcement; every control above is enforced server-side and re-checked
-inside the mutation transaction it protects.
+Expired identity/OAuth records have configurable bounded cleanup, disabled by
+default; see the [lifecycle runbook](runbooks/identity-lifecycle.md). Retained audit,
+issuance and migration evidence still require capacity planning. Consumed refresh
+and code evidence survives the whole lineage validity and retention horizon.
+Online introspection observes current lifecycle state; offline JWT validation can
+accept a revoked authorization until token expiry. Hiding a UI control never
+substitutes for server-side authorization inside the mutation transaction.

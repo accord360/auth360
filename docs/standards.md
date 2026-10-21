@@ -68,3 +68,13 @@ OAuth 2.1 remains draft-oriented in the canonical platform specification.
 Finalized RFCs and OpenID Connect specifications control where applicable.
 Every protocol change must update this manifest with the supported revision,
 advertised metadata, known deviations, and mapped tests.
+
+## Upstream OIDC authentication
+
+Google, tenant-specific Microsoft and custom OIDC providers use Authorization
+Code with S256 PKCE and signed ID-token validation through `openidconnect`.
+Plane-bound state, nonce, issuer, audience, timing, browser binding and replay
+checks are exercised by `federation::tests`; external-only downstream coverage is
+`oauth::tests::external_only_oidc_sessions_complete_every_online_token_stage`.
+See [supported behavior and limits](federated-authentication.md). Deterministic
+fixtures do not constitute live-provider or OpenID Foundation certification.

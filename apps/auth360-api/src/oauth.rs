@@ -22,6 +22,7 @@
 //! both pass. Discovery and every state-changing OAuth entrypoint consult the same gate.
 #![allow(dead_code)]
 
+use crate::contracts::secrets::SecretInput;
 use axum::{
     Form, Json, Router,
     extract::{Path, Query, State, rejection::FormRejection},
@@ -37,7 +38,6 @@ use chrono::{DateTime, Utc};
 use hmac::{Hmac, Mac};
 use ring::{digest, signature::ECDSA_P256_SHA256_FIXED};
 use sha2::Sha256;
-use shared::SecretInput;
 
 use crate::{
     AppState,
@@ -63,7 +63,8 @@ const DEFAULT_REFRESH_TTL_SECONDS: i32 = 1_209_600;
 /// particular resource server, so they never need a `client_scope_mappings` row: every OIDC
 /// provider treats `openid`/`profile`/`email` this way, unlike an API-specific scope such as
 /// `api:read`, which does need one.
-const INTRINSIC_OIDC_SCOPES: &[&str] = &["openid", "profile", "email"];
+use crate::contracts::scopes::{AUTHORIZATION_MODEL, INTRINSIC_OIDC_SCOPES, ScopeBinding};
+use crate::scope_authority;
 
 pub(crate) fn public_router() -> Router<AppState> {
     Router::new()
@@ -219,7 +220,8 @@ fn valid_s256_challenge(value: &str) -> bool {
 // Authorization
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct AuthorizeQuery {
     response_type: String,
     client_id: String,
@@ -272,6 +274,7 @@ fn refresh_verifier(state: &AppState, token: &str) -> Result<Vec<u8>, KernelErro
 /// Validation order is deliberate. The Client and redirect URI are established first, because
 /// until they are, there is nowhere safe to send an error — every later failure can redirect, and
 /// every earlier one must not.
+#[utoipa::path(get, path = "/realms/{realm_slug}/oauth/authorize", params(("realm_slug" = String, Path), AuthorizeQuery), responses((status = 302, description = "Success" , headers(("Location" = String, description = "API-validated continuation"))), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)))]
 async fn authorize(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -389,7 +392,7 @@ async fn authorize(
         // `INTRINSIC_OIDC_SCOPES` are always allowed rather than requiring a `client_scope_mappings`
         // row - no API's audience owns them.
         let mut allowed: Vec<String> = sqlx::query_scalar(
-            "SELECT s.name FROM client_scope_mappings m
+            "SELECT r.slug || ':' || s.name FROM client_scope_mappings m
              JOIN scopes s ON s.realm_id = m.realm_id AND s.id = m.scope_id
              JOIN resource_servers r
                ON r.realm_id=s.realm_id AND r.id=s.resource_server_id AND r.status='active'
@@ -422,12 +425,23 @@ async fn authorize(
         .begin()
         .await
         .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    if !scope_authority::lock_realm(&mut transaction, &realm_id)
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
+    {
+        return Err(redirect("invalid_scope"));
+    }
+    let bindings =
+        scope_authority::client_scopes(&mut transaction, &realm_id, &client_id, &requested, true)
+            .await
+            .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
+            .ok_or_else(|| redirect("invalid_scope"))?;
     sqlx::query(
         "INSERT INTO authorization_interactions(
             id, realm_id, client_id, handle_verifier, redirect_uri, requested_scope, client_state,
-            code_challenge, code_challenge_method, stage, expires_at
+            code_challenge, code_challenge_method, stage, expires_at, scope_bindings
          ) VALUES($1, $2, $3, $4, $5, $6, $7, $8, 'S256', 'awaiting_login',
-                  NOW()+make_interval(secs=>$9))",
+                  NOW()+make_interval(secs=>$9),$10)",
     )
     .bind(&interaction_id)
     .bind(&realm_id)
@@ -438,6 +452,7 @@ async fn authorize(
     .bind(&query.state)
     .bind(&query.code_challenge)
     .bind(interaction_ttl)
+    .bind(sqlx::types::Json(&bindings))
     .execute(&mut *transaction)
     .await
     .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
@@ -496,6 +511,8 @@ struct InteractionRow {
     realm_user_session_id: Option<String>,
     expires_at: DateTime<Utc>,
     consumed_at: Option<DateTime<Utc>>,
+    #[sqlx(json)]
+    scope_bindings: Vec<ScopeBinding>,
 }
 
 async fn load_interaction(
@@ -504,9 +521,19 @@ async fn load_interaction(
     handle: &str,
 ) -> Result<InteractionRow, KernelError> {
     let verifier = interaction_verifier(state, handle)?;
+    let realm: Option<String> = sqlx::query_scalar(
+        "SELECT realm_id FROM authorization_interactions WHERE handle_verifier=$1",
+    )
+    .bind(&verifier)
+    .fetch_optional(&mut *executor)
+    .await?;
+    let realm = realm.ok_or_else(KernelError::unauthorized)?;
+    if !scope_authority::lock_realm(executor, &realm).await? {
+        return Err(KernelError::unauthorized());
+    }
     let row: Option<InteractionRow> = sqlx::query_as(
         "SELECT id, realm_id, client_id, redirect_uri, requested_scope, client_state,
-                code_challenge, stage, realm_user_id, realm_user_session_id, expires_at, consumed_at
+                code_challenge, stage, realm_user_id, realm_user_session_id, expires_at, consumed_at, scope_bindings
          FROM authorization_interactions
          WHERE handle_verifier=$1
          FOR UPDATE",
@@ -557,34 +584,6 @@ async fn require_interaction_eligibility(
     // Mirrors `authorize`'s own scope check, including the same `INTRINSIC_OIDC_SCOPES` exception:
     // those scopes must not need a `client_scope_mappings` row here either, or a Client requesting
     // one would pass `authorize` only to fail this re-check at login.
-    let scopes_still_allowed = if requested.is_empty() {
-        true
-    } else {
-        let resource_server_scopes: Vec<String> = requested
-            .iter()
-            .filter(|scope| !INTRINSIC_OIDC_SCOPES.contains(&scope.as_str()))
-            .cloned()
-            .collect();
-        if resource_server_scopes.is_empty() {
-            true
-        } else {
-            let count: i64 = sqlx::query_scalar(
-                "SELECT count(DISTINCT s.name)
-                 FROM client_scope_mappings m
-                 JOIN scopes s ON s.realm_id=m.realm_id AND s.id=m.scope_id
-                 JOIN resource_servers r
-                   ON r.realm_id=s.realm_id AND r.id=s.resource_server_id AND r.status='active'
-                 WHERE m.realm_id=$1 AND m.client_id=$2 AND s.name=ANY($3)",
-            )
-            .bind(&interaction.realm_id)
-            .bind(&interaction.client_id)
-            .bind(&resource_server_scopes)
-            .fetch_one(&mut *executor)
-            .await?;
-            count == resource_server_scopes.len() as i64
-        }
-    };
-
     let access = crate::client_access::resolve(
         executor,
         &interaction.realm_id,
@@ -592,15 +591,28 @@ async fn require_interaction_eligibility(
         realm_user_id,
     )
     .await?;
-    if client_eligible && scopes_still_allowed && access.has_access {
-        Ok(())
-    } else {
-        Err(KernelError::invalid_credentials())
+    if !client_eligible || !access.has_access {
+        return Err(KernelError::invalid_credentials());
     }
+    if !scope_authority::delegated_scopes(
+        executor,
+        &interaction.realm_id,
+        &interaction.client_id,
+        realm_user_id,
+        &requested,
+        &interaction.scope_bindings,
+    )
+    .await?
+    {
+        return Err(KernelError::InvalidScope);
+    }
+    Ok(())
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct InteractionView {
+    realm_id: String,
+    password_setup_recommended: bool,
     stage: String,
     client_name: String,
     /// Scope names and their descriptions, which is all the consent screen may show. No Client
@@ -608,13 +620,25 @@ struct InteractionView {
     scopes: Vec<ScopeView>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = OAuthInteractionScope)]
 struct ScopeView {
     name: String,
     description: String,
 }
 
 /// The display-safe view of an interaction, for the hosted login and consent pages.
+#[utoipa::path(
+    get, path = "/oauth/interaction/{handle}", operation_id = "oauth_interaction_view", tag = "Hosted Login and Consent",
+    params(("handle" = String, Path, description = "Bound opaque interaction handle")),
+    responses(
+        (status = 200, description = "Success; no-store", body = InteractionView),
+        (status = 400, description = "Invalid input", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security()
+)]
 async fn interaction_view(
     State(state): State<AppState>,
     Path(handle): Path<String>,
@@ -627,14 +651,19 @@ async fn interaction_view(
         .fetch_one(&mut *transaction)
         .await?;
 
+    let password_setup_recommended = if let Some(user) = &interaction.realm_user_id {
+        sqlx::query_scalar::<_,bool>("SELECT u.local_password_allowed AND r.local_password_allowed AND NOT EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>NOW())) FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2")
+            .bind(&interaction.realm_id).bind(user).fetch_one(&mut *transaction).await?
+    } else {
+        false
+    };
     let requested: Vec<String> = interaction
         .requested_scope
         .split_whitespace()
         .map(str::to_owned)
         .collect();
     let scopes: Vec<(String, String)> = sqlx::query_as(
-        "SELECT name, description FROM scopes
-         WHERE realm_id=$1 AND name = ANY($2) ORDER BY name",
+        "SELECT r.slug || ':' || s.name AS name,s.description FROM scopes s JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id WHERE s.realm_id=$1 AND (r.slug || ':' || s.name)=ANY($2) ORDER BY name",
     )
     .bind(&interaction.realm_id)
     .bind(&requested)
@@ -647,6 +676,8 @@ async fn interaction_view(
     Ok((
         headers,
         Json(InteractionView {
+            realm_id: interaction.realm_id,
+            password_setup_recommended,
             stage: interaction.stage,
             client_name,
             scopes: scopes
@@ -657,14 +688,14 @@ async fn interaction_view(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct InteractionLoginRequest {
     email: String,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct InteractionLoginResult {
     stage: String,
 }
@@ -674,6 +705,18 @@ struct InteractionLoginResult {
 /// The Realm comes from the interaction, not from the request, so a credential is always checked
 /// against the Realm the authorization was started for. A management credential fails here exactly
 /// as a wrong password does.
+#[utoipa::path(
+    post, path = "/oauth/interaction/{handle}/login", operation_id = "oauth_interaction_login", tag = "Hosted Login and Consent",
+    params(("handle" = String, Path, description = "Bound opaque interaction handle")),
+    request_body = InteractionLoginRequest,
+    responses(
+        (status = 200, description = "Success; no-store", body = InteractionLoginResult),
+        (status = 400, description = "Invalid input", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security()
+)]
 async fn interaction_login(
     State(state): State<AppState>,
     Path(handle): Path<String>,
@@ -741,13 +784,13 @@ async fn interaction_login(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ConsentRequest {
     approve: bool,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct ConsentResult {
     redirect_to: String,
 }
@@ -756,6 +799,18 @@ struct ConsentResult {
 ///
 /// The approved scopes are the interaction's own requested set, not anything this request carries:
 /// a User approves what they were shown, and the request says only whether they approved it.
+#[utoipa::path(
+    post, path = "/oauth/interaction/{handle}/consent", operation_id = "oauth_interaction_consent", tag = "Hosted Login and Consent",
+    params(("handle" = String, Path, description = "Bound opaque interaction handle")),
+    request_body = ConsentRequest,
+    responses(
+        (status = 200, description = "Success; no-store", body = ConsentResult),
+        (status = 400, description = "Invalid input", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Interaction or credential unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Interaction unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse)
+    ), security()
+)]
 async fn interaction_consent(
     State(state): State<AppState>,
     Path(handle): Path<String>,
@@ -819,9 +874,9 @@ async fn interaction_consent(
             "INSERT INTO authorization_codes(
                 id, realm_id, client_id, realm_user_id, realm_user_session_id,
                 code_verifier_digest, redirect_uri, code_challenge, code_challenge_method,
-                scopes, expires_at
+                scopes, expires_at, scope_bindings
              ) VALUES($1, $2, $3, $4, $5, $6, $7, $8, 'S256', $9,
-                      NOW()+make_interval(secs=>$10))",
+                      NOW()+make_interval(secs=>$10),$11)",
         )
         .bind(new_id("azc"))
         .bind(&interaction.realm_id)
@@ -833,6 +888,7 @@ async fn interaction_consent(
         .bind(&interaction.code_challenge)
         .bind(&scopes)
         .bind(code_ttl)
+        .bind(sqlx::types::Json(&interaction.scope_bindings))
         .execute(&mut *transaction)
         .await?;
 
@@ -902,7 +958,8 @@ async fn interaction_consent(
 // Token endpoint
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[schema(as = OAuthTokenRequest)]
 struct TokenRequest {
     grant_type: String,
     #[serde(default)]
@@ -919,15 +976,18 @@ struct TokenRequest {
     scope: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = OAuthTokenResponse)]
 struct TokenResponse {
     access_token: String,
     token_type: &'static str,
     expires_in: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     refresh_token: Option<String>,
     scope: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
     id_token: Option<String>,
 }
 
@@ -943,6 +1003,8 @@ struct AuthorizationCodeRow {
     expires_at: DateTime<Utc>,
     consumed_at: Option<DateTime<Utc>>,
     code_challenge: String,
+    #[sqlx(json)]
+    scope_bindings: Vec<ScopeBinding>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -959,9 +1021,12 @@ struct RefreshTokenRow {
     realm_user_session_id: String,
     scopes: Vec<String>,
     family_status: String,
+    #[sqlx(json)]
+    scope_bindings: Vec<ScopeBinding>,
 }
 
 /// The token endpoint: authorization-code exchange and refresh rotation.
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/token", params(("realm_slug" = String, Path)), request_body(content = TokenRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = TokenResponse), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn token(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -974,7 +1039,6 @@ async fn token(
         .await
         .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
         .ok_or_else(|| OAuthError::direct("invalid_grant", StatusCode::BAD_REQUEST))?;
-    require_protocol_issuance_ready(&state, &realm_id).await?;
     let client_id = authenticate_client(&state, &realm_id, &headers, &request).await?;
 
     let issued = match request.grant_type.as_str() {
@@ -1047,13 +1111,24 @@ async fn issue_client_credentials(
 ) -> Result<TokenResponse, OAuthError> {
     let invalid_scope = || OAuthError::direct("invalid_scope", StatusCode::BAD_REQUEST);
     let invalid_client = || OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED);
+    let mut transaction = state
+        .db()
+        .begin()
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    if !scope_authority::lock_realm(&mut transaction, realm_id)
+        .await
+        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
+    {
+        return Err(invalid_client());
+    }
     let client: Option<(String, Vec<String>, bool)> = sqlx::query_as(
         "SELECT client_type, grant_types, require_dpop FROM oauth_clients
          WHERE realm_id=$1 AND id=$2 AND status='active'",
     )
     .bind(realm_id)
     .bind(client_id)
-    .fetch_optional(state.db())
+    .fetch_optional(&mut *transaction)
     .await
     .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     let Some((kind, grants, require_dpop)) = client else {
@@ -1067,14 +1142,14 @@ async fn issue_client_credentials(
         ));
     }
     let allowed: Vec<(String, String, bool)> = sqlx::query_as(
-        "SELECT s.name, r.audience, r.require_dpop FROM client_scope_mappings c
+        "SELECT r.slug || ':' || s.name, r.audience, r.require_dpop FROM client_scope_mappings c
          JOIN scopes s ON s.realm_id=c.realm_id AND s.id=c.scope_id
          JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
-         WHERE c.realm_id=$1 AND c.client_id=$2 AND r.status='active' ORDER BY s.name",
+         WHERE c.realm_id=$1 AND c.client_id=$2 AND r.status='active' AND r.slug IS NOT NULL ORDER BY s.name",
     )
     .bind(realm_id)
     .bind(client_id)
-    .fetch_all(state.db())
+    .fetch_all(&mut *transaction)
     .await
     .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     let scopes = match request
@@ -1093,7 +1168,12 @@ async fn issue_client_credentials(
             return Err(invalid_scope());
         }
     };
-    if scopes.is_empty()
+    if scopes
+        .iter()
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
+        != scopes.len()
+        || scopes.is_empty()
         || scopes
             .iter()
             .any(|scope| !allowed.iter().any(|(name, _, _)| name == scope))
@@ -1112,11 +1192,7 @@ async fn issue_client_credentials(
         .collect::<Vec<_>>();
     audiences.sort();
     audiences.dedup();
-    let mut transaction = state
-        .db()
-        .begin()
-        .await
-        .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
+    require_protocol_issuance_ready(state, realm_id).await?;
     let (slug, security): (String, serde_json::Value) =
         sqlx::query_as("SELECT slug, security_config FROM realms WHERE id=$1")
             .bind(realm_id)
@@ -1158,10 +1234,10 @@ async fn issue_client_credentials(
     } else {
         None
     };
-    let key: Option<(String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, kid, encrypted_private_key, encryption_nonce FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW()) ORDER BY not_before DESC LIMIT 1"
+    let key: Option<SigningKeyRow> = sqlx::query_as(
+        "SELECT id, kid, COALESCE(encrypted_private_key,''::bytea), COALESCE(encryption_nonce,''::bytea), backend_ref FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW()) ORDER BY not_before DESC LIMIT 1"
     ).bind(realm_id).fetch_optional(&mut *transaction).await.map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
-    let Some((key_id, kid, encrypted, nonce)) = key else {
+    let Some((key_id, kid, encrypted, nonce, backend_ref)) = key else {
         return Err(OAuthError::direct(
             "server_error",
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1171,7 +1247,7 @@ async fn issue_client_credentials(
     let expires_at = now + chrono::Duration::seconds(ttl);
     let header = serde_json::json!({"alg":"ES256","typ":"JWT","kid":kid});
     let jti = new_id("jti");
-    let mut claims = serde_json::json!({"iss":issuer,"sub":client_id,"client_id":client_id,"client_principal":true,"realm_id":realm_id,"aud":audiences,"scope":scopes.join(" "),"iat":now.timestamp(),"exp":expires_at.timestamp(),"jti":jti});
+    let mut claims = serde_json::json!({"iss":issuer,"sub":client_id,"client_id":client_id,"client_principal":true,"authz_model":AUTHORIZATION_MODEL,"realm_id":realm_id,"aud":audiences,"scope":scopes.join(" "),"iat":now.timestamp(),"exp":expires_at.timestamp(),"jti":jti});
     if let Some(jkt) = dpop_jkt {
         claims["cnf"] = serde_json::json!({"jkt":jkt});
     }
@@ -1190,10 +1266,11 @@ async fn issue_client_credentials(
     let signature = state
         .key_backend()
         .ok_or_else(|| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
-        .sign_es256(&encrypted, &nonce, input.as_bytes())
+        .sign_es256(&backend_ref, &encrypted, &nonce, input.as_bytes())
+        .await
         .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
-    sqlx::query("INSERT INTO issued_tokens(id, realm_id, client_id, realm_user_id, grant_type, scopes, signing_key_id, access_token_expires_at, client_principal, token_id) VALUES($1,$2,$3,NULL,'client_credentials',$4,$5,$6,TRUE,$7)")
+    sqlx::query("INSERT INTO issued_tokens(authz_model,id, realm_id, client_id, realm_user_id, grant_type, scopes, signing_key_id, access_token_expires_at, client_principal, token_id) VALUES('resource_scopes_v1',$1,$2,$3,NULL,'client_credentials',$4,$5,$6,TRUE,$7)")
         .bind(new_id("itk")).bind(realm_id).bind(client_id).bind(&scopes).bind(key_id).bind(expires_at).bind(jti).execute(&mut *transaction).await.map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     plane_audit::append(
         &mut transaction,
@@ -1228,11 +1305,12 @@ async fn issue_client_credentials(
 /// Per RFC 7009 §2.2, the response never signals whether the token was valid, already revoked,
 /// expired, owned by a different Client, or unrecognized: every one of those cases returns the
 /// same success response, so the endpoint cannot be used to probe token validity or ownership.
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/revoke", params(("realm_slug" = String, Path)), request_body(content = crate::contracts::oauth::TokenRevocationRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success"), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn revoke(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
     headers: HeaderMap,
-    form: Result<Form<shared::TokenRevocationRequest>, FormRejection>,
+    form: Result<Form<crate::contracts::oauth::TokenRevocationRequest>, FormRejection>,
 ) -> Result<Response, OAuthError> {
     let server_error = || OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR);
     let Form(request) =
@@ -1312,7 +1390,8 @@ async fn revoke(
     Ok((StatusCode::OK, headers).into_response())
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+#[schema(as = OAuthIntrospectRequest)]
 struct IntrospectRequest {
     token: String,
     #[serde(default)]
@@ -1325,6 +1404,7 @@ struct IntrospectRequest {
 /// though the JWT's own `exp` has not passed - this is what gives a resource server real-time
 /// revocation visibility beyond trusting the token's stated expiry (design.md's risk mitigation
 /// for family-scoped revocation).
+#[utoipa::path(post, path = "/realms/{realm_slug}/oauth/introspect", params(("realm_slug" = String, Path)), request_body(content = IntrospectRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success", body = crate::contracts::oauth::TokenIntrospectionResponse), (status = 400, description = "OAuth error", body = crate::contracts::oauth::OAuthErrorResponse), (status = 401, description = "Client authentication failed", body = crate::contracts::oauth::OAuthErrorResponse)), security(("clientBasic" = []), ()))]
 async fn introspect(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1338,7 +1418,8 @@ async fn introspect(
         .await
         .map_err(|_| server_error())?
         .ok_or_else(|| OAuthError::direct("invalid_client", StatusCode::UNAUTHORIZED))?;
-    require_protocol_issuance_ready(&state, &realm_id).await?;
+    // Existing tokens still need online status when issuance becomes unready
+    // (for example after disabling the last active User). No token is issued here.
     // Authentication happens before the token is evaluated at all (4.3): an unauthenticated
     // caller never reaches the verification below.
     authenticate_realm_client(&state, &realm_id, &headers, request.client_id.as_deref()).await?;
@@ -1346,7 +1427,8 @@ async fn introspect(
     let mut response_headers = HeaderMap::new();
     response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
 
-    let inactive = shared::TokenIntrospectionResponse {
+    let inactive = crate::contracts::oauth::TokenIntrospectionResponse {
+        authz_model: None,
         active: false,
         scope: None,
         client_id: None,
@@ -1366,51 +1448,18 @@ async fn introspect(
         return Ok((response_headers, Json(inactive)).into_response());
     };
 
-    // A family can be invalidated two ways: `refresh_families.status` (replay detection revokes
-    // the whole family at once) or `refresh_tokens.revoked_at` (client-initiated revocation stamps
-    // every generation individually). Either one must be enough to close introspection.
-    if let Some(family_id) = claims.get("family_id").and_then(serde_json::Value::as_str) {
-        let family_revoked: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM refresh_families f
-                JOIN refresh_tokens t ON t.family_id = f.id
-                WHERE f.id=$1 AND (f.status <> 'active' OR t.revoked_at IS NOT NULL)
-             )",
-        )
-        .bind(family_id)
-        .fetch_one(state.db())
-        .await
-        .map_err(|_| server_error())?;
-        if family_revoked {
-            return Ok((response_headers, Json(inactive)).into_response());
-        }
-    }
     if claims
-        .get("client_principal")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
+        .get("authz_model")
+        .and_then(serde_json::Value::as_str)
+        != Some(AUTHORIZATION_MODEL)
     {
-        let Some((client_id, jti)) = claims
-            .get("client_id")
-            .and_then(serde_json::Value::as_str)
-            .zip(claims.get("jti").and_then(serde_json::Value::as_str))
-        else {
-            return Ok((response_headers, Json(inactive)).into_response());
-        };
-        let live: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM issued_tokens
-             WHERE realm_id=$1 AND client_id=$2 AND token_id=$3 AND client_principal=TRUE
-               AND revoked_at IS NULL AND access_token_expires_at>NOW())",
-        )
-        .bind(&realm_id)
-        .bind(client_id)
-        .bind(jti)
-        .fetch_one(state.db())
+        return Ok((response_headers, Json(inactive)).into_response());
+    }
+    if !access_token_is_live(&state, &realm_id, &claims)
         .await
-        .map_err(|_| server_error())?;
-        if !live {
-            return Ok((response_headers, Json(inactive)).into_response());
-        }
+        .map_err(|_| server_error())?
+    {
+        return Ok((response_headers, Json(inactive)).into_response());
     }
 
     let audience = claims.get("aud").and_then(|value| {
@@ -1421,7 +1470,8 @@ async fn introspect(
             .or_else(|| value.as_str())
             .map(str::to_owned)
     });
-    let active = shared::TokenIntrospectionResponse {
+    let active = crate::contracts::oauth::TokenIntrospectionResponse {
+        authz_model: Some(AUTHORIZATION_MODEL.into()),
         active: true,
         scope: claims
             .get("scope")
@@ -1440,6 +1490,36 @@ async fn introspect(
         aud: audience,
     };
     Ok((response_headers, Json(active)).into_response())
+}
+
+/// Online validation requires the original Realm/client/subject/session family to remain live.
+/// Offline JWT verifiers continue to rely on expiry and cannot observe this database state.
+async fn access_token_is_live(
+    state: &AppState,
+    realm_id: &str,
+    claims: &serde_json::Value,
+) -> Result<bool, KernelError> {
+    let Some(client) = claims.get("client_id").and_then(serde_json::Value::as_str) else {
+        return Ok(false);
+    };
+    if claims
+        .get("client_principal")
+        .and_then(serde_json::Value::as_bool)
+        == Some(true)
+    {
+        let Some(jti) = claims.get("jti").and_then(serde_json::Value::as_str) else {
+            return Ok(false);
+        };
+        return Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM issued_tokens i JOIN oauth_clients c ON c.realm_id=i.realm_id AND c.id=i.client_id JOIN realms r ON r.id=i.realm_id WHERE i.realm_id=$1 AND i.client_id=$2 AND i.token_id=$3 AND i.client_principal AND i.revoked_at IS NULL AND i.access_token_expires_at>$4 AND c.status='active' AND r.status='active')").bind(realm_id).bind(client).bind(jti).bind(state.now()).fetch_one(state.db()).await?);
+    }
+    let Some((family, user)) = claims
+        .get("family_id")
+        .and_then(serde_json::Value::as_str)
+        .zip(claims.get("sub").and_then(serde_json::Value::as_str))
+    else {
+        return Ok(false);
+    };
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_families f JOIN realm_user_sessions s ON s.realm_id=f.realm_id AND s.realm_user_id=f.realm_user_id AND s.id=f.realm_user_session_id JOIN realm_users u ON u.realm_id=f.realm_id AND u.id=f.realm_user_id JOIN oauth_clients c ON c.realm_id=f.realm_id AND c.id=f.client_id JOIN realms r ON r.id=f.realm_id WHERE f.realm_id=$1 AND f.client_id=$2 AND f.realm_user_id=$3 AND f.id=$4 AND f.status='active' AND s.revoked_at IS NULL AND s.expires_at>$5 AND s.security_revision=u.security_revision AND u.status='active' AND c.status='active' AND r.status='active' AND NOT EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.realm_id=f.realm_id AND t.family_id=f.id AND t.revoked_at IS NOT NULL) AND realm_session_method_live(s.id,$5))").bind(realm_id).bind(client).bind(user).bind(family).bind(state.now()).fetch_one(state.db()).await?)
 }
 
 /// Verifies a compact ES256 JWT against one of the realm's active or retiring verification keys —
@@ -1613,6 +1693,7 @@ fn bearer_challenge_response(error: &'static str) -> Response {
 /// filtered to what its granted scopes permit. Verifies the token the same way introspection
 /// does — locally, against the realm's own signing keys — rather than trusting its claims or
 /// calling out to this realm's own discovery endpoint.
+#[utoipa::path(get, path = "/realms/{realm_slug}/oidc/userinfo", params(("realm_slug" = String, Path)), responses((status = 200, description = "Success", body = crate::contracts::oauth::UserInfoResponse), (status = 401, description = "Bearer challenge", headers(("WWW-Authenticate" = String))), (status = 403, description = "Insufficient openid scope", headers(("WWW-Authenticate" = String)))), security(("realmBearer" = [])))]
 async fn userinfo(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1632,6 +1713,16 @@ async fn userinfo(
         return Ok(bearer_challenge_response("invalid_token"));
     };
 
+    if claims
+        .get("authz_model")
+        .and_then(serde_json::Value::as_str)
+        != Some(AUTHORIZATION_MODEL)
+    {
+        return Ok(bearer_challenge_response("invalid_token"));
+    }
+    if !access_token_is_live(&state, &realm_id, &claims).await? {
+        return Ok(bearer_challenge_response("invalid_token"));
+    }
     let granted: std::collections::BTreeSet<&str> = claims
         .get("scope")
         .and_then(serde_json::Value::as_str)
@@ -1650,23 +1741,26 @@ async fn userinfo(
         return Ok(bearer_challenge_response("invalid_token"));
     };
 
-    let mut response = shared::UserInfoResponse {
+    let mut response = crate::contracts::oauth::UserInfoResponse {
         sub: sub.to_owned(),
         ..Default::default()
     };
     if granted.contains("profile") {
-        response.name = sqlx::query_scalar("SELECT display_name FROM realm_users WHERE id=$1")
-            .bind(sub)
-            .fetch_optional(state.db())
-            .await?;
+        response.name =
+            sqlx::query_scalar("SELECT display_name FROM realm_users WHERE id=$1 AND realm_id=$2")
+                .bind(sub)
+                .bind(&realm_id)
+                .fetch_optional(state.db())
+                .await?;
     }
     if granted.contains("email") {
         let identifier: Option<(String, bool)> = sqlx::query_as(
             "SELECT value, verified_at IS NOT NULL
              FROM realm_user_identifiers
-             WHERE realm_user_id=$1 AND kind='email' AND is_primary AND disabled_at IS NULL",
+             WHERE realm_user_id=$1 AND realm_id=$2 AND kind='email' AND is_primary AND disabled_at IS NULL",
         )
         .bind(sub)
+        .bind(&realm_id)
         .fetch_optional(state.db())
         .await?;
         if let Some((email, verified)) = identifier {
@@ -1680,7 +1774,9 @@ async fn userinfo(
     Ok((headers, Json(response)).into_response())
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema, utoipa::IntoParams)]
+#[schema(as = OidcLogoutRequest)]
+#[into_params(parameter_in = Query)]
 struct LogoutRequest {
     #[serde(default)]
     id_token_hint: Option<String>,
@@ -1690,6 +1786,7 @@ struct LogoutRequest {
     state: Option<String>,
 }
 
+#[utoipa::path(get, path = "/realms/{realm_slug}/oidc/logout", params(("realm_slug" = String, Path), LogoutRequest), responses((status = 200, description = "Success"), (status = 302, description = "Registered post-logout redirect", headers(("Location" = String)))))]
 async fn end_session_get(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1698,6 +1795,7 @@ async fn end_session_get(
     end_session(&state, &realm_slug, &query).await
 }
 
+#[utoipa::path(post, path = "/realms/{realm_slug}/oidc/logout", params(("realm_slug" = String, Path)), request_body(content = LogoutRequest, content_type = "application/x-www-form-urlencoded"), responses((status = 200, description = "Success"), (status = 302, description = "Registered post-logout redirect", headers(("Location" = String)))))]
 async fn end_session_post(
     State(state): State<AppState>,
     Path(realm_slug): Path<String>,
@@ -1725,6 +1823,10 @@ async fn end_session(
         && let Some(sub) = claims.get("sub").and_then(serde_json::Value::as_str)
     {
         let mut transaction = state.db().begin().await?;
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(realm_id)
+            .execute(&mut *transaction)
+            .await?;
         let session_ids: Vec<String> = sqlx::query_scalar(
             "UPDATE realm_user_sessions
              SET revoked_at=NOW(), revocation_reason='logout'
@@ -2030,9 +2132,15 @@ async fn exchange_code(
     let digest = code_verifier_digest(state, code).map_err(|_| server_error())?;
     let mut transaction = state.db().begin().await.map_err(|_| server_error())?;
 
+    if !scope_authority::lock_realm(&mut transaction, realm_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(invalid_grant());
+    }
     let row: Option<AuthorizationCodeRow> = sqlx::query_as(
         "SELECT id, realm_id, client_id, realm_user_id, realm_user_session_id, redirect_uri,
-                scopes, expires_at, consumed_at, code_challenge
+                scopes, expires_at, consumed_at, code_challenge, scope_bindings
          FROM authorization_codes
          WHERE code_verifier_digest=$1
          FOR UPDATE",
@@ -2096,6 +2204,19 @@ async fn exchange_code(
         return Err(invalid_grant());
     }
 
+    if !scope_authority::delegated_scopes(
+        &mut transaction,
+        realm_id,
+        authenticated_client_id,
+        &row.realm_user_id,
+        &row.scopes,
+        &row.scope_bindings,
+    )
+    .await
+    .map_err(|_| server_error())?
+    {
+        return Err(invalid_grant());
+    }
     sqlx::query("UPDATE authorization_codes SET consumed_at=NOW() WHERE id=$1")
         .bind(&row.id)
         .execute(&mut *transaction)
@@ -2105,8 +2226,8 @@ async fn exchange_code(
     let family_id = new_id("rtf");
     sqlx::query(
         "INSERT INTO refresh_families(
-            id, realm_id, client_id, realm_user_id, realm_user_session_id, scopes, status
-         ) VALUES($1, $2, $3, $4, $5, $6, 'active')",
+            id, realm_id, client_id, realm_user_id, realm_user_session_id, scopes, status, scope_bindings
+         ) VALUES($1, $2, $3, $4, $5, $6, 'active',$7)",
     )
     .bind(&family_id)
     .bind(&row.realm_id)
@@ -2114,6 +2235,7 @@ async fn exchange_code(
     .bind(&row.realm_user_id)
     .bind(&row.realm_user_session_id)
     .bind(&row.scopes)
+    .bind(sqlx::types::Json(&row.scope_bindings))
     .execute(&mut *transaction)
     .await
     .map_err(|_| server_error())?;
@@ -2152,10 +2274,16 @@ async fn rotate_refresh(
     let verifier = refresh_verifier(state, presented).map_err(|_| server_error())?;
     let mut transaction = state.db().begin().await.map_err(|_| server_error())?;
 
+    if !scope_authority::lock_realm(&mut transaction, realm_id)
+        .await
+        .map_err(|_| server_error())?
+    {
+        return Err(invalid_grant());
+    }
     let row: Option<RefreshTokenRow> = sqlx::query_as(
         "SELECT t.id AS token_id, t.family_id, t.generation, t.consumed_at, t.revoked_at,
                 t.expires_at, f.realm_id, f.client_id, f.realm_user_id, f.realm_user_session_id,
-                f.scopes, f.status AS family_status
+                f.scopes, f.status AS family_status, f.scope_bindings
          FROM refresh_tokens t
          JOIN refresh_families f ON f.id = t.family_id
          WHERE t.token_verifier=$1
@@ -2231,6 +2359,43 @@ async fn rotate_refresh(
         return Err(invalid_grant());
     }
 
+    let scopes = match &request.scope {
+        Some(value) => value
+            .split_ascii_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+        None => row.scopes.clone(),
+    };
+    let unique: std::collections::BTreeSet<_> = scopes.iter().collect();
+    if unique.len() != scopes.len() || scopes.iter().any(|scope| !row.scopes.contains(scope)) {
+        return Err(OAuthError::direct("invalid_scope", StatusCode::BAD_REQUEST));
+    }
+    if !scope_authority::delegated_scopes(
+        &mut transaction,
+        realm_id,
+        authenticated_client_id,
+        &row.realm_user_id,
+        &scopes,
+        &row.scope_bindings,
+    )
+    .await
+    .map_err(|_| server_error())?
+    {
+        return Err(invalid_grant());
+    }
+    let bindings: Vec<_> = row
+        .scope_bindings
+        .iter()
+        .filter(|binding| scopes.contains(&binding.qualified_name))
+        .cloned()
+        .collect();
+    sqlx::query("UPDATE refresh_families SET scopes=$2,scope_bindings=$3 WHERE id=$1")
+        .bind(&row.family_id)
+        .bind(&scopes)
+        .bind(sqlx::types::Json(&bindings))
+        .execute(&mut *transaction)
+        .await
+        .map_err(|_| server_error())?;
     // Consume the current generation before inserting its successor. The partial unique index
     // permits only one live token per family, and the transaction rolls this update back if
     // signing or persistence of the successor fails.
@@ -2250,7 +2415,7 @@ async fn rotate_refresh(
         &row.realm_user_session_id,
         &row.family_id,
         row.generation + 1,
-        &row.scopes,
+        &scopes,
         "refresh_token",
     )
     .await?;
@@ -2289,12 +2454,7 @@ async fn require_live_session(
             WHERE s.id=$1 AND s.realm_id=$2 AND s.revoked_at IS NULL AND s.expires_at > $3
               AND s.security_revision = u.security_revision
               AND u.status='active' AND r.status='active'
-              AND EXISTS(
-                SELECT 1 FROM realm_user_credentials c
-                WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id
-                  AND c.status='active' AND c.revoked_at IS NULL
-                  AND (c.expires_at IS NULL OR c.expires_at > $3)
-              )
+              AND realm_session_method_live(s.id,$3)
          )",
     )
     .bind(session_id)
@@ -2331,6 +2491,7 @@ async fn issue(
 ) -> Result<TokenResponse, OAuthError> {
     let server_error = || OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR);
 
+    require_protocol_issuance_ready(state, realm_id).await?;
     let (slug, security): (String, serde_json::Value) =
         sqlx::query_as("SELECT slug, security_config FROM realms WHERE id=$1")
             .bind(realm_id)
@@ -2368,7 +2529,7 @@ async fn issue(
         "SELECT EXISTS(
             SELECT 1 FROM scopes s
             JOIN resource_servers r ON r.realm_id=s.realm_id AND r.id=s.resource_server_id
-            WHERE s.realm_id=$1 AND s.name=ANY($2) AND r.require_dpop=TRUE AND r.status='active'
+            WHERE s.realm_id=$1 AND (r.slug || ':' || s.name)=ANY($2) AND r.require_dpop=TRUE AND r.status='active'
          )",
     )
     .bind(realm_id)
@@ -2386,24 +2547,6 @@ async fn issue(
         None
     };
 
-    // Application authority only. These are Realm permission codes, which by construction can
-    // never be management permissions (7.8), so a console permission cannot reach a token claim.
-    let authority = crate::realm_roles::resolve(transaction, realm_id, realm_user_id)
-        .await
-        .map_err(|_| server_error())?;
-    let approved: std::collections::BTreeSet<&str> = scopes.iter().map(String::as_str).collect();
-    let roles: Vec<&String> = authority
-        .direct_roles
-        .iter()
-        .chain(authority.group_roles.iter())
-        .filter(|role| approved.contains(role.as_str()))
-        .collect();
-    let permissions: Vec<&String> = authority
-        .permissions
-        .iter()
-        .filter(|permission| approved.contains(permission.as_str()))
-        .collect();
-
     let audiences: Vec<String> = if scopes.is_empty() {
         vec![client_id.to_owned()]
     } else {
@@ -2412,7 +2555,7 @@ async fn issue(
              FROM scopes s
              JOIN resource_servers r
                ON r.realm_id=s.realm_id AND r.id=s.resource_server_id AND r.status='active'
-             WHERE s.realm_id=$1 AND s.name=ANY($2)
+             WHERE s.realm_id=$1 AND (r.slug || ':' || s.name)=ANY($2)
              ORDER BY r.audience",
         )
         .bind(realm_id)
@@ -2422,8 +2565,8 @@ async fn issue(
         .map_err(|_| server_error())?
     };
 
-    let key: Option<(String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, kid, encrypted_private_key, encryption_nonce FROM signing_keys
+    let key: Option<SigningKeyRow> = sqlx::query_as(
+        "SELECT id, kid, COALESCE(encrypted_private_key,''::bytea), COALESCE(encryption_nonce,''::bytea), backend_ref FROM signing_keys
          WHERE realm_id=$1 AND status='active' AND not_before <= NOW()
            AND (sign_until IS NULL OR sign_until > NOW())
          ORDER BY not_before DESC
@@ -2435,7 +2578,7 @@ async fn issue(
     .map_err(|_| server_error())?;
     // No signing key means the Realm is not ready to issue. Readiness gates this at 9.10; the
     // failure here is the backstop.
-    let (key_id, kid, encrypted, nonce) = key.ok_or_else(server_error)?;
+    let (key_id, kid, encrypted, nonce, backend_ref) = key.ok_or_else(server_error)?;
 
     let backend = state.key_backend().ok_or_else(server_error)?;
 
@@ -2453,8 +2596,7 @@ async fn issue(
         "iat": now.timestamp(),
         "jti": jti,
         "scope": scopes.join(" "),
-        "roles": roles,
-        "permissions": permissions,
+        "authz_model": AUTHORIZATION_MODEL,
         // Carried so introspection can give real-time revocation visibility: the family this
         // token's refresh lineage belongs to, checked against `refresh_families.status` rather
         // than trusted from the token's own (otherwise self-contained) claims.
@@ -2470,7 +2612,8 @@ async fn issue(
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(|_| server_error())?)
     );
     let signature = backend
-        .sign_es256(&encrypted, &nonce, signing_input.as_bytes())
+        .sign_es256(&backend_ref, &encrypted, &nonce, signing_input.as_bytes())
+        .await
         .map_err(|_| server_error())?;
     let access_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature));
 
@@ -2486,7 +2629,7 @@ async fn issue(
                 .fetch_one(&mut **transaction)
                 .await
                 .map_err(|_| server_error())?;
-        let id_claims = serde_json::to_value(shared::IdTokenClaims {
+        let id_claims = serde_json::to_value(crate::contracts::oauth::IdTokenClaims {
             iss: issuer.clone(),
             sub: realm_user_id.to_owned(),
             aud: client_id.to_owned(),
@@ -2501,7 +2644,13 @@ async fn issue(
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&id_claims).map_err(|_| server_error())?)
         );
         let id_signature = backend
-            .sign_es256(&encrypted, &nonce, id_signing_input.as_bytes())
+            .sign_es256(
+                &backend_ref,
+                &encrypted,
+                &nonce,
+                id_signing_input.as_bytes(),
+            )
+            .await
             .map_err(|_| server_error())?;
         Some(format!(
             "{id_signing_input}.{}",
@@ -2532,9 +2681,9 @@ async fn issue(
     // Evidence only: no token material, not even a digest.
     sqlx::query(
         "INSERT INTO issued_tokens(
-            id, realm_id, client_id, realm_user_id, grant_type, scopes, signing_key_id,
+            authz_model,id, realm_id, client_id, realm_user_id, grant_type, scopes, signing_key_id,
             refresh_family_id, access_token_expires_at
-         ) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+         ) VALUES('resource_scopes_v1',$1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(new_id("itk"))
     .bind(realm_id)
@@ -2572,6 +2721,42 @@ async fn issue(
     })
 }
 
+type SigningKeyRow = (String, String, Vec<u8>, Vec<u8>, String);
+
+/// Bind upstream login to an existing Realm authorization interaction without trusting browser context.
+pub(crate) async fn federation_interaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    realm: &str,
+    handle: &str,
+) -> Result<String, KernelError> {
+    let row = load_interaction(tx, state, handle).await?;
+    if row.realm_id != realm || row.stage != "awaiting_login" {
+        return Err(KernelError::invalid_credentials());
+    }
+    Ok(row.id)
+}
+pub(crate) async fn complete_federation_interaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    realm: &str,
+    id: &str,
+    user: &str,
+    session: &str,
+) -> Result<String, KernelError> {
+    let row:Option<InteractionRow>=sqlx::query_as("SELECT id,realm_id,client_id,redirect_uri,requested_scope,client_state,code_challenge,stage,realm_user_id,realm_user_session_id,expires_at,consumed_at,scope_bindings FROM authorization_interactions WHERE realm_id=$1 AND id=$2 FOR UPDATE")
+        .bind(realm).bind(id).fetch_optional(&mut **tx).await?;
+    let row = row.ok_or_else(KernelError::invalid_credentials)?;
+    if row.stage != "awaiting_login" || row.consumed_at.is_some() || row.expires_at <= state.now() {
+        return Err(KernelError::invalid_credentials());
+    }
+    require_interaction_eligibility(tx, &row, user).await?;
+    let handle = generate_handle(&mut |b| state.fill_random(b), "aix")?;
+    sqlx::query("UPDATE authorization_interactions SET stage='awaiting_consent',realm_user_id=$3,realm_user_session_id=$4,handle_verifier=$5,updated_at=NOW() WHERE realm_id=$1 AND id=$2")
+        .bind(realm).bind(id).bind(user).bind(session).bind(interaction_verifier(state,&handle)?).execute(&mut **tx).await?;
+    Ok(handle)
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -2588,7 +2773,7 @@ mod tests {
     use tower::ServiceExt;
     use url::Url;
 
-    use super::{client_secret_verifier, public_router};
+    use super::{AUTHORIZATION_MODEL, client_secret_verifier, public_router};
     use crate::{
         AppState,
         communication::TestCommunication,
@@ -2662,8 +2847,11 @@ mod tests {
         fields: &[(&str, &str)],
         authorization: Option<&str>,
     ) -> Response<Body> {
-        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
-        serializer.extend_pairs(fields.iter().copied());
+        let encoded = {
+            let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+            serializer.extend_pairs(fields.iter().copied());
+            serializer.finish()
+        };
         let mut request = Request::builder()
             .method(Method::POST)
             .uri(uri)
@@ -2672,7 +2860,7 @@ mod tests {
             request = request.header(header::AUTHORIZATION, authorization);
         }
         app.clone()
-            .oneshot(request.body(Body::from(serializer.finish())).unwrap())
+            .oneshot(request.body(Body::from(encoded)).unwrap())
             .await
             .unwrap()
     }
@@ -2869,8 +3057,8 @@ mod tests {
     /// signing key, so introspection tests can construct a token with a claim (an expired `exp`)
     /// that the real issuance path would never produce, while still being genuinely verifiable.
     async fn sign_test_token(fixture: &Fixture, claims: Value) -> String {
-        let (kid, encrypted, nonce): (String, Vec<u8>, Vec<u8>) = sqlx::query_as(
-            "SELECT kid, encrypted_private_key, encryption_nonce
+        let (kid, encrypted, nonce, backend_ref): (String, Vec<u8>, Vec<u8>,String) = sqlx::query_as(
+            "SELECT kid, COALESCE(encrypted_private_key,''::bytea), COALESCE(encryption_nonce,''::bytea), backend_ref
              FROM signing_keys WHERE realm_id=$1 AND status='active'",
         )
         .bind(&fixture.realm_id)
@@ -2887,7 +3075,8 @@ mod tests {
             .state
             .key_backend()
             .unwrap()
-            .sign_es256(&encrypted, &nonce, signing_input.as_bytes())
+            .sign_es256(&backend_ref, &encrypted, &nonce, signing_input.as_bytes())
+            .await
             .unwrap();
         format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
     }
@@ -3063,17 +3252,14 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO resource_servers(id,realm_id,name,audience,status)
-             VALUES('res_oauth_api',$1,'Example API','https://api.example.test','active')",
+            "INSERT INTO resource_servers(id,realm_id,name,audience,status,slug)
+             VALUES('res_oauth_api',$1,'Example API','https://api.example.test','active','api')",
         )
         .bind(&realm_id)
         .execute(&pool)
         .await
         .unwrap();
-        for (id, name) in [
-            ("scp_oauth_read", "api:read"),
-            ("scp_oauth_write", "api:write"),
-        ] {
+        for (id, name) in [("scp_oauth_read", "read"), ("scp_oauth_write", "write")] {
             sqlx::query(
                 "INSERT INTO scopes(id,realm_id,resource_server_id,name,description)
                  VALUES($1,$2,'res_oauth_api',$3,$3)",
@@ -3107,14 +3293,6 @@ mod tests {
         .await
         .unwrap();
 
-        for permission in ["api:read", "api:write"] {
-            sqlx::query("INSERT INTO realm_permissions(realm_id,code) VALUES($1,$2)")
-                .bind(&realm_id)
-                .bind(permission)
-                .execute(&pool)
-                .await
-                .unwrap();
-        }
         sqlx::query(
             "INSERT INTO realm_roles(id,realm_id,code,name,created_by_user_id)
              VALUES('rrol_oauth_reader',$1,'api_user','API user',$2)",
@@ -3124,21 +3302,9 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        for (id, permission) in [
-            ("rrpm_oauth_read", "api:read"),
-            ("rrpm_oauth_write", "api:write"),
-        ] {
-            sqlx::query(
-                "INSERT INTO realm_role_permission_mappings(
-                    id,realm_id,realm_role_id,permission_code
-                 ) VALUES($1,$2,'rrol_oauth_reader',$3)",
-            )
-            .bind(id)
-            .bind(&realm_id)
-            .bind(permission)
-            .execute(&pool)
-            .await
-            .unwrap();
+        for scope_id in ["scp_oauth_read", "scp_oauth_write"] {
+            sqlx::query("INSERT INTO realm_role_scope_mappings(realm_id,realm_role_id,scope_id) VALUES($1,'rrol_oauth_reader',$2)")
+                .bind(&realm_id).bind(scope_id).execute(&pool).await.unwrap();
         }
         sqlx::query(
             "INSERT INTO realm_user_role_mappings(
@@ -3156,7 +3322,8 @@ mod tests {
             let generated = state
                 .key_backend()
                 .expect("test signing backend")
-                .generate_es256("oauth-main")
+                .generate_es256("oauth-main", &[])
+                .await
                 .unwrap();
             sqlx::query(
                 "INSERT INTO signing_keys(
@@ -3183,6 +3350,123 @@ mod tests {
             client_id,
             redirect_uri,
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn external_only_oidc_sessions_complete_every_online_token_stage(pool: PgPool) {
+        let mut fixture = create_fixture(pool.clone(), true).await;
+        let response = send_json(
+            &fixture.app,
+            Method::GET,
+            &authorization_uri(
+                &fixture,
+                &fixture.redirect_uri,
+                "openid email api:read",
+                "S256",
+            ),
+            None,
+            None,
+        )
+        .await;
+        let handle = Url::parse(response.headers()[header::LOCATION].to_str().unwrap())
+            .unwrap()
+            .query_pairs()
+            .find_map(|(k, v)| (k == "interaction").then(|| v.into_owned()))
+            .unwrap();
+        let rotated = crate::federation::tests::external_oauth_login(
+            &mut fixture.state,
+            &fixture.realm_id,
+            &fixture.realm_user_id,
+            &handle,
+        )
+        .await;
+        assert_ne!(handle, rotated);
+        assert_eq!(
+            send_json(
+                &fixture.app,
+                Method::GET,
+                &format!("/oauth/interaction/{handle}"),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let code = approve(&fixture, &rotated).await;
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let tokens: Value = decode(response).await;
+        let refresh = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(refresh.status(), StatusCode::OK);
+        let tokens: Value = decode(refresh).await;
+        let access = tokens["access_token"].as_str().unwrap();
+        assert_eq!(
+            get_bearer(&fixture, &fixture.realm_slug, access)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await["active"], true);
+        sqlx::query("UPDATE realm_external_identities SET revoked_at=NOW() WHERE id='ext_oauth'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            get_bearer(&fixture, &fixture.realm_slug, access)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await["active"], false);
+        let denied = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3446,6 +3730,93 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "./migrations")]
+    async fn kms_issued_tokens_verify_against_jwks_and_outage_rolls_back_refresh(pool: PgPool) {
+        use crate::signing::KeyBackend;
+        let mut fixture = create_fixture(pool.clone(), true).await;
+        let kms = Arc::new(crate::secret_custody::tests::FakeKms::default());
+        let reference = "arn:aws:kms:us-east-1:123456789012:key/sign";
+        let backend = Arc::new(crate::signing::KmsKeyBackend {
+            transport: kms.clone(),
+            keys: vec![reference.into()],
+        });
+        let generated = backend.generate_es256("oauth-main", &[]).await.unwrap();
+        sqlx::query("UPDATE signing_keys SET backend_kind='aws_kms',backend_ref=$1,encrypted_private_key=NULL,encryption_nonce=NULL,public_jwk=$2 WHERE realm_id=$3").bind(reference).bind(generated.public_jwk).bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        fixture.state.key_backend = Some(backend);
+        fixture.app = crate::app(fixture.state.clone());
+        let (_, handle) = start_authorization(&fixture).await;
+        assert_eq!(
+            login_interaction(&fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let code = approve(&fixture, &handle).await;
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let response = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let token: Value = decode(response).await;
+        let jwks: Value = decode(
+            send_json(
+                &fixture.app,
+                Method::GET,
+                &format!("/realms/{}/jwks.json", fixture.realm_slug),
+                None,
+                None,
+            )
+            .await,
+        )
+        .await;
+        let jwk = &jwks["keys"][0];
+        assert!(jwk.get("d").is_none());
+        let mut public = vec![4];
+        for field in ["x", "y"] {
+            public.extend(
+                URL_SAFE_NO_PAD
+                    .decode(jwk[field].as_str().unwrap())
+                    .unwrap(),
+            );
+        }
+        let jwt = token["access_token"].as_str().unwrap();
+        let (message, signature) = jwt.rsplit_once('.').unwrap();
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &public)
+            .verify(
+                message.as_bytes(),
+                &URL_SAFE_NO_PAD.decode(signature).unwrap(),
+            )
+            .unwrap();
+        kms.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        let fields = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", token["refresh_token"].as_str().unwrap()),
+            ("client_id", fixture.client_id.as_str()),
+        ];
+        let denied = send_form(&fixture.app, &endpoint, &fields, None).await;
+        assert!(!denied.status().is_success());
+        let failure: Value = decode(denied).await;
+        assert_eq!(failure["error"], "server_error");
+        kms.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            send_form(&fixture.app, &endpoint, &fields, None)
+                .await
+                .status(),
+            StatusCode::OK,
+            "failed signing must not consume refresh authority"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
     async fn authorization_code_refresh_and_replay_are_bound_and_secret_safe(pool: PgPool) {
         let fixture = create_fixture(pool.clone(), true).await;
         let (started, handle) = start_authorization(&fixture).await;
@@ -3523,7 +3894,10 @@ mod tests {
             serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).unwrap()).unwrap();
         assert_eq!(claims["sub"], fixture.realm_user_id);
         assert_eq!(claims["realm_id"], fixture.realm_id);
-        assert_eq!(claims["permissions"], json!(["api:read"]));
+        assert_eq!(claims["scope"], "api:read");
+        assert!(claims.get("permissions").is_none());
+        assert!(claims.get("roles").is_none());
+        assert_eq!(claims["authz_model"], AUTHORIZATION_MODEL);
         assert!(!claims.to_string().contains("api:write"));
         assert!(!claims.to_string().contains("tenant"));
 
@@ -4079,6 +4453,30 @@ mod tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn discovery_advertises_only_after_cutover_and_protocol_readiness(pool: PgPool) {
         let fixture = create_fixture(pool.clone(), true).await;
+        sqlx::query("UPDATE realms SET scope_authorization_model='pending' WHERE id=$1")
+            .bind(&fixture.realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(
+            !crate::discovery::protocol_issuance_ready(&pool, &fixture.realm_id)
+                .await
+                .unwrap()
+        );
+        let blocked = send_json(
+            &fixture.app,
+            Method::GET,
+            &authorization_uri(&fixture, &fixture.redirect_uri, "api:read", "S256"),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(blocked.status(), StatusCode::SERVICE_UNAVAILABLE);
+        sqlx::query("UPDATE realms SET scope_authorization_model='active' WHERE id=$1")
+            .bind(&fixture.realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(
             "UPDATE identity_plane_migration_gate SET phase='backfilled', updated_at=NOW()
              WHERE singleton=TRUE",
@@ -4141,7 +4539,7 @@ mod tests {
         assert_eq!(ready["response_modes_supported"], json!(["query"]));
         assert_eq!(
             ready["scopes_supported"],
-            json!(["api:read", "api:write"]),
+            json!(["api:read", "api:write", "email", "openid", "profile"]),
             "scopes_supported lists every scope defined by an active resource server"
         );
         assert_eq!(
@@ -4307,7 +4705,7 @@ mod tests {
         );
         assert_eq!(
             document["scopes_supported"],
-            json!(["api:read", "api:write", "openid"])
+            json!(["api:read", "api:write", "email", "openid", "profile"])
         );
         assert_eq!(document["subject_types_supported"], json!(["public"]));
         assert_eq!(
@@ -4340,11 +4738,14 @@ mod tests {
             .unwrap()
             .to_owned();
         let before: Value = decode(before).await;
-        assert_eq!(before["scopes_supported"], json!(["api:read", "api:write"]));
+        assert_eq!(
+            before["scopes_supported"],
+            json!(["api:read", "api:write", "email", "openid", "profile"])
+        );
 
         sqlx::query(
             "INSERT INTO scopes(id,realm_id,resource_server_id,name,description)
-             VALUES('scp_oauth_delete',$1,'res_oauth_api','api:delete','api:delete')",
+             VALUES('scp_oauth_delete',$1,'res_oauth_api','delete','api:delete')",
         )
         .bind(&fixture.realm_id)
         .execute(&pool)
@@ -4362,7 +4763,14 @@ mod tests {
         let after: Value = decode(after).await;
         assert_eq!(
             after["scopes_supported"],
-            json!(["api:delete", "api:read", "api:write"])
+            json!([
+                "api:delete",
+                "api:read",
+                "api:write",
+                "email",
+                "openid",
+                "profile"
+            ])
         );
         assert_ne!(
             before_etag, after_etag,
@@ -4690,7 +5098,7 @@ mod tests {
                 "jti": "jti_userinfo_expired_test",
                 "scope": "openid api:read",
                 "roles": Vec::<String>::new(),
-                "permissions": Vec::<String>::new(),
+                "authz_model": AUTHORIZATION_MODEL,
                 "family_id": "rtf_userinfo_expired_test",
             }),
         )
@@ -4913,7 +5321,7 @@ mod tests {
                 "jti": "jti_expired_test",
                 "scope": "api:read",
                 "roles": Vec::<String>::new(),
-                "permissions": Vec::<String>::new(),
+                "authz_model": AUTHORIZATION_MODEL,
                 "family_id": "rtf_expired_test",
             }),
         )
@@ -4988,7 +5396,10 @@ mod tests {
         let foreign_backend = crate::signing::LocalDevelopmentKeyBackend::new(
             crate::config::SecretKey::for_tests(77),
         );
-        let foreign_key = foreign_backend.generate_es256("foreign-kid").unwrap();
+        let foreign_key = foreign_backend
+            .generate_es256("foreign-kid", &[])
+            .await
+            .unwrap();
         let header = serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": "foreign-kid" });
         let claims = json!({
             "iss": "https://other-realm.example.test",
@@ -5001,7 +5412,7 @@ mod tests {
             "jti": "jti_foreign_test",
             "scope": "api:read",
             "roles": Vec::<String>::new(),
-            "permissions": Vec::<String>::new(),
+            "authz_model": AUTHORIZATION_MODEL,
         });
         let signing_input = format!(
             "{}.{}",
@@ -5010,10 +5421,12 @@ mod tests {
         );
         let signature = foreign_backend
             .sign_es256(
+                &foreign_key.backend_ref,
                 &foreign_key.encrypted_private_key,
                 &foreign_key.encryption_nonce,
                 signing_input.as_bytes(),
             )
+            .await
             .unwrap();
         let foreign_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature));
 
@@ -5108,5 +5521,404 @@ mod tests {
         );
         assert_eq!(target_realm.as_deref(), Some(fixture.realm_id.as_str()));
         assert_eq!(target_client.as_deref(), Some(fixture.client_id.as_str()));
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn role_entitlements_bound_consent_but_not_oidc_scopes(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        sqlx::query("DELETE FROM realm_role_scope_mappings WHERE realm_id=$1")
+            .bind(&fixture.realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, handle) = start_authorization(&fixture).await;
+        let denied = login_interaction(&fixture, &handle, "ada@example.test", PASSWORD).await;
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(
+            decode::<Value>(denied).await["error"]["code"],
+            "invalid_scope"
+        );
+        let identity = acquire_token_response_with_scope(&fixture, "openid profile email").await;
+        assert_eq!(identity["scope"], "openid profile email");
+        assert!(identity["id_token"].is_string());
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn consent_and_refresh_recheck_current_scope_authority(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (_, handle) = start_authorization(&fixture).await;
+        assert_eq!(
+            login_interaction(&fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        sqlx::query(
+            "DELETE FROM realm_role_scope_mappings WHERE realm_id=$1 AND scope_id='scp_oauth_read'",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let denied = send_json(
+            &fixture.app,
+            Method::POST,
+            &format!("/oauth/interaction/{handle}/consent"),
+            None,
+            Some(json!({"approve":true})),
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+        sqlx::query("INSERT INTO realm_role_scope_mappings(realm_id,realm_role_id,scope_id) VALUES($1,'rrol_oauth_reader','scp_oauth_read')").bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        let refresh = acquire_refresh_token(&fixture).await;
+        sqlx::query(
+            "DELETE FROM client_scope_mappings WHERE realm_id=$1 AND scope_id='scp_oauth_read'",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let denied = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &fixture.client_id),
+                ("refresh_token", &refresh),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(decode::<Value>(denied).await["error"], "invalid_grant");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn refresh_scope_narrowing_cannot_recover_removed_authority(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        sqlx::query("INSERT INTO client_scope_mappings(id,realm_id,client_id,scope_id) VALUES('csm_extra_write',$1,$2,'scp_oauth_write')").bind(&fixture.realm_id).bind(&fixture.client_id).execute(&pool).await.unwrap();
+        let first = acquire_token_response_with_scope(&fixture, "api:read api:write").await;
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let narrowed = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &fixture.client_id),
+                ("refresh_token", first["refresh_token"].as_str().unwrap()),
+                ("scope", "api:read"),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(narrowed.status(), StatusCode::OK);
+        let narrowed: Value = decode::<Value>(narrowed).await;
+        assert_eq!(narrowed["scope"], "api:read");
+        let expanded = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &fixture.client_id),
+                ("refresh_token", narrowed["refresh_token"].as_str().unwrap()),
+                ("scope", "api:write"),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(expanded).await["error"], "invalid_scope");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn same_local_scope_name_never_adds_another_resource_audience(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        sqlx::query("INSERT INTO resource_servers(id,realm_id,name,audience,slug) VALUES('res_reports',$1,'Reports','https://reports.example.test','reports')").bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO scopes(id,realm_id,resource_server_id,name,description) VALUES('scp_reports_read',$1,'res_reports','read','Read reports')").bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        let first = acquire_token_response_with_scope(&fixture, "api:read").await;
+        let claims: Value = serde_json::from_slice(
+            &URL_SAFE_NO_PAD
+                .decode(
+                    first["access_token"]
+                        .as_str()
+                        .unwrap()
+                        .split('.')
+                        .nth(1)
+                        .unwrap(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(claims["aud"], json!(["https://api.example.test"]));
+        let request = send_json(
+            &fixture.app,
+            Method::GET,
+            &authorization_uri(&fixture, &fixture.redirect_uri, "reports:read", "S256"),
+            None,
+            None,
+        )
+        .await;
+        assert!(
+            request.headers()[header::LOCATION]
+                .to_str()
+                .unwrap()
+                .contains("invalid_scope")
+        );
+        let (_, refresh) = acquire_tokens(&fixture).await;
+        sqlx::query("UPDATE resource_servers SET audience='https://changed.example.test' WHERE id='res_oauth_api'").execute(&pool).await.unwrap();
+        let denied = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &fixture.client_id),
+                ("refresh_token", &refresh),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(denied).await["error"], "invalid_grant");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn scope_revocation_serializes_with_refresh_and_legacy_tokens_are_inactive(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let refresh = acquire_refresh_token(&fixture).await;
+        let mut transaction = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(&fixture.realm_id)
+            .execute(&mut *transaction)
+            .await
+            .unwrap();
+        sqlx::query(
+            "DELETE FROM realm_role_scope_mappings WHERE realm_id=$1 AND scope_id='scp_oauth_read'",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+        let app = fixture.app.clone();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let client = fixture.client_id.clone();
+        let waiting = tokio::spawn(async move {
+            send_form(
+                &app,
+                &endpoint,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &client),
+                    ("refresh_token", &refresh),
+                ],
+                None,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished());
+        transaction.commit().await.unwrap();
+        assert_eq!(
+            decode::<Value>(waiting.await.unwrap()).await["error"],
+            "invalid_grant"
+        );
+        let legacy=sign_test_token(&fixture,json!({"iss":format!("https://oauth.example.test/realms/{}",fixture.realm_slug),"sub":fixture.realm_user_id,"aud":["https://api.example.test"],"exp":chrono::Utc::now().timestamp()+300,"iat":chrono::Utc::now().timestamp(),"scope":"api:read"})).await;
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &legacy), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await, json!({"active":false}));
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn user_disable_serializes_with_refresh_and_invalidates_online_tokens(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let tokens = acquire_token_response_with_scope(&fixture, "openid api:read").await;
+        let access = tokens["access_token"].as_str().unwrap().to_owned();
+        let refresh = tokens["refresh_token"].as_str().unwrap().to_owned();
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(&fixture.realm_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE realm_users SET status='disabled',disabled_at=NOW(),security_revision=security_revision+1 WHERE realm_id=$1 AND id=$2")
+            .bind(&fixture.realm_id).bind(&fixture.realm_user_id).execute(&mut *tx).await.unwrap();
+        let app = fixture.app.clone();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let client = fixture.client_id.clone();
+        let waiting = tokio::spawn(async move {
+            send_form(
+                &app,
+                &endpoint,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &client),
+                    ("refresh_token", &refresh),
+                ],
+                None,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished());
+        tx.commit().await.unwrap();
+        assert_eq!(
+            decode::<Value>(waiting.await.unwrap()).await["error"],
+            "invalid_grant"
+        );
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await, json!({"active":false}));
+        let response = fixture
+            .app
+            .clone()
+            .oneshot(
+                Request::get(format!("/realms/{}/oidc/userinfo", fixture.realm_slug))
+                    .header(header::AUTHORIZATION, format!("Bearer {access}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM refresh_families WHERE realm_id=$1 AND status='active'"
+            )
+            .bind(&fixture.realm_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn session_revocation_serializes_with_refresh(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let refresh = acquire_refresh_token(&fixture).await;
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(&fixture.realm_id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE realm_user_sessions SET revoked_at=NOW(),revocation_reason='logout' WHERE realm_id=$1").bind(&fixture.realm_id).execute(&mut *tx).await.unwrap();
+        let app = fixture.app.clone();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let client = fixture.client_id.clone();
+        let waiting = tokio::spawn(async move {
+            send_form(
+                &app,
+                &endpoint,
+                &[
+                    ("grant_type", "refresh_token"),
+                    ("client_id", &client),
+                    ("refresh_token", &refresh),
+                ],
+                None,
+            )
+            .await
+        });
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        assert!(!waiting.is_finished());
+        tx.commit().await.unwrap();
+        assert_eq!(
+            decode::<Value>(waiting.await.unwrap()).await["error"],
+            "invalid_grant"
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM refresh_tokens WHERE realm_id=$1")
+                .bind(&fixture.realm_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1,
+            "no replacement generation may be issued after revocation commits"
+        );
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn session_expiry_immediately_invalidates_online_tokens_and_refresh(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (access, refresh) = acquire_tokens(&fixture).await;
+        sqlx::query(
+            "UPDATE realm_user_sessions SET expires_at=NOW()-INTERVAL '1 second' WHERE realm_id=$1",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", &access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await, json!({"active":false}));
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("client_id", &fixture.client_id),
+                ("refresh_token", &refresh),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(response).await["error"], "invalid_grant");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn code_exchange_rejects_revoked_and_recreated_scope_identity(pool: PgPool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (_, handle) = start_authorization(&fixture).await;
+        assert_eq!(
+            login_interaction(&fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let code = approve(&fixture, &handle).await;
+        sqlx::query(
+            "DELETE FROM realm_role_scope_mappings WHERE realm_id=$1 AND scope_id='scp_oauth_read'",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let fields = [
+            ("grant_type", "authorization_code"),
+            ("client_id", fixture.client_id.as_str()),
+            ("code", code.as_str()),
+            ("redirect_uri", fixture.redirect_uri.as_str()),
+            ("code_verifier", VERIFIER),
+        ];
+        let denied = send_form(&fixture.app, &endpoint, &fields, None).await;
+        assert_eq!(decode::<Value>(denied).await["error"], "invalid_grant");
+        sqlx::query(
+            "DELETE FROM client_scope_mappings WHERE realm_id=$1 AND scope_id='scp_oauth_read'",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM scopes WHERE realm_id=$1 AND id='scp_oauth_read'")
+            .bind(&fixture.realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO scopes(id,realm_id,resource_server_id,name,description) VALUES('scp_recreated',$1,'res_oauth_api','read','Read recreated')").bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO client_scope_mappings(id,realm_id,client_id,scope_id) VALUES('csm_recreated',$1,$2,'scp_recreated')").bind(&fixture.realm_id).bind(&fixture.client_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO realm_role_scope_mappings(realm_id,realm_role_id,scope_id) VALUES($1,'rrol_oauth_reader','scp_recreated')").bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        let denied = send_form(&fixture.app, &endpoint, &fields, None).await;
+        assert_eq!(decode::<Value>(denied).await["error"], "invalid_grant");
     }
 }

@@ -1,24 +1,32 @@
 # Architecture
 
-This template favors a small number of clear deployables: a domain API and a
-Dioxus full-stack UI server. PostgreSQL is the only supporting service.
+Auth360 has two deployables: a Rust/Axum domain API and a TanStack Start
+React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
+The [API README](../apps/auth360-api/README.md),
+[web README](../apps/auth360-web/README.md) and
+[contract package README](../packages/api-client/README.md) contain focused
+setup, ownership and verification instructions.
+
+See [API entity relationships](entity-relationships.md) for diagrams of the
+objects, their mapping tables and cardinalities.
 
 ```text
-web browser ── SSR/hydration ──► apps/auth360-ui server ── HTTP/JSON ──► apps/auth360-api ──► PostgreSQL
-native app  ── server functions ─────▲
-
-apps/auth360-ui  ───────► packages/shared ◄────── apps/auth360-api
+browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL
+API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start functions
 ```
 
 ## Dependency rules
 
-- `shared` contains serializable API contracts and small domain value types.
-- `shared` must not depend on Axum, Dioxus, a database driver, or platform APIs.
-- `api` owns domain HTTP routes, persistence, and database migrations.
-- `ui` owns presentation plus an independent Dioxus server for SSR and server functions.
-- The UI never imports the API crate. The shared contract is their only compile-time coupling.
-- The UI server acts as a small backend-for-frontend (BFF); it forwards typed
-  operations to the API without exposing server credentials.
+- The API owns cross-cutting Rust contracts and value types in `src/contracts`,
+  grouped by errors, secrets, permissions, Realm settings, OAuth/discovery and
+  onboarding. There is no separate shared Rust crate.
+- The API owns HTTP/domain rules, persistence and forward-only migrations.
+- The web app owns presentation, SSR/hydration and a server-only BFF. It imports
+  generated TypeScript contracts, never the API crate or database code.
+- Handler-local DTOs stay local. Utoipa exports deterministic OpenAPI for all
+  mounted managed/standalone operations without a running database.
+- Start functions validate input with Zod and forward typed calls using private
+  `API_URL`. The API remains the identity and authorization authority.
 
 ## Two identity planes, not one
 
@@ -80,13 +88,13 @@ cannot drift into two Realm implementations. See
 [`standalone-idp-deployment`](../openspec/specs/standalone-idp-deployment/spec.md)
 for the capability's full requirements.
 
-The Dioxus UI mirrors this: Realm screens
-(`apps/auth360-ui/src/features/realm/*`) are self-contained feature modules
-that take a resolved `RealmContext { tenant_id: Option<String>, realm_id,
-permissions }` rather than deriving standalone-vs-managed branching
-themselves. `IdentityShell` mounts them directly for standalone and inside
-the Tenant/Realm shell (`features/management/*` plus Tenant/Realm
-navigation) for managed — one set of screens, two mount points.
+The Start UI shares `apps/auth360-web/src/features/realm/*` across thin routes
+under `/realm/:realm_id` and `/tenants/:tenant_id/realms/:realm_id`. Server loaders
+resolve trusted context and permission evidence. The console shell keeps
+Management navigation separate from Realm resources, Clients, Users, Groups and
+roles. Router/QueryClient instances are request-scoped; context changes unmount
+old forms and transient values, cancel queries, clear caches and navigate to a
+fresh server-resolved context.
 
 ## Bootstrap
 
@@ -121,7 +129,7 @@ escalation is rejected before any row changes and every refusal reads
 identically.
 
 Realm-plane authorization is the same shape, one level down: a Realm
-application role is composed only from that Realm's own defined permissions
+application Role bundles Resource Server scope IDs from the same Realm
 (never a management `ConsolePermission`), mapped directly to Realm Users or
 Realm Groups, and resolved as the union of active direct and Group-derived
 mappings (`realm_roles.rs::resolve`) — the same function issued access
@@ -150,8 +158,14 @@ mandatory S256 PKCE challenge into a server-controlled interaction; hosted
 login and consent authenticate only against that Realm's own Realm Users and
 preserve the original request rather than trusting anything the browser
 resubmits. Access tokens are short-lived Realm-signed JWTs carrying only
-approved Realm, subject, Client, audience, scope, and resolved application
-role/permission claims — never a Tenant mapping or a management permission.
+approved Realm, subject, Client, audience and qualified scope claims, plus
+`authz_model: "resource_scopes_v1"` — never a Tenant mapping or management
+authority. Roles establish User entitlements; Client scope grants and consent
+constrain delegation. The separate Application Permissions catalog and token
+`roles`/`permissions` claims are retired. Resource Server slugs and local scope
+names are immutable; OAuth names use `<resource-slug>:<local-name>`. Existing
+databases require the [reviewed scope cutover](migrations/scope-entitlements.md)
+before issuance readiness, with explicit mappings and fresh consent.
 Refresh tokens are opaque, rotate on use, and a replayed refresh revokes the
 whole token family. Authorization-server metadata activates only after
 protocol readiness (an active Realm, a usable signing key, a supported Client
@@ -161,21 +175,69 @@ to issue rather than advertising endpoints it cannot serve.
 ## Growing the template
 
 Prefer feature modules over horizontal folders once the API grows. A feature
-can own its handlers, service logic, repository, and tests. Put only types
-that cross the HTTP boundary in `shared`; database rows and internal
-entities should remain server-side. In practice, most request/response
-contracts for the identity-plane API are declared locally inside their
-owning handler module (e.g. `realm_identity::RealmUserSummary`) rather than
-in `packages/shared` — `shared` still holds the smaller, genuinely
-cross-cutting pieces: `ConsolePermission`, ID newtypes, `SecretInput`, OAuth
-error shapes, and similar transport-safe value types.
+can own its handlers, domain logic, SQLx queries, and tests. Most request/response
+contracts stay in their owning handler module (e.g.
+`realm_identity::RealmUserSummary`). Cross-cutting definitions live in the API's
+`src/contracts` modules: permission vocabularies and built-in roles, redacted
+`SecretInput`, error envelopes, Realm security defaults, OAuth/discovery wire
+types and safe onboarding projections. Database rows and internal entities stay
+in their owning API features. The web boundary is OpenAPI and generated
+TypeScript; no frontend package imports Rust implementation code.
 
 `AppState` owns a cloneable SQLx connection pool. Queries stay inside the
 API, and migrations are embedded in the binary and applied on startup. Start
 with concrete query functions; introduce repository traits only when you
 have a real second implementation or need a sharper testing boundary.
 
-The containerized UI is the Dioxus-generated server executable plus its
-`public` assets. It does not rely on the API binary to host or render the
-frontend. The UI server needs the API only for domain data, just as a native
-client needs a remote backend.
+The UI container runs Node with Start's production `.output` server/assets,
+independently of the API binary. Its build needs no Rust/WASM frontend tooling.
+It validates runtime mode, API URL, trusted public origin and secure-cookie
+configuration. Liveness/readiness, bounded upstream calls, request correlation
+and graceful shutdown are covered by the production runtime checks.
+
+## Operational projections and notification delivery
+
+`console_operations.rs` owns permission-filtered overview, audit, session and inbox
+DTOs and queries. It uses the existing management/Realm authority resolvers in
+both deployment modes. Account sessions remain owner-only. Realm session
+revocation serializes with OAuth issuance and commits refresh-family invalidation,
+audit and notification-outbox effects in the same transaction.
+
+An additive audit insert trigger writes event IDs to the notification outbox.
+Bounded on-demand delivery locks pending rows with `SKIP LOCKED`, resolves current
+recipients, and deduplicates by recipient/source. Inbox reads recheck source access
+before including records in lists, counts or read mutations. Setup notices reconcile
+current protocol readiness. The Start BFF consumes generated contracts; SSR includes
+initial summaries and unread metadata, with visible-console polling every 30 seconds.
+See [console operations](console-operations.md) for the runtime contract and rollout.
+
+## Identity lifecycle integrity
+
+OAuth session references bind Realm and User; refresh successors bind Realm and
+family, and issued token references preserve key/subject context. Session and User
+lifecycle mutations serialize with issuance and invalidate refresh families in the
+same transaction. Online introspection and UserInfo recheck current authority.
+Offline JWT verification observes revocation at expiry.
+
+`lifecycle.rs` owns a disabled-by-default cleanup worker and operator-only progress
+metadata. Advisory locking, bounded transactions and whole-family retention preserve
+live authorization, replay evidence, audit and migration provenance. See the
+[lifecycle runbook](runbooks/identity-lifecycle.md).
+
+## Production custody boundary
+
+The API owns an asynchronous KeyBackend and internal SecretStore. AWS KMS keeps
+ES256 signing private keys outside the database and wraps per-version AES-GCM data
+keys for recoverable external credentials. Immutable ownership and purpose are
+authenticated context. Administrative API responses and SSR loaders expose metadata
+only; credential entry uses native documents. See [production custody](production-custody.md).
+
+## Upstream federation
+
+The `federation` API modules share OIDC verification but keep providers, external
+identities, transactions and session evidence in separate management/Realm tables.
+Current method evidence drives session validation, discovery readiness and all
+online Realm token operations. Provider disable and unlink invalidate sessions
+transactionally. Native Start forms handle account linking and optional password
+enrollment; Realm reminder recipients never cross into management notifications.
+See [federated authentication](federated-authentication.md) for the exact boundaries.

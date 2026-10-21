@@ -1,0 +1,29 @@
+## Why
+
+A live end-to-end OAuth verification session (creating a Resource Server, custom scope, OAuth Client, scope grant, signing key, and token issuance through the console) surfaced two related classes of console defect. First, six screens across `features/realm/*` and `features/management/*` render native `<select>` elements and 14+ raw checkbox/radio `<input>`s instead of the shared, Tailwind-themed component library — `application-visual-consistency`'s "Reuse shared components, icons, and utility styling consistently" requirement already commits the console to shared controls, but `migration_guards.rs` explicitly carves selects and checkboxes out of its enforcement because no themed replacement existed at the time and the carve-out was never revisited. Native `<select>` renders as unstyled OS chrome that breaks visually from the console's dark theme and the already-proven `Select<T>` primitive used in the palette picker. Second, the same session hit a signing-key generation action that failed with a 500 and produced **zero visible feedback** — the failure was only discoverable by reading network requests directly — while the readiness checklist that gates it never explains what to do when a prerequisite step itself fails, and several statuses/errors elsewhere render as bare text where `Badge`/`Toast` already exist for exactly this purpose.
+
+## What Changes
+
+- Add a `Checkbox` wrapper under `src/components/*` built on the already-vendored `dioxus-primitives::checkbox`, following the existing `Button`/`Input`/`Select` wrapper pattern (Tailwind + semantic tokens, `merge_attributes`, no direct edits to vendored CSS). No `RadioGroup` wrapper is added in this change — see design.md's Decisions for why.
+- Convert every raw `select { ... }` in `pages/__root.rs` (sidebar Tenant/Realm switcher), `pages/tenants/$tenant_id/index.rs`, `pages/tenants/$tenant_id/users.rs`, `pages/tenants/$tenant_id/resource_sets.rs`, `features/management/role_grant.rs`, and `features/realm/overview.rs` to the shared `Select<T>`/`SelectOption<T>` components, changing "no selection" from an empty-string `<option>` to `Option::None` per field (`Select<T>`'s actual controlled model, already proven live by `PalettePicker`).
+- Convert every raw checkbox `input` (advanced-Realm-settings toggles, resource DPoP/status flags, role-permission edit checkboxes, client-type/grant toggles) to the new `Checkbox` wrapper. Leave the DPoP-policy dropdown's sibling **preset-card radio group** (`overview.rs`'s application-type picker) as a documented, counted exception: it's a card-shaped multi-line selector, not a list-shaped control `RadioGroup`'s default styling fits.
+- Fix the signing-key generation action (and other readiness-checklist actions) to surface failures through the existing `Toast` component instead of failing silently, and add a documented retry affordance.
+- Replace bare-text error/status rendering that duplicates existing components' purpose (inline `role="alert"` paragraphs for form errors that a nearby `Toast`-based pattern already covers elsewhere, raw status words where `Badge` is already used on other screens) with the shared components, scoped to the screens touched by this change plus any other screen using the exact same now-superseded pattern.
+- Tighten `migration_guards.rs`: remove the blanket "not counted" exclusion for `select {` and bare checkbox/radio `input {`, and budget them at (or near) zero with the same named-exception pattern already used for `RAW_CONTROL_BUDGETS` (preset-card radios stay a documented, counted exception).
+- Document the resulting rule in `CLAUDE.md`'s UI styling section: default to a `dioxus-primitives`-backed shared component (existing or newly added) plus Tailwind for any interactive control; build a bespoke one only when the design is genuinely custom (card-shaped selectors, brand marks) — matching the pattern the guard now enforces.
+
+## Capabilities
+
+### New Capabilities
+(none — this change extends enforcement and coverage of existing capabilities rather than introducing new console behavior)
+
+### Modified Capabilities
+- `application-visual-consistency`: extends "Reuse shared components, icons, and utility styling consistently" so its existing "screen needs a common control" scenario explicitly covers selects, checkboxes, and radio groups now that themed replacements exist, and adds a scenario for an async console action that fails.
+- `realm-oauth-onboarding`: extends "Show server-authoritative onboarding readiness" with a scenario for a readiness-checklist action that fails, so failures are visible rather than silent.
+
+## Impact
+
+- **Code**: `apps/auth360-ui/src/components/checkbox/*` (new); `apps/auth360-ui/src/pages/__root.rs`, `apps/auth360-ui/src/pages/tenants/$tenant_id/{index,users,resource_sets}.rs`, `apps/auth360-ui/src/features/management/role_grant.rs`, `apps/auth360-ui/src/features/realm/{overview,roles,resources}.rs` (converted controls); `apps/auth360-ui/src/migration_guards.rs` (tightened guard); `apps/auth360-ui/assets/main.css` / relevant `style.css` files (new component styling, following the existing three-layer split); `CLAUDE.md` (documented rule).
+- **No API, database, or migration changes** — this is UI-only; no public HTTP contracts move.
+- **No breaking changes** to persisted state or URLs; every converted form keeps its existing field semantics (only the "no selection" internal representation changes from `""` to `None`, which is not user-visible).
+- **Test surfaces**: `cargo test -p auth360-ui --no-default-features --features server` (migration_guards + any new component tests) and `cargo clippy -p auth360-ui --no-default-features --features web --target wasm32-unknown-unknown`, plus live interaction verification via `claude-in-chrome` against the running `dx serve` UI and API, since the prior carve-out was explicitly because no live browser was available at the time to verify hydration.

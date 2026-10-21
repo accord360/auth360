@@ -1,9 +1,7 @@
 [workspace]
 members = [
     "apps/auth360-api",
-    "apps/auth360-ui",
     "apps/examples/basic-example",
-    "packages/shared",
 ]
 resolver = "3"
 
@@ -17,7 +15,6 @@ axum = { version = "0.8", features = ["macros"] }
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
-dioxus = { version = "=0.7.9", features = ["fullstack", "router"] }
 hmac = "0.12"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
@@ -32,4 +29,4 @@ tower-http = { version = "0.6", features = ["sensitive-headers", "trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
-uuid = { version = "1", features = ["serde", "v4", "v7", "js"] }
+uuid = { version = "1", features = ["serde", "v4", "v7"] }

@@ -14,7 +14,8 @@
 //! section 12.2.
 #![allow(dead_code)]
 
-use shared::ConsolePermission;
+use crate::contracts::permissions::ConsolePermission;
+use crate::directory::DirectoryQuery;
 
 use crate::{
     AppState,
@@ -27,7 +28,7 @@ use crate::{
 };
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, patch, post},
 };
@@ -39,6 +40,10 @@ const MAX_MEMBERS: i64 = 500;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/tenants/{tenant_id}/groups/directory",
+            get(group_directory),
+        )
         .route(
             "/tenants/{tenant_id}/groups",
             get(list_groups).post(create_group),
@@ -61,15 +66,16 @@ pub(crate) fn router() -> Router<AppState> {
 // Create and list
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantCreateGroupRequest)]
 struct CreateGroupRequest {
     name: String,
     slug: String,
     description: Option<String>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupSummary {
     id: String,
     name: String,
@@ -91,6 +97,7 @@ struct GroupRow {
     member_count: i64,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_create_group", params(("tenant_id" = String, Path)), request_body = CreateGroupRequest, responses((status = 201, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn create_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -159,6 +166,7 @@ async fn create_group(
     ))
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/groups", operation_id = "tenant_groups_list_groups", params(("tenant_id" = String, Path)), responses((status = 200, description = "Success", body = Vec<GroupSummary>), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn list_groups(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -194,6 +202,53 @@ async fn list_groups(
     ))
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ManagementGroupDirectory {
+    items: Vec<GroupSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/groups/directory",operation_id="management_group_directory",tag="Management Groups",params(("tenant_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized Group directory",body=ManagementGroupDirectory),(status=400,description="Invalid query",body=crate::contracts::errors::ControlErrorResponse),(status=404,description="Tenant unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn group_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(tenant_id): Path<String>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<ManagementGroupDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_permission(
+        &mut tx,
+        &context,
+        &tenant_id,
+        ConsolePermission::GroupRead,
+        AuthorityTarget::Tenant,
+    )
+    .await?;
+    let page = query.validate("management-groups", &tenant_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,name,slug,description,status,revision,member_count FROM (SELECT g.id,g.name,g.slug,g.description,g.status,g.revision,(SELECT count(*) FROM group_user_mappings gum WHERE gum.group_id=g.id AND gum.tenant_id=g.tenant_id) AS member_count FROM groups g WHERE g.tenant_id=",
+    );
+    sql.push_bind(&tenant_id).push(") directory WHERE true");
+    page.append(&mut sql);
+    let mut rows = sql.build_query_as::<GroupRow>().fetch_all(&mut *tx).await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|row| page.cursor(&row.name, &row.id))
+            .transpose()?
+    } else {
+        None
+    };
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(ManagementGroupDirectory {
+            items: rows.into_iter().map(into_summary).collect(),
+            next_cursor,
+        }),
+    ))
+}
+
 fn into_summary(row: GroupRow) -> GroupSummary {
     GroupSummary {
         id: row.id,
@@ -210,13 +265,13 @@ fn into_summary(row: GroupRow) -> GroupSummary {
 // Read and update
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupDetail {
     group: GroupSummary,
     members: Vec<GroupMember>,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct GroupMember {
     mapping_id: String,
     user_id: String,
@@ -240,6 +295,7 @@ struct MemberRow {
     tenant_mapping_active: bool,
 }
 
+#[utoipa::path(get, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_read_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 200, description = "Success", body = GroupDetail), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn read_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -301,8 +357,9 @@ async fn read_group(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantUpdateGroupRequest)]
 struct UpdateGroupRequest {
     expected_revision: i64,
     name: Option<String>,
@@ -310,6 +367,7 @@ struct UpdateGroupRequest {
     status: Option<String>,
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_update_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = UpdateGroupRequest, responses((status = 200, description = "Success", body = GroupSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn update_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -410,6 +468,7 @@ async fn update_group(
 ///
 /// The database cascades the historical, revoked Group Role rows; the live member and Role
 /// mappings are checked explicitly so the UI never hides an authority change behind a delete.
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/groups/{group_id}", operation_id = "tenant_groups_delete_group", params(("tenant_id" = String, Path), ("group_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn delete_group(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -472,18 +531,21 @@ async fn delete_group(
 // Membership
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = TenantAddMemberRequest)]
 struct AddMemberRequest {
     user_id: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
+#[schema(as = TenantMemberAdded)]
 struct MemberAdded {
     mapping_id: String,
     user_id: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/groups/{group_id}/users", operation_id = "tenant_groups_add_member", params(("tenant_id" = String, Path), ("group_id" = String, Path)), request_body = AddMemberRequest, responses((status = 201, description = "Success", body = MemberAdded), (status = 200, description = "Existing membership", body = MemberAdded), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn add_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -580,6 +642,7 @@ async fn add_member(
     ))
 }
 
+#[utoipa::path(method(delete, patch), path = "/tenants/{tenant_id}/groups/{group_id}/users/{user_id}", operation_id = "tenant_groups_remove_member", params(("tenant_id" = String, Path), ("group_id" = String, Path), ("user_id" = String, Path)), responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn remove_member(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1117,5 +1180,63 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    #[sqlx::test(migrations = "./migrations")]
+    async fn management_group_pages_reject_foreign_contexts_and_preserve_filters(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = groups_app(pool.clone(), communication.clone());
+        let (session, tenant) = owner(&app, &communication, "group-pages@example.test").await;
+        let (foreign, other) = owner(&app, &communication, "other-pages@example.test").await;
+        for index in 0..30 {
+            create_group(&app, &session, &tenant, &format!("paged-{index:02}")).await;
+        }
+        let base = format!("/tenants/{tenant}/groups/directory");
+        let first: Value =
+            decode(authenticated(&app, Method::GET, &base, &session, None).await).await;
+        assert_eq!(first["items"].as_array().unwrap().len(), 25);
+        let cursor = first["next_cursor"].as_str().unwrap();
+        let last: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?cursor={cursor}"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(last["items"].as_array().unwrap().len(), 5);
+        assert_eq!(
+            authenticated(&app, Method::GET, &base, &foreign, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("/tenants/{other}/groups/directory?cursor={cursor}"),
+                &foreign,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+        let filtered: Value = decode(
+            authenticated(
+                &app,
+                Method::GET,
+                &format!("{base}?q=paged-2&sort=name_desc&status=active"),
+                &session,
+                None,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(filtered["items"].as_array().unwrap().len(), 10);
+        assert_eq!(filtered["items"][0]["name"], "paged-29");
     }
 }

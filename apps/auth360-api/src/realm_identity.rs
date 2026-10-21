@@ -18,13 +18,15 @@
 //! section 12.2.
 #![allow(dead_code)]
 
+use crate::contracts::permissions::ConsolePermission;
+use crate::contracts::secrets::SecretInput;
+use crate::directory::DirectoryQuery;
 use axum::{
     Extension, Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
-use shared::{ConsolePermission, SecretInput};
 
 use crate::{
     AppState,
@@ -52,6 +54,10 @@ const RECOVERY_TTL_SECONDS: i32 = 3600;
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(
+            "/tenants/{tenant_id}/realms/{realm_id}/users/directory",
+            get(entity_directory),
+        )
+        .route(
             "/tenants/{tenant_id}/realms/{realm_id}/users",
             get(list_users).post(create_user),
         )
@@ -77,6 +83,7 @@ pub(crate) fn router() -> Router<AppState> {
 /// shared handlers selects the direct Realm-administrator authority path instead.
 pub(crate) fn standalone_router() -> Router<AppState> {
     Router::new()
+        .route("/realm/{realm_id}/users/directory", get(entity_directory))
         .route("/realm/{realm_id}/users", get(list_users).post(create_user))
         .route(
             "/realm/{realm_id}/users/{realm_user_id}",
@@ -126,7 +133,7 @@ pub(crate) fn recovery_verifier(state: &AppState, token: &str) -> Result<Vec<u8>
 // Contracts
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct RealmUserSummary {
     pub id: String,
     pub realm_id: String,
@@ -144,14 +151,14 @@ pub(crate) struct RealmUserSummary {
     pub delivery: DeliveryStatus,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum DeliveryStatus {
     Sent,
     Failed,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 pub(crate) struct RealmIdentifier {
     pub id: String,
     pub kind: String,
@@ -350,6 +357,19 @@ pub(crate) async fn complete_credential_recovery(
     password: &str,
 ) -> Result<(String, String), KernelError> {
     let verifier = recovery_verifier(state, token)?;
+    // Resolve without a row lock, then lock Realm before recovery/User/session rows.
+    let realm: Option<String> = sqlx::query_scalar(
+        "SELECT realm_id FROM realm_credential_recoveries WHERE token_verifier=$1",
+    )
+    .bind(&verifier)
+    .fetch_optional(&mut **transaction)
+    .await?;
+    if let Some(realm) = realm {
+        sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+            .bind(realm)
+            .execute(&mut **transaction)
+            .await?;
+    }
     let recovery: Option<(String, String, String)> = sqlx::query_as(
         "SELECT id, realm_id, realm_user_id FROM realm_credential_recoveries
          WHERE token_verifier=$1 AND consumed_at IS NULL AND expires_at>NOW()
@@ -361,6 +381,12 @@ pub(crate) async fn complete_credential_recovery(
     // The same failure whether the token is unknown, already spent, or expired.
     let (recovery_id, realm_id, realm_user_id) =
         recovery.ok_or_else(KernelError::invalid_credentials)?;
+
+    let password_allowed: bool = sqlx::query_scalar("SELECT u.local_password_allowed AND r.local_password_allowed FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2")
+        .bind(&realm_id).bind(&realm_user_id).fetch_one(&mut **transaction).await?;
+    if !password_allowed {
+        return Err(KernelError::forbidden());
+    }
 
     // A disabled User does not become usable by proving control of their mailbox.
     let status: String = sqlx::query_scalar("SELECT status FROM realm_users WHERE id=$1")
@@ -440,6 +466,10 @@ pub(crate) async fn set_realm_user_lifecycle(
     status: &str,
     expected_revision: i64,
 ) -> Result<i64, KernelError> {
+    sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(realm_id)
+        .execute(&mut **transaction)
+        .await?;
     let current: Option<(i64, String)> = sqlx::query_as(
         "SELECT revision, status FROM realm_users WHERE realm_id=$1 AND id=$2 FOR UPDATE",
     )
@@ -574,7 +604,7 @@ async fn require_standalone_realm_authority(
     }
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CreateRealmUserRequest {
     display_name: String,
@@ -594,7 +624,7 @@ struct RealmUserPath {
     realm_user_id: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct ProvisionManagementUserRequest {
     user_id: String,
@@ -602,6 +632,7 @@ struct ProvisionManagementUserRequest {
 
 /// Copies only verified profile information into a new Realm-local identity. There is deliberately
 /// no foreign key or durable mapping between the management and application identity planes.
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/provision-management-user", operation_id = "realm_identity_provision_management_user", params(("tenant_id" = String, Path), ("realm_id" = String, Path)), request_body = ProvisionManagementUserRequest, responses((status = 201, description = "Success", body = RealmUserSummary), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn provision_management_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -669,6 +700,19 @@ async fn provision_management_user(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/users", operation_id = "realm_identity_create_user", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    request_body = CreateRealmUserRequest,
+    responses(
+        (status = 201, description = "Success", body = RealmUserSummary),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn create_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -740,6 +784,77 @@ async fn create_user(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[schema(as = RealmUserDirectory)]
+struct EntityDirectory {
+    items: Vec<RealmUserSummary>,
+    next_cursor: Option<String>,
+}
+#[utoipa::path(get,path="/tenants/{tenant_id}/realms/{realm_id}/users/directory",operation_id="realm_identity_directory",params(("tenant_id"=String,Path),("realm_id"=String,Path),DirectoryQuery),responses((status=200,description="Authorized directory",body=EntityDirectory),(status=404,description="Unavailable",body=crate::contracts::errors::ControlErrorResponse)),security(("managementSession"=[])))]
+async fn entity_directory(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmPath {
+        tenant_id,
+        realm_id,
+    }): Path<RealmPath>,
+    Query(query): Query<DirectoryQuery>,
+) -> Result<(HeaderMap, Json<EntityDirectory>), KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::UserRead,
+    )
+    .await?;
+    let page = query.validate("realm-users", &realm_id, &["active", "disabled"])?;
+    let mut sql = sqlx::QueryBuilder::new(
+        "SELECT id,display_name,status,revision,has_active_credential FROM (",
+    );
+    sql.push(USER_SELECT)
+        .push(" WHERE u.realm_id=")
+        .push_bind(&realm_id)
+        .push(") directory WHERE true");
+    page.append_columns(&mut sql, "display_name", "id");
+    let mut rows = sql
+        .build_query_as::<RealmUserRow>()
+        .fetch_all(&mut *tx)
+        .await?;
+    let more = rows.len() > page.limit;
+    rows.truncate(page.limit);
+    let next_cursor = if more {
+        rows.last()
+            .map(|r| page.cursor(&r.display_name, &r.id))
+            .transpose()?
+    } else {
+        None
+    };
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let identifiers = load_identifiers(&mut tx, &realm_id, &ids).await?;
+    let items = rows
+        .into_iter()
+        .map(|r| into_summary(r, &realm_id, &identifiers))
+        .collect();
+    tx.commit().await?;
+    Ok((
+        no_store_headers(),
+        Json(EntityDirectory { items, next_cursor }),
+    ))
+}
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/users", operation_id = "realm_identity_list_users", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = Vec<RealmUserSummary>),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn list_users(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -778,6 +893,18 @@ async fn list_users(
     ))
 }
 
+#[utoipa::path(
+    get, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}", operation_id = "realm_identity_read_user", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = RealmUserSummary),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn read_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -800,7 +927,7 @@ async fn read_user(
     Ok((no_store_headers(), Json(summary)))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateRealmUserRequest {
     expected_revision: i64,
@@ -808,6 +935,9 @@ struct UpdateRealmUserRequest {
     status: Option<String>,
 }
 
+#[utoipa::path(patch, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+ request_body = UpdateRealmUserRequest, responses((status = 200, description = "Success", body = RealmUserSummary)), security(("managementSession" = [])))]
 async fn update_user(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -894,13 +1024,17 @@ async fn update_user(
     Ok((no_store_headers(), Json(summary)))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = AddRealmIdentifierRequest)]
 struct AddIdentifierRequest {
     kind: String,
     value: String,
 }
 
+#[utoipa::path(post, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/identifiers",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+ request_body = AddIdentifierRequest, responses((status = 201, description = "Success", body = RealmUserSummary)), security(("managementSession" = [])))]
 async fn add_identifier(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -973,13 +1107,25 @@ async fn add_identifier(
     Ok((StatusCode::CREATED, no_store_headers(), Json(summary)))
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RecoveryStarted {
     realm_user_id: String,
     expires_in_seconds: i64,
     delivery: DeliveryStatus,
 }
 
+#[utoipa::path(
+    post, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/recovery", operation_id = "realm_identity_start_recovery", tag = "realm_identity",
+    params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+    responses(
+        (status = 200, description = "Success", body = RecoveryStarted),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security(("managementSession" = []))
+)]
 async fn start_recovery(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -1059,19 +1205,31 @@ async fn start_recovery(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct CompleteRecoveryRequest {
     token: SecretInput,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct RecoveryCompleted {
     realm_id: String,
     realm_user_id: String,
 }
 
+#[utoipa::path(
+    post, path = "/realm/recovery/complete", operation_id = "realm_identity_complete_recovery", tag = "realm_identity",
+    request_body = CompleteRecoveryRequest,
+    responses(
+        (status = 200, description = "Success", body = RecoveryCompleted),
+        (status = 400, description = "Validation failure", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 409, description = "Configuration conflict", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+    ), security()
+)]
 async fn complete_recovery(
     State(state): State<AppState>,
     Json(input): Json<CompleteRecoveryRequest>,

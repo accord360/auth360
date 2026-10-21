@@ -10,6 +10,7 @@
 //! module is temporary — it must be removed when the router wires this in.
 #![allow(dead_code)]
 
+use crate::contracts::secrets::SecretInput;
 use axum::{
     Extension, Json, Router,
     extract::State,
@@ -19,7 +20,6 @@ use axum::{
     routing::post,
 };
 use chrono::{DateTime, Utc};
-use shared::SecretInput;
 use sqlx::PgPool;
 
 use crate::{
@@ -115,6 +115,7 @@ pub(crate) fn self_service_router() -> Router<AppState> {
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct StartSignupRequest {
     email: String,
     display_name: String,
@@ -122,11 +123,23 @@ struct StartSignupRequest {
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct SignupSubmission {
     accepted: bool,
 }
 
+#[utoipa::path(
+    post, path = "/signup/start", operation_id = "management_start_signup", tag = "Management Authentication",
+    request_body = StartSignupRequest,
+    responses(
+        (status = 202, description = "Success", body = SignupSubmission),
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn start_signup(
     State(state): State<AppState>,
     Json(input): Json<StartSignupRequest>,
@@ -228,10 +241,23 @@ async fn start_signup(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct ResendSignupRequest {
     email: String,
 }
 
+#[utoipa::path(
+    post, path = "/signup/resend", operation_id = "management_resend_signup", tag = "Management Authentication",
+    request_body = ResendSignupRequest,
+    responses(
+        (status = 202, description = "Success", body = SignupSubmission),
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn resend_signup(
     State(state): State<AppState>,
     Json(input): Json<ResendSignupRequest>,
@@ -305,11 +331,12 @@ async fn resend_signup(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct VerifySignupRequest {
     token: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct SignupVerification {
     user_id: String,
     tenant_id: String,
@@ -317,6 +344,18 @@ struct SignupVerification {
     session_expires_at: String,
 }
 
+#[utoipa::path(
+    post, path = "/signup/verify", operation_id = "management_verify_signup", tag = "Management Authentication",
+    request_body = VerifySignupRequest,
+    responses(
+        (status = 200, description = "Success", body = SignupVerification),
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn verify_signup(
     State(state): State<AppState>,
     Json(input): Json<VerifySignupRequest>,
@@ -385,67 +424,12 @@ async fn verify_signup(
     .execute(&mut *transaction)
     .await?;
 
-    // Create Tenant
-    let tenant_id = new_id("tnt");
-    let tenant_slug = slugify(&pending.tenant_name, &tenant_id);
-    sqlx::query("INSERT INTO tenants(id, name, slug, status) VALUES($1, $2, $3, 'active')")
-        .bind(&tenant_id)
-        .bind(&pending.tenant_name)
-        .bind(&tenant_slug)
-        .execute(&mut *transaction)
-        .await?;
-
-    // Create Tenant User mapping
-    sqlx::query(
-        "INSERT INTO tenant_user_mappings(
-            id, tenant_id, user_id, display_name, membership_role, status
-         ) VALUES($1, $2, $3, $4, 'owner', 'active')",
+    let tenant_id = create_federated_tenant(
+        &mut transaction,
+        &user_id,
+        &pending.display_name,
+        &pending.tenant_name,
     )
-    .bind(new_id("tum"))
-    .bind(&tenant_id)
-    .bind(&user_id)
-    .bind(&pending.display_name)
-    .execute(&mut *transaction)
-    .await?;
-
-    // Give the founding User owner authority over everything in the new Tenant. The built-in set
-    // uses `all_of_kind` selectors so Realms, Clients, and Groups created later are covered
-    // without re-granting; a Tenant created here would otherwise have nothing for a Tenant-scoped
-    // role to target.
-    let resource_set_id = new_id("rst");
-    sqlx::query(
-        "INSERT INTO resource_sets(id, tenant_id, name, description, built_in)
-         VALUES($1, $2, 'Entire tenant',
-                'Every realm, client, and group in this tenant, including ones created later.',
-                TRUE)",
-    )
-    .bind(&resource_set_id)
-    .bind(&tenant_id)
-    .execute(&mut *transaction)
-    .await?;
-    for kind in ["tenant", "realm", "client", "group"] {
-        sqlx::query(
-            "INSERT INTO resource_set_resource_mappings(
-                id, resource_set_id, tenant_id, resource_kind, selector
-             ) VALUES($1, $2, $3, $4, 'all_of_kind')",
-        )
-        .bind(new_id("rsm"))
-        .bind(&resource_set_id)
-        .bind(&tenant_id)
-        .bind(kind)
-        .execute(&mut *transaction)
-        .await?;
-    }
-    sqlx::query(
-        "INSERT INTO user_role_mappings(
-            id, user_id, role_id, platform_scoped, tenant_id, resource_set_id, created_by_user_id
-         ) VALUES($1, $2, 'rol_builtin_tenant_owner', FALSE, $3, $4, $2)",
-    )
-    .bind(new_id("urm"))
-    .bind(&user_id)
-    .bind(&tenant_id)
-    .bind(&resource_set_id)
-    .execute(&mut *transaction)
     .await?;
 
     // Any Tenant that invited this address before it existed now has a verified owner for it.
@@ -513,18 +497,31 @@ async fn verify_signup(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct AuthenticateRequest {
     email: String,
     password: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct AuthenticationResult {
     user_id: String,
     session_handle: String,
     session_expires_at: String,
 }
 
+#[utoipa::path(
+    post, path = "/authenticate", operation_id = "management_authenticate", tag = "Management Authentication",
+    request_body = AuthenticateRequest,
+    responses(
+        (status = 200, description = "Success", body = AuthenticationResult),
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn authenticate(
     State(state): State<AppState>,
     Json(input): Json<AuthenticateRequest>,
@@ -549,7 +546,7 @@ async fn authenticate(
         "SELECT u.id, u.status, u.revision, u.security_revision
          FROM user_identifiers ui
          JOIN users u ON u.id = ui.user_id
-         WHERE ui.kind='email' AND ui.normalized_value=$1
+         WHERE ui.kind='email' AND ui.normalized_value=$1 AND u.local_password_allowed
            AND ui.verified_at IS NOT NULL AND ui.disabled_at IS NULL",
     )
     .bind(email)
@@ -634,7 +631,7 @@ async fn authenticate(
     ))
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct RotateCredentialRequest {
     password: SecretInput,
@@ -645,6 +642,7 @@ struct RotateCredentialRequest {
 /// The caller's own session is revoked as part of the same transaction, which prevents an old
 /// bootstrap cookie from becoming an unrestricted session after a password change. The caller
 /// signs in again with the new password to receive a fresh, ordinary session.
+#[utoipa::path(post, path = "/credentials/rotate", operation_id = "management_identity_rotate_credential", request_body = RotateCredentialRequest, responses((status = 204, description = "Success"), (status = 401, description = "Authentication required", body = crate::contracts::errors::ControlErrorResponse), (status = 404, description = "Resource unavailable", body = crate::contracts::errors::ControlErrorResponse), (status = 409, description = "Conflicting revision or state", body = crate::contracts::errors::ControlErrorResponse)), security(("managementSession" = [])))]
 async fn rotate_credential(
     State(state): State<AppState>,
     Extension(context): Extension<ManagementRequestContext>,
@@ -652,6 +650,14 @@ async fn rotate_credential(
 ) -> Result<(StatusCode, HeaderMap), KernelError> {
     let password_hash = password::hash(&state, &input.password.0, management_pepper(&state)?)?;
     let mut transaction = state.db().begin().await?;
+    let allowed: bool =
+        sqlx::query_scalar("SELECT local_password_allowed FROM users WHERE id=$1 FOR UPDATE")
+            .bind(&context.user_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+    if !allowed {
+        return Err(KernelError::forbidden());
+    }
     let active: Option<String> = sqlx::query_scalar(
         "SELECT id FROM user_credentials
          WHERE user_id=$1 AND status='active' AND revoked_at IS NULL
@@ -700,7 +706,7 @@ async fn rotate_credential(
 // Session
 // ---------------------------------------------------------------------------
 
-async fn create_session(
+pub(crate) async fn create_session(
     state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
@@ -741,19 +747,25 @@ async fn create_session(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct ResolveSessionRequest {
     session_handle: SecretInput,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct ManagementSessionContext {
     user_id: String,
     session_id: String,
+    /// Display-safe identity for the signed-in management User, so a console can name who it is
+    /// acting as without a second round trip. `identifier` is the primary verified email; it is
+    /// absent only if none is currently primary and verified.
+    display_name: String,
+    identifier: Option<String>,
     selected_tenant: Option<TenantContext>,
     authorization_revision: i64,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct TenantContext {
     mapping_id: String,
     tenant_id: String,
@@ -761,6 +773,18 @@ struct TenantContext {
     membership_role: String,
 }
 
+#[utoipa::path(
+    post, path = "/session/resolve", operation_id = "management_resolve_session", tag = "Management Authentication",
+    request_body = ResolveSessionRequest,
+    responses(
+        (status = 200, description = "Success", body = ManagementSessionContext),
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn resolve_session(
     State(state): State<AppState>,
     Json(input): Json<ResolveSessionRequest>,
@@ -780,20 +804,24 @@ async fn resolve_session(
 
     let session = session.ok_or_else(KernelError::unauthorized)?;
 
-    // Validate session lifecycle
-    if session.revoked_at.is_some() || session.expires_at <= state.now() {
+    if !session_is_live(&state, &session).await? {
         return Err(KernelError::unauthorized());
     }
 
-    // Check security revision hasn't changed
-    let current_revision: i64 =
-        sqlx::query_scalar("SELECT security_revision FROM users WHERE id=$1")
-            .bind(&session.user_id)
-            .fetch_one(state.db())
-            .await?;
-    if session.security_revision != current_revision {
-        return Err(KernelError::unauthorized());
-    }
+    // Display-safe identity for the signed-in User. The identifier is the primary *verified*
+    // email only: an unverified or disabled row must never be presented as who someone is.
+    let display_name: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id=$1")
+        .bind(&session.user_id)
+        .fetch_one(state.db())
+        .await?;
+    let identifier: Option<String> = sqlx::query_scalar(
+        "SELECT value FROM user_identifiers
+         WHERE user_id=$1 AND kind='email' AND is_primary AND verified_at IS NOT NULL
+           AND disabled_at IS NULL",
+    )
+    .bind(&session.user_id)
+    .fetch_optional(state.db())
+    .await?;
 
     // Get selected Tenant context if any
     let selected_tenant: Option<TenantContextRow> = if let Some(tid) = &session.selected_tenant_id {
@@ -813,6 +841,8 @@ async fn resolve_session(
     Ok(Json(ManagementSessionContext {
         user_id: session.user_id,
         session_id: session.id,
+        display_name,
+        identifier,
         selected_tenant: selected_tenant.map(|t| TenantContext {
             mapping_id: t.id,
             tenant_id: t.tenant_id,
@@ -825,10 +855,23 @@ async fn resolve_session(
 
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[derive(utoipa::ToSchema)]
 struct LogoutRequest {
     session_handle: SecretInput,
 }
 
+#[utoipa::path(
+    post, path = "/session/logout", operation_id = "management_logout", tag = "Management Authentication",
+    request_body = LogoutRequest,
+    responses(
+        (status = 204, description = "Success"),
+        (status = 400, description = "Invalid request", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 401, description = "Invalid or expired credentials", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 500, description = "Internal error", body = crate::contracts::errors::ControlErrorResponse),
+        (status = 503, description = "Capability unavailable", body = crate::contracts::errors::ControlErrorResponse)
+    ),
+    security(())
+)]
 async fn logout(
     State(state): State<AppState>,
     Json(input): Json<LogoutRequest>,
@@ -884,16 +927,7 @@ pub(crate) async fn require_management(
 
     let session = session.ok_or_else(KernelError::unauthorized)?;
 
-    if session.revoked_at.is_some() || session.expires_at <= state.now() {
-        return Err(KernelError::unauthorized());
-    }
-
-    let current_revision: i64 =
-        sqlx::query_scalar("SELECT security_revision FROM users WHERE id=$1")
-            .bind(&session.user_id)
-            .fetch_one(state.db())
-            .await?;
-    if session.security_revision != current_revision {
+    if !session_is_live(&state, &session).await? {
         return Err(KernelError::unauthorized());
     }
 
@@ -924,6 +958,33 @@ pub(crate) async fn require_management(
 
     request.extensions_mut().insert(context);
     Ok(next.run(request).await)
+}
+
+/// Both management session entry points enforce the same current lifecycle and revision.
+async fn session_is_live(state: &AppState, session: &SessionRow) -> Result<bool, KernelError> {
+    let method_live: bool = sqlx::query_scalar("SELECT management_session_method_live($1,$2)")
+        .bind(&session.id)
+        .bind(state.now())
+        .fetch_one(state.db())
+        .await?;
+    if !method_live {
+        return Ok(false);
+    }
+
+    let current: Option<(String, i64)> =
+        sqlx::query_as("SELECT status,security_revision FROM users WHERE id=$1")
+            .bind(&session.user_id)
+            .fetch_optional(state.db())
+            .await?;
+    Ok(current.is_some_and(|(status, revision)| {
+        status == "active"
+            && crate::auth_mechanics::session_policy::SessionState {
+                expires_at: session.expires_at,
+                revoked_at: session.revoked_at,
+                security_revision: session.security_revision,
+            }
+            .is_live(state.now(), revision)
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1054,6 +1115,79 @@ fn slugify(name: &str, tenant_id: &str) -> String {
         .to_ascii_lowercase();
     let base: String = base.chars().take(50).collect();
     format!("{}-{suffix}", base.trim_end_matches('-'))
+}
+
+/// Shared verified-onboarding Tenant creation; federation grants only explicitly requested new-Tenant authority.
+pub(crate) async fn create_federated_tenant(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+    display_name: &str,
+    tenant_name: &str,
+) -> Result<String, KernelError> {
+    // Create Tenant
+    let tenant_id = new_id("tnt");
+    let tenant_slug = slugify(tenant_name, &tenant_id);
+    sqlx::query("INSERT INTO tenants(id, name, slug, status) VALUES($1, $2, $3, 'active')")
+        .bind(&tenant_id)
+        .bind(tenant_name)
+        .bind(&tenant_slug)
+        .execute(&mut **transaction)
+        .await?;
+
+    // Create Tenant User mapping
+    sqlx::query(
+        "INSERT INTO tenant_user_mappings(
+            id, tenant_id, user_id, display_name, membership_role, status
+         ) VALUES($1, $2, $3, $4, 'owner', 'active')",
+    )
+    .bind(new_id("tum"))
+    .bind(&tenant_id)
+    .bind(user_id)
+    .bind(display_name)
+    .execute(&mut **transaction)
+    .await?;
+
+    // Give the founding User owner authority over everything in the new Tenant. The built-in set
+    // uses `all_of_kind` selectors so Realms, Clients, and Groups created later are covered
+    // without re-granting; a Tenant created here would otherwise have nothing for a Tenant-scoped
+    // role to target.
+    let resource_set_id = new_id("rst");
+    sqlx::query(
+        "INSERT INTO resource_sets(id, tenant_id, name, description, built_in)
+         VALUES($1, $2, 'Entire tenant',
+                'Every realm, client, and group in this tenant, including ones created later.',
+                TRUE)",
+    )
+    .bind(&resource_set_id)
+    .bind(&tenant_id)
+    .execute(&mut **transaction)
+    .await?;
+    for kind in ["tenant", "realm", "client", "group"] {
+        sqlx::query(
+            "INSERT INTO resource_set_resource_mappings(
+                id, resource_set_id, tenant_id, resource_kind, selector
+             ) VALUES($1, $2, $3, $4, 'all_of_kind')",
+        )
+        .bind(new_id("rsm"))
+        .bind(&resource_set_id)
+        .bind(&tenant_id)
+        .bind(kind)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO user_role_mappings(
+            id, user_id, role_id, platform_scoped, tenant_id, resource_set_id, created_by_user_id
+         ) VALUES($1, $2, 'rol_builtin_tenant_owner', FALSE, $3, $4, $2)",
+    )
+    .bind(new_id("urm"))
+    .bind(user_id)
+    .bind(&tenant_id)
+    .bind(&resource_set_id)
+    .execute(&mut **transaction)
+    .await?;
+
+    Ok(tenant_id)
 }
 
 #[cfg(test)]
@@ -1218,6 +1352,77 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert!(built_in, "the Tenant-wide set is not Tenant-editable");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn resolved_session_names_the_signed_in_user(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = management_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "owner@example.test").await;
+        let handle = verified["session_handle"].as_str().unwrap();
+
+        let resolved: Value = decode(
+            send(
+                &app,
+                "/session/resolve",
+                json!({ "session_handle": handle }),
+            )
+            .await,
+        )
+        .await;
+
+        // A console has to be able to say who it is acting as without a second round trip.
+        assert_eq!(resolved["display_name"], "Owner");
+        assert_eq!(resolved["identifier"], "owner@example.test");
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn management_session_rechecks_disabled_user_even_without_revision_change(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = management_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "lifecycle@example.test").await;
+        sqlx::query("UPDATE users SET status='disabled',disabled_at=NOW() WHERE id=$1")
+            .bind(verified["user_id"].as_str().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response = send(
+            &app,
+            "/session/resolve",
+            json!({"session_handle":verified["session_handle"]}),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn resolved_session_omits_an_unverified_identifier(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = management_app(pool.clone(), communication.clone());
+        let verified = signup(&app, &communication, "owner@example.test").await;
+        let handle = verified["session_handle"].as_str().unwrap();
+        let user_id = verified["user_id"].as_str().unwrap();
+
+        // An address that is no longer verified must never be presented as who someone is.
+        sqlx::query("UPDATE user_identifiers SET verified_at=NULL WHERE user_id=$1")
+            .bind(user_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let resolved: Value = decode(
+            send(
+                &app,
+                "/session/resolve",
+                json!({ "session_handle": handle }),
+            )
+            .await,
+        )
+        .await;
+
+        assert!(resolved["identifier"].is_null());
+        // The session itself is still valid, and the User still has a name to show.
+        assert_eq!(resolved["display_name"], "Owner");
     }
 
     #[sqlx::test(migrations = "./migrations")]
