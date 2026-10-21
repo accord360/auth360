@@ -129,3 +129,12 @@ Overviews display permitted live counts and attributed activity. Realm User page
 include session controls. Use the header bell for persistent notifications and the
 account menu for My Sessions. See [console operations](console-operations.md) for
 permissions, cursor pagination, unread state and revocation behavior.
+
+## Realm Group membership
+
+Realm Group membership requires an active Realm User. The Add Member dialog explains
+when Users are awaiting activation and links to their detail pages. In **Activation
+and Recovery**, authorized administrators can resend the link; the User completes
+activation by opening it and setting their password. Disabled Users and existing
+members are excluded from the choices. Directory permission and availability errors
+are shown explicitly rather than as empty selectors.

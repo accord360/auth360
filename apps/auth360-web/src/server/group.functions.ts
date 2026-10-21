@@ -49,6 +49,7 @@ export const getGroup = createServerFn({ method: "GET" })
             }),
           );
     let users: Array<{ id: string; display_name: string; status: string }> = [];
+    let usersState: "available" | "permission_required" | "unavailable" = "available";
     try {
       users =
         config.mode === "management"
@@ -64,9 +65,12 @@ export const getGroup = createServerFn({ method: "GET" })
               }),
             );
     } catch (error) {
-      if (!(error instanceof ApiFailure && error.status === 403)) throw error;
+      if (!(error instanceof ApiFailure) || error.status === 401) throw error;
+      if ([403, 404].includes(error.status)) usersState = "permission_required";
+      else if (error.status >= 500) usersState = "unavailable";
+      else throw error;
     }
-    return { ...realm, ...detail, users };
+    return { ...realm, ...detail, users, usersState };
   });
 export const createGroup = createServerFn({ method: "POST" })
   .validator(z.object({ scope: clientScope, input: groupInput }))

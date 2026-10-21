@@ -12,7 +12,7 @@ import { ConsoleShell } from "@/components/console-shell";
 import { TextField, ChoiceField } from "@/components/form-fields";
 import { FieldGroup, FieldSet } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
-import { SelectionForm } from "@/components/selection-form";
+import { GroupMemberForm } from "./group-member-form";
 import { CopyValue } from "@/components/copy-value";
 import { realmHref } from "@/lib/client-schema";
 import { groupInput, groupSettings } from "@/lib/group-schema";
@@ -298,16 +298,14 @@ function GroupDetailContent({ data }: { data: Awaited<ReturnType<typeof getGroup
             description={`Add a Realm User to ${data.group.name}.`}
           >
             {(close) => (
-              <SelectionForm
-                label="Realm User"
-                options={data.users
-                  .filter(
-                    (user) =>
-                      user.status === "active" &&
-                      !data.members.some((member) => member.realm_user_id === user.id),
-                  )
-                  .map((user) => [user.id, user.display_name] as const)}
-                submitLabel="Add Member"
+              <GroupMemberForm
+                users={data.users}
+                members={data.members}
+                usersState={data.usersState}
+                usersHref={`${realmHref(scope)}/users`}
+                onRetry={async () => {
+                  await router.invalidate();
+                }}
                 onSubmit={async (userId) => {
                   const result = await setGroupMember({
                     data: { scope, groupId: data.group.id, userId, add: true },

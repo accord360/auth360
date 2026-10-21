@@ -207,6 +207,28 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await page.getByRole("button", { name: "Create Realm User", exact: true }).click();
   await expect(page.getByRole("heading", { name: realmUserName, exact: true })).toBeVisible();
   const userUrl = page.url();
+  // An unclaimed User gets activation guidance rather than a blank member selector.
+  await page.goto(`${realmUrl}/groups/new`);
+  await page
+    .getByLabel("Group Name", { exact: true })
+    .fill(`Activation Group ${randomUUID().slice(0, 8)}`);
+  await page
+    .getByLabel("Group Slug", { exact: true })
+    .fill(`activation-${randomUUID().slice(0, 8)}`);
+  await page.getByLabel("Description", { exact: true }).fill("Activation eligibility regression");
+  await page.getByRole("button", { name: "Create Group", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /^Activation Group/, level: 1 })).toBeVisible();
+  const activationGroupUrl = page.url();
+  await page.getByRole("button", { name: "Add Member", exact: true }).click();
+  const memberDialog = page.getByRole("dialog");
+  await expect(
+    memberDialog.getByRole("region", { name: "Users awaiting activation" }),
+  ).toContainText("set their password");
+  await expect(
+    memberDialog.getByRole("link", { name: `Review ${realmUserName}`, exact: true }),
+  ).toHaveAttribute("href", new URL(userUrl).pathname);
+  await memberDialog.getByRole("link", { name: `Review ${realmUserName}`, exact: true }).click();
+  await expect(page.getByRole("heading", { name: realmUserName, exact: true })).toBeVisible();
   let recovery: string | undefined;
   await expect
     .poll(async () => {
@@ -237,6 +259,16 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   expect(await replay.text()).toContain("This Recovery Link Is No Longer Usable");
   await page.goto(userUrl);
   await expect(page.getByText("Status: active", { exact: true })).toBeVisible();
+  await page.goto(activationGroupUrl);
+  await page.getByRole("button", { name: "Add Member", exact: true }).click();
+  await page.getByRole("combobox", { name: "Realm User", exact: true }).click();
+  await page.getByRole("option", { name: realmUserName, exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Add Member", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }).click();
+  await expect(page.getByText("No members yet.", { exact: true })).toBeVisible();
   await page.goto(`${realmUrl}/roles`);
   await expect(page.getByRole("table")).toBeVisible();
   await page.getByRole("link", { name: "Create Application Role", exact: true }).click();
