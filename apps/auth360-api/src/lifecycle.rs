@@ -122,9 +122,19 @@ const FAMILY_TERMINAL: &str = "GREATEST(f.created_at,COALESCE(f.revoked_at,f.cre
 fn classes() -> Vec<Class> {
     vec![
         Class {
+            name: "management_authentication",
+            table: "management_authentication_transactions",
+            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.consumed_at,r.expires_at)) < $1",
+        },
+        Class {
+            name: "realm_authentication",
+            table: "realm_authentication_transactions",
+            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.consumed_at,r.expires_at)) < $1",
+        },
+        Class {
             name: "interactions",
             table: "authorization_interactions",
-            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.consumed_at,r.expires_at)) < $1",
+            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.consumed_at,r.expires_at)) < $1 AND NOT EXISTS(SELECT 1 FROM realm_authentication_transactions t WHERE t.interaction_id=r.id)",
         },
         Class {
             name: "codes",
@@ -179,12 +189,12 @@ fn classes() -> Vec<Class> {
         Class {
             name: "management_sessions",
             table: "user_sessions",
-            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.revoked_at,r.expires_at)) < $1 AND NOT EXISTS(SELECT 1 FROM plane_audit_events a WHERE a.actor_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM identity_plane_provenance p WHERE p.new_kind='user_session' AND p.new_id=r.id)",
+            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.revoked_at,r.expires_at)) < $1 AND NOT EXISTS(SELECT 1 FROM plane_audit_events a WHERE a.actor_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM identity_plane_provenance p WHERE p.new_kind='user_session' AND p.new_id=r.id) AND NOT EXISTS(SELECT 1 FROM management_authentication_transactions t WHERE t.session_id=r.id)",
         },
         Class {
             name: "realm_sessions",
             table: "realm_user_sessions",
-            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.revoked_at,r.expires_at)) < $1 AND NOT EXISTS(SELECT 1 FROM plane_audit_events a WHERE a.actor_realm_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM identity_plane_provenance p WHERE p.new_kind='realm_user_session' AND p.new_id=r.id) AND NOT EXISTS(SELECT 1 FROM authorization_interactions a WHERE a.realm_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM authorization_codes a WHERE a.realm_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM refresh_families f WHERE f.realm_user_session_id=r.id)",
+            predicate: "r.expires_at < $1 AND GREATEST(r.expires_at,COALESCE(r.revoked_at,r.expires_at)) < $1 AND NOT EXISTS(SELECT 1 FROM plane_audit_events a WHERE a.actor_realm_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM identity_plane_provenance p WHERE p.new_kind='realm_user_session' AND p.new_id=r.id) AND NOT EXISTS(SELECT 1 FROM realm_authentication_transactions t WHERE t.session_id=r.id) AND NOT EXISTS(SELECT 1 FROM authorization_interactions a WHERE a.realm_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM authorization_codes a WHERE a.realm_user_session_id=r.id) AND NOT EXISTS(SELECT 1 FROM refresh_families f WHERE f.realm_user_session_id=r.id)",
         },
     ]
 }

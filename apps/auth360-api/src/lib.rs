@@ -13,6 +13,7 @@ mod directory;
 mod discovery;
 mod domain;
 mod error;
+mod federation;
 mod kms;
 pub mod lifecycle;
 mod management_authorization;
@@ -102,6 +103,7 @@ pub struct AppState {
     security: Arc<SecurityConfig>,
     key_backend: Option<Arc<dyn KeyBackend>>,
     custody: Option<Arc<secret_custody::EnvelopeStore>>,
+    federation_http: Arc<dyn federation::protocol::Transport>,
     clock: Arc<dyn Clock>,
     random: Arc<dyn RandomSource>,
     communication: Arc<dyn communication::CommunicationPort>,
@@ -142,6 +144,7 @@ impl AppState {
             security: Arc::new(security),
             key_backend,
             custody: None,
+            federation_http: Arc::new(federation::protocol::PublicHttp),
             clock: Arc::new(SystemClock),
             random: Arc::new(RingRandomSource),
             communication,
@@ -254,12 +257,15 @@ fn identity_router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/ready", get(ready))
         .merge(management_identity::public_router())
+        .merge(federation::api::router())
+        .merge(federation::account::router())
         .merge(realm_identity::public_router())
         .merge(realm_authentication::public_router())
         .merge(oauth::public_router())
         .merge(discovery::router());
     let self_service = management_identity::self_service_router()
         .merge(console_operations::self_service_router())
+        .merge(federation::providers::management_router())
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             management_identity::require_management,
@@ -272,6 +278,7 @@ fn identity_router(state: AppState) -> Router {
             .merge(client_access::router())
             .merge(realm_oauth_admin::router())
             .merge(secret_custody::router())
+            .merge(federation::providers::router())
             .merge(tenant_onboarding::router())
             .merge(tenant_directory::router())
             .merge(tenant_groups::router())
@@ -285,7 +292,8 @@ fn identity_router(state: AppState) -> Router {
             .merge(realm_roles::standalone_router())
             .merge(client_access::standalone_router())
             .merge(realm_oauth_admin::standalone_router())
-            .merge(secret_custody::standalone_router()),
+            .merge(secret_custody::standalone_router())
+            .merge(federation::providers::standalone_router()),
     }
     .route_layer(middleware::from_fn_with_state(
         state.clone(),

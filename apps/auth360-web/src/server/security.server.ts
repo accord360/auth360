@@ -1,3 +1,4 @@
+import { federationRoute } from "./federation.server";
 import { custodyRoute } from "./custody.server";
 import { randomUUID } from "node:crypto";
 import { readConfig, type WebConfig } from "./config.server";
@@ -88,6 +89,7 @@ export async function secureRequest(
       response =
         (await authRoute(request, config)) ??
         (await custodyRoute(request, config)) ??
+        (await federationRoute(request, config)) ??
         (await next(request));
     }
   } catch (error) {

@@ -31,9 +31,8 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
+from journey_support import PASSWORD, ROOT, Client, Suite, signup, token_for
 from psycopg import sql
-
-from journey_support import Client, PASSWORD, ROOT, Suite, signup, token_for
 
 REALM_ID = "rlm_web_standalone"
 EMAIL = "standalone-web@example.test"
@@ -190,6 +189,105 @@ def checked(client, method, path, body=None, status=200):
     return response.json() if response.body else None
 
 
+def federated_account_fixtures(url, client, administrator, prefix, log):
+    """Prepare passwordless session evidence; signed provider exchange is tested in Rust."""
+    fixtures = {}
+    realm_id = prefix.split("/")[-1]
+    fixtures["AUTH360_E2E_FEDERATION_REALM"] = realm_id
+    for plane in ("management", "realm"):
+        for policy in ("enroll", "policy"):
+            suffix = f"{plane}_{policy}"
+            email = f"federation-{suffix}@example.test"
+            if plane == "management":
+                user_id = f"usr_federation_{suffix}"
+                with psycopg.connect(url) as connection:
+                    connection.execute(
+                        "INSERT INTO users(id,display_name,status) VALUES(%s,'External Browser User','active')",
+                        (user_id,),
+                    )
+                    connection.execute(
+                        "INSERT INTO user_identifiers(id,user_id,kind,value,normalized_value,is_primary,verified_at) VALUES(%s,%s,'email',%s,%s,TRUE,NOW())",
+                        (f"uid_{suffix}", user_id, email, email),
+                    )
+                    connection.execute(
+                        "INSERT INTO user_credentials(id,user_id,password_hash,status) SELECT %s,%s,c.password_hash,'active' FROM user_credentials c JOIN user_identifiers i ON i.user_id=c.user_id WHERE i.normalized_value=%s AND c.status='active' LIMIT 1",
+                        (f"ucr_{suffix}", user_id, EMAIL),
+                    )
+                signed = checked(
+                    client,
+                    "POST",
+                    "/authenticate",
+                    {"email": email, "password": PASSWORD},
+                )
+            else:
+                user = checked(
+                    administrator,
+                    "POST",
+                    f"{prefix}/users",
+                    {"display_name": "External Realm Browser User", "email": email},
+                    201,
+                )
+                user_id = user["id"]
+                checked(
+                    client,
+                    "POST",
+                    "/realm/recovery/complete",
+                    {"token": token_for(log, email), "password": PASSWORD},
+                )
+                signed = checked(
+                    client,
+                    "POST",
+                    f"/realm/{realm_id}/authenticate",
+                    {"email": email, "password": PASSWORD},
+                )
+            with psycopg.connect(url) as connection:
+                provider = f"idp_{suffix}"
+                link = f"ext_{suffix}"
+                if plane == "management":
+                    connection.execute(
+                        "INSERT INTO management_login_providers(id,name,kind,issuer,client_id,enabled) VALUES(%s,'Browser Fixture','custom','https://provider.example','fixture',TRUE)",
+                        (provider,),
+                    )
+                    connection.execute(
+                        "INSERT INTO management_external_identities(id,user_id,provider_id,issuer,subject) VALUES(%s,%s,%s,'https://provider.example',%s)",
+                        (link, user_id, provider, suffix),
+                    )
+                    connection.execute(
+                        "UPDATE user_sessions SET authentication_method='oidc',external_identity_id=%s,amr=ARRAY['oidc'] WHERE user_id=%s",
+                        (link, user_id),
+                    )
+                    connection.execute(
+                        "DELETE FROM user_credentials WHERE user_id=%s", (user_id,)
+                    )
+                    connection.execute(
+                        "UPDATE users SET local_password_allowed=%s WHERE id=%s",
+                        (policy == "enroll", user_id),
+                    )
+                else:
+                    connection.execute(
+                        "INSERT INTO realm_login_providers(id,realm_id,name,kind,issuer,client_id,enabled) VALUES(%s,%s,'Browser Fixture','custom','https://provider.example','fixture',TRUE)",
+                        (provider, realm_id),
+                    )
+                    connection.execute(
+                        "INSERT INTO realm_external_identities(id,realm_id,realm_user_id,provider_id,issuer,subject) VALUES(%s,%s,%s,%s,'https://provider.example',%s)",
+                        (link, realm_id, user_id, provider, suffix),
+                    )
+                    connection.execute(
+                        "UPDATE realm_user_sessions SET authentication_method='oidc',external_identity_id=%s,amr=ARRAY['oidc'] WHERE realm_id=%s AND realm_user_id=%s",
+                        (link, realm_id, user_id),
+                    )
+                    connection.execute(
+                        "DELETE FROM realm_user_credentials WHERE realm_id=%s AND realm_user_id=%s",
+                        (realm_id, user_id),
+                    )
+                    connection.execute(
+                        "UPDATE realm_users SET local_password_allowed=%s WHERE realm_id=%s AND id=%s",
+                        (policy == "enroll", realm_id, user_id),
+                    )
+            fixtures[f"AUTH360_E2E_{suffix.upper()}_SESSION"] = signed["session_handle"]
+    return fixtures
+
+
 def link_and_session_fixtures(mode, url, client, log, identity=None):
     """Create real API handles, expiring only rows in this disposable database."""
     authentication = checked(
@@ -207,7 +305,10 @@ def link_and_session_fixtures(mode, url, client, log, identity=None):
         prefix = f"/tenants/{identity['tenant_id']}/realms/{realm['id']}"
     else:
         prefix = f"/realm/{REALM_ID}"
-    fixtures = {}
+    fixtures = {
+        "AUTH360_E2E_PROVIDER_ADMIN_SESSION": authentication["session_handle"],
+        "AUTH360_E2E_PROVIDER_BASE": f"{prefix}/login-providers",
+    }
     for label in ("valid", "expired"):
         email = f"{label}-recovery-{uuid.uuid4().hex}@example.test"
         user = checked(
@@ -264,6 +365,7 @@ def link_and_session_fixtures(mode, url, client, log, identity=None):
         else:
             checked(client, "POST", "/session/logout", {"session_handle": session}, 204)
         fixtures[f"AUTH360_E2E_{label.upper()}_MANAGEMENT_SESSION"] = session
+    fixtures.update(federated_account_fixtures(url, client, administrator, prefix, log))
     return fixtures
 
 

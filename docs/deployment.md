@@ -297,3 +297,11 @@ SIGINT and SIGTERM shut down HTTP service and cancel the cleanup worker.
 For production signing, configure the AWS KMS adapter and workload credentials
 using the [custody runbook](production-custody.md). It covers least privilege,
 forward-only migration, readiness, key overlap and credential rewrapping.
+
+## Federated login deployment
+
+Register exact callbacks using `AUTH360_PUBLIC_UI_ORIGIN` and configure encrypted
+provider client secrets through custody. Outbound provider traffic requires public
+HTTPS DNS endpoints; private providers and proxy forwarding are unsupported.
+Provider records start disabled with signup closed. Follow the
+[federation rollout and setup guide](federated-authentication.md) for both modes.

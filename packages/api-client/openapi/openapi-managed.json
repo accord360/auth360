@@ -365,6 +365,545 @@
         ]
       }
     },
+    "/authentication/complete": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_api_management_complete",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Complete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/authentication/methods": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_account_management_methods",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Methods"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/authentication/password": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_account_management_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Enrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/authentication/providers": {
+      "get": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_api_management_providers",
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LoginProvider"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/authentication/start": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_api_management_start",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Start"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/authentication/unlink": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_account_management_unlink",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Unlink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/credentials/rotate": {
       "post": {
         "tags": [
@@ -446,6 +985,387 @@
             "description": "Database unavailable"
           }
         }
+      }
+    },
+    "/management/login-providers": {
+      "get": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_management_list",
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Provider"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_management_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      }
+    },
+    "/management/login-providers/{provider_id}": {
+      "get": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_management_read",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_management_update",
+        "parameters": [
+          {
+            "name": "provider_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
       }
     },
     "/oauth/interaction/{handle}": {
@@ -881,6 +1801,611 @@
             }
           }
         }
+      }
+    },
+    "/realm/{realm_id}/authentication/complete": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_api_realm_complete",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Complete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/realm/{realm_id}/authentication/methods": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_account_realm_methods",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Proof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Methods"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/realm/{realm_id}/authentication/password": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_account_realm_password",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Enrollment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/realm/{realm_id}/authentication/providers": {
+      "get": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_api_realm_providers",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LoginProvider"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/realm/{realm_id}/authentication/start": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_api_realm_start",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Start"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/realm/{realm_id}/authentication/unlink": {
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_account_realm_unlink",
+        "parameters": [
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Unlink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": []
       }
     },
     "/realms/{realm_slug}/oauth/authorize": {
@@ -4968,6 +6493,463 @@
         "responses": {
           "204": {
             "description": "Successful operation"
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant_id}/realms/{realm_id}/login-providers": {
+      "get": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_list",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Provider"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_create",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant_id}/realms/{realm_id}/login-providers/{provider_id}": {
+      "get": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_read",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "managementSession": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "federated_authentication"
+        ],
+        "operationId": "federation_providers_update",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "realm_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "provider_id",
+            "in": "path",
+            "description": "Bound resource identifier",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success; no-store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Provider"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Policy refusal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current state conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -11924,6 +13906,36 @@
           }
         }
       },
+      "Complete": {
+        "type": "object",
+        "required": [
+          "state",
+          "browser_binding",
+          "code"
+        ],
+        "properties": {
+          "browser_binding": {
+            "$ref": "#/components/schemas/SecretInput"
+          },
+          "code": {
+            "$ref": "#/components/schemas/SecretInput"
+          },
+          "session_handle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecretInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/SecretInput"
+          }
+        },
+        "additionalProperties": false
+      },
       "CompleteRecoveryRequest": {
         "type": "object",
         "required": [
@@ -11939,6 +13951,28 @@
           }
         },
         "additionalProperties": false
+      },
+      "Completed": {
+        "type": "object",
+        "required": [
+          "session_handle",
+          "session_expires_at"
+        ],
+        "properties": {
+          "interaction": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "session_expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session_handle": {
+            "type": "string"
+          }
+        }
       },
       "ConsentRequest": {
         "type": "object",
@@ -12494,6 +14528,22 @@
           }
         }
       },
+      "Enrollment": {
+        "type": "object",
+        "required": [
+          "session_handle",
+          "password"
+        ],
+        "properties": {
+          "password": {
+            "$ref": "#/components/schemas/SecretInput"
+          },
+          "session_handle": {
+            "$ref": "#/components/schemas/SecretInput"
+          }
+        },
+        "additionalProperties": false
+      },
       "FieldError": {
         "type": "object",
         "required": [
@@ -12737,12 +14787,20 @@
       "InteractionView": {
         "type": "object",
         "required": [
+          "realm_id",
+          "password_setup_recommended",
           "stage",
           "client_name",
           "scopes"
         ],
         "properties": {
           "client_name": {
+            "type": "string"
+          },
+          "password_setup_recommended": {
+            "type": "boolean"
+          },
+          "realm_id": {
             "type": "string"
           },
           "scopes": {
@@ -12842,6 +14900,56 @@
           "active",
           "disabled"
         ]
+      },
+      "LinkedIdentity": {
+        "type": "object",
+        "required": [
+          "id",
+          "provider_id",
+          "provider_name",
+          "issuer",
+          "subject"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "provider_name": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginProvider": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "allow_signup"
+        ],
+        "properties": {
+          "allow_signup": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "LogoutRequest": {
         "type": "object",
@@ -12961,6 +15069,32 @@
             "type": "integer",
             "format": "int64",
             "minimum": 0
+          }
+        }
+      },
+      "Methods": {
+        "type": "object",
+        "required": [
+          "local_password_allowed",
+          "has_password",
+          "password_setup_recommended",
+          "identities"
+        ],
+        "properties": {
+          "has_password": {
+            "type": "boolean"
+          },
+          "identities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinkedIdentity"
+            }
+          },
+          "local_password_allowed": {
+            "type": "boolean"
+          },
+          "password_setup_recommended": {
+            "type": "boolean"
           }
         }
       },
@@ -13354,6 +15488,106 @@
             "type": "string"
           }
         }
+      },
+      "Proof": {
+        "type": "object",
+        "required": [
+          "session_handle"
+        ],
+        "properties": {
+          "session_handle": {
+            "$ref": "#/components/schemas/SecretInput"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Provider": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "issuer",
+          "client_id",
+          "enabled",
+          "allow_signup",
+          "revision"
+        ],
+        "properties": {
+          "allow_signup": {
+            "type": "boolean"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ProviderInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "issuer",
+          "client_id",
+          "enabled"
+        ],
+        "properties": {
+          "allow_signup": {
+            "type": "boolean"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecretInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "ProvisionManagementUserRequest": {
         "type": "object",
@@ -14692,6 +16926,52 @@
           }
         }
       },
+      "Start": {
+        "type": "object",
+        "required": [
+          "provider_id",
+          "browser_binding",
+          "intent"
+        ],
+        "properties": {
+          "browser_binding": {
+            "$ref": "#/components/schemas/SecretInput"
+          },
+          "intent": {
+            "type": "string"
+          },
+          "interaction": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecretInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider_id": {
+            "type": "string"
+          },
+          "session_handle": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SecretInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tenant_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "StartSignupRequest": {
         "type": "object",
         "required": [
@@ -14715,6 +16995,17 @@
           }
         },
         "additionalProperties": false
+      },
+      "Started": {
+        "type": "object",
+        "required": [
+          "authorization_url"
+        ],
+        "properties": {
+          "authorization_url": {
+            "type": "string"
+          }
+        }
       },
       "SummarySection": {
         "type": "object",
@@ -15170,6 +17461,22 @@
             ]
           }
         }
+      },
+      "Unlink": {
+        "type": "object",
+        "required": [
+          "session_handle",
+          "identity_id"
+        ],
+        "properties": {
+          "identity_id": {
+            "type": "string"
+          },
+          "session_handle": {
+            "$ref": "#/components/schemas/SecretInput"
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateClient": {
         "type": "object",

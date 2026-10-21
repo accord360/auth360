@@ -76,8 +76,10 @@ test("signup verification, login, SSR identity, and logout use the existing API"
   await expect(page.getByRole("combobox", { name: "Active Realm", exact: true })).toHaveText(
     "Browser Journey Realm",
   );
-  await expect(page.getByRole("heading", { name: "Connection Details" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Onboarding Checklist" })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Realm settings", exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Setup readiness" })).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Browser Journey Realm", exact: true }),

@@ -58,6 +58,48 @@
     },
     {
       "method": "POST",
+      "path": "/authentication/complete",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "management_complete"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/methods",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "management_methods"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/password",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "management_password"
+    },
+    {
+      "method": "GET",
+      "path": "/authentication/providers",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "management_providers"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/start",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "management_start"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/unlink",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "management_unlink"
+    },
+    {
+      "method": "POST",
       "path": "/credentials/rotate",
       "module": "management_identity",
       "router": "self_service_router",
@@ -69,6 +111,34 @@
       "module": "lib",
       "router": "identity_router",
       "handler": "health"
+    },
+    {
+      "method": "GET",
+      "path": "/management/login-providers",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_list"
+    },
+    {
+      "method": "POST",
+      "path": "/management/login-providers",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_create"
+    },
+    {
+      "method": "GET",
+      "path": "/management/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_read"
+    },
+    {
+      "method": "PATCH",
+      "path": "/management/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_update"
     },
     {
       "method": "GET",
@@ -118,6 +188,48 @@
       "module": "realm_authentication",
       "router": "public_router",
       "handler": "authenticate"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/complete",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "realm_complete"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/methods",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "realm_methods"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/password",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "realm_password"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/authentication/providers",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "realm_providers"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/start",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "realm_start"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/unlink",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "realm_unlink"
     },
     {
       "method": "GET",
@@ -510,6 +622,34 @@
       "module": "realm_groups",
       "router": "router",
       "handler": "remove_member"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/login-providers",
+      "module": "federation::providers",
+      "router": "router",
+      "handler": "list"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/login-providers",
+      "module": "federation::providers",
+      "router": "router",
+      "handler": "create"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "router",
+      "handler": "read"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "router",
+      "handler": "update"
     },
     {
       "method": "GET",
@@ -1131,6 +1271,48 @@
     },
     {
       "method": "POST",
+      "path": "/authentication/complete",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "management_complete"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/methods",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "management_methods"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/password",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "management_password"
+    },
+    {
+      "method": "GET",
+      "path": "/authentication/providers",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "management_providers"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/start",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "management_start"
+    },
+    {
+      "method": "POST",
+      "path": "/authentication/unlink",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "management_unlink"
+    },
+    {
+      "method": "POST",
       "path": "/credentials/rotate",
       "module": "management_identity",
       "router": "self_service_router",
@@ -1142,6 +1324,34 @@
       "module": "lib",
       "router": "identity_router",
       "handler": "health"
+    },
+    {
+      "method": "GET",
+      "path": "/management/login-providers",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_list"
+    },
+    {
+      "method": "POST",
+      "path": "/management/login-providers",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_create"
+    },
+    {
+      "method": "GET",
+      "path": "/management/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_read"
+    },
+    {
+      "method": "PATCH",
+      "path": "/management/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "management_router",
+      "handler": "management_update"
     },
     {
       "method": "GET",
@@ -1198,6 +1408,48 @@
       "module": "realm_authentication",
       "router": "public_router",
       "handler": "authenticate"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/complete",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "realm_complete"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/methods",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "realm_methods"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/password",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "realm_password"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/authentication/providers",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "realm_providers"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/start",
+      "module": "federation::api",
+      "router": "router",
+      "handler": "realm_start"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/authentication/unlink",
+      "module": "federation::account",
+      "router": "router",
+      "handler": "realm_unlink"
     },
     {
       "method": "GET",
@@ -1310,6 +1562,34 @@
       "module": "realm_groups",
       "router": "standalone_router",
       "handler": "remove_member"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/login-providers",
+      "module": "federation::providers",
+      "router": "standalone_router",
+      "handler": "list"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/login-providers",
+      "module": "federation::providers",
+      "router": "standalone_router",
+      "handler": "create"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "standalone_router",
+      "handler": "read"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/login-providers/{provider_id}",
+      "module": "federation::providers",
+      "router": "standalone_router",
+      "handler": "update"
     },
     {
       "method": "GET",

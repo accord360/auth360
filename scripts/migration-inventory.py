@@ -13,7 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / "apps/auth360-api/src"
 OUT = ROOT / "docs/migrations"
-REF = re.compile(r"\b(\w+)::((?:public_|self_service_|standalone_)?router)\(\)")
+REF = re.compile(
+    r"\b((?:\w+::)*\w+)::((?:public_|self_service_|standalone_|management_)?router)\(\)"
+)
 
 
 def balanced(text, start, left="{", right="}"):
@@ -78,11 +80,13 @@ def resolve(module, router, seen=None):
     if (module, router) in seen:
         raise ValueError(f"Duplicate/recursive router {module}::{router}")
     seen.add((module, router))
-    body = function((API / f"{module}.rs").read_text(), router)
+    body = function((API / f"{module.replace('::', '/')}.rs").read_text(), router)
     rows = operations(body, module, router)
     factory = re.search(r'\broutes\("([^"]+)"\)', body)
     if factory:
-        template = function((API / f"{module}.rs").read_text(), "routes")
+        template = function(
+            (API / f"{module.replace('::', '/')}.rs").read_text(), "routes"
+        )
         prefix = factory.group(1)
         template = re.sub(
             r'&format!\("([^"]+)"\)',

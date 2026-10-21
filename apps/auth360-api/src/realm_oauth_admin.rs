@@ -1838,7 +1838,7 @@ async fn onboarding(
     let security: RealmSecurityConfig =
         serde_json::from_value(security_value).map_err(|_| KernelError::Internal)?;
     let key_count = crate::signing::usable_key_count(&mut *tx, &state, &realm_id).await?;
-    let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL)").bind(&realm_id).fetch_one(&mut *tx).await?;
+    let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND realm_user_has_login_method(u.realm_id,u.id,NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
     let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW())) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
     let clients = client_rows
         .into_iter()

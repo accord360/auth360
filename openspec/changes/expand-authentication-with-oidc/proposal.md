@@ -44,3 +44,10 @@ Ready for implementation planning against delivered custody, console operations,
 Reviewed against commit `07eccbb`. See the implementation baseline in
 [design.md](design.md) for concrete reuse boundaries. This is a planning review,
 not runtime verification or completion of the unchecked implementation tasks.
+
+## Delivery — 2026-10-22
+
+Implemented the upstream OIDC, provider/link custody, method-aware session and
+native account-security slices. The reconciliation above records the pre-change
+baseline. See [conformance.md](conformance.md) for current implementation coverage,
+verification evidence and supported boundaries, and [tasks.md](tasks.md) for gates.

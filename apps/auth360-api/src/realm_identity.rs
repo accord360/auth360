@@ -382,6 +382,12 @@ pub(crate) async fn complete_credential_recovery(
     let (recovery_id, realm_id, realm_user_id) =
         recovery.ok_or_else(KernelError::invalid_credentials)?;
 
+    let password_allowed: bool = sqlx::query_scalar("SELECT u.local_password_allowed AND r.local_password_allowed FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2")
+        .bind(&realm_id).bind(&realm_user_id).fetch_one(&mut **transaction).await?;
+    if !password_allowed {
+        return Err(KernelError::forbidden());
+    }
+
     // A disabled User does not become usable by proving control of their mailbox.
     let status: String = sqlx::query_scalar("SELECT status FROM realm_users WHERE id=$1")
         .bind(&realm_user_id)

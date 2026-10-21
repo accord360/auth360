@@ -81,8 +81,10 @@ Open an OAuth Client's detail page from **OAuth Clients** in the console. The
 endpoints, selected allowed scope and exact callback URI. Configure the resource
 server with the matching public issuer/audience/scope values first.
 
-For an interactive Client, save the Python body as a local file and run it with
-`python3` so the callback prompt can read from the terminal. The walkthrough
+For an interactive Client, paste the generated command into an interactive
+terminal. The callback prompt reads privately from the terminal. A callback
+connection error is expected when no application is listening there; copy the
+complete returned address into the same waiting walkthrough. The walkthrough
 generates an S256 PKCE verifier/challenge, prints an authorization URL for you to
 visit, validates the returned callback location and state, exchanges its code,
 and calls the protected greeting endpoint. Set `CLIENT_SECRET` in the local
@@ -121,3 +123,13 @@ including when optional scope enforcement is disabled. It never treats Role or
 permission claims as API authority. Existing deployments must follow the
 [scope entitlement cutover](../../../docs/migrations/scope-entitlements.md)
 before accepting the new token model.
+
+## Realm Users signing in through OIDC
+
+For interactive User tokens, configure an upstream provider and an interactive
+Client with `hello:read` access as described in the
+[federation integration guide](../../../docs/federated-authentication.md#try-the-integration).
+Choose external sign-in in the Auth360 hosted flow. This resource server still
+validates Auth360 issuer, audience, signature and scope; it receives no upstream
+provider tokens. The guide includes a runnable external-only consent/refresh/
+UserInfo fixture. The machine-token runner above continues to use Client Credentials.

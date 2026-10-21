@@ -51,6 +51,7 @@ export function consoleLocation(context: LocationContext): ConsoleCrumb[] {
     crumbs.push({ label: "Realms", href: `${base}/realms` });
   }
   const collections = [
+    ["login-providers", "Sign-in providers", "provider", "providerId", "Provider"],
     ["clients", "OAuth Clients", "client", "clientId", "Client"],
     ["resources", "Resource Servers", "resource", "resourceId", "Resource Server"],
     [
@@ -86,6 +87,8 @@ export function consoleLocation(context: LocationContext): ConsoleCrumb[] {
     }
     break;
   }
+  if (routeId.endsWith("/settings")) crumbs.push({ label: "Settings" });
+  if (routeId.endsWith("/audit-logs")) crumbs.push({ label: "Audit logs" });
   if (routeId.endsWith("/new")) crumbs.push({ label: "Create" });
   if (routeId.endsWith("/edit")) crumbs.push({ label: "Edit" });
   if (routeId.endsWith("/invite")) crumbs.push({ label: "Invite" });

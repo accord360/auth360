@@ -115,6 +115,8 @@ test("console shell uses the viewport and preserves accessible context navigatio
         .evaluate((element) => element.scrollTop),
     )
     .toBeGreaterThan(0);
+  if (!standalone)
+    await expect(page.getByRole("combobox", { name: "Active Tenant", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1920, height: 900 });
   const resize = page.getByRole("separator", { name: "Resize Sidebar", exact: true });
   const handleBounds = await resize.boundingBox();

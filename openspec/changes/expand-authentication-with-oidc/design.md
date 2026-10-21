@@ -61,3 +61,15 @@ Owning Axum handlers retain DTOs, SQLx queries and authorization; both OpenAPI m
 - Provider fixtures cover Google/Microsoft/custom discovery, nonce/state/issuer/audience failures and disabled providers.
 - HTTP journeys cover external-only accounts, signup/invitations, claim_required identities, refresh and logout.
 - Browser tests prove persistent reminders, successful dismissal after setup and suppression under SSO-only policy.
+
+## Delivered design refinements — 2026-10-22
+
+Discovery readiness and the console onboarding projection also contained
+password-presence gates; both now recognize permitted external links. Provider
+client authentication follows discovery (`client_secret_basic` or
+`client_secret_post`), with S256 PKCE in all cases. Provider administration uses
+native authorized collection/new/edit forms to keep client secrets out of
+hydration. Local-password policy is stored on Users and Realms; an enterprise
+policy-management UI/API remains outside this authentication change.
+
+See [conformance.md](conformance.md) for the delivered boundaries and evidence.

@@ -254,6 +254,7 @@ export async function authRoute(
           <Button type="submit">Log In</Button>
         </form>
         <p>
+          <a href="/auth/federation/management">Sign in with an external provider</a>
           <a href="/register">Create an Account</a>
         </p>
       </>,
@@ -332,6 +333,11 @@ async function hostedDocument(
         "Continue to Application",
         <>
           <h1>Sign In to Continue</h1>
+          <a
+            href={`/auth/federation/realm/${view.realm_id}?interaction=${encodeURIComponent(handle)}`}
+          >
+            Sign in with an external provider
+          </a>
           <p>{view.client_name} is requesting access to your Realm account.</p>
           {message && <p role="alert">{message}</p>}
           <form method="post" action="/auth/interaction/login">
@@ -369,6 +375,12 @@ async function hostedDocument(
         "Review Application Access",
         <>
           <h1>Review Access</h1>
+          {view.password_setup_recommended && (
+            <p role="status">
+              You can add a password in{" "}
+              <a href={`/account/realm/${view.realm_id}/security`}>account security</a>.
+            </p>
+          )}
           <p>{view.client_name} is requesting:</p>
           <ul className="space-y-3">
             {view.scopes.map((scope) => (

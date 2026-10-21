@@ -132,3 +132,10 @@ remediation, online revocation and rollback.
 
 AWS KMS signing and versioned encrypted external credentials are available in both modes.
 See [configuration, permissions and rotation](../../docs/production-custody.md).
+
+## Upstream federated login
+
+`src/federation` owns provider configuration, OIDC validation, plane-specific links
+and transactions, and native-account APIs. External-only sessions participate in
+existing Realm OAuth issuance and revocation. See the [federation guide](../../docs/federated-authentication.md)
+for callbacks, custody, signup, policy and deterministic integration commands.

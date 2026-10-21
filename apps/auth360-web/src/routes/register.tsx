@@ -45,6 +45,9 @@ function Register() {
         Auth360
       </a>
       <h1 className="text-3xl font-semibold">Create Your Account</h1>
+      <a href="/auth/federation/management?intent=signup">
+        Create an account with an external provider
+      </a>
       {acceptedEmail ? (
         <section className="grid gap-5">
           <p role="status">

@@ -611,6 +611,8 @@ async fn require_interaction_eligibility(
 
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
 struct InteractionView {
+    realm_id: String,
+    password_setup_recommended: bool,
     stage: String,
     client_name: String,
     /// Scope names and their descriptions, which is all the consent screen may show. No Client
@@ -649,6 +651,12 @@ async fn interaction_view(
         .fetch_one(&mut *transaction)
         .await?;
 
+    let password_setup_recommended = if let Some(user) = &interaction.realm_user_id {
+        sqlx::query_scalar::<_,bool>("SELECT u.local_password_allowed AND r.local_password_allowed AND NOT EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>NOW())) FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2")
+            .bind(&interaction.realm_id).bind(user).fetch_one(&mut *transaction).await?
+    } else {
+        false
+    };
     let requested: Vec<String> = interaction
         .requested_scope
         .split_whitespace()
@@ -668,6 +676,8 @@ async fn interaction_view(
     Ok((
         headers,
         Json(InteractionView {
+            realm_id: interaction.realm_id,
+            password_setup_recommended,
             stage: interaction.stage,
             client_name,
             scopes: scopes
@@ -1509,7 +1519,7 @@ async fn access_token_is_live(
     else {
         return Ok(false);
     };
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_families f JOIN realm_user_sessions s ON s.realm_id=f.realm_id AND s.realm_user_id=f.realm_user_id AND s.id=f.realm_user_session_id JOIN realm_users u ON u.realm_id=f.realm_id AND u.id=f.realm_user_id JOIN oauth_clients c ON c.realm_id=f.realm_id AND c.id=f.client_id JOIN realms r ON r.id=f.realm_id WHERE f.realm_id=$1 AND f.client_id=$2 AND f.realm_user_id=$3 AND f.id=$4 AND f.status='active' AND s.revoked_at IS NULL AND s.expires_at>$5 AND s.security_revision=u.security_revision AND u.status='active' AND c.status='active' AND r.status='active' AND NOT EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.realm_id=f.realm_id AND t.family_id=f.id AND t.revoked_at IS NOT NULL) AND EXISTS(SELECT 1 FROM realm_user_credentials d WHERE d.realm_id=u.realm_id AND d.realm_user_id=u.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>$5)))").bind(realm_id).bind(client).bind(user).bind(family).bind(state.now()).fetch_one(state.db()).await?)
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM refresh_families f JOIN realm_user_sessions s ON s.realm_id=f.realm_id AND s.realm_user_id=f.realm_user_id AND s.id=f.realm_user_session_id JOIN realm_users u ON u.realm_id=f.realm_id AND u.id=f.realm_user_id JOIN oauth_clients c ON c.realm_id=f.realm_id AND c.id=f.client_id JOIN realms r ON r.id=f.realm_id WHERE f.realm_id=$1 AND f.client_id=$2 AND f.realm_user_id=$3 AND f.id=$4 AND f.status='active' AND s.revoked_at IS NULL AND s.expires_at>$5 AND s.security_revision=u.security_revision AND u.status='active' AND c.status='active' AND r.status='active' AND NOT EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.realm_id=f.realm_id AND t.family_id=f.id AND t.revoked_at IS NOT NULL) AND realm_session_method_live(s.id,$5))").bind(realm_id).bind(client).bind(user).bind(family).bind(state.now()).fetch_one(state.db()).await?)
 }
 
 /// Verifies a compact ES256 JWT against one of the realm's active or retiring verification keys —
@@ -2444,12 +2454,7 @@ async fn require_live_session(
             WHERE s.id=$1 AND s.realm_id=$2 AND s.revoked_at IS NULL AND s.expires_at > $3
               AND s.security_revision = u.security_revision
               AND u.status='active' AND r.status='active'
-              AND EXISTS(
-                SELECT 1 FROM realm_user_credentials c
-                WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id
-                  AND c.status='active' AND c.revoked_at IS NULL
-                  AND (c.expires_at IS NULL OR c.expires_at > $3)
-              )
+              AND realm_session_method_live(s.id,$3)
          )",
     )
     .bind(session_id)
@@ -2717,6 +2722,40 @@ async fn issue(
 }
 
 type SigningKeyRow = (String, String, Vec<u8>, Vec<u8>, String);
+
+/// Bind upstream login to an existing Realm authorization interaction without trusting browser context.
+pub(crate) async fn federation_interaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    realm: &str,
+    handle: &str,
+) -> Result<String, KernelError> {
+    let row = load_interaction(tx, state, handle).await?;
+    if row.realm_id != realm || row.stage != "awaiting_login" {
+        return Err(KernelError::invalid_credentials());
+    }
+    Ok(row.id)
+}
+pub(crate) async fn complete_federation_interaction(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    state: &AppState,
+    realm: &str,
+    id: &str,
+    user: &str,
+    session: &str,
+) -> Result<String, KernelError> {
+    let row:Option<InteractionRow>=sqlx::query_as("SELECT id,realm_id,client_id,redirect_uri,requested_scope,client_state,code_challenge,stage,realm_user_id,realm_user_session_id,expires_at,consumed_at,scope_bindings FROM authorization_interactions WHERE realm_id=$1 AND id=$2 FOR UPDATE")
+        .bind(realm).bind(id).fetch_optional(&mut **tx).await?;
+    let row = row.ok_or_else(KernelError::invalid_credentials)?;
+    if row.stage != "awaiting_login" || row.consumed_at.is_some() || row.expires_at <= state.now() {
+        return Err(KernelError::invalid_credentials());
+    }
+    require_interaction_eligibility(tx, &row, user).await?;
+    let handle = generate_handle(&mut |b| state.fill_random(b), "aix")?;
+    sqlx::query("UPDATE authorization_interactions SET stage='awaiting_consent',realm_user_id=$3,realm_user_session_id=$4,handle_verifier=$5,updated_at=NOW() WHERE realm_id=$1 AND id=$2")
+        .bind(realm).bind(id).bind(user).bind(session).bind(interaction_verifier(state,&handle)?).execute(&mut **tx).await?;
+    Ok(handle)
+}
 
 #[cfg(test)]
 mod tests {
@@ -3311,6 +3350,123 @@ mod tests {
             client_id,
             redirect_uri,
         }
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn external_only_oidc_sessions_complete_every_online_token_stage(pool: PgPool) {
+        let mut fixture = create_fixture(pool.clone(), true).await;
+        let response = send_json(
+            &fixture.app,
+            Method::GET,
+            &authorization_uri(
+                &fixture,
+                &fixture.redirect_uri,
+                "openid email api:read",
+                "S256",
+            ),
+            None,
+            None,
+        )
+        .await;
+        let handle = Url::parse(response.headers()[header::LOCATION].to_str().unwrap())
+            .unwrap()
+            .query_pairs()
+            .find_map(|(k, v)| (k == "interaction").then(|| v.into_owned()))
+            .unwrap();
+        let rotated = crate::federation::tests::external_oauth_login(
+            &mut fixture.state,
+            &fixture.realm_id,
+            &fixture.realm_user_id,
+            &handle,
+        )
+        .await;
+        assert_ne!(handle, rotated);
+        assert_eq!(
+            send_json(
+                &fixture.app,
+                Method::GET,
+                &format!("/oauth/interaction/{handle}"),
+                None,
+                None
+            )
+            .await
+            .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let code = approve(&fixture, &rotated).await;
+        let response = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let tokens: Value = decode(response).await;
+        let refresh = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(refresh.status(), StatusCode::OK);
+        let tokens: Value = decode(refresh).await;
+        let access = tokens["access_token"].as_str().unwrap();
+        assert_eq!(
+            get_bearer(&fixture, &fixture.realm_slug, access)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await["active"], true);
+        sqlx::query("UPDATE realm_external_identities SET revoked_at=NOW() WHERE id='ext_oauth'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            get_bearer(&fixture, &fixture.realm_slug, access)
+                .await
+                .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let inspected = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/introspect", fixture.realm_slug),
+            &[("token", access), ("client_id", &fixture.client_id)],
+            None,
+        )
+        .await;
+        assert_eq!(decode::<Value>(inspected).await["active"], false);
+        let denied = send_form(
+            &fixture.app,
+            &format!("/realms/{}/oauth/token", fixture.realm_slug),
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", tokens["refresh_token"].as_str().unwrap()),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::BAD_REQUEST);
     }
 
     #[sqlx::test(migrations = "./migrations")]

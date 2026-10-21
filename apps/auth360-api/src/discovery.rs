@@ -178,9 +178,7 @@ pub(crate) async fn protocol_issuance_ready<'e>(
                       AND EXISTS(
                           SELECT 1 FROM realm_users u
                           WHERE u.realm_id=c.realm_id AND u.status='active'
-                            AND EXISTS(SELECT 1 FROM realm_user_credentials d
-                                WHERE d.realm_id=u.realm_id AND d.realm_user_id=u.id
-                                  AND d.status='active' AND d.revoked_at IS NULL)
+                            AND realm_user_has_login_method(u.realm_id,u.id,NOW())
                       )
                 )
                 OR EXISTS(

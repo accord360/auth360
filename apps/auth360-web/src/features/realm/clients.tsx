@@ -26,6 +26,16 @@ export function Clients({ data }: { data: Awaited<ReturnType<typeof getClientDir
             label: "Client ID",
             cell: (client) => <CopyValue value={client.id} label={`${client.name} Client ID`} />,
           },
+          {
+            label: "Callbacks",
+            cell: (client) =>
+              data.summary.clients.find((c) => c.id === client.id)?.callback_count ?? "—",
+          },
+          {
+            label: "Allowed scopes",
+            cell: (client) =>
+              data.summary.clients.find((c) => c.id === client.id)?.allowed_scope_count ?? "—",
+          },
           { label: "Status", cell: (client) => <Badge variant="secondary">{client.status}</Badge> },
         ]}
       />

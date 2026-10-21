@@ -14,7 +14,7 @@ export type IntegrationConfig = {
 // inside a JSON string literal rather than interpolated as executable code.
 export function integrationExample(config: IntegrationConfig) {
   return `python3 - <<'PY'
-import base64, hashlib, json, os, secrets
+import base64, getpass, hashlib, json, os, secrets
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -40,9 +40,15 @@ else:
     params = {"response_type": "code", "client_id": config["clientId"], "redirect_uri": config["callback"], "scope": config["scope"], "state": state, "code_challenge": challenge, "code_challenge_method": "S256"}
     print("Open this authorization URL in your browser:")
     print(config["authorizationEndpoint"] + "?" + urlencode(params))
-    callback = urlsplit(input("Paste your application's returned callback URL: ").strip())
+    # stdin contains this script; read the callback from the terminal without echoing its code.
+    try:
+        with open("/dev/tty", "w") as terminal:
+            returned_url = getpass.getpass("Paste your application's returned callback URL (hidden): ", stream=terminal)
+    except OSError:
+        raise SystemExit("Run this example in an interactive terminal to paste the callback URL.")
+    callback = urlsplit(returned_url.strip())
     expected = urlsplit(config["callback"])
-    if (callback.scheme, callback.netloc, callback.path) != (expected.scheme, expected.netloc, expected.path):
+    if (callback.scheme, callback.netloc, callback.path or "/") != (expected.scheme, expected.netloc, expected.path or "/"):
         raise SystemExit("Unexpected callback location")
     query = parse_qs(callback.query)
     if query.get("state") != [state] or len(query.get("code", [])) != 1 or "error" in query:

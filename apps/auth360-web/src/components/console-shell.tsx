@@ -5,6 +5,8 @@ import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useMatches, useParams } from "@tanstack/react-router";
 import {
+  Settings,
+  ScrollText,
   Blocks,
   ChevronDown,
   CircleUserRound,
@@ -148,63 +150,61 @@ export function ConsoleShell({
     await performContextNavigation(href, nextTenant);
   };
   const navigation = (id: string) => (
-    <nav aria-label="Console" className="flex min-h-0 flex-1 flex-col p-4 text-sm">
-      <SidebarContent className="overflow-hidden">
-        <ScrollArea className="min-h-0 flex-1 pr-3 [&_[data-slot=scroll-area-scrollbar]]:w-1 [&_[data-slot=scroll-area-scrollbar]]:border-0">
+    <nav aria-label="Console" className="flex min-h-0 min-w-0 flex-1 flex-col p-4 text-sm">
+      <div className="shrink-0 space-y-3 border-b pb-4 mb-4">
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          {data.mode === "management" ? "Management" : "Standalone"}
+        </p>
+        {data.mode === "management" && (
+          <Field data-invalid={Boolean(error)}>
+            <FieldLabel htmlFor={`${id}-tenant`}>Active Tenant</FieldLabel>
+            <Select
+              value={selectorTenantId}
+              disabled={switching || data.tenants.length === 0}
+              onValueChange={(next) => void navigateContext(`/tenants/${next}`, next)}
+            >
+              <SelectTrigger
+                id={`${id}-tenant`}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? `${id}-error` : undefined}
+                className="w-full min-w-0 [&_[data-slot=select-value]]:truncate"
+              >
+                <SelectValue placeholder="Select a Tenant">
+                  {data.tenants.find((tenant) => tenant.tenant_id === selectorTenantId)?.name ??
+                    "Select a Tenant"}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {data.tenants.map((tenant) => (
+                  <SelectItem key={tenant.tenant_id} value={tenant.tenant_id}>
+                    {tenant.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <FieldError id={`${id}-error`}>{error}</FieldError>
+          </Field>
+        )}
+        {data.mode === "management" && (
+          <RealmSelector
+            id={`${id}-realm`}
+            tenantId={selectorTenantId}
+            realmId={realmId}
+            initialChoices={data.realmChoices}
+            activeRealm={data.activeRealm}
+            disabled={switching}
+            onSelect={(next) => navigateContext(`/tenants/${selectorTenantId}/realms/${next}`)}
+          />
+        )}
+        {data.mode === "standalone" && error && (
+          <p role="alert" className="text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+      <SidebarContent className="min-w-0 overflow-hidden">
+        <ScrollArea className="min-h-0 min-w-0 flex-1 pr-2 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-scrollbar]]:w-1 [&_[data-slot=scroll-area-scrollbar]]:border-0">
           <div className="space-y-6 pb-4">
-            <div className="space-y-4 border-b pb-5">
-              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                {data.mode === "management" ? "Management" : "Standalone"}
-              </p>
-              {data.mode === "management" && (
-                <Field data-invalid={Boolean(error)}>
-                  <FieldLabel htmlFor={`${id}-tenant`}>Active Tenant</FieldLabel>
-                  <Select
-                    value={selectorTenantId}
-                    disabled={switching || data.tenants.length === 0}
-                    onValueChange={(next) => void navigateContext(`/tenants/${next}`, next)}
-                  >
-                    <SelectTrigger
-                      id={`${id}-tenant`}
-                      aria-invalid={Boolean(error)}
-                      aria-describedby={error ? `${id}-error` : undefined}
-                      className="w-full"
-                    >
-                      <SelectValue placeholder="Select a Tenant">
-                        {data.tenants.find((tenant) => tenant.tenant_id === selectorTenantId)
-                          ?.name ?? "Select a Tenant"}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {data.tenants.map((tenant) => (
-                        <SelectItem key={tenant.tenant_id} value={tenant.tenant_id}>
-                          {tenant.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <FieldError id={`${id}-error`}>{error}</FieldError>
-                </Field>
-              )}
-              {data.mode === "management" && (
-                <RealmSelector
-                  id={`${id}-realm`}
-                  tenantId={selectorTenantId}
-                  realmId={realmId}
-                  initialChoices={data.realmChoices}
-                  activeRealm={data.activeRealm}
-                  disabled={switching}
-                  onSelect={(next) =>
-                    navigateContext(`/tenants/${selectorTenantId}/realms/${next}`)
-                  }
-                />
-              )}
-              {data.mode === "standalone" && error && (
-                <p role="alert" className="text-destructive">
-                  {error}
-                </p>
-              )}
-            </div>
             <div className="space-y-1">
               <NavigationLink href="/console" current={pathname} icon={LayoutDashboard}>
                 Overview
@@ -277,6 +277,20 @@ export function ConsoleShell({
                 >
                   Management Roles
                 </NavigationLink>
+                <NavigationLink
+                  href={`/tenants/${tenantId}/audit-logs`}
+                  current={pathname}
+                  icon={ScrollText}
+                >
+                  Tenant audit logs
+                </NavigationLink>
+                <NavigationLink
+                  href={`/tenants/${tenantId}/settings`}
+                  current={pathname}
+                  icon={Settings}
+                >
+                  Tenant settings
+                </NavigationLink>
               </section>
             )}
             {realmBase && (
@@ -289,6 +303,13 @@ export function ConsoleShell({
                     Realm Overview
                   </NavigationLink>
                 )}
+                <NavigationLink
+                  href={`${realmBase}/login-providers`}
+                  current={pathname}
+                  icon={KeyRound}
+                >
+                  Sign-in providers
+                </NavigationLink>
                 <NavigationLink href={`${realmBase}/resources`} current={pathname} icon={Blocks}>
                   Resource Servers
                 </NavigationLink>
@@ -307,6 +328,16 @@ export function ConsoleShell({
                 </NavigationLink>
                 <NavigationLink href={`${realmBase}/roles`} current={pathname} icon={Shield}>
                   Realm Roles
+                </NavigationLink>
+                <NavigationLink
+                  href={`${realmBase}/audit-logs`}
+                  current={pathname}
+                  icon={ScrollText}
+                >
+                  Realm audit logs
+                </NavigationLink>
+                <NavigationLink href={`${realmBase}/settings`} current={pathname} icon={Settings}>
+                  Realm settings
                 </NavigationLink>
               </section>
             )}
@@ -338,6 +369,12 @@ export function ConsoleShell({
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <Link to="/account/notifications">Notifications</Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a href="/account/security">Account security</a>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a href="/management/login-providers">Management sign-in providers</a>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
               <a href="/logout">
@@ -388,6 +425,7 @@ export function ConsoleShell({
         open={sidebarOpen}
         onOpenChange={setSidebarOpen}
         style={{ "--sidebar-width": "var(--console-sidebar-width, 16rem)" } as CSSProperties}
+        className="[&_[data-slot=sidebar-gap]]:transition-none [&_[data-slot=sidebar-container]]:transition-none"
       >
         <Sidebar variant="inset">
           <SidebarHeader className="h-18 shrink-0 justify-center border-b px-6">
@@ -455,6 +493,14 @@ export function ConsoleShell({
             <div className="flex min-w-0 justify-start text-left" data-console-location>
               <ConsoleBreadcrumb items={location} />
             </div>
+            {data.notifications?.items.some((notice) => notice.href === "/account/security") && (
+              <p role="status" className="rounded-md border bg-muted p-3">
+                Add a password as another way to sign in.{" "}
+                <a className="underline" href="/account/security">
+                  Set up your password
+                </a>
+              </p>
+            )}
             {switching ? <p role="status">Changing context…</p> : children}
           </div>
         </SidebarInset>
@@ -482,7 +528,7 @@ function NavigationLink({
       to={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground",
+        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
         active && "bg-accent font-medium text-accent-foreground",
       )}
     >
@@ -526,7 +572,7 @@ function RealmSelector({
           if (realms.some((realm) => realm.id === next)) void onSelect(next);
         }}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger id={id} className="w-full min-w-0 [&_[data-slot=select-value]]:truncate">
           <SelectValue placeholder="Choose a Realm">
             {realms.find((realm) => realm.id === realmId)?.name ??
               (activeRealm && activeRealm.id === realmId ? activeRealm.name : "Choose a Realm")}

@@ -231,3 +231,13 @@ ES256 signing private keys outside the database and wraps per-version AES-GCM da
 keys for recoverable external credentials. Immutable ownership and purpose are
 authenticated context. Administrative API responses and SSR loaders expose metadata
 only; credential entry uses native documents. See [production custody](production-custody.md).
+
+## Upstream federation
+
+The `federation` API modules share OIDC verification but keep providers, external
+identities, transactions and session evidence in separate management/Realm tables.
+Current method evidence drives session validation, discovery readiness and all
+online Realm token operations. Provider disable and unlink invalidate sessions
+transactionally. Native Start forms handle account linking and optional password
+enrollment; Realm reminder recipients never cross into management notifications.
+See [federated authentication](federated-authentication.md) for the exact boundaries.

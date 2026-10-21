@@ -13,6 +13,7 @@ component-specific commands.
 | [Console operations](console-operations.md) | Live summaries, activity, sessions and persistent notifications |
 | [Admin console](admin-console.md) | Console navigation and administration behavior |
 | [Customer onboarding](customer-onboarding.md) | Signup, verification, Tenant creation and invitations |
+| [Federated authentication](federated-authentication.md) | Google/Microsoft/custom OIDC, linking, password policy and native account pages |
 | [Protocol standards](standards.md) | Implemented OAuth/OIDC behavior and verification coverage |
 | [Threat model](threat-model.md) | Trust boundaries and security properties |
 | [Deployment](deployment.md) | Containers, managed/standalone setup, readiness and runtime limits |

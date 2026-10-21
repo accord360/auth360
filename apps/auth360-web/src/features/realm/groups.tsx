@@ -160,6 +160,7 @@ export function Groups({ data }: { data: Awaited<ReturnType<typeof getGroupDirec
         canCreate={data.canManage}
         createLabel="Create Realm Group"
         columns={[
+          { label: "Description", cell: (group) => group.description || "—" },
           { label: "Status", cell: (group) => group.status },
           { label: "Members", cell: (group) => group.member_count },
         ]}

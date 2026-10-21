@@ -113,6 +113,7 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await page.goto(realmUrl);
   }
 
+  await page.goto(`${realmUrl.replace(/\/$/, "")}/settings`);
   await page.getByLabel("Access Token Lifetime (Seconds)", { exact: true }).fill("20");
   await expect(page.getByLabel("Access Token Lifetime (Seconds)", { exact: true })).toHaveAttribute(
     "aria-invalid",
@@ -148,6 +149,7 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     "600",
   );
   await expect(page.getByRole("checkbox", { name: "Enable OIDC", exact: true })).not.toBeChecked();
+  await page.goto(realmUrl);
   if (await page.getByRole("button", { name: "Activate Signing Key", exact: true }).count())
     await page.getByRole("button", { name: "Activate Signing Key", exact: true }).click();
   await expect(page.getByRole("button", { name: "Activate Signing Key", exact: true })).toHaveCount(

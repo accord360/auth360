@@ -31,3 +31,59 @@ it.each([true, false])(
     expect(python).toContain("opener = build_opener(NoRedirect())");
   },
 );
+
+it("reads the callback from the terminal when the copied command uses stdin for Python", () => {
+  const snippet = integrationExample({
+    issuer: "https://issuer.example",
+    authorizationEndpoint: "https://issuer.example/oauth/authorize",
+    tokenEndpoint: "https://issuer.example/oauth/token",
+    clientId: "cli_example",
+    confidential: false,
+    machine: false,
+    audience: "https://api.example",
+    scope: "api:read",
+    callback: "http://localhost:4321",
+  });
+  const output = execFileSync(
+    "python3",
+    [
+      "-c",
+      `import os, pty, select, signal, sys, time
+command = sys.stdin.read()
+pid, terminal = pty.fork()
+if pid == 0:
+    os.execvp("bash", ["bash", "-c", command])
+output = b""
+sent = False
+try:
+    deadline = time.monotonic() + 8
+    while time.monotonic() < deadline:
+        if not select.select([terminal], [], [], 0.1)[0]:
+            continue
+        try:
+            chunk = os.read(terminal, 65536)
+        except OSError:
+            break
+        if not chunk:
+            break
+        output += chunk
+        if b"callback URL (hidden): " in output and not sent:
+            os.write(terminal, b"http://localhost:4321/?code=private-test-code&state=wrong-state\\n")
+            sent = True
+    assert sent, output.decode()
+    assert b"Authorization failed or state did not match" in output, output.decode()
+    assert b"private-test-code" not in output, "Callback code was echoed"
+    print("Callback read privately; invalid state rejected")
+finally:
+    try:
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    os.waitpid(pid, 0)
+    os.close(terminal)
+`,
+    ],
+    { input: snippet, encoding: "utf8", timeout: 12000 },
+  );
+  expect(output).toContain("Callback read privately; invalid state rejected");
+});

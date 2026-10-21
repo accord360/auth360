@@ -53,7 +53,9 @@ export const markNotification = createServerFn({ method: "POST" })
     }
   });
 export const getOperations = createServerFn({ method: "GET" })
-  .validator(contextInput.extend({ query: query.optional() }))
+  .validator(
+    contextInput.extend({ query: query.optional(), includeHistory: z.boolean().optional() }),
+  )
   .handler(async ({ data }) => {
     const config = readConfig();
     const session = sessionHandle(getRequest());
@@ -101,7 +103,10 @@ export const getOperations = createServerFn({ method: "GET" })
         return unavailable(error);
       }
     };
-    const [summary, history] = await Promise.all([overview(), activity()]);
+    const [summary, history] = await Promise.all([
+      overview(),
+      data.includeHistory ? activity() : Promise.resolve({ state: "not_requested" as const }),
+    ]);
     return { summary, history };
   });
 const sessionsInput = page.extend({

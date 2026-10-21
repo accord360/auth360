@@ -424,67 +424,12 @@ async fn verify_signup(
     .execute(&mut *transaction)
     .await?;
 
-    // Create Tenant
-    let tenant_id = new_id("tnt");
-    let tenant_slug = slugify(&pending.tenant_name, &tenant_id);
-    sqlx::query("INSERT INTO tenants(id, name, slug, status) VALUES($1, $2, $3, 'active')")
-        .bind(&tenant_id)
-        .bind(&pending.tenant_name)
-        .bind(&tenant_slug)
-        .execute(&mut *transaction)
-        .await?;
-
-    // Create Tenant User mapping
-    sqlx::query(
-        "INSERT INTO tenant_user_mappings(
-            id, tenant_id, user_id, display_name, membership_role, status
-         ) VALUES($1, $2, $3, $4, 'owner', 'active')",
+    let tenant_id = create_federated_tenant(
+        &mut transaction,
+        &user_id,
+        &pending.display_name,
+        &pending.tenant_name,
     )
-    .bind(new_id("tum"))
-    .bind(&tenant_id)
-    .bind(&user_id)
-    .bind(&pending.display_name)
-    .execute(&mut *transaction)
-    .await?;
-
-    // Give the founding User owner authority over everything in the new Tenant. The built-in set
-    // uses `all_of_kind` selectors so Realms, Clients, and Groups created later are covered
-    // without re-granting; a Tenant created here would otherwise have nothing for a Tenant-scoped
-    // role to target.
-    let resource_set_id = new_id("rst");
-    sqlx::query(
-        "INSERT INTO resource_sets(id, tenant_id, name, description, built_in)
-         VALUES($1, $2, 'Entire tenant',
-                'Every realm, client, and group in this tenant, including ones created later.',
-                TRUE)",
-    )
-    .bind(&resource_set_id)
-    .bind(&tenant_id)
-    .execute(&mut *transaction)
-    .await?;
-    for kind in ["tenant", "realm", "client", "group"] {
-        sqlx::query(
-            "INSERT INTO resource_set_resource_mappings(
-                id, resource_set_id, tenant_id, resource_kind, selector
-             ) VALUES($1, $2, $3, $4, 'all_of_kind')",
-        )
-        .bind(new_id("rsm"))
-        .bind(&resource_set_id)
-        .bind(&tenant_id)
-        .bind(kind)
-        .execute(&mut *transaction)
-        .await?;
-    }
-    sqlx::query(
-        "INSERT INTO user_role_mappings(
-            id, user_id, role_id, platform_scoped, tenant_id, resource_set_id, created_by_user_id
-         ) VALUES($1, $2, 'rol_builtin_tenant_owner', FALSE, $3, $4, $2)",
-    )
-    .bind(new_id("urm"))
-    .bind(&user_id)
-    .bind(&tenant_id)
-    .bind(&resource_set_id)
-    .execute(&mut *transaction)
     .await?;
 
     // Any Tenant that invited this address before it existed now has a verified owner for it.
@@ -601,7 +546,7 @@ async fn authenticate(
         "SELECT u.id, u.status, u.revision, u.security_revision
          FROM user_identifiers ui
          JOIN users u ON u.id = ui.user_id
-         WHERE ui.kind='email' AND ui.normalized_value=$1
+         WHERE ui.kind='email' AND ui.normalized_value=$1 AND u.local_password_allowed
            AND ui.verified_at IS NOT NULL AND ui.disabled_at IS NULL",
     )
     .bind(email)
@@ -705,6 +650,14 @@ async fn rotate_credential(
 ) -> Result<(StatusCode, HeaderMap), KernelError> {
     let password_hash = password::hash(&state, &input.password.0, management_pepper(&state)?)?;
     let mut transaction = state.db().begin().await?;
+    let allowed: bool =
+        sqlx::query_scalar("SELECT local_password_allowed FROM users WHERE id=$1 FOR UPDATE")
+            .bind(&context.user_id)
+            .fetch_one(&mut *transaction)
+            .await?;
+    if !allowed {
+        return Err(KernelError::forbidden());
+    }
     let active: Option<String> = sqlx::query_scalar(
         "SELECT id FROM user_credentials
          WHERE user_id=$1 AND status='active' AND revoked_at IS NULL
@@ -753,7 +706,7 @@ async fn rotate_credential(
 // Session
 // ---------------------------------------------------------------------------
 
-async fn create_session(
+pub(crate) async fn create_session(
     state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     user_id: &str,
@@ -1009,6 +962,15 @@ pub(crate) async fn require_management(
 
 /// Both management session entry points enforce the same current lifecycle and revision.
 async fn session_is_live(state: &AppState, session: &SessionRow) -> Result<bool, KernelError> {
+    let method_live: bool = sqlx::query_scalar("SELECT management_session_method_live($1,$2)")
+        .bind(&session.id)
+        .bind(state.now())
+        .fetch_one(state.db())
+        .await?;
+    if !method_live {
+        return Ok(false);
+    }
+
     let current: Option<(String, i64)> =
         sqlx::query_as("SELECT status,security_revision FROM users WHERE id=$1")
             .bind(&session.user_id)
@@ -1153,6 +1115,79 @@ fn slugify(name: &str, tenant_id: &str) -> String {
         .to_ascii_lowercase();
     let base: String = base.chars().take(50).collect();
     format!("{}-{suffix}", base.trim_end_matches('-'))
+}
+
+/// Shared verified-onboarding Tenant creation; federation grants only explicitly requested new-Tenant authority.
+pub(crate) async fn create_federated_tenant(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: &str,
+    display_name: &str,
+    tenant_name: &str,
+) -> Result<String, KernelError> {
+    // Create Tenant
+    let tenant_id = new_id("tnt");
+    let tenant_slug = slugify(tenant_name, &tenant_id);
+    sqlx::query("INSERT INTO tenants(id, name, slug, status) VALUES($1, $2, $3, 'active')")
+        .bind(&tenant_id)
+        .bind(tenant_name)
+        .bind(&tenant_slug)
+        .execute(&mut **transaction)
+        .await?;
+
+    // Create Tenant User mapping
+    sqlx::query(
+        "INSERT INTO tenant_user_mappings(
+            id, tenant_id, user_id, display_name, membership_role, status
+         ) VALUES($1, $2, $3, $4, 'owner', 'active')",
+    )
+    .bind(new_id("tum"))
+    .bind(&tenant_id)
+    .bind(user_id)
+    .bind(display_name)
+    .execute(&mut **transaction)
+    .await?;
+
+    // Give the founding User owner authority over everything in the new Tenant. The built-in set
+    // uses `all_of_kind` selectors so Realms, Clients, and Groups created later are covered
+    // without re-granting; a Tenant created here would otherwise have nothing for a Tenant-scoped
+    // role to target.
+    let resource_set_id = new_id("rst");
+    sqlx::query(
+        "INSERT INTO resource_sets(id, tenant_id, name, description, built_in)
+         VALUES($1, $2, 'Entire tenant',
+                'Every realm, client, and group in this tenant, including ones created later.',
+                TRUE)",
+    )
+    .bind(&resource_set_id)
+    .bind(&tenant_id)
+    .execute(&mut **transaction)
+    .await?;
+    for kind in ["tenant", "realm", "client", "group"] {
+        sqlx::query(
+            "INSERT INTO resource_set_resource_mappings(
+                id, resource_set_id, tenant_id, resource_kind, selector
+             ) VALUES($1, $2, $3, $4, 'all_of_kind')",
+        )
+        .bind(new_id("rsm"))
+        .bind(&resource_set_id)
+        .bind(&tenant_id)
+        .bind(kind)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    sqlx::query(
+        "INSERT INTO user_role_mappings(
+            id, user_id, role_id, platform_scoped, tenant_id, resource_set_id, created_by_user_id
+         ) VALUES($1, $2, 'rol_builtin_tenant_owner', FALSE, $3, $4, $2)",
+    )
+    .bind(new_id("urm"))
+    .bind(user_id)
+    .bind(&tenant_id)
+    .bind(&resource_set_id)
+    .execute(&mut **transaction)
+    .await?;
+
+    Ok(tenant_id)
 }
 
 #[cfg(test)]

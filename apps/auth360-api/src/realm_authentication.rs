@@ -222,7 +222,7 @@ pub(crate) async fn verify_password(
          LEFT JOIN realm_user_credentials c
            ON c.realm_id = u.realm_id AND c.realm_user_id = u.id
           AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$3)
-         WHERE i.realm_id=$1 AND i.kind='email' AND i.normalized_value=$2
+         WHERE i.realm_id=$1 AND i.kind='email' AND i.normalized_value=$2 AND u.local_password_allowed AND EXISTS(SELECT 1 FROM realms r WHERE r.id=u.realm_id AND r.local_password_allowed)
            AND i.disabled_at IS NULL",
     )
     .bind(realm_id)
@@ -274,7 +274,7 @@ pub(crate) async fn create_verified_session(
         .bind(realm_id)
         .execute(&mut **transaction)
         .await?;
-    let still_valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2 AND u.status='active' AND r.status='active' AND u.security_revision=$3 AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$4)))").bind(realm_id).bind(&admitted.realm_user_id).bind(admitted.security_revision).bind(state.now()).fetch_one(&mut **transaction).await?;
+    let still_valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realm_users u JOIN realms r ON r.id=u.realm_id WHERE u.realm_id=$1 AND u.id=$2 AND u.status='active' AND r.status='active' AND u.local_password_allowed AND r.local_password_allowed AND u.security_revision=$3 AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$4)))").bind(realm_id).bind(&admitted.realm_user_id).bind(admitted.security_revision).bind(state.now()).fetch_one(&mut **transaction).await?;
     if !still_valid {
         return Err(KernelError::invalid_credentials());
     }
@@ -303,7 +303,7 @@ pub(crate) async fn create_verified_session(
 // Sessions
 // ---------------------------------------------------------------------------
 
-async fn create_session(
+pub(crate) async fn create_session(
     state: &AppState,
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     realm_id: &str,
@@ -388,7 +388,7 @@ pub(crate) async fn resolve_session(
                 s.expires_at, s.revoked_at,
                 u.security_revision AS user_security_revision, u.status AS user_status,
                 r.status AS realm_status,
-                EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>$2)) AS credential_live
+                realm_session_method_live(s.id,$2) AS credential_live
          FROM realm_user_sessions s
          JOIN realm_users u ON u.realm_id = s.realm_id AND u.id = s.realm_user_id
          JOIN realms r ON r.id = s.realm_id

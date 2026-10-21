@@ -32,6 +32,22 @@ export function RealmUsers({ data }: { data: Awaited<ReturnType<typeof getRealmU
         canCreate={data.canManage}
         createLabel="Create Realm User"
         columns={[
+          {
+            label: "Email",
+            cell: (user) =>
+              user.identifiers.find((i) => i.kind === "email" && i.is_primary)?.value ??
+              user.identifiers.find((i) => i.kind === "email")?.value ??
+              "No email",
+          },
+          {
+            label: "Verification",
+            cell: (user) => {
+              const email =
+                user.identifiers.find((i) => i.kind === "email" && i.is_primary) ??
+                user.identifiers.find((i) => i.kind === "email");
+              return email ? (email.verified ? "Verified" : "Unverified") : "No email";
+            },
+          },
           { label: "Status", cell: (user) => user.status },
           {
             label: "Credential",

@@ -660,8 +660,10 @@ async fn reconcile_setup(
         .bind(&ctx.user_id)
         .execute(&mut **tx)
         .await?;
+    sqlx::query("INSERT INTO console_notifications(id,recipient_user_id,source_key,kind,lifecycle) SELECT $1,u.id,'password_setup','setup',CASE WHEN u.local_password_allowed AND NOT EXISTS(SELECT 1 FROM user_credentials c WHERE c.user_id=u.id AND c.status='active' AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at>NOW())) THEN 'active' ELSE 'resolved' END FROM users u WHERE u.id=$2 ON CONFLICT(recipient_user_id,source_key) DO UPDATE SET lifecycle=EXCLUDED.lifecycle")
+        .bind(new_id("ntf")).bind(&ctx.user_id).execute(&mut **tx).await?;
     let realms:Vec<(String,Option<String>)>=sqlx::query_as("SELECT r.id,m.tenant_id FROM realms r LEFT JOIN tenant_realm_mappings m ON m.realm_id=r.id WHERE m.tenant_id IN (SELECT tenant_id FROM tenant_user_mappings WHERE user_id=$1 AND status='active') OR r.id IN (SELECT realm_id FROM user_role_mappings WHERE user_id=$1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW())) OR EXISTS(SELECT 1 FROM user_role_mappings WHERE user_id=$1 AND platform_scoped AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at>NOW()))").bind(&ctx.user_id).fetch_all(&mut **tx).await?;
-    sqlx::query("UPDATE console_notifications SET lifecycle='resolved',version=version+1 WHERE recipient_user_id=$1 AND kind='setup' AND lifecycle='active'").bind(&ctx.user_id).execute(&mut **tx).await?;
+    sqlx::query("UPDATE console_notifications SET lifecycle='resolved',version=version+1 WHERE recipient_user_id=$1 AND kind='setup' AND source_key LIKE 'setup:%' AND lifecycle='active'").bind(&ctx.user_id).execute(&mut **tx).await?;
     for (realm, tenant) in realms {
         let p = Scope {
             realm_id: Some(realm.clone()),
@@ -685,6 +687,7 @@ async fn reconcile_setup(
 #[derive(sqlx::FromRow)]
 struct NoticeRow {
     id: String,
+    source_key: String,
     event_id: Option<String>,
     tenant_id: Option<String>,
     realm_id: Option<String>,
@@ -712,6 +715,9 @@ async fn authorized_notice(
     c: &ManagementRequestContext,
     n: &NoticeRow,
 ) -> Result<bool, KernelError> {
+    if n.source_key == "password_setup" {
+        return Ok(true);
+    }
     if let Some(event) = &n.event_id {
         let source:Option<EventSource>=sqlx::query_as("SELECT id,actor_user_id,actor_tenant_id,target_realm_id,target_client_id FROM plane_audit_events WHERE id=$1").bind(event).fetch_optional(&mut *conn).await?;
         match source {
@@ -748,7 +754,7 @@ async fn inbox(
     deliver(&mut tx).await?;
     reconcile_setup(s, &mut tx, c).await?;
     // Count and paginate after authorization. This includes hidden sources in neither count nor page.
-    let rows:Vec<NoticeRow>=sqlx::query_as("SELECT id,event_id,tenant_id,realm_id,kind,created_at,read_at FROM console_notifications WHERE recipient_user_id=$1 AND lifecycle='active' ORDER BY created_at DESC,id DESC").bind(&c.user_id).fetch_all(&mut *tx).await?;
+    let rows:Vec<NoticeRow>=sqlx::query_as("SELECT id,source_key,event_id,tenant_id,realm_id,kind,created_at,read_at FROM console_notifications WHERE recipient_user_id=$1 AND lifecycle='active' ORDER BY created_at DESC,id DESC").bind(&c.user_id).fetch_all(&mut *tx).await?;
     let mut items = Vec::new();
     let mut unread_count = 0;
     let mut found = mark.is_none() || mark == Some(None);
@@ -776,7 +782,9 @@ async fn inbox(
             more = true;
             continue;
         }
-        let href = if let Some(realm) = &row.realm_id {
+        let href = if row.source_key == "password_setup" {
+            "/account/security".into()
+        } else if let Some(realm) = &row.realm_id {
             if let Some(tenant) = &row.tenant_id {
                 format!("/tenants/{tenant}/realms/{realm}")
             } else {
@@ -790,7 +798,9 @@ async fn inbox(
         items.push(Notice {
             id: row.id,
             kind: row.kind.clone(),
-            title: if row.kind == "setup" {
+            title: if row.source_key == "password_setup" {
+                "Set up your password".into()
+            } else if row.kind == "setup" {
                 "Complete Realm protocol setup".into()
             } else {
                 "Security activity recorded".into()
@@ -1270,7 +1280,8 @@ mod tests {
             .unwrap();
         let after = inbox(&s, &c, PageQuery::default(), None).await.unwrap();
         assert!(after.items.iter().all(|n| !n.href.contains("rlm_ops")));
-        assert_eq!(after.unread_count, 0);
+        assert_eq!(after.unread_count, 1);
+        assert!(after.items.iter().any(|n| n.href == "/account/security"));
     }
     #[sqlx::test(migrations = "./migrations")]
     async fn managed_operations_require_owned_tenant_and_authentication(pool: PgPool) {
@@ -1343,7 +1354,14 @@ mod tests {
                 .unwrap()
         );
         let after = inbox(&s, &c, PageQuery::default(), None).await.unwrap();
-        assert!(after.items.iter().all(|n| n.kind != "setup"));
+        assert!(
+            after
+                .items
+                .iter()
+                .filter(|n| n.kind == "setup")
+                .all(|n| n.href == "/account/security")
+        );
+        assert!(after.items.iter().any(|n| n.href == "/account/security"));
         assert_eq!(
             revoke(&s, &c, &Scope::default(), true)
                 .await

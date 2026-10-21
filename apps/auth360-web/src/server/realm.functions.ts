@@ -247,3 +247,24 @@ export const updateRealmSecurity = createServerFn({ method: "POST" })
       return { error: clientError(error) };
     }
   });
+
+export const renameRealm = createServerFn({ method: "POST" })
+  .validator(
+    clientScope.extend({ name: realmInput.shape.name, revision: z.number().int().nonnegative() }),
+  )
+  .handler(async ({ data }) => {
+    const { config, session, path } = clientContext(data);
+    if (config.mode !== "management")
+      return { error: "Realm naming is managed by the standalone deployment configuration." };
+    try {
+      unwrap(
+        await managementApi(config, session).PATCH("/tenants/{tenant_id}/realms/{realm_id}", {
+          params: { path },
+          body: { name: data.name, expected_config_revision: data.revision },
+        }),
+      );
+      return { error: null };
+    } catch (error) {
+      return { error: clientError(error) };
+    }
+  });

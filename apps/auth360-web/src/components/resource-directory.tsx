@@ -1,3 +1,4 @@
+import { ArrowRight, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useForm } from "@tanstack/react-form";
@@ -46,18 +47,21 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
         <h1 className="text-3xl font-semibold">{title}</h1>
         {canCreate && (
           <Button asChild>
-            <Link to={String(`${base}/${createPath}`)}>{createLabel}</Link>
+            <Link to={String(`${base}/${createPath}`)}>
+              <Plus className="size-4" />
+              {createLabel}
+            </Link>
           </Button>
         )}
       </div>
       <form
-        className="flex flex-wrap items-end gap-4 rounded-xl border bg-card p-4"
+        className="grid grid-cols-1 items-end gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 xl:grid-cols-[minmax(12rem,1fr)_repeat(2,minmax(9rem,auto))_auto_auto]"
         onSubmit={(event) => {
           event.preventDefault();
           void form.handleSubmit();
         }}
       >
-        <div className="min-w-48 flex-1">
+        <div className="min-w-0 sm:col-span-2 xl:col-span-1">
           <form.Field name="q">
             {(field) => (
               <TextField
@@ -118,6 +122,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
               {columns.map((column) => (
                 <TableHead key={column.label}>{column.label}</TableHead>
               ))}
+              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -135,12 +140,23 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
                   {columns.map((column) => (
                     <TableCell key={column.label}>{column.cell(item)}</TableCell>
                   ))}
+                  <TableCell className="text-right">
+                    <Button asChild variant="ghost" size="sm">
+                      <Link
+                        to={String(`${base}/${encodeURIComponent(item.id)}`)}
+                        aria-label={`View ${item.name}`}
+                      >
+                        Details
+                        <ArrowRight className="size-4" />
+                      </Link>
+                    </Button>
+                  </TableCell>
                 </TableRow>
               ))
             ) : (
               <TableRow>
                 <TableCell
-                  colSpan={columns.length + 1}
+                  colSpan={columns.length + 2}
                   className="py-12 text-center text-muted-foreground"
                 >
                   {query.q || query.status !== "all"

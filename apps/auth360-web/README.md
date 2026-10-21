@@ -128,3 +128,23 @@ runbook](../../docs/runbooks/identity-lifecycle.md).
 Realm overview links to the shared **Keys and Credentials** directory. Metadata is
 SSR-rendered; credential creation and replacement use native, non-hydrated forms.
 See the [custody runbook](../../docs/production-custody.md) for backend setup and access.
+
+## Federated account pages
+
+`src/server/federation.server.tsx` serves native provider administration, upstream
+callbacks and account security. Credentials and session handles never enter Start
+loaders. Management login and Realm hosted login offer external providers; the
+console and hosted account pages show independent password-setup reminders. See
+[federated authentication](../../docs/federated-authentication.md) for setup and policy.
+
+### Guided Realm setup and audit history
+
+Realm Overview presents the setup guide and readiness checks. Realm settings
+owns token/security policy and connection details; Tenant settings links
+administrative membership, groups, roles and resource-set configuration. Sign-in providers live in the Realm sidebar and console layout. Provider
+setup explains registration, the exact callback, credentials and account policy.
+Tenant and Realm audit logs have dedicated `/audit-logs` pages with 25-event cursor
+pagination; overview pages display summaries and a link instead of audit tables.
+Directory filters use a compact responsive layout, with explicit Details actions
+and resource-specific metadata columns. Tenant/Realm selectors stay above the
+scrolling sidebar navigation.

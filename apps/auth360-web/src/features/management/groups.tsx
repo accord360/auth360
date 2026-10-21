@@ -159,6 +159,7 @@ export function ManagementGroups({
         canCreate={data.permissions.includes("group:write")}
         createLabel="Create Management Group"
         columns={[
+          { label: "Description", cell: (group) => group.description || "—" },
           { label: "Status", cell: (group) => group.status },
           { label: "Members", cell: (group) => group.member_count },
         ]}

@@ -333,7 +333,7 @@ async fn record(
     sqlx::query_as(&format!("SELECT id,label,purpose,active_version,revision,status,created_at,updated_at FROM encrypted_secret_records WHERE plane='application' AND realm_id=$1 AND id=$2{suffix}"))
         .bind(&path.realm_id).bind(&path.secret_id).fetch_optional(&mut **tx).await?.ok_or_else(||KernelError::not_found("credential"))
 }
-async fn envelope(
+pub(crate) async fn envelope(
     tx: &mut Transaction<'_, Postgres>,
     context: &SecretContext,
 ) -> Result<Envelope, KernelError> {
@@ -346,7 +346,7 @@ async fn envelope(
         wrapping_key_ref: row.3,
     })
 }
-async fn insert_version(
+pub(crate) async fn insert_version(
     tx: &mut Transaction<'_, Postgres>,
     context: &SecretContext,
     envelope: Envelope,
@@ -860,6 +860,27 @@ pub(crate) mod tests {
                 .collect(),
         );
         migrator.run(&pool).await.unwrap();
+        sqlx::query("INSERT INTO realms(id,slug,name,issuer,security_config) VALUES('rlm_custody_upgrade','custody-upgrade','Upgrade fixture','https://upgrade.example','{}')").execute(&pool).await.unwrap();
+        // Seed the old local representation before applying the additive upgrade.
+        sqlx::query("INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before) VALUES('key_legacy',$1,'legacy','ES256','retiring','{}',decode('deadbeef','hex'),decode(repeat('00',12),'hex'),'local-dev:legacy',NOW())").bind("rlm_custody_upgrade").execute(&pool).await.unwrap();
+        sqlx::raw_sql(include_str!(
+            "../migrations/20261021000007_production_key_and_secret_custody.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../migrations/20261021000008_bind_secret_versions_to_owning_plane.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(include_str!(
+            "../migrations/20261022000001_add_federated_authentication.sql"
+        ))
+        .execute(&pool)
+        .await
+        .unwrap();
         let communication = Arc::new(crate::communication::TestCommunication::default());
         let mut state = AppState::from_config(
             pool.clone(),
@@ -887,20 +908,6 @@ pub(crate) mod tests {
         .await;
         let realm = realm["id"].as_str().unwrap();
         let base = format!("/tenants/{tenant}/realms/{realm}");
-        // Seed the old local representation before applying the additive upgrade.
-        sqlx::query("INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before) VALUES('key_legacy',$1,'legacy','ES256','retiring','{}',decode('deadbeef','hex'),decode(repeat('00',12),'hex'),'local-dev:legacy',NOW())").bind(realm).execute(&pool).await.unwrap();
-        sqlx::raw_sql(include_str!(
-            "../migrations/20261021000007_production_key_and_secret_custody.sql"
-        ))
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::raw_sql(include_str!(
-            "../migrations/20261021000008_bind_secret_versions_to_owning_plane.sql"
-        ))
-        .execute(&pool)
-        .await
-        .unwrap();
         let preserved: (String, Vec<u8>) = sqlx::query_as(
             "SELECT backend_kind,encrypted_private_key FROM signing_keys WHERE id='key_legacy'",
         )

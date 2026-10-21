@@ -477,7 +477,14 @@ export function Roles({ data }: { data: Awaited<ReturnType<typeof getRoleDirecto
         statusFilter={false}
         columns={[
           { label: "Code", cell: (role) => role.code },
-          { label: "Scopes", cell: (role) => role.scopes.length },
+          { label: "Description", cell: (role) => role.description || "—" },
+          {
+            label: "Scopes",
+            cell: (role) =>
+              role.scopes.length
+                ? role.scopes.map((scope) => scope.qualified_name).join(", ")
+                : "No scopes",
+          },
         ]}
       />
       <Link

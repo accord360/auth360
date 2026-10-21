@@ -49,7 +49,10 @@ test("operational summaries, session revocation and persistent notification read
   }
   await page.goto("/console");
   await expect(page.getByRole("region", { name: "Resource summaries" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Recent Activity", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Recent Activity", exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "View audit logs", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Audit events", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Previous page", exact: true })).toBeDisabled();
   // The new projections and bell are present in initial HTML with JavaScript disabled.
   const staticContext = await browser.newContext({
     baseURL,

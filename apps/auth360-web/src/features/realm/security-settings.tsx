@@ -51,8 +51,8 @@ export function RealmSecuritySettings({
     <section className="max-w-2xl space-y-5 rounded-xl border bg-card p-6">
       <h2 className="text-xl font-semibold">Realm Security</h2>
       <p>
-        Changes are revision-checked by the API. Protocol readiness and supported provider
-        capabilities still apply.
+        Choose token lifetimes, enable OpenID Connect for your applications, and configure token
+        protection.
       </p>
       <form
         className="space-y-5"

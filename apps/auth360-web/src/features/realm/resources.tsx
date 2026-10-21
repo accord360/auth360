@@ -30,6 +30,15 @@ export function Resources({ data }: { data: Awaited<ReturnType<typeof getResourc
         canCreate={data.canManage}
         createLabel="Create Resource Server"
         columns={[
+          { label: "Slug", cell: (resource) => resource.slug ?? "Not configured" },
+          {
+            label: "Scopes",
+            cell: (resource) =>
+              data.summary.resource_scopes
+                .filter((scope) => scope.resource_server_id === resource.id)
+                .map((scope) => scope.scope)
+                .join(", ") || "No scopes",
+          },
           {
             label: "Audience",
             cell: (resource) => (

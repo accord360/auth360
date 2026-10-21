@@ -51,6 +51,10 @@ pub(crate) enum DigestPurpose {
     RefreshToken,
     /// A management CSRF token bound to a session.
     CsrfToken,
+    FederationState,
+    FederationBrowser,
+    FederationPkce,
+    FederationNonce,
 }
 
 impl DigestPurpose {
@@ -66,6 +70,10 @@ impl DigestPurpose {
             Self::AuthorizationCode => b"authorization-code",
             Self::RefreshToken => b"refresh-token",
             Self::CsrfToken => b"csrf-token",
+            Self::FederationState => b"federation-state",
+            Self::FederationBrowser => b"federation-browser",
+            Self::FederationPkce => b"federation-pkce",
+            Self::FederationNonce => b"federation-nonce",
         }
     }
 }
@@ -231,6 +239,10 @@ mod tests {
             DigestPurpose::AuthorizationCode,
             DigestPurpose::RefreshToken,
             DigestPurpose::CsrfToken,
+            DigestPurpose::FederationState,
+            DigestPurpose::FederationBrowser,
+            DigestPurpose::FederationPkce,
+            DigestPurpose::FederationNonce,
         ];
 
         let mut digests: Vec<(Vec<u8>, DigestPurpose)> = Vec::new();

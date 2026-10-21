@@ -281,3 +281,9 @@ for preflight before upgrade, dry-run counts and retention fixtures.
 The [custody runbook](production-custody.md) describes production configuration.
 Tests inject a KMS transport and use disposable PostgreSQL databases; no AWS account
 is required for the local suite. Development signing remains local-only.
+
+## Federation fixtures
+
+The [federation guide](federated-authentication.md#try-the-integration) provides
+SQLx/provider and production-browser commands. Tests use a public test-only RSA
+key and disposable databases; no Google or Microsoft credentials are required.
