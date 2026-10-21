@@ -26,6 +26,10 @@ Providers SHALL support explicitly available Auth360-managed registrations and c
 - **WHEN** an operator has not enabled a usable managed registration
 - **THEN** the provider reports that mode as unavailable and does not use another customer's registration
 
+#### Scenario: Foreign secret reference
+- **WHEN** a Realm configuration references a credential owned by another Realm or an unbound managed registration
+- **THEN** configuration or use is refused before secret consumption, even if the caller knows its record ID
+
 ### Requirement: Validate provider endpoints and credential placement
 Configured endpoints and credential placement SHALL be validated against the supported provider contract and SHALL prevent cross-context secret forwarding or unsafe endpoint access.
 

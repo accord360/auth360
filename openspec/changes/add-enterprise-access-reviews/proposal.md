@@ -30,3 +30,11 @@ None. Existing token issuance and management authorization remain distinct from 
 ## Delivery Order and Dependencies
 
 Implement after [add-enterprise-scim-provisioning](../add-enterprise-scim-provisioning/proposal.md), [add-agent-credential-broker](../add-agent-credential-broker/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). Dependency links control delivery order; they do not imply implementation is already complete. The dashboard is the first milestone.
+
+## Code-state reconciliation — 2026-10-21
+
+Blocked on SCIM provisioning and broker grants. Current Realm Role/Client resolvers, audit, management notices and lifecycle protections are delivered; campaigns, reviewer decisions and enforcement records are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

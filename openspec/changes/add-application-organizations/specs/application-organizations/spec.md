@@ -47,3 +47,14 @@ Organization list/detail/new/edit pages SHALL follow the shared resource experie
 #### Scenario: Application lists memberships
 - **WHEN** a User requests their available Organizations
 - **THEN** only their permitted current membership projections are returned
+
+### Requirement: Preserve existing scope and lifecycle bounds in Organization context
+Organization context SHALL only restrict existing Realm Client access and scope authority, SHALL remain bound through code exchange and refresh, and SHALL be checked during online token use.
+
+#### Scenario: Membership without scope entitlement
+- **WHEN** an Organization member requests an API scope absent from their current Realm Role entitlements or Client grants
+- **THEN** Organization membership does not authorize that scope
+
+#### Scenario: One Organization membership revoked
+- **WHEN** a User loses one Organization membership while retaining another
+- **THEN** refresh and online use of the removed context fail while unrelated valid Organization and Realm-only authorization remains usable

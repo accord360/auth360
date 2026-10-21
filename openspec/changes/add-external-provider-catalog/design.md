@@ -2,6 +2,16 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md), [redesign-console-resource-experience](../archive/2026-10-20-redesign-console-resource-experience/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- [Production custody](../../../docs/production-custody.md) is delivered through `SecretStore`, `encrypted_secret_records` and `encrypted_secret_versions`, including composite ownership constraints in migration `20261021000008`. Reuse `provider_client_secret` and existing static credential purposes instead of adding another vault or assuming an `oauth_access_token` purpose exists.
+- The current [custody HTTP surface](../../../apps/auth360-api/src/secret_custody.rs) is Realm-scoped and guarded by `keys:rotate`. A raw secret record is not a provider configuration, managed registration or grant. Add provider-specific authorization and composite ownership bindings; never accept an arbitrary secret ID as sufficient permission to use it.
+- Management-context envelopes exist at the storage/cryptography boundary, but deployment-owned registration configuration and explicit allowed-Realm bindings are new work. Realm permission must not expose a global registration or its secret.
+- The delivered [dashboard components](../../../apps/auth360-web/src/features/realm) and [native custody forms](../../../apps/auth360-web/src/server/custody.server.tsx) are reusable. Vendor capability fixtures, bounded discovery/HTTP, SSRF validation and configuration testing still need implementation.
+- This change can precede OIDC login; shared protocol helpers may be extracted when needed, but neither plan may depend on an unimplemented helper from the other or conflate login trust with API access.
+
 ## Goals / Non-Goals
 
 **Goals:** External authentication provider catalog and app registrations, using explicit policy, safe API contracts and the shared dashboard resource experience.

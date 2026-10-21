@@ -47,3 +47,10 @@ Challenges SHALL be expiring, single-use and rate-limited; factor secrets and re
 #### Scenario: Inspect account methods
 - **WHEN** a User lists registered authenticators
 - **THEN** only safe metadata is returned, with no stored TOTP seed or recovery code
+
+### Requirement: Bind factor custody to the authenticated owner
+TOTP seed use SHALL authorize the current authenticator owner and validate its plane, Realm where applicable, purpose and secret version before decryption. Administrative custody permission SHALL NOT confer factor ownership.
+
+#### Scenario: Foreign seed reference
+- **WHEN** enrollment or challenge completion references another User's authenticator or another plane's seed
+- **THEN** the operation fails without decrypting or exposing that seed

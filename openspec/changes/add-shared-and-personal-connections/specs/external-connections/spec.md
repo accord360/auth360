@@ -37,6 +37,10 @@ Connection secrets SHALL remain encrypted and absent from administrative reads; 
 - **WHEN** a provider request fails temporarily
 - **THEN** the connection reports a retryable failure without requiring consent solely because of the outage
 
+#### Scenario: Credential reference crosses context
+- **WHEN** a connection references a secret with another Realm, owner binding or credential purpose
+- **THEN** the connection service rejects use without decrypting or returning the value
+
 ### Requirement: Disconnect and reconnect explicitly
 Disconnect SHALL immediately deny local credential retrieval, revoke local grants and track remote revocation separately; missing personal access SHALL NOT fall back to a shared connection.
 

@@ -2,6 +2,15 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-application-organizations](../add-application-organizations/proposal.md), [add-passkeys-and-mfa](../add-passkeys-and-mfa/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- Organization context and assurance evidence remain planned dependencies. Enforce federation policy using their current context/method evidence through refresh and online token checks, not only at the login screen; do not weaken delivered [lifecycle checks](../../../docs/runbooks/identity-lifecycle.md).
+- Existing [signing](../../../apps/auth360-api/src/signing.rs) and [KMS](../../../apps/auth360-api/src/kms.rs) support ES256 Realm JWT signing. That is not a SAML XML-signing adapter or certificate-rotation implementation. Explicitly select the SAML verifier/signing support needed by the supported profile, without exporting existing KMS private keys or advertising unsupported algorithms.
+- [Secret custody](../../../apps/auth360-api/src/secret_custody.rs) can protect recoverable provider secrets; public federation certificates/metadata require versioning, not secret retrieval. Add separate deployment-authorized management provider bindings and Realm/Organization provider bindings.
+- Domain challenges and SAML replay records need their own bounded expiry/retention rules integrated with the existing cleanup approach. Current management notifications and audit do not authorize a Realm User to administer federation.
+
 ## Goals / Non-Goals
 
 **Goals:** Organization-specific enterprise federation and domain policy, using explicit policy, safe API contracts and the shared dashboard resource experience.

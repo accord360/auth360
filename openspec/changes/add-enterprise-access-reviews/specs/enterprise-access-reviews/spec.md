@@ -37,6 +37,10 @@ Review items SHALL distinguish direct and inherited access and SHALL report rema
 - **WHEN** a revoke decision would remove the final required owner
 - **THEN** the existing owner guard rejects enforcement and the item records the conflict
 
+#### Scenario: Scope authority has another path
+- **WHEN** review enforcement removes one Role or assignment path but another active direct or Group path still permits the same Resource Server scope
+- **THEN** evidence reports the remaining effective scope and does not claim all access was removed
+
 ### Requirement: Preserve review evidence and reminders safely
 Campaign state, reviewer decisions and enforcement outcomes SHALL be auditable and exportable without secrets; deadlines SHALL notify responsible users without silently revoking access.
 

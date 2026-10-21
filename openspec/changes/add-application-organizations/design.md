@@ -2,6 +2,15 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [redesign-console-resource-experience](../archive/2026-10-20-redesign-console-resource-experience/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- [Realm Role resolution](../../../apps/auth360-api/src/realm_roles.rs), [Client access](../../../apps/auth360-api/src/client_access.rs) and [scope authority](../../../apps/auth360-api/src/scope_authority.rs) are implemented. Organization membership/Client assignment adds a context restriction; it does not replace Client access, User scope entitlements, Client scope grants or consent. Use Resource Server-qualified scopes and retain `authz_model: "resource_scopes_v1"`, without Role/permissions claims or a new Application Permissions catalog.
+- Existing management Tenant membership is not an application Organization. Add new Realm-owned records with composite context foreign keys; do not repurpose `tenant_user_mappings` or treat an Organization owner as a management User.
+- Current [OAuth](../../../apps/auth360-api/src/oauth.rs) interactions, codes and refresh families bind Realm/User/Client/session, but have no Organization context. Carry an optional validated Organization context through all these stages and online introspection/UserInfo, not just the final JWT.
+- Extend [lifecycle](../../../docs/runbooks/identity-lifecycle.md) for context-specific membership/Client-assignment revocation. Revoke only affected Organization authorization, preserving unrelated memberships and Realm-only flows; offline JWT acceptance remains bounded by expiry, not immediate revocation.
+
 ## Goals / Non-Goals
 
 **Goals:** Realm-local application Organizations and memberships, using explicit policy, safe API contracts and the shared dashboard resource experience.
@@ -12,7 +21,7 @@ See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites 
 
 1. Keep Organizations one level below Realm; management Tenant ownership stays unchanged. Use the same Realm User across Organizations, and enforce membership/context by (realm_id,organization_id,user_id). Use separate Realm or Tenant when identity or management isolation is required.
 
-2. Define owner/member membership and explicit Client assignment. Organization-local actions require the current membership and configured application permissions; ownership alone cannot edit Realm configuration or grant Realm-wide roles. Protect the last active Organization owner.
+2. Define owner/member membership and explicit Client assignment. Organization-local actions require the current membership and current Resource Server scope entitlements and Client access; ownership alone cannot edit Realm configuration or grant Realm-wide roles. Protect the last active Organization owner.
 
 3. Resolve active Organization from a server-validated selection in the authorization transaction, not a client-supplied trusted header. Optional organization_id in tokens means a context actually checked during issuance. Omit Organization context for existing Clients and reject selection from another Realm.
 

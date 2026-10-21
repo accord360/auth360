@@ -37,6 +37,10 @@ Effective SSO-only and assurance policy SHALL apply across login, password enrol
 - **WHEN** a policy change would remove every permitted management recovery path
 - **THEN** the change is refused before activation
 
+#### Scenario: Existing session after enforcement change
+- **WHEN** an existing session lacks the method or assurance now required by its enterprise context
+- **THEN** refresh and online access to that context are refused or require compliant reauthentication rather than bypassing enforcement through the old session
+
 ### Requirement: Rotate enterprise federation configuration safely
 Provider certificates and configuration SHALL be revisioned, testable before enforcement and rotated with explicit overlap and audit evidence.
 

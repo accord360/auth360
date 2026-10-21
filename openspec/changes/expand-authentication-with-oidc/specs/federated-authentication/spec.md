@@ -47,3 +47,18 @@ Federated login SHALL respect current lifecycle, signup/invitation eligibility a
 #### Scenario: Remove final method
 - **WHEN** a User tries to unlink their only permitted authentication method without a recovery path
 - **THEN** Auth360 refuses and explains the required recovery or replacement step
+
+### Requirement: Apply method evidence throughout online session validation
+Federated sessions SHALL use current permitted authentication-method evidence consistently in session resolution, consent, code exchange, refresh, introspection and UserInfo while preserving lifecycle and revocation checks.
+
+#### Scenario: External-only online token use
+- **WHEN** an active external-only Realm User has a valid session and delegated token family
+- **THEN** introspection and UserInfo accept the token without requiring a password credential
+
+#### Scenario: Federated method revoked
+- **WHEN** the method supporting a federated session is revoked or disabled
+- **THEN** affected session and online token operations fail without weakening existing User, Realm or family revocation
+
+#### Scenario: Realm password reminder
+- **WHEN** a Realm User needs permitted password setup
+- **THEN** the persistent reminder belongs to that Realm identity and creates no management notification recipient

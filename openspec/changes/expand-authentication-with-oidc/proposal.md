@@ -23,7 +23,7 @@ None. Existing password and Realm-only entry points remain compatible; this capa
 ## Impact
 
 - API/contracts: Add plane-scoped login-provider metadata/configuration, authentication start/callback, linked-identity list/link/unlink, own account authentication-method summaries and native password-enrollment operations. Authentication transactions return a bounded continuation rather than exposing upstream tokens. Existing password endpoints remain compatible.
-- Database: Add separate management and Realm external-identity links unique by provider configuration/issuer/subject; separate plane-bound authentication transactions and method evidence. Extend session authentication_method constraints and record amr, authenticated_at and assurance evidence without copying external tokens into sessions.
+- Database: Add separate management and Realm external-identity links unique by provider configuration/issuer/subject; separate plane-bound authentication transactions and method evidence. Extend session authentication_method constraints and add amr and assurance evidence alongside existing authenticated_at without copying external tokens into sessions.
 - Web: typed Start functions and shared resource/account-security pages; native sensitive forms, safe SSR and both deployment modes.
 - Runtime/configuration: explicit provider/origin/policy settings, forward-only migrations and capability-gated rollout. Existing accounts retain their lifecycle and passwords.
 
@@ -36,3 +36,11 @@ User API entitlements use Resource Server-qualified scopes bundled into Realm
 Roles; do not recreate a separate Application Permissions catalog or place Role
 names in access tokens. External provider OAuth scopes remain a separate
 provider-owned vocabulary and never imply local Realm entitlements.
+
+## Code-state reconciliation — 2026-10-21
+
+Ready for implementation planning against delivered custody, console operations, scope entitlements and identity lifecycle foundations. OIDC relying-party login, provider/link records and method-independent session evidence are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

@@ -36,3 +36,11 @@ User API entitlements use Resource Server-qualified scopes bundled into Realm
 Roles; do not recreate a separate Application Permissions catalog or place Role
 names in access tokens. External provider OAuth scopes remain a separate
 provider-owned vocabulary and never imply local Realm entitlements.
+
+## Code-state reconciliation — 2026-10-21
+
+Blocked on enterprise SSO and its Organization/authentication prerequisites. Custody, scope entitlements and lifecycle integrity are delivered; SCIM endpoints, source provenance, outbound jobs and reconciliation are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

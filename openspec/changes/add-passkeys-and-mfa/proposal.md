@@ -30,3 +30,11 @@ None. Existing password and Realm-only entry points remain compatible; this capa
 ## Delivery Order and Dependencies
 
 Implement after [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md). These dependencies are cross-change delivery gates, not implementation approval. The dashboard remains the first delivered milestone.
+
+## Code-state reconciliation — 2026-10-21
+
+Blocked on the active OIDC change for method-independent sessions and account-security flows. Production custody is delivered; passkey authenticators, MFA challenges, assurance policy and recovery codes are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

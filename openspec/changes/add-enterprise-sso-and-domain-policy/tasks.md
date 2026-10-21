@@ -1,13 +1,13 @@
 ## 1. Prerequisites and contracts
 
-- [ ] 1.1 Verify prerequisite changes are implemented and accepted specs match the referenced design; record compatible migration/runtime assumptions in this change.
+- [ ] 1.1 Wait for Organizations and MFA/OIDC acceptance; verify current context/assurance contracts and delivered JWT signing/custody boundaries before selecting SAML implementation support.
 - [ ] 1.2 Add API-owned DTOs, validation and additive persistence; verify migration fixtures, invalid input and unauthorized/foreign-context HTTP cases.
 
 ## 2. Vertical implementation slices
 
 - [ ] 2.1 Implement federation/domain/policy records and DNS verification; verify tests reject stale challenges, duplicate claims and domain-only membership escalation.
-- [ ] 2.2 Implement bound SAML metadata/start/ACS and certificate overlap; verify conformance fixtures cover wrapping, replay, wrong audience/recipient/request and certificate rollover.
-- [ ] 2.3 Integrate OIDC/SAML routing with Organization and management policy; verify journeys prove SSO-only enforcement, eligible provisioning and independent identity planes.
+- [ ] 2.2 Implement bound SAML metadata/start/ACS, explicit supported signing/verifier adapters, replay retention and certificate overlap; verify conformance fixtures cover wrapping, replay, wrong audience/recipient/request and certificate rollover.
+- [ ] 2.3 Integrate OIDC/SAML routing with Organization and independent management policy, including refresh and online token enforcement; verify journeys prove SSO-only enforcement, eligible provisioning and independent identity planes.
 - [ ] 2.4 Build domain/provider/policy resource pages and tested recovery procedures; verify browser tests cover test-before-enforce, read-only administration and last-admin protection.
 
 ## 3. Integration and documentation

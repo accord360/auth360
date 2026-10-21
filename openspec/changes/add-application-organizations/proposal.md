@@ -30,3 +30,11 @@ None. Existing password and Realm-only entry points remain compatible; this capa
 ## Delivery Order and Dependencies
 
 Implement after [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [redesign-console-resource-experience](../archive/2026-10-20-redesign-console-resource-experience/proposal.md). These dependencies are cross-change delivery gates, not implementation approval. The dashboard remains the first delivered milestone.
+
+## Code-state reconciliation — 2026-10-21
+
+Blocked on the active OIDC foundation. The dashboard, Realm scope entitlements and lifecycle safeguards are delivered; application Organizations, memberships and Organization-bound tokens are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

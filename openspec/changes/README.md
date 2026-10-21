@@ -2,9 +2,41 @@
 
 These fourteen changes extend the dashboard-first roadmap agreed on 2026-10-20,
 including the scope entitlement foundation proposed on 2026-10-21.
-Each proposed change contains its own proposal, design, spec deltas and unchecked
-implementation tasks; completed changes are linked from the archive.
+Nine changes remain active. Each contains its own proposal, design, spec deltas
+and unchecked implementation tasks; five delivered changes are linked from the archive.
 Planning completion does not mean a feature is implemented.
+
+## Code-state review — 2026-10-21
+
+All nine active planning packages were reconciled against commit `07eccbb`,
+including the delivered custody, scope-entitlement and lifecycle code. Their
+designs identify concrete reuse boundaries and missing implementation. No feature
+task was checked off by this documentation review; historical archives and accepted
+specs remain the record of delivered behavior.
+
+**Recommended next: [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md).**
+Its foundation dependencies are delivered. It removes password-only session
+assumptions and supplies the authentication evidence/account-security boundary
+needed by MFA, Organizations and personal connections. Include session resolution,
+refresh, introspection and UserInfo in the first implementation slices.
+
+| Active change | Remaining delivery gates |
+| --- | --- |
+| Password and OIDC authentication | None among the foundation changes; implementation and verification remain |
+| External provider catalog | None among the foundation changes; independent alternative after custody/dashboard |
+| Passkeys and MFA | OIDC |
+| Application Organizations | OIDC |
+| Enterprise SSO and domain policy | Organizations and MFA |
+| Enterprise SCIM provisioning | Enterprise SSO and its prerequisites |
+| Shared and personal connections | Catalog, OIDC and Organizations |
+| Agent credential broker | Connections and Organizations |
+| Enterprise access reviews | SCIM and broker |
+
+Delivered foundations do not imply configured production KMS keys, vendor
+registrations or newly executed runtime verification. Current custody is encrypted
+storage and metadata-only Realm administration; provider ownership bindings and
+authorized internal consumption remain feature work. Notifications currently have
+management recipients, and their outbox is not a generic provisioning job queue.
 
 ## Delivery order
 
@@ -32,9 +64,9 @@ apply changes one at a time, respecting their explicit prerequisites.
 | 13 | [Agent credential broker](add-agent-credential-broker/proposal.md) | Authenticated workload grants, trusted external users, credentials or consent URLs and offline delegation |
 | 14 | [Enterprise access reviews](add-enterprise-access-reviews/proposal.md) | Review campaigns, decisions, safe enforcement and evidence |
 
-The Realm Role scope entitlement change is a foundation prerequisite for expanded
-authentication and the later provisioning/broker authorization models. Its planning
-completion does not approve implementation or alter the completed dashboard milestone.
+The delivered Realm Role scope entitlement change is a foundation for expanded
+authentication and the later Organization, provisioning, broker and review models.
+Preserve its qualified scopes and bounded delegation when implementing those changes.
 
 ## Boundaries and dependencies
 
@@ -49,8 +81,9 @@ completion does not approve implementation or alter the completed dashboard mile
 - Missing personal authorization never falls back to shared credentials.
 - An offline delegation can outlive a browser session, but not its own expiry,
   revocation, applicable policy or upstream authorization.
-- The first production custody adapter is planned as AWS KMS behind replaceable
-  interfaces; creating these artifacts provisions no cloud resources.
+- The first production custody adapter is implemented with AWS KMS behind replaceable
+  interfaces; runtime configuration requires pre-provisioned keys and these artifacts
+  provision no cloud resources.
 - Managed provider registration availability depends on actual vendor setup and
   approvals. Customer-owned configurations remain a supported alternative.
 - Notifications are in-app initially. Email/push delivery, general downstream

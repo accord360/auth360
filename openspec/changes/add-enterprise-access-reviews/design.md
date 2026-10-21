@@ -2,6 +2,16 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-enterprise-scim-provisioning](../add-enterprise-scim-provisioning/proposal.md), [add-agent-credential-broker](../add-agent-credential-broker/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- Use [Realm Role](../../../apps/auth360-api/src/realm_roles.rs) and [Client access](../../../apps/auth360-api/src/client_access.rs) resolution to explain current direct/Group-derived scopes and access. The Application Permissions catalog is retired; review actual scope/membership/assignment/grant paths, not legacy permission strings or token Role claims.
+- Organization/source provenance and connection/workload grants remain planned dependencies. Snapshot their actual accepted IDs and revisions after delivery instead of treating current Realm mappings as already source-aware.
+- [plane_audit](../../../apps/auth360-api/src/plane_audit.rs) provides transactional evidence; [console operations](../../../apps/auth360-api/src/console_operations.rs) provides management-recipient notices. Neither is a review campaign engine or enforcement job queue. Add review enforcement records and invoke the owning services; reuse SCIM jobs for downstream outcomes once implemented.
+- Reviewers of the initial administrative campaign surface are authorized management Users scoped to Realm/Organization resources. Realm membership alone is not reviewer authority. Deadline conditions need deduplication and reconciliation that does not resolve unrelated setup/connection notices.
+- Preserve [lifecycle](../../../docs/runbooks/identity-lifecycle.md) revocation and offline JWT limits. An applied local decision does not prove remote SCIM completion, removal of alternative access paths or recall of already-released provider credentials.
+
 ## Goals / Non-Goals
 
 **Goals:** Enterprise access review campaigns and revocation evidence, using explicit policy, safe API contracts and the shared dashboard resource experience.

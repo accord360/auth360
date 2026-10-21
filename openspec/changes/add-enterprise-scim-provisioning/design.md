@@ -2,6 +2,16 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-enterprise-sso-and-domain-policy](../add-enterprise-sso-and-domain-policy/proposal.md), [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- Existing [Realm User](../../../apps/auth360-api/src/realm_identity.rs), [Group](../../../apps/auth360-api/src/realm_groups.rs), [Role](../../../apps/auth360-api/src/realm_roles.rs) and [Client access](../../../apps/auth360-api/src/client_access.rs) mutations are the authority owners. Provision scoped mappings through those invariants, using Resource Server-qualified Role scopes rather than the removed Application Permissions catalog.
+- Current direct/Group membership and assignment mappings do not represent SCIM source provenance. Add source-owned claims/supporting records so a source cannot take ownership of an existing manual grant, and removing one source leaves independently supported access intact.
+- [console_notification_outbox](../../../apps/auth360-api/migrations/20261021000004_add_console_operations.sql) is an audit-to-management-notice projection, not a leased outbound job queue. Implement provisioning jobs, operation keys, leases, retry/checkpoint state and worker configuration explicitly; commit desired state, audit and job enqueue together.
+- Reuse [custody](../../../apps/auth360-api/src/secret_custody.rs) for outbound credentials with explicit target bindings and internal authorization. Inbound bearer credentials remain scoped one-way verifiers. Add notifications as safe projections for authorized management recipients, not as job completion evidence.
+- Preserve [lifecycle](../../../docs/runbooks/identity-lifecycle.md) context revocation and offline JWT limits. Source removal must invalidate its Organization-bound authorization without globally disabling a Realm User who retains independent access.
+
 ## Goals / Non-Goals
 
 **Goals:** Inbound and outbound enterprise SCIM lifecycle, using explicit policy, safe API contracts and the shared dashboard resource experience.

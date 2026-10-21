@@ -2,6 +2,15 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- The [OIDC plan](../expand-authentication-with-oidc/design.md) must first generalize Realm session resolution and online token checks. Build on its method evidence and existing `authenticated_at`; do not infer assurance from the current password/bootstrap method strings.
+- [Secret custody](../../../apps/auth360-api/src/secret_custody.rs) already accepts `mfa_seed` and separates management/application contexts. Add authenticator-to-secret ownership and authorized internal consumption for each plane. The existing Realm-admin `keys:rotate` custody surface is not authorization to enroll or read another User's factor.
+- Recovery codes remain one-way verifiers; WebAuthn public credentials are not recoverable secrets. Preserve the existing session security revisions, same-transaction audit and [lifecycle cleanup](../../../apps/auth360-api/src/lifecycle.rs); add challenge retention/replay rules explicitly.
+- Console notifications currently target management Users only. Reuse the OIDC change's separate Realm account-security/reminder boundary rather than sharing management recipients.
+
 ## Goals / Non-Goals
 
 **Goals:** Passkeys, MFA, step-up and recovery in both planes, using explicit policy, safe API contracts and the shared dashboard resource experience.

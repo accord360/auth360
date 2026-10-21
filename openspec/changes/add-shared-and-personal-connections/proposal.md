@@ -30,3 +30,11 @@ None. Existing token issuance and management authorization remain distinct from 
 ## Delivery Order and Dependencies
 
 Implement after [add-external-provider-catalog](../add-external-provider-catalog/proposal.md), [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), and [add-application-organizations](../add-application-organizations/proposal.md). Dependency links control delivery order; they do not imply implementation is already complete. The dashboard is the first milestone. Personal ownership initially references Realm Users; the broker change adds trusted external subject ownership through an additive migration.
+
+## Code-state reconciliation — 2026-10-21
+
+Blocked on the provider catalog, OIDC and application Organizations. Custody and management notifications are delivered; connections, provider authorization transactions, refresh leases and revocation jobs are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

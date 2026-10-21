@@ -1,13 +1,13 @@
 ## 1. Prerequisites and contracts
 
-- [ ] 1.1 Verify prerequisite changes are implemented and accepted specs match the referenced design; record compatible migration/runtime assumptions in this change.
+- [ ] 1.1 Wait for OIDC method evidence, online lifecycle checks and plane-specific account-security flows to be implemented and accepted; recheck delivered mfa_seed custody and lifecycle invariants from design.md.
 - [ ] 1.2 Add API-owned DTOs, validation and additive persistence; verify migration fixtures, invalid input and unauthorized/foreign-context HTTP cases.
 
 ## 2. Vertical implementation slices
 
-- [ ] 2.1 Implement typed plane-specific authenticators and challenge storage; verify fixtures prove no cross-Realm/plane reference and atomic single-use challenges.
+- [ ] 2.1 Implement typed plane-specific authenticators, context-bound mfa_seed references and challenge retention; verify fixtures prove no cross-Realm/plane reference and atomic single-use challenges.
 - [ ] 2.2 Implement passkey registration/login using a maintained verifier; verify virtual-authenticator browser tests cover origin/RP/UV failures and valid synced credentials.
-- [ ] 2.3 Implement TOTP, recovery codes and attempt limits; verify clock-controlled tests cover enrollment, replay, throttling and one-time recovery.
+- [ ] 2.3 Implement TOTP through authorized internal custody consumption, verifier-only recovery codes and attempt limits; verify clock-controlled tests cover enrollment, replay, throttling and one-time recovery.
 - [ ] 2.4 Integrate assurance policy, step-up and account-security UI; verify end-to-end tests prove sensitive actions remain blocked until required assurance and last-method guards preserve recovery.
 
 ## 3. Integration and documentation

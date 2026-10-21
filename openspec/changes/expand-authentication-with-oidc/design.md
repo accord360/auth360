@@ -2,6 +2,16 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- [Realm authentication](../../../apps/auth360-api/src/realm_authentication.rs) still creates password sessions and `resolve_session` requires a live password credential. In [OAuth](../../../apps/auth360-api/src/oauth.rs), both `require_live_session` and `access_token_is_live` repeat that requirement; the latter protects introspection and UserInfo. Generalize all three paths, preserving active User/Realm/Client checks, session expiry/revocation, security revisions and refresh-family lineage. Keep password verification on password-specific login paths.
+- Both session tables already have `authenticated_at`; extend their constrained `authentication_method` values and add method/provider/assurance evidence rather than recreating timestamps. Management bootstrap restrictions and verified signup remain intact. Existing downstream OIDC issuance is not upstream OIDC login.
+- [Custody](../../../apps/auth360-api/src/secret_custody.rs) already provides `SecretStore` and `provider_client_secret` envelopes with immutable plane/Realm/purpose/version context. Provider-to-secret bindings and authorized internal consumption are new work; the current administrative custody routes are Realm-scoped, not global management-provider configuration.
+- [Console notifications](../../../apps/auth360-api/src/console_operations.rs) currently reference management `users` and reconcile Realm protocol-setup conditions. Add a distinct password-setup condition without letting that reconciliation resolve unrelated notices. Realm-user reminders need separate plane-bound persistence/projections; never insert Realm identities into management recipients.
+- Preserve the delivered [identity lifecycle](../../../docs/runbooks/identity-lifecycle.md) lock order and revocation triggers. Add bounded retention for new authentication transactions without removing replay or audit evidence.
+
 ## Goals / Non-Goals
 
 **Goals:** Password-optional OIDC authentication in both identity planes, using explicit policy, safe API contracts and the shared dashboard resource experience.
@@ -18,7 +28,7 @@ See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites 
 
 4. Permit external-only accounts and retain current native password/signup/bootstrap paths. Management federated signup follows verified-email onboarding/invitation rules and creates no unsolicited authority; Realm JIT provisioning is opt-in with closed signup default. An existing claim_required identity still needs approved activation/linking proof.
 
-5. Replace active-password existence checks in require_live_session with current User/session security revision, enabled method/policy and lifecycle checks. Unlinking or disabling an authentication method invalidates affected sessions and cannot remove the last permitted recovery/authentication route without an approved recovery path.
+5. Replace active-password existence checks in Realm resolve_session and OAuth require_live_session/access_token_is_live with current User/session security revision, enabled method/policy and lifecycle checks. Unlinking or disabling an authentication method invalidates affected sessions and cannot remove the last permitted recovery/authentication route without an approved recovery path.
 
 6. Project password_setup_recommended from active-password absence plus effective local-password policy. Show a persistent banner and account notification until setup succeeds; management uses account security, Realm Users use a hosted account-security page and safe application API. Do not place Realm-user account controls in the management console. Establishing a password requires recent verified authentication and never converts SSO-only policy into password login.
 
@@ -26,7 +36,7 @@ See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites 
 
 Add plane-scoped login-provider metadata/configuration, authentication start/callback, linked-identity list/link/unlink, own account authentication-method summaries and native password-enrollment operations. Authentication transactions return a bounded continuation rather than exposing upstream tokens. Existing password endpoints remain compatible.
 
-Add separate management and Realm external-identity links unique by provider configuration/issuer/subject; separate plane-bound authentication transactions and method evidence. Extend session authentication_method constraints and record amr, authenticated_at and assurance evidence without copying external tokens into sessions.
+Add separate management and Realm external-identity links unique by provider configuration/issuer/subject; separate plane-bound authentication transactions and method evidence. Extend session authentication_method constraints and add amr and assurance evidence alongside existing authenticated_at without copying external tokens into sessions.
 
 ### Runtime boundaries
 

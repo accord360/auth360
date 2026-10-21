@@ -26,6 +26,10 @@ SCIM deactivation SHALL revoke source-owned membership and access without removi
 - **WHEN** an unmapped source identity matches another account's email
 - **THEN** the service returns a safe conflict rather than taking over the account
 
+#### Scenario: Manual grant overlaps provisioning
+- **WHEN** a source stops asserting access also supported by a manual grant or another source
+- **THEN** only that source's authority record is removed and independently supported access survives
+
 ### Requirement: Provision outbound assignments durably
 Outbound target changes SHALL originate from authorized desired assignments, retain durable job status and use external mappings and reconciliation to avoid duplicate accounts across retries.
 

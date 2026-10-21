@@ -37,6 +37,14 @@ Explicit user delegation SHALL allow permitted background access without a live 
 - **WHEN** the User or authorized administrator revokes the delegated grant
 - **THEN** subsequent broker calls fail even if an upstream refresh token remains valid
 
+#### Scenario: Session-bound OAuth remains expired
+- **WHEN** an offline broker delegation remains valid after its originating browser session expires
+- **THEN** broker retrieval uses that independent grant while ordinary OAuth refresh and online session checks continue rejecting the expired session
+
+#### Scenario: Credential released before revocation
+- **WHEN** a broker grant is revoked after a provider credential was returned
+- **THEN** new retrieval is denied and the documented provider expiry/revocation boundary governs the already-released credential
+
 ### Requirement: Bound released credentials to approved authority
 The broker SHALL release only credentials whose effective authority fits the current grant, SHALL report actual scopes/expiry where available and SHALL never return provider refresh tokens.
 

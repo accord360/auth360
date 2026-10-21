@@ -1,6 +1,16 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-external-provider-catalog](../add-external-provider-catalog/proposal.md), [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
+See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-external-provider-catalog](../add-external-provider-catalog/proposal.md), [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), and [add-application-organizations](../add-application-organizations/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
+
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- Reuse [custody](../../../apps/auth360-api/src/secret_custody.rs) records/versions with explicit connection bindings and internal authorized consumption. Current purposes include `oauth_refresh_token`, `bearer_token`, `api_key` and `basic_auth`; store provider OAuth access tokens under `bearer_token` with OAuth metadata on the connection. A typed payload and matching version update must preserve the immutable secret context.
+- Existing Auth360-issued refresh families in [OAuth](../../../apps/auth360-api/src/oauth.rs) contain verifiers and require live Realm sessions. They are not storage for upstream refresh tokens, refresh leases or provider revocation state. Implement those separately, without changing Auth360 replay-family behavior.
+- The existing notification outbox has no generic job leases/retries. Add dedicated durable provider-revocation work and per-connection refresh coordination; custody replacement alone cannot make upstream token rotation atomic.
+- [Management notifications](../../../apps/auth360-api/src/console_operations.rs) reference management Users only. Administrative connection notices use authorized management recipients; personal Realm-user notices use the preceding account-security boundary with separate recipient ownership and condition reconciliation.
+- Personal ownership initially references Realm Users only. Organization restrictions require the Organization prerequisite; external subjects and runtime retrieval grants arrive later with the broker. Administrative credential lifecycle access must not grant runtime retrieval.
 
 ## Goals / Non-Goals
 

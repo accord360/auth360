@@ -2,6 +2,16 @@
 
 See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-shared-and-personal-connections](../add-shared-and-personal-connections/proposal.md), [add-application-organizations](../add-application-organizations/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
+## Implementation baseline — 2026-10-21
+
+Reviewed against commit `07eccbb`; feature work below remains planned.
+
+- Existing [OAuth Client-credentials issuance](../../../apps/auth360-api/src/oauth.rs) and [scope authority](../../../apps/auth360-api/src/scope_authority.rs) support machine principals. Bind broker workloads explicitly to allowed Clients and a dedicated Resource Server audience/qualified scope. A generic Client token, management permission or Role name is not a retrieval grant.
+- Current human refresh families and online token checks require an unexpired, unrevoked Realm session. Add independent delegated-grant lifecycle for offline broker access; do not extend session expiry or weaken existing OAuth liveness to make delegation survive browser logout/expiry. User disable, Organization membership, workload and grant policy must be rechecked independently.
+- The [connection plan](../add-shared-and-personal-connections/design.md) owns provider tokens, refresh coordination and durable revocation. The broker consumes that service through authorized internal custody access and never the metadata-only administrative HTTP surface. Existing storage has no workload or external-subject ownership binding.
+- Preserve composite Realm/subject ownership and the delivered [lifecycle retention](../../../apps/auth360-api/src/lifecycle.rs) rules when adding grant/evidence records. Grant revocation stops new retrieval; a provider credential already released remains usable according to the provider's expiry/revocation behavior.
+- Workload/grant notices in the management console retain management recipients; user consent/delegation controls remain in the Realm or explicitly verified external-subject boundary.
+
 ## Goals / Non-Goals
 
 **Goals:** Agent and workload credential retrieval with user delegation, using explicit policy, safe API contracts and the shared dashboard resource experience.

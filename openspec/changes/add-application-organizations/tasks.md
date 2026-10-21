@@ -1,13 +1,13 @@
 ## 1. Prerequisites and contracts
 
-- [ ] 1.1 Verify prerequisite changes are implemented and accepted specs match the referenced design; record compatible migration/runtime assumptions in this change.
+- [ ] 1.1 Wait for OIDC acceptance; recheck the delivered dashboard, scope_authority/client_access/realm_roles resolvers and lifecycle context constraints described in design.md.
 - [ ] 1.2 Add API-owned DTOs, validation and additive persistence; verify migration fixtures, invalid input and unauthorized/foreign-context HTTP cases.
 
 ## 2. Vertical implementation slices
 
 - [ ] 2.1 Add Organization/membership/invitation/client-assignment persistence and APIs; verify SQLx/HTTP tests prove Realm isolation, uniqueness and last-owner protection.
 - [ ] 2.2 Implement invitation acceptance and own-membership/context APIs; verify fixtures prove single-use acceptance and unauthorized Organization selection fails.
-- [ ] 2.3 Bind optional Organization context into authorization and issuance; verify OAuth journeys prove old Clients remain compatible and revoked membership blocks new issuance.
+- [ ] 2.3 Bind optional Organization context through interactions, codes, consent, families, issuance and online token checks; verify scope bounds, refresh after membership/Client-assignment revocation, unrelated memberships and Realm-only Client compatibility.
 - [ ] 2.4 Build Organization tables/detail/edit/invitation and membership dialogs; verify browser journeys cover multi-Organization users, read-only access and stale-context clearing.
 
 ## 3. Integration and documentation

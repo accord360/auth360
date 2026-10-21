@@ -1,13 +1,13 @@
 ## 1. Prerequisites and contracts
 
-- [ ] 1.1 Verify prerequisite changes are implemented and accepted specs match the referenced design; record compatible migration/runtime assumptions in this change.
+- [ ] 1.1 Wait for SCIM and broker acceptance; verify their source/grant revisions against delivered scope resolvers, audit, management notifications and lifecycle before defining review snapshots.
 - [ ] 1.2 Add API-owned DTOs, validation and additive persistence; verify migration fixtures, invalid input and unauthorized/foreign-context HTTP cases.
 
 ## 2. Vertical implementation slices
 
 - [ ] 2.1 Implement campaign/item/reviewer/decision models and authorization; verify SQLx/HTTP tests cover state transitions, reviewer isolation and self-review guards.
-- [ ] 2.2 Resolve snapshot/current authority and direct/inherited paths; verify fixtures prove duplicate paths, stale revisions and last-owner constraints are represented correctly.
-- [ ] 2.3 Implement idempotent revocation enforcement and evidence exports; verify tests cover conflicts, retry, SCIM pending outcomes and immutable safe evidence.
+- [ ] 2.2 Resolve snapshot/current authority using Resource Server scope and Client-access resolvers plus accepted source/grant provenance; verify fixtures prove duplicate paths, stale revisions and last-owner constraints are represented correctly.
+- [ ] 2.3 Implement idempotent revocation through owning services, dedicated enforcement status and evidence exports; verify tests cover conflicts, retry, SCIM pending outcomes and immutable safe evidence.
 - [ ] 2.4 Build campaign and item pages, progress and due notifications; verify browser tests cover reviewer workflow, failed enforcement and redacted export access.
 
 ## 3. Integration and documentation

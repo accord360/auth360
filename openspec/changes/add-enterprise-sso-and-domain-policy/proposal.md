@@ -30,3 +30,11 @@ None. This introduces explicitly scoped capabilities without replacing existing 
 ## Delivery Order and Dependencies
 
 Implement after [add-application-organizations](../add-application-organizations/proposal.md), [add-passkeys-and-mfa](../add-passkeys-and-mfa/proposal.md). Follow these delivery gates even when reviewing proposals together; the dashboard remains first.
+
+## Code-state reconciliation — 2026-10-21
+
+Blocked on application Organizations and passkeys/MFA, including their OIDC foundation. Production signing/custody exists; enterprise routing domains, SAML request/replay state and enforcement policies are not implemented.
+
+Reviewed against commit `07eccbb`. See the implementation baseline in
+[design.md](design.md) for concrete reuse boundaries. This is a planning review,
+not runtime verification or completion of the unchecked implementation tasks.

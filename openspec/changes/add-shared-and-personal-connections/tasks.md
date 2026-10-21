@@ -1,13 +1,13 @@
 ## 1. Prerequisites and contracts
 
-- [ ] 1.1 Verify prerequisite changes are implemented and accepted specs match the referenced design; record compatible migration/runtime assumptions in this change.
+- [ ] 1.1 Wait for catalog, OIDC and Organizations acceptance; recheck delivered custody/notifications and record separate provider refresh/revocation worker requirements from design.md.
 - [ ] 1.2 Add API-owned DTOs, validation and additive persistence; verify migration fixtures, invalid input and unauthorized/foreign-context HTTP cases.
 
 ## 2. Vertical implementation slices
 
-- [ ] 2.1 Implement ownership/provider/account/secret schemas and metadata lifecycle APIs; verify database tests prove ownership exclusivity, multiple-account uniqueness and Realm/Organization isolation.
+- [ ] 2.1 Implement ownership/provider/account schemas bound to existing context-checked secret records/versions and metadata lifecycle APIs; verify database tests prove ownership exclusivity, multiple-account uniqueness and Realm/Organization isolation.
 - [ ] 2.2 Implement bound authorization sessions and provider callbacks; verify fixtures reject forwarded URLs, wrong users, expired state, callback replay and unregistered returns.
-- [ ] 2.3 Implement refresh leases, version replacement and disconnect/revocation jobs; verify parallel/lost-response tests prove no stale overwrite or blind replay and distinguish remote revocation status.
+- [ ] 2.3 Implement refresh leases, atomic connection/secret version replacement and dedicated durable disconnect/revocation jobs; verify parallel/lost-response tests prove no stale overwrite or blind replay and distinguish remote revocation status.
 - [ ] 2.4 Build shared/personal connection pages and own-account management; verify browser tests cover static setup, OAuth consent, reconnect, metadata-only views and inaccessible shared connections.
 
 ## 3. Integration and documentation
