@@ -7,6 +7,7 @@ component-specific commands.
 | Guide | Use it for |
 | --- | --- |
 | [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |
+| [API entity relationships](entity-relationships.md) | Object ownership, identity planes, authorization mappings and OAuth ER diagrams |
 | [Development](development.md) | Environment configuration, local workflow, tests and fixtures |
 | [Management authorization](management-authorization.md) | Permissions, roles, resource sets and resolution |
 | [Console operations](console-operations.md) | Live summaries, activity, sessions and persistent notifications |

@@ -7,6 +7,9 @@ The [API README](../apps/auth360-api/README.md),
 [contract package README](../packages/api-client/README.md) contain focused
 setup, ownership and verification instructions.
 
+See [API entity relationships](entity-relationships.md) for diagrams of the
+objects, their mapping tables and cardinalities.
+
 ```text
 browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL
 API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start functions

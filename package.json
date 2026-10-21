@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vp run --filter @auth360/web dev",
+    "dev:web": "vp run --filter @auth360/web dev",
     "dev:api": "watchexec --restart --stop-signal SIGINT --watch apps/auth360-api/src --watch apps/auth360-api/migrations --watch apps/auth360-api/Cargo.toml --watch Cargo.toml --watch Cargo.lock --watch rust-toolchain.toml -- cargo run --locked -p auth360-api",
     "build": "vp run --filter @auth360/web build",
     "typecheck": "vp run -r typecheck",
