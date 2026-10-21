@@ -8,9 +8,9 @@ Planning completion does not mean a feature is implemented.
 
 ## Delivery order
 
-The dashboard resource experience and console operations are delivered. Scope
-entitlements are implemented and awaiting acceptance/spec synchronization. Continue
-with identity data and lifecycle hardening after that review.
+The dashboard resource experience, console operations, scope entitlements and
+identity lifecycle hardening are delivered and archived. Continue with production
+key and secret custody.
 Complete foundation work before exposing expanded authentication or external
 credentials in production. Independent branches below can be reviewed together;
 apply changes one at a time, respecting their explicit prerequisites.
@@ -18,9 +18,9 @@ apply changes one at a time, respecting their explicit prerequisites.
 | Order | Change | Outcome |
 | --- | --- | --- |
 | 1 | [Dashboard resource experience](archive/2026-10-20-redesign-console-resource-experience/proposal.md) | Delivered (15/15): full-width shell, top-left breadcrumbs, tables, dedicated details and reusable create/edit forms |
-| 2 | [Realm Role scope entitlements](unify-realm-role-scope-entitlements/proposal.md) | Implemented; acceptance pending: Resource Server-qualified Role scopes, bounded delegation and reviewed fresh-consent cutover |
+| 2 | [Realm Role scope entitlements](archive/2026-10-21-unify-realm-role-scope-entitlements/proposal.md) | Delivered (22/22): Resource Server-qualified Role scopes, bounded delegation and reviewed fresh-consent cutover |
 | 3 | [Console operations and notifications](archive/2026-10-21-add-console-operations-and-notifications/proposal.md) | Delivered (10/10): live summaries, audit history, session controls and persistent in-app notifications |
-| 4 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
+| 4 | [Identity data and lifecycle](archive/2026-10-21-harden-identity-data-and-lifecycle/proposal.md) | Delivered (10/10): composite integrity, explicit revocation behavior and bounded retention cleanup |
 | 5 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
 | 6 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |
 | 7 | [Passkeys and MFA](add-passkeys-and-mfa/proposal.md) | WebAuthn, TOTP, recovery and assurance-aware step-up |
@@ -41,7 +41,7 @@ completion does not approve implementation or alter the completed dashboard mile
 - Managed and standalone deployment modes share the same Realm services.
 - Global management identities remain independent of Realm application identities.
 - Application Organizations are different from management Tenants.
-- Realm Roles bundle Resource Server scopes as User entitlements; Client grants and consent constrain delegated access. The proposed cutover removes the separate Application Permissions catalog.
+- Realm Roles bundle Resource Server scopes as User entitlements; Client grants and consent constrain delegated access. The implemented cutover removes the separate Application Permissions catalog.
 - Sign-in provider links are different from external API connections.
 - Shared/personal connection ownership is independent of the authentication method.
 - Provider API tokens are issued by the provider; Auth360 protects, refreshes and

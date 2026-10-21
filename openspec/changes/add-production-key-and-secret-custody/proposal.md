@@ -29,4 +29,4 @@ None. Existing behavior remains applicable unless the new capability explicitly 
 
 ## Delivery Order and Dependencies
 
-Implement after [harden-identity-data-and-lifecycle](../harden-identity-data-and-lifecycle/proposal.md). These dependencies are cross-change delivery gates, not evidence of implementation approval. The UI redesign remains the first milestone.
+Implement after [harden-identity-data-and-lifecycle](../archive/2026-10-21-harden-identity-data-and-lifecycle/proposal.md). These dependencies are cross-change delivery gates, not evidence of implementation approval. The UI redesign remains the first milestone.

@@ -64,13 +64,14 @@ No existing Realm was activated, no legacy catalog was removed from the user's
 database, and no external deployment or verifier upgrade was performed. Existing
 Realms remain pending until the operator reviews explicit slug and permission
 mappings and runs the documented cutover during maintenance. Finalization remains
-a separate operator action. See the [cutover guide](../../../docs/migrations/scope-entitlements.md).
+a separate operator action. See the [cutover guide](../../../../docs/migrations/scope-entitlements.md).
 
 The live development checksum mismatch was corrected by restoring the originally
 applied preparation migration byte for byte and adding a forward correction.
 Both migrations applied and the local API returned HTTP 200 from `/health`;
 SQLx migration history and application identities were not rewritten.
 
-Implementation validation does not imply deployment acceptance. Accepted specs
-have not been synced and this change has not been archived; those actions remain
-gated on implementation acceptance, as required by task 6.4.
+The user accepted implementation and requested archival on 2026-10-21. The nine
+capability deltas were synced to accepted specs and verified requirement by
+requirement before archival. This acceptance does not authorize or claim an
+external deployment, customer data cutover or downstream verifier rollout.

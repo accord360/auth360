@@ -1,6 +1,6 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. This change follows [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). It is a cross-cutting API/persistence/console change; no application implementation is included in these planning artifacts.
+See [proposal.md](proposal.md) for motivation and scope. This change follows [add-console-operations-and-notifications](../2026-10-21-add-console-operations-and-notifications/proposal.md). It is a cross-cutting API/persistence/console change; no application implementation is included in these planning artifacts.
 
 ## Goals / Non-Goals
 

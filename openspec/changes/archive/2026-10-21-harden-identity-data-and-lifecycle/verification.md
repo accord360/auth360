@@ -57,7 +57,7 @@ an existing developer or customer database.
 
 Cleanup defaults to disabled. The operator chooses dry-run or apply explicitly;
 30-day retention, bounded batches and cancellation do not replace backup/restore
-review or capacity planning. See the [runbook](../../../docs/runbooks/identity-lifecycle.md).
+review or capacity planning. See the [runbook](../../../../docs/runbooks/identity-lifecycle.md).
 Production-sized DDL/retention rehearsal and external rollout were not performed.
 Docker images and container runtime checks were not rebuilt/run for this API-only
 change; Compose profiles and container configuration are unchanged. Browser results

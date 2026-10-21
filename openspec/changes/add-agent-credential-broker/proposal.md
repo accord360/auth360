@@ -31,7 +31,7 @@ None. Existing token issuance and management authorization remain distinct from 
 
 Implement after [add-shared-and-personal-connections](../add-shared-and-personal-connections/proposal.md), [add-application-organizations](../add-application-organizations/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). Dependency links control delivery order; they do not imply implementation is already complete. The dashboard is the first milestone.
 
-This change also requires [Realm Role scope entitlements](../unify-realm-role-scope-entitlements/proposal.md).
+This change also requires [Realm Role scope entitlements](../archive/2026-10-21-unify-realm-role-scope-entitlements/proposal.md).
 User API entitlements use Resource Server-qualified scopes bundled into Realm
 Roles; do not recreate a separate Application Permissions catalog or place Role
 names in access tokens. External provider OAuth scopes remain a separate

@@ -1,6 +1,6 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. This change follows [harden-identity-data-and-lifecycle](../harden-identity-data-and-lifecycle/proposal.md). It is a cross-cutting API/persistence/console change; no application implementation is included in these planning artifacts.
+See [proposal.md](proposal.md) for motivation and scope. This change follows [harden-identity-data-and-lifecycle](../archive/2026-10-21-harden-identity-data-and-lifecycle/proposal.md). It is a cross-cutting API/persistence/console change; no application implementation is included in these planning artifacts.
 
 ## Goals / Non-Goals
 

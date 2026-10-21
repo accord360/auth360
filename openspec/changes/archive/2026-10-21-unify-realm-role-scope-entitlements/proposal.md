@@ -39,4 +39,4 @@ Realm Roles currently grant a separate Application Permission vocabulary while R
 
 ## Delivery Order and Dependencies
 
-The [dashboard resource experience](../archive/2026-10-20-redesign-console-resource-experience/proposal.md) is already delivered. This is a foundation prerequisite for expanded authentication and later provisioning/broker authorization models; it does not depend on notifications, external providers, or Organizations. Implement it as a separately approved change, reconcile downstream planning assumptions before applying dependent changes, and preserve the existing dashboard-first milestone history.
+The [dashboard resource experience](../2026-10-20-redesign-console-resource-experience/proposal.md) is already delivered. This is a foundation prerequisite for expanded authentication and later provisioning/broker authorization models; it does not depend on notifications, external providers, or Organizations. Implement it as a separately approved change, reconcile downstream planning assumptions before applying dependent changes, and preserve the existing dashboard-first milestone history.

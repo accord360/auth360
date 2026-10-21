@@ -31,7 +31,7 @@ None. Existing password and Realm-only entry points remain compatible; this capa
 
 Implement after [add-production-key-and-secret-custody](../add-production-key-and-secret-custody/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). These dependencies are cross-change delivery gates, not implementation approval. The dashboard remains the first delivered milestone.
 
-This change also requires [Realm Role scope entitlements](../unify-realm-role-scope-entitlements/proposal.md).
+This change also requires [Realm Role scope entitlements](../archive/2026-10-21-unify-realm-role-scope-entitlements/proposal.md).
 User API entitlements use Resource Server-qualified scopes bundled into Realm
 Roles; do not recreate a separate Application Permissions catalog or place Role
 names in access tokens. External provider OAuth scopes remain a separate

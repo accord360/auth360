@@ -29,4 +29,4 @@ None. Existing behavior remains applicable unless the new capability explicitly 
 
 ## Delivery Order and Dependencies
 
-Implement after [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). These dependencies are cross-change delivery gates, not evidence of implementation approval. The UI redesign remains the first milestone.
+Implement after [add-console-operations-and-notifications](../2026-10-21-add-console-operations-and-notifications/proposal.md). These dependencies are cross-change delivery gates, not evidence of implementation approval. The UI redesign remains the first milestone.
