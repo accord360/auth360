@@ -12,7 +12,6 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
-  Network,
   Shield,
   Users,
 } from "lucide-react";
@@ -249,13 +248,17 @@ export function ConsoleShell({
                 >
                   Realms
                 </NavigationLink>
-                <NavigationLink href={`/tenants/${tenantId}/users`} current={pathname} icon={Users}>
+                <NavigationLink
+                  href={`/tenants/${tenantId}/users`}
+                  current={pathname}
+                  icon={CircleUserRound}
+                >
                   Management Users
                 </NavigationLink>
                 <NavigationLink
                   href={`/tenants/${tenantId}/groups`}
                   current={pathname}
-                  icon={Network}
+                  icon={Users}
                 >
                   Management Groups
                 </NavigationLink>
