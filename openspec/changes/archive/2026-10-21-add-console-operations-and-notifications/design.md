@@ -1,6 +1,6 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. This change follows [redesign-console-resource-experience](../archive/2026-10-20-redesign-console-resource-experience/proposal.md). It is a cross-cutting API/persistence/console change; no application implementation is included in these planning artifacts.
+See [proposal.md](proposal.md) for motivation and scope. This change follows [redesign-console-resource-experience](../2026-10-20-redesign-console-resource-experience/proposal.md). It is a cross-cutting API/persistence/console change; no application implementation is included in these planning artifacts.
 
 ## Goals / Non-Goals
 

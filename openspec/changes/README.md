@@ -8,9 +8,9 @@ Planning completion does not mean a feature is implemented.
 
 ## Delivery order
 
-The dashboard resource experience is delivered. Scope entitlements and console
-operations are implemented and awaiting acceptance/spec synchronization. Continue
-with identity data and lifecycle hardening after those reviews.
+The dashboard resource experience and console operations are delivered. Scope
+entitlements are implemented and awaiting acceptance/spec synchronization. Continue
+with identity data and lifecycle hardening after that review.
 Complete foundation work before exposing expanded authentication or external
 credentials in production. Independent branches below can be reviewed together;
 apply changes one at a time, respecting their explicit prerequisites.
@@ -19,7 +19,7 @@ apply changes one at a time, respecting their explicit prerequisites.
 | --- | --- | --- |
 | 1 | [Dashboard resource experience](archive/2026-10-20-redesign-console-resource-experience/proposal.md) | Delivered (15/15): full-width shell, top-left breadcrumbs, tables, dedicated details and reusable create/edit forms |
 | 2 | [Realm Role scope entitlements](unify-realm-role-scope-entitlements/proposal.md) | Implemented; acceptance pending: Resource Server-qualified Role scopes, bounded delegation and reviewed fresh-consent cutover |
-| 3 | [Console operations and notifications](add-console-operations-and-notifications/proposal.md) | Implemented (10/10); acceptance pending: live summaries, audit history, session controls and persistent in-app notifications |
+| 3 | [Console operations and notifications](archive/2026-10-21-add-console-operations-and-notifications/proposal.md) | Delivered (10/10): live summaries, audit history, session controls and persistent in-app notifications |
 | 4 | [Identity data and lifecycle](harden-identity-data-and-lifecycle/proposal.md) | Composite integrity, explicit revocation behavior and bounded retention cleanup |
 | 5 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
 | 6 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |

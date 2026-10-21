@@ -1,6 +1,6 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-enterprise-scim-provisioning](../add-enterprise-scim-provisioning/proposal.md), [add-agent-credential-broker](../add-agent-credential-broker/proposal.md), [add-console-operations-and-notifications](../add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
+See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-enterprise-scim-provisioning](../add-enterprise-scim-provisioning/proposal.md), [add-agent-credential-broker](../add-agent-credential-broker/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
 ## Goals / Non-Goals
 

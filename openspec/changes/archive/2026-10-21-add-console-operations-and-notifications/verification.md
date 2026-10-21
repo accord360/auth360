@@ -4,7 +4,7 @@ Implemented live context-authorized summaries, attributed audit history, own-acc
 and Realm User session administration, and a persistent in-app inbox. Both deployment
 modes share the same Realm handlers and typed Start features. See
 [implementation assumptions](implementation-notes.md) and the
-[operations guide](../../../docs/console-operations.md).
+[operations guide](../../../../docs/console-operations.md).
 
 ## Checks actually run
 
@@ -62,5 +62,15 @@ Representative local diagnostic logs:
 - `/tmp/auth360-operations-ui-unit-final.log`
 - `/tmp/auth360-operations-browser-final.log`
 
-Implementation is complete. Accepted spec synchronization and archival remain a
-separate workflow; neither is claimed by these implementation checks.
+Implementation is complete. At implementation handoff, specification synchronization
+and archival remained separate from the recorded application checks.
+
+## Archive record
+
+On 2026-10-21, the user requested archival. All 10 implementation tasks and all
+planning artifacts were complete. The four added requirements and eight scenarios
+were synchronized and verified against the accepted
+[console operations specification](../../../specs/console-operations/spec.md) before
+archival. Documentation links, strict specification/change validation and whitespace
+checks were repeated for archival; application suites were not rerun for this
+documentation-only step.
