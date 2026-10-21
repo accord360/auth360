@@ -29,4 +29,4 @@ None. Existing password and Realm-only entry points remain compatible; this capa
 
 ## Delivery Order and Dependencies
 
-Implement after [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [add-production-key-and-secret-custody](../add-production-key-and-secret-custody/proposal.md). These dependencies are cross-change delivery gates, not implementation approval. The dashboard remains the first delivered milestone.
+Implement after [expand-authentication-with-oidc](../expand-authentication-with-oidc/proposal.md), [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md). These dependencies are cross-change delivery gates, not implementation approval. The dashboard remains the first delivered milestone.

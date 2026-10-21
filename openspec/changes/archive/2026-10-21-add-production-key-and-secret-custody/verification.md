@@ -34,4 +34,3 @@ administrative decrypt endpoint.
 Migration `20261021000007` adds custody without changing existing local bytes;
 `20261021000008` is a forward-only follow-up enforcing explicit ownership on
 version rows. Both are retained unchanged after publication.
-

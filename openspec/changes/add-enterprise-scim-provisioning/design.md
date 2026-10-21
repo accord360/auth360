@@ -1,6 +1,6 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-enterprise-sso-and-domain-policy](../add-enterprise-sso-and-domain-policy/proposal.md), [add-production-key-and-secret-custody](../add-production-key-and-secret-custody/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
+See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-enterprise-sso-and-domain-policy](../add-enterprise-sso-and-domain-policy/proposal.md), [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
 ## Goals / Non-Goals
 

@@ -9,8 +9,8 @@ Planning completion does not mean a feature is implemented.
 ## Delivery order
 
 The dashboard resource experience, console operations, scope entitlements and
-identity lifecycle hardening are delivered and archived. Continue with production
-key and secret custody.
+identity lifecycle hardening, and production custody are delivered and archived.
+The next planned change is password and OIDC authentication.
 Complete foundation work before exposing expanded authentication or external
 credentials in production. Independent branches below can be reviewed together;
 apply changes one at a time, respecting their explicit prerequisites.
@@ -21,7 +21,7 @@ apply changes one at a time, respecting their explicit prerequisites.
 | 2 | [Realm Role scope entitlements](archive/2026-10-21-unify-realm-role-scope-entitlements/proposal.md) | Delivered (22/22): Resource Server-qualified Role scopes, bounded delegation and reviewed fresh-consent cutover |
 | 3 | [Console operations and notifications](archive/2026-10-21-add-console-operations-and-notifications/proposal.md) | Delivered (10/10): live summaries, audit history, session controls and persistent in-app notifications |
 | 4 | [Identity data and lifecycle](archive/2026-10-21-harden-identity-data-and-lifecycle/proposal.md) | Delivered (10/10): composite integrity, explicit revocation behavior and bounded retention cleanup |
-| 5 | [Production key and secret custody](add-production-key-and-secret-custody/proposal.md) | Production signing and encrypted/versioned recoverable credentials |
+| 5 | [Production key and secret custody](archive/2026-10-21-add-production-key-and-secret-custody/proposal.md) | Delivered (10/10): AWS KMS signing, encrypted/versioned credentials, safe console lifecycle controls |
 | 6 | [Password and OIDC authentication](expand-authentication-with-oidc/proposal.md) | Google/Microsoft/custom OIDC in both planes, optional passwords, linking and persistent setup reminders |
 | 7 | [Passkeys and MFA](add-passkeys-and-mfa/proposal.md) | WebAuthn, TOTP, recovery and assurance-aware step-up |
 | 8 | [Application Organizations](add-application-organizations/proposal.md) | Realm-local business membership, invitations and application context |

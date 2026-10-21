@@ -29,7 +29,7 @@ None. This introduces explicitly scoped capabilities without replacing existing 
 
 ## Delivery Order and Dependencies
 
-Implement after [add-enterprise-sso-and-domain-policy](../add-enterprise-sso-and-domain-policy/proposal.md), [add-production-key-and-secret-custody](../add-production-key-and-secret-custody/proposal.md). Follow these delivery gates even when reviewing proposals together; the dashboard remains first.
+Implement after [add-enterprise-sso-and-domain-policy](../add-enterprise-sso-and-domain-policy/proposal.md), [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md). Follow these delivery gates even when reviewing proposals together; the dashboard remains first.
 
 This change also requires [Realm Role scope entitlements](../archive/2026-10-21-unify-realm-role-scope-entitlements/proposal.md).
 User API entitlements use Resource Server-qualified scopes bundled into Realm
