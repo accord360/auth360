@@ -443,6 +443,13 @@
     },
     {
       "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/custody",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "custody_metadata"
+    },
+    {
+      "method": "GET",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/effective-authority",
       "module": "realm_roles",
       "router": "router",
@@ -769,6 +776,48 @@
       "module": "realm_roles",
       "router": "router",
       "handler": "revoke_user_role"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/secrets",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "list_secrets"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/secrets",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "create_secret"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/secrets/{secret_id}",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "read_secret"
+    },
+    {
+      "method": "PATCH",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/secrets/{secret_id}",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "replace_secret"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/secrets/{secret_id}/retire",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "retire_secret"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/secrets/{secret_id}/rewrap",
+      "module": "secret_custody",
+      "router": "router",
+      "handler": "rewrap_secret"
     },
     {
       "method": "PATCH",
@@ -1194,6 +1243,13 @@
     },
     {
       "method": "GET",
+      "path": "/realm/{realm_id}/custody",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "custody_metadata"
+    },
+    {
+      "method": "GET",
       "path": "/realm/{realm_id}/effective-authority",
       "module": "realm_roles",
       "router": "standalone_router",
@@ -1513,6 +1569,48 @@
       "module": "realm_roles",
       "router": "standalone_router",
       "handler": "revoke_user_role"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/secrets",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "list_secrets"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/secrets",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "create_secret"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/secrets/{secret_id}",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "read_secret"
+    },
+    {
+      "method": "PATCH",
+      "path": "/realm/{realm_id}/secrets/{secret_id}",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "replace_secret"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/secrets/{secret_id}/retire",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "retire_secret"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/secrets/{secret_id}/rewrap",
+      "module": "secret_custody",
+      "router": "standalone_router",
+      "handler": "rewrap_secret"
     },
     {
       "method": "PATCH",

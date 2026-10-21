@@ -36,6 +36,14 @@ function RealmOverviewContent({ data }: { data: Awaited<ReturnType<typeof getRea
         </div>
         <CopyValue value={summary.realm.id} label="Realm Identifier" />
       </header>
+      {data.canManageCustody && (
+        <a
+          className="text-sm underline underline-offset-4"
+          href={`${realmHref({ tenantId: data.tenantId, realmId: summary.realm.id })}/secrets`}
+        >
+          Keys and Credentials
+        </a>
+      )}
       <OperationsPanel
         scope={{ tenantId: data.tenantId, realmId: summary.realm.id }}
         initial={data.operations}

@@ -54,3 +54,7 @@ inventories cover 146 managed and 96 standalone operations, including the
 Role-read scope catalog and excluding retired Application Permission endpoints.
 See the [scope cutover guide](../../docs/migrations/scope-entitlements.md) before
 upgrading existing integrations or databases.
+
+Realm custody contracts expose metadata and replacement/lifecycle inputs in both
+modes. Stored values and envelopes are never returned. See the
+[custody runbook](../../docs/production-custody.md).

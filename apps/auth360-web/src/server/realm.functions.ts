@@ -15,6 +15,28 @@ import { clientScope } from "@/lib/client-schema";
 
 const tenantId = z.string().regex(/^tnt_[A-Za-z0-9_-]+$/);
 const realmId = z.string().regex(/^rlm_[A-Za-z0-9_-]+$/);
+async function canManageCustody(
+  config: ReturnType<typeof readConfig>,
+  session: string,
+  path: { tenant_id: string; realm_id: string },
+) {
+  try {
+    if (config.mode === "management")
+      unwrap(
+        await managementApi(config, session).GET("/tenants/{tenant_id}/realms/{realm_id}/custody", {
+          params: { path },
+        }),
+      );
+    else
+      unwrap(
+        await standaloneApi(config, session).GET("/realm/{realm_id}/custody", { params: { path } }),
+      );
+    return true;
+  } catch (error) {
+    if (error instanceof ApiFailure && [403, 404].includes(error.status)) return false;
+    throw error;
+  }
+}
 
 export const getTenant = createServerFn({ method: "GET" })
   .validator(z.object({ tenantId }))
@@ -127,6 +149,10 @@ export const getRealm = createServerFn({ method: "GET" })
           operations: await getOperations({ data }),
           tenantId: data.tenantId,
           canManageRealm: authority.permissions.includes("realm:write"),
+          canManageCustody: await canManageCustody(config, session, {
+            tenant_id: data.tenantId,
+            realm_id: data.realmId,
+          }),
         };
       }
       if (data.tenantId || data.realmId !== config.realmId) throw notFound();
@@ -140,6 +166,10 @@ export const getRealm = createServerFn({ method: "GET" })
         summary,
         tenantId: undefined,
         canManageRealm: true,
+        canManageCustody: await canManageCustody(config, session, {
+          tenant_id: "",
+          realm_id: data.realmId,
+        }),
         operations: await getOperations({ data }),
       };
     } catch (error) {

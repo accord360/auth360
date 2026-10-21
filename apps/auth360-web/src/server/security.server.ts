@@ -1,3 +1,4 @@
+import { custodyRoute } from "./custody.server";
 import { randomUUID } from "node:crypto";
 import { readConfig, type WebConfig } from "./config.server";
 import { ApiFailure } from "./http.server";
@@ -84,7 +85,10 @@ export async function secureRequest(
         status: upstream.ok ? 200 : 503,
       });
     } else {
-      response = (await authRoute(request, config)) ?? (await next(request));
+      response =
+        (await authRoute(request, config)) ??
+        (await custodyRoute(request, config)) ??
+        (await next(request));
     }
   } catch (error) {
     response = new Response(

@@ -90,9 +90,19 @@ test("operational summaries, session revocation and persistent notification read
     await expect(secondPage.getByRole("heading", { name: "Log In", exact: true })).toBeVisible();
     await page.goto("/account/notifications");
     await expect(page.getByRole("heading", { name: "Notifications", exact: true })).toBeVisible();
-    await expect(
-      page.getByText("Security activity recorded", { exact: true }).first(),
-    ).toBeVisible();
+    // Another request may still hold the bounded SKIP LOCKED delivery batch.
+    // Exercise the explicit refresh control until committed notices are visible.
+    await expect
+      .poll(
+        async () => {
+          const notices = page.getByText("Security activity recorded", { exact: true });
+          if ((await notices.count()) === 0)
+            await page.getByRole("button", { name: "Refresh Notifications", exact: true }).click();
+          return notices.count();
+        },
+        { timeout: 15_000 },
+      )
+      .toBeGreaterThan(0);
     const ownCookie = (await page.context().cookies()).find(
       (cookie) => cookie.name === "auth360_management_session",
     )!;

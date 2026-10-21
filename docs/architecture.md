@@ -220,3 +220,11 @@ Offline JWT verification observes revocation at expiry.
 metadata. Advisory locking, bounded transactions and whole-family retention preserve
 live authorization, replay evidence, audit and migration provenance. See the
 [lifecycle runbook](runbooks/identity-lifecycle.md).
+
+## Production custody boundary
+
+The API owns an asynchronous KeyBackend and internal SecretStore. AWS KMS keeps
+ES256 signing private keys outside the database and wraps per-version AES-GCM data
+keys for recoverable external credentials. Immutable ownership and purpose are
+authenticated context. Administrative API responses and SSR loaders expose metadata
+only; credential entry uses native documents. See [production custody](production-custody.md).

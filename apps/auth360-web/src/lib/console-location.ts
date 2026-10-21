@@ -62,6 +62,7 @@ export function consoleLocation(context: LocationContext): ConsoleCrumb[] {
     ],
     ["groups", realmId ? "Realm Groups" : "Management Groups", "group", "groupId", "Group"],
     ["roles", realmId ? "Realm Roles" : "Management Roles", "role", "roleId", "Role"],
+    ["secrets", "Keys and Credentials", "credential", "secretId", "Credential"],
     ["resource-sets", "Resource Sets", "set", "setId", "Resource Set"],
   ] as const;
   for (const [segment, label, key, param, singular] of collections) {

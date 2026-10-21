@@ -127,3 +127,8 @@ read-only `preflight` and bounded `cleanup` (dry-run unless `--apply`). Run pref
 before starting an upgrade against an existing database. See the [lifecycle
 runbook](../../docs/runbooks/identity-lifecycle.md) for configuration, retention,
 remediation, online revocation and rollback.
+
+## Production custody
+
+AWS KMS signing and versioned encrypted external credentials are available in both modes.
+See [configuration, permissions and rotation](../../docs/production-custody.md).

@@ -26,6 +26,11 @@ tracing-subscriber.workspace = true
 url.workspace = true
 uuid.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras", "chrono", "uuid"] }
+async-trait = "0.1.92"
+zeroize = "1.9.1"
+p256 = { version = "0.14.0", features = ["pkcs8"] }
+aws-sdk-kms = "1.124.0"
+aws-config = { version = "1.13.0", default-features = false, features = ["rt-tokio", "default-https-client"] }
 
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }

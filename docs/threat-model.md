@@ -152,11 +152,10 @@ this document rather than gaps in the product:
 - Authorized console operations read activity and list/revoke individual Realm
   User sessions. Both use current management permissions and retain plane-specific
   audit attribution; see [console operations](console-operations.md).
-- **No production-grade signing-key custody exists yet.** `rotate_signing_key`
-  activates a key through the configured `KeyBackend`, but the only
-  implementation today is `local_dev`, which is refused outside
-  `ENVIRONMENT=local` — see [`deployment.md`](deployment.md#secret-generation-and-rotation)
-  for the KMS/Vault/HSM gap.
+- Production signing and recoverable external credentials use AWS KMS and
+  context-bound envelope encryption. No plaintext cache or administrative decrypt
+  endpoint exists. KMS outage fails closed; cloud IAM and key-policy verification
+  remain deployment responsibilities. See [production custody](production-custody.md).
 
 Expired identity/OAuth records have configurable bounded cleanup, disabled by
 default; see the [lifecycle runbook](runbooks/identity-lifecycle.md). Retained audit,

@@ -88,7 +88,7 @@ function loginLocation(target: string, error?: string) {
   if (error) params.set("error", error);
   return `/login?${params}`;
 }
-function documentPage(title: string, content: React.ReactNode) {
+export function documentPage(title: string, content: React.ReactNode) {
   return new Response(
     `<!doctype html>${renderToStaticMarkup(
       <html lang="en">

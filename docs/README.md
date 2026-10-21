@@ -33,3 +33,5 @@ Accepted behavior lives in [OpenSpec specifications](../openspec/specs).
 [Changes](../openspec/changes) hold proposals, designs, tasks and verification
 notes. Historical migration records describe their original implementation;
 current ownership and commands are documented in the guides above.
+
+- [Production custody](production-custody.md): AWS KMS setup, permissions, encrypted credentials and rotation.

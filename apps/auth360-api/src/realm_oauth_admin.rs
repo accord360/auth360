@@ -1443,9 +1443,7 @@ async fn rotate_signing_key(
     }): Path<RealmPath>,
 ) -> Result<(StatusCode, HeaderMap, Json<SigningKeyView>), KernelError> {
     let backend = state.key_backend().ok_or_else(|| {
-        KernelError::configuration(
-            "signing-key generation requires a configured local development backend",
-        )
+        KernelError::configuration("signing-key activation requires a configured signing backend")
     })?;
     let mut tx = state.db().begin().await?;
     authorize(
@@ -1463,20 +1461,42 @@ async fn rotate_signing_key(
         &realm_id[realm_id.len().saturating_sub(8)..],
         &key_id[key_id.len().saturating_sub(8)..]
     );
-    let generated = backend.generate_es256(&kid)?;
+    // Serialize activation and forbid reusing a configured remote key in another Realm.
+    sqlx::query("SELECT pg_advisory_xact_lock(6636001)")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SELECT id FROM realms WHERE id=$1 FOR NO KEY UPDATE")
+        .bind(&realm_id)
+        .execute(&mut *tx)
+        .await?;
+    let used: Vec<String> =
+        sqlx::query_scalar("SELECT backend_ref FROM signing_keys WHERE backend_kind='aws_kms'")
+            .fetch_all(&mut *tx)
+            .await?;
+    let generated = backend.generate_es256(&kid, &used).await?;
+    let remote = generated.backend_ref.starts_with("arn:");
     sqlx::query(
-        "UPDATE signing_keys SET status='retiring', sign_until=NOW(), verify_until=NOW()+INTERVAL '24 hours'
+        "UPDATE signing_keys SET status='retiring', sign_until=NOW(), verify_until=GREATEST(NOW()+INTERVAL '24 hours',COALESCE((SELECT max(i.access_token_expires_at) FROM issued_tokens i WHERE i.signing_key_id=signing_keys.id),NOW()))
          WHERE realm_id=$1 AND status='active'",
     ).bind(&realm_id).execute(&mut *tx).await?;
     let created_at: DateTime<Utc> = sqlx::query_scalar(
-        "INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before)
-         VALUES($1,$2,$3,'ES256','active',$4,$5,$6,$7,NOW()) RETURNING created_at",
-    ).bind(&key_id).bind(&realm_id).bind(&kid).bind(generated.public_jwk).bind(generated.encrypted_private_key).bind(generated.encryption_nonce.to_vec()).bind(generated.backend_ref).fetch_one(&mut *tx).await?;
+        "INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before,backend_kind)
+         VALUES($1,$2,$3,'ES256','active',$4,$5,$6,$7,NOW(),$8) RETURNING created_at",
+    ).bind(&key_id).bind(&realm_id).bind(&kid).bind(generated.public_jwk).bind((!remote).then_some(generated.encrypted_private_key)).bind((!remote).then_some(generated.encryption_nonce.to_vec())).bind(generated.backend_ref).bind(if remote{"aws_kms"}else{"local_dev"}).fetch_one(&mut *tx).await?;
     sqlx::query(
         "UPDATE realms SET key_set_revision=key_set_revision+1, updated_at=NOW() WHERE id=$1",
     )
     .bind(&realm_id)
     .execute(&mut *tx)
+    .await?;
+    crate::plane_audit::append(
+        &mut tx,
+        crate::plane_audit::AuditActor::management(&context, tenant_id.as_deref()),
+        crate::plane_audit::AuditEvent::new(
+            "signing_key.activated",
+            crate::plane_audit::AuditTarget::new("signing_key", &key_id).in_realm(&realm_id),
+        ),
+    )
     .await?;
     tx.commit().await?;
     Ok((
@@ -1817,7 +1837,7 @@ async fn onboarding(
     let issuer = state.security().realm_issuer(&slug);
     let security: RealmSecurityConfig =
         serde_json::from_value(security_value).map_err(|_| KernelError::Internal)?;
-    let key_count:i64=sqlx::query_scalar("SELECT count(*) FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
+    let key_count = crate::signing::usable_key_count(&mut *tx, &state, &realm_id).await?;
     let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND EXISTS(SELECT 1 FROM realm_user_credentials c WHERE c.realm_id=u.realm_id AND c.realm_user_id=u.id AND c.status='active' AND c.revoked_at IS NULL)").bind(&realm_id).fetch_one(&mut *tx).await?;
     let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW())) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
     let clients = client_rows
@@ -1847,7 +1867,8 @@ async fn onboarding(
             },
         )
         .collect::<Vec<_>>();
-    let ready = crate::discovery::protocol_issuance_ready(&mut *tx, &realm_id).await?;
+    let ready =
+        key_count > 0 && crate::discovery::protocol_issuance_ready(&mut *tx, &realm_id).await?;
     let endpoints = endpoint_list(&issuer, &state.security().realm_discovery_url(&slug), ready);
     // Resolve each action independently. A Realm reader can see the live readiness state without
     // being offered mutations they cannot perform; this uses the same Realm-scoped authority

@@ -275,3 +275,9 @@ The API owns an optional bounded cleanup worker, disabled by default. Configure
 `AUTH360_IDENTITY_CLEANUP_*` in the API environment; the operator CLI requires an
 explicit `DATABASE_URL` and does not load `.env`. See the [lifecycle runbook](runbooks/identity-lifecycle.md)
 for preflight before upgrade, dry-run counts and retention fixtures.
+
+## Custody development
+
+The [custody runbook](production-custody.md) describes production configuration.
+Tests inject a KMS transport and use disposable PostgreSQL databases; no AWS account
+is required for the local suite. Development signing remains local-only.

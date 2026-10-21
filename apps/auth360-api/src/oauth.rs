@@ -1224,10 +1224,10 @@ async fn issue_client_credentials(
     } else {
         None
     };
-    let key: Option<(String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, kid, encrypted_private_key, encryption_nonce FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW()) ORDER BY not_before DESC LIMIT 1"
+    let key: Option<SigningKeyRow> = sqlx::query_as(
+        "SELECT id, kid, COALESCE(encrypted_private_key,''::bytea), COALESCE(encryption_nonce,''::bytea), backend_ref FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW()) ORDER BY not_before DESC LIMIT 1"
     ).bind(realm_id).fetch_optional(&mut *transaction).await.map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
-    let Some((key_id, kid, encrypted, nonce)) = key else {
+    let Some((key_id, kid, encrypted, nonce, backend_ref)) = key else {
         return Err(OAuthError::direct(
             "server_error",
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -1256,7 +1256,8 @@ async fn issue_client_credentials(
     let signature = state
         .key_backend()
         .ok_or_else(|| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?
-        .sign_es256(&encrypted, &nonce, input.as_bytes())
+        .sign_es256(&backend_ref, &encrypted, &nonce, input.as_bytes())
+        .await
         .map_err(|_| OAuthError::direct("server_error", StatusCode::INTERNAL_SERVER_ERROR))?;
     let token = format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature));
     sqlx::query("INSERT INTO issued_tokens(authz_model,id, realm_id, client_id, realm_user_id, grant_type, scopes, signing_key_id, access_token_expires_at, client_principal, token_id) VALUES('resource_scopes_v1',$1,$2,$3,NULL,'client_credentials',$4,$5,$6,TRUE,$7)")
@@ -2559,8 +2560,8 @@ async fn issue(
         .map_err(|_| server_error())?
     };
 
-    let key: Option<(String, String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
-        "SELECT id, kid, encrypted_private_key, encryption_nonce FROM signing_keys
+    let key: Option<SigningKeyRow> = sqlx::query_as(
+        "SELECT id, kid, COALESCE(encrypted_private_key,''::bytea), COALESCE(encryption_nonce,''::bytea), backend_ref FROM signing_keys
          WHERE realm_id=$1 AND status='active' AND not_before <= NOW()
            AND (sign_until IS NULL OR sign_until > NOW())
          ORDER BY not_before DESC
@@ -2572,7 +2573,7 @@ async fn issue(
     .map_err(|_| server_error())?;
     // No signing key means the Realm is not ready to issue. Readiness gates this at 9.10; the
     // failure here is the backstop.
-    let (key_id, kid, encrypted, nonce) = key.ok_or_else(server_error)?;
+    let (key_id, kid, encrypted, nonce, backend_ref) = key.ok_or_else(server_error)?;
 
     let backend = state.key_backend().ok_or_else(server_error)?;
 
@@ -2606,7 +2607,8 @@ async fn issue(
         URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(|_| server_error())?)
     );
     let signature = backend
-        .sign_es256(&encrypted, &nonce, signing_input.as_bytes())
+        .sign_es256(&backend_ref, &encrypted, &nonce, signing_input.as_bytes())
+        .await
         .map_err(|_| server_error())?;
     let access_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature));
 
@@ -2637,7 +2639,13 @@ async fn issue(
             URL_SAFE_NO_PAD.encode(serde_json::to_vec(&id_claims).map_err(|_| server_error())?)
         );
         let id_signature = backend
-            .sign_es256(&encrypted, &nonce, id_signing_input.as_bytes())
+            .sign_es256(
+                &backend_ref,
+                &encrypted,
+                &nonce,
+                id_signing_input.as_bytes(),
+            )
+            .await
             .map_err(|_| server_error())?;
         Some(format!(
             "{id_signing_input}.{}",
@@ -2707,6 +2715,8 @@ async fn issue(
         id_token,
     })
 }
+
+type SigningKeyRow = (String, String, Vec<u8>, Vec<u8>, String);
 
 #[cfg(test)]
 mod tests {
@@ -3008,8 +3018,8 @@ mod tests {
     /// signing key, so introspection tests can construct a token with a claim (an expired `exp`)
     /// that the real issuance path would never produce, while still being genuinely verifiable.
     async fn sign_test_token(fixture: &Fixture, claims: Value) -> String {
-        let (kid, encrypted, nonce): (String, Vec<u8>, Vec<u8>) = sqlx::query_as(
-            "SELECT kid, encrypted_private_key, encryption_nonce
+        let (kid, encrypted, nonce, backend_ref): (String, Vec<u8>, Vec<u8>,String) = sqlx::query_as(
+            "SELECT kid, COALESCE(encrypted_private_key,''::bytea), COALESCE(encryption_nonce,''::bytea), backend_ref
              FROM signing_keys WHERE realm_id=$1 AND status='active'",
         )
         .bind(&fixture.realm_id)
@@ -3026,7 +3036,8 @@ mod tests {
             .state
             .key_backend()
             .unwrap()
-            .sign_es256(&encrypted, &nonce, signing_input.as_bytes())
+            .sign_es256(&backend_ref, &encrypted, &nonce, signing_input.as_bytes())
+            .await
             .unwrap();
         format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature))
     }
@@ -3272,7 +3283,8 @@ mod tests {
             let generated = state
                 .key_backend()
                 .expect("test signing backend")
-                .generate_es256("oauth-main")
+                .generate_es256("oauth-main", &[])
+                .await
                 .unwrap();
             sqlx::query(
                 "INSERT INTO signing_keys(
@@ -3559,6 +3571,93 @@ mod tests {
         assert_eq!(plane, "application");
         assert_eq!(outcome, "denied");
         assert_eq!(*metadata, format!("{{\"reason\": \"{reason}\"}}"));
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn kms_issued_tokens_verify_against_jwks_and_outage_rolls_back_refresh(pool: PgPool) {
+        use crate::signing::KeyBackend;
+        let mut fixture = create_fixture(pool.clone(), true).await;
+        let kms = Arc::new(crate::secret_custody::tests::FakeKms::default());
+        let reference = "arn:aws:kms:us-east-1:123456789012:key/sign";
+        let backend = Arc::new(crate::signing::KmsKeyBackend {
+            transport: kms.clone(),
+            keys: vec![reference.into()],
+        });
+        let generated = backend.generate_es256("oauth-main", &[]).await.unwrap();
+        sqlx::query("UPDATE signing_keys SET backend_kind='aws_kms',backend_ref=$1,encrypted_private_key=NULL,encryption_nonce=NULL,public_jwk=$2 WHERE realm_id=$3").bind(reference).bind(generated.public_jwk).bind(&fixture.realm_id).execute(&pool).await.unwrap();
+        fixture.state.key_backend = Some(backend);
+        fixture.app = crate::app(fixture.state.clone());
+        let (_, handle) = start_authorization(&fixture).await;
+        assert_eq!(
+            login_interaction(&fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let code = approve(&fixture, &handle).await;
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let response = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let token: Value = decode(response).await;
+        let jwks: Value = decode(
+            send_json(
+                &fixture.app,
+                Method::GET,
+                &format!("/realms/{}/jwks.json", fixture.realm_slug),
+                None,
+                None,
+            )
+            .await,
+        )
+        .await;
+        let jwk = &jwks["keys"][0];
+        assert!(jwk.get("d").is_none());
+        let mut public = vec![4];
+        for field in ["x", "y"] {
+            public.extend(
+                URL_SAFE_NO_PAD
+                    .decode(jwk[field].as_str().unwrap())
+                    .unwrap(),
+            );
+        }
+        let jwt = token["access_token"].as_str().unwrap();
+        let (message, signature) = jwt.rsplit_once('.').unwrap();
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &public)
+            .verify(
+                message.as_bytes(),
+                &URL_SAFE_NO_PAD.decode(signature).unwrap(),
+            )
+            .unwrap();
+        kms.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+        let fields = [
+            ("grant_type", "refresh_token"),
+            ("refresh_token", token["refresh_token"].as_str().unwrap()),
+            ("client_id", fixture.client_id.as_str()),
+        ];
+        let denied = send_form(&fixture.app, &endpoint, &fields, None).await;
+        assert!(!denied.status().is_success());
+        let failure: Value = decode(denied).await;
+        assert_eq!(failure["error"], "server_error");
+        kms.fail.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            send_form(&fixture.app, &endpoint, &fields, None)
+                .await
+                .status(),
+            StatusCode::OK,
+            "failed signing must not consume refresh authority"
+        );
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -5141,7 +5240,10 @@ mod tests {
         let foreign_backend = crate::signing::LocalDevelopmentKeyBackend::new(
             crate::config::SecretKey::for_tests(77),
         );
-        let foreign_key = foreign_backend.generate_es256("foreign-kid").unwrap();
+        let foreign_key = foreign_backend
+            .generate_es256("foreign-kid", &[])
+            .await
+            .unwrap();
         let header = serde_json::json!({ "alg": "ES256", "typ": "JWT", "kid": "foreign-kid" });
         let claims = json!({
             "iss": "https://other-realm.example.test",
@@ -5163,10 +5265,12 @@ mod tests {
         );
         let signature = foreign_backend
             .sign_es256(
+                &foreign_key.backend_ref,
                 &foreign_key.encrypted_private_key,
                 &foreign_key.encryption_nonce,
                 signing_input.as_bytes(),
             )
+            .await
             .unwrap();
         let foreign_token = format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(signature));
 

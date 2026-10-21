@@ -337,13 +337,9 @@ and offline JWT expiry limits are documented in the [lifecycle runbook](runbooks
 
 ## Known gaps
 
-- **No production-grade signing-key backend exists.** `realm_oauth_admin.rs`
-  does create Clients, resource servers, scopes, and signing keys through
-  real, permission-gated management routes (see "Endpoint surface" above),
-  but signing-key generation only works through the `local_dev` `KeyBackend`
-  (`signing.rs`), which the API refuses outside `ENVIRONMENT=local`. A
-  KMS/Vault/HSM-backed `KeyBackend` is a documented gap for a future change —
-  see [`deployment.md`](deployment.md#secret-generation-and-rotation).
+- Production signing and credential custody use AWS KMS, gated by Realm-scoped
+  `keys:rotate` authority. Administrative reads never return stored credential
+  values. See [production custody](production-custody.md).
 
 Authorized activity reads and Realm User session listing/revocation are supplied
 by `console_operations.rs` in both modes. These use current resource permissions

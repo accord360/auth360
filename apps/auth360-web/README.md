@@ -122,3 +122,9 @@ Session revocation is enforced by the API across refresh, introspection and
 UserInfo. The console session controls keep their existing contracts; lifecycle
 cleanup and its aggregate progress are operator-only. See the [identity lifecycle
 runbook](../../docs/runbooks/identity-lifecycle.md).
+
+## Keys and credentials
+
+Realm overview links to the shared **Keys and Credentials** directory. Metadata is
+SSR-rendered; credential creation and replacement use native, non-hydrated forms.
+See the [custody runbook](../../docs/production-custody.md) for backend setup and access.

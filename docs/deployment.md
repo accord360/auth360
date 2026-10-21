@@ -225,17 +225,12 @@ All API replicas sharing one database must use identical values for every
 key above, or a session/verifier issued by one replica will not resolve on
 another. Rolling restarts with unchanged keys preserve established sessions.
 
-**Signing-key rotation has no production-grade backend today.** The console's
-"Generate signing key" action (`POST {realm-prefix}/signing-keys`, gated by
-`ConsolePermission::KeysRotate`) retires the current active key with a
-24-hour verification grace period and activates a new one through the
-configured `KeyBackend` — a real rotation path, not just initial seeding. But
-the only `KeyBackend` implementation is `local_dev`, which is explicitly
-forbidden outside `ENVIRONMENT=local`; a production deployment needs a
-KMS/Vault/HSM-backed `KeyBackend`, which is a documented gap for a future
-change. See "Standalone" above and
-[`runbooks/development-key-rotation.md`](runbooks/development-key-rotation.md)
-for the current, local-only workaround.
+**Production signing uses AWS KMS.** The permission-gated signing-key activation
+route imports a pre-provisioned P-256 public key and keeps private signing in KMS.
+Rotation preserves verification overlap for old tokens. See the
+[production custody runbook](production-custody.md) for configuration, IAM and
+lifecycle operations. The [local rotation runbook](runbooks/development-key-rotation.md)
+remains limited to local development.
 
 ## Production notes
 
@@ -296,3 +291,9 @@ The API cleanup worker defaults to disabled. Enable dry-run before apply;
 configuration bounds, batch metrics, backup/restore, replica locking and forward-only
 rollback are in the [lifecycle runbook](runbooks/identity-lifecycle.md).
 SIGINT and SIGTERM shut down HTTP service and cancel the cleanup worker.
+
+## AWS KMS custody
+
+For production signing, configure the AWS KMS adapter and workload credentials
+using the [custody runbook](production-custody.md). It covers least privilege,
+forward-only migration, readiness, key overlap and credential rewrapping.

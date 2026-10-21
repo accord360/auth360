@@ -88,6 +88,31 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     ).toBeVisible();
   }
   const realmUrl = page.url();
+  if (standalone) {
+    // The bootstrap Realm Administrator deliberately lacks security-administrator authority.
+    await expect(page.getByRole("link", { name: "Keys and Credentials", exact: true })).toHaveCount(
+      0,
+    );
+  } else {
+    await page.getByRole("link", { name: "Keys and Credentials", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Keys and Credentials", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Encrypted credential storage is unavailable.", { exact: false }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Rotate Signing Key", exact: true }).focus();
+    await expect(
+      page.getByRole("button", { name: "Rotate Signing Key", exact: true }),
+    ).toBeFocused();
+    await page.getByRole("button", { name: "Rotate Signing Key", exact: true }).press("Enter");
+    await expect(page.getByRole("cell", { name: "active", exact: true })).toBeVisible();
+    const custodyResponse = await page.request.get(page.url());
+    expect(custodyResponse.headers()["cache-control"]).toBe("no-store");
+    expect(await custodyResponse.text()).toContain("Keys and Credentials");
+    await page.goto(realmUrl);
+  }
+
   await page.getByLabel("Access Token Lifetime (Seconds)", { exact: true }).fill("20");
   await expect(page.getByLabel("Access Token Lifetime (Seconds)", { exact: true })).toHaveAttribute(
     "aria-invalid",

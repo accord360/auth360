@@ -7,11 +7,6 @@ use ring::{
 
 use crate::{config::SecretKey, error::KernelError};
 
-// Signing-key generation has no route yet in the new plane - it was removed with `control.rs` at
-// cutover (12.7) and is a documented gap for a future change - so this is unreachable from
-// production today. Kept, not deleted, because the backend abstraction and its implementation are
-// real, tested capability that future work needs rather than legacy cruft.
-#[allow(dead_code)]
 pub struct GeneratedKey {
     pub public_jwk: serde_json::Value,
     pub encrypted_private_key: Vec<u8>,
@@ -19,11 +14,17 @@ pub struct GeneratedKey {
     pub backend_ref: String,
 }
 
+#[async_trait::async_trait]
 pub trait KeyBackend: Send + Sync {
-    #[allow(dead_code)]
-    fn generate_es256(&self, kid: &str) -> Result<GeneratedKey, KernelError>;
-    fn sign_es256(
+    fn accepts_reference(&self, reference: &str) -> bool;
+    async fn generate_es256(
         &self,
+        kid: &str,
+        used_refs: &[String],
+    ) -> Result<GeneratedKey, KernelError>;
+    async fn sign_es256(
+        &self,
+        backend_ref: &str,
         encrypted_private_key: &[u8],
         nonce: &[u8],
         message: &[u8],
@@ -47,8 +48,17 @@ impl LocalDevelopmentKeyBackend {
     }
 }
 
+#[async_trait::async_trait]
 impl KeyBackend for LocalDevelopmentKeyBackend {
-    fn generate_es256(&self, kid: &str) -> Result<GeneratedKey, KernelError> {
+    fn accepts_reference(&self, reference: &str) -> bool {
+        reference.starts_with("local-dev:")
+    }
+    async fn generate_es256(
+        &self,
+        kid: &str,
+        used_refs: &[String],
+    ) -> Result<GeneratedKey, KernelError> {
+        let _ = used_refs;
         let random = SystemRandom::new();
         let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &random)
             .map_err(|_| KernelError::Internal)?;
@@ -88,14 +98,18 @@ impl KeyBackend for LocalDevelopmentKeyBackend {
         })
     }
 
-    fn sign_es256(
+    async fn sign_es256(
         &self,
+        backend_ref: &str,
         encrypted_private_key: &[u8],
         nonce: &[u8],
         message: &[u8],
     ) -> Result<Vec<u8>, KernelError> {
+        if !backend_ref.starts_with("local-dev:") {
+            return Err(crate::kms::unavailable());
+        }
         let nonce: [u8; 12] = nonce.try_into().map_err(|_| KernelError::Internal)?;
-        let mut private_key = encrypted_private_key.to_vec();
+        let mut private_key = zeroize::Zeroizing::new(encrypted_private_key.to_vec());
         let plaintext = self
             .cipher()?
             .open_in_place(
@@ -114,24 +128,108 @@ impl KeyBackend for LocalDevelopmentKeyBackend {
     }
 }
 
+pub(crate) struct KmsKeyBackend {
+    pub transport: std::sync::Arc<dyn crate::kms::KmsTransport>,
+    pub keys: Vec<String>,
+}
+#[async_trait::async_trait]
+impl KeyBackend for KmsKeyBackend {
+    fn accepts_reference(&self, reference: &str) -> bool {
+        self.keys.iter().any(|key| key == reference)
+    }
+    async fn generate_es256(
+        &self,
+        kid: &str,
+        used_refs: &[String],
+    ) -> Result<GeneratedKey, KernelError> {
+        let key = self
+            .keys
+            .iter()
+            .find(|key| !used_refs.contains(key))
+            .ok_or_else(|| {
+                KernelError::configuration("configure an unused KMS signing key before rotation")
+            })?;
+        let der = self.transport.public_key(key).await?;
+        let public_jwk = public_jwk_from_spki(&der, kid)?;
+        Ok(GeneratedKey {
+            public_jwk,
+            encrypted_private_key: Vec::new(),
+            encryption_nonce: [0; 12],
+            backend_ref: key.clone(),
+        })
+    }
+    async fn sign_es256(
+        &self,
+        reference: &str,
+        encrypted: &[u8],
+        _nonce: &[u8],
+        message: &[u8],
+    ) -> Result<Vec<u8>, KernelError> {
+        if !self.keys.iter().any(|key| key == reference) || !encrypted.is_empty() {
+            return Err(crate::kms::unavailable());
+        }
+        let digest = ring::digest::digest(&ring::digest::SHA256, message);
+        let signature = self.transport.sign(reference, digest.as_ref()).await?;
+        jose_signature(&signature)
+    }
+}
+pub(crate) fn public_jwk_from_spki(
+    der: &[u8],
+    kid: &str,
+) -> Result<serde_json::Value, KernelError> {
+    use p256::{elliptic_curve::sec1::ToSec1Point, pkcs8::DecodePublicKey};
+    let public =
+        p256::PublicKey::from_public_key_der(der).map_err(|_| crate::kms::unavailable())?;
+    let point = public.to_sec1_point(false);
+    let point = point.as_bytes();
+    if point.len() != 65 || point[0] != 4 {
+        return Err(crate::kms::unavailable());
+    }
+    Ok(
+        serde_json::json!({"kty":"EC","use":"sig","crv":"P-256","alg":"ES256","kid":kid,"x":URL_SAFE_NO_PAD.encode(&point[1..33]),"y":URL_SAFE_NO_PAD.encode(&point[33..65])}),
+    )
+}
+pub(crate) fn jose_signature(der: &[u8]) -> Result<Vec<u8>, KernelError> {
+    let signature = p256::ecdsa::Signature::from_der(der).map_err(|_| crate::kms::unavailable())?;
+    Ok(signature.to_bytes().to_vec())
+}
+
+/// Readiness uses the same configured key ownership boundary as signing.
+pub(crate) async fn usable_key_count<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    state: &crate::AppState,
+    realm_id: &str,
+) -> Result<i64, KernelError> {
+    let Some(backend) = state.key_backend() else {
+        return Ok(0);
+    };
+    let references:Vec<String>=sqlx::query_scalar("SELECT backend_ref FROM signing_keys WHERE realm_id=$1 AND status='active' AND not_before<=NOW() AND (sign_until IS NULL OR sign_until>NOW())").bind(realm_id).fetch_all(executor).await?;
+    Ok(references
+        .iter()
+        .filter(|reference| backend.accepts_reference(reference))
+        .count() as i64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{KeyBackend, LocalDevelopmentKeyBackend};
     use crate::config::SecretKey;
 
-    #[test]
-    fn generated_key_is_public_only_and_can_sign() {
+    #[tokio::test]
+    async fn generated_key_is_public_only_and_can_sign() {
         let backend = LocalDevelopmentKeyBackend::new(SecretKey::for_tests(13));
-        let generated = backend.generate_es256("kid_test").unwrap();
+        let generated = backend.generate_es256("kid_test", &[]).await.unwrap();
         let serialized = generated.public_jwk.to_string();
         assert!(!serialized.contains("\"d\":"));
         assert_eq!(generated.encryption_nonce.len(), 12);
         let signature = backend
             .sign_es256(
+                &generated.backend_ref,
                 &generated.encrypted_private_key,
                 &generated.encryption_nonce,
                 b"message",
             )
+            .await
             .unwrap();
         assert_eq!(signature.len(), 64);
     }

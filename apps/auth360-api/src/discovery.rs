@@ -39,7 +39,8 @@ async fn authorization_server_metadata(
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
     let issuer = state.security().realm_issuer(&realm.slug);
-    let issuance_ready = protocol_issuance_ready(state.db(), &realm.id).await?;
+    let issuance_ready = crate::signing::usable_key_count(state.db(), &state, &realm.id).await? > 0
+        && protocol_issuance_ready(state.db(), &realm.id).await?;
     let authentication_methods = if issuance_ready {
         sqlx::query_scalar(
             "SELECT DISTINCT token_endpoint_auth_method
@@ -252,7 +253,9 @@ async fn openid_configuration(
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, KernelError> {
     let realm = active_realm(&state, &slug).await?;
-    if !protocol_issuance_ready(state.db(), &realm.id).await? {
+    if crate::signing::usable_key_count(state.db(), &state, &realm.id).await? == 0
+        || !protocol_issuance_ready(state.db(), &realm.id).await?
+    {
         return Err(KernelError::not_found("OpenID Provider configuration"));
     }
     let issuer = state.security().realm_issuer(&realm.slug);

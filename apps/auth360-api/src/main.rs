@@ -58,12 +58,17 @@ async fn main() {
         .await
         .expect("failed to bind API listener");
 
+    let mut state = AppState::from_config(db, security);
+    state
+        .initialize_custody()
+        .await
+        .expect("configured key custody is unavailable");
+
     let url = format!("http://{address}");
     tracing::info!(%address, %url, "server started on {url}");
     axum::serve(
         listener,
-        app(AppState::from_config(db, security))
-            .into_make_service_with_connect_info::<SocketAddr>(),
+        app(state).into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(shutdown_signal())
     .await

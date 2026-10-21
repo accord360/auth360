@@ -651,6 +651,7 @@ async fn deliver(tx: &mut Transaction<'_, Postgres>) -> Result<(), KernelError> 
     Ok(())
 }
 async fn reconcile_setup(
+    state: &AppState,
     tx: &mut Transaction<'_, Postgres>,
     ctx: &ManagementRequestContext,
 ) -> Result<(), KernelError> {
@@ -672,7 +673,9 @@ async fn reconcile_setup(
             Err(e) if is_denied(&e) => continue,
             Err(e) => return Err(e),
         }
-        if !crate::discovery::protocol_issuance_ready(&mut **tx, &realm).await? {
+        if crate::signing::usable_key_count(&mut **tx, state, &realm).await? == 0
+            || !crate::discovery::protocol_issuance_ready(&mut **tx, &realm).await?
+        {
             sqlx::query("INSERT INTO console_notifications(id,recipient_user_id,source_key,tenant_id,realm_id,kind) VALUES($1,$2,$3,$4,$5,'setup') ON CONFLICT(recipient_user_id,source_key) DO UPDATE SET lifecycle='active'")
                 .bind(new_id("ntf")).bind(&ctx.user_id).bind(format!("setup:{realm}")).bind(&tenant).bind(&realm).execute(&mut **tx).await?;
         }
@@ -743,7 +746,7 @@ async fn inbox(
     let (limit, after) = q.validate(&context)?;
     let mut tx = s.db().begin().await?;
     deliver(&mut tx).await?;
-    reconcile_setup(&mut tx, c).await?;
+    reconcile_setup(s, &mut tx, c).await?;
     // Count and paginate after authorization. This includes hidden sources in neither count nor page.
     let rows:Vec<NoticeRow>=sqlx::query_as("SELECT id,event_id,tenant_id,realm_id,kind,created_at,read_at FROM console_notifications WHERE recipient_user_id=$1 AND lifecycle='active' ORDER BY created_at DESC,id DESC").bind(&c.user_id).fetch_all(&mut *tx).await?;
     let mut items = Vec::new();
@@ -1322,10 +1325,13 @@ mod tests {
     #[sqlx::test(migrations = "./migrations")]
     async fn setup_notice_resolves_and_account_revocation_preserves_other_users(pool: PgPool) {
         let c = seed(&pool).await;
-        let s = AppState::new(pool.clone());
+        let s = AppState::from_config(
+            pool.clone(),
+            crate::config::SecurityConfig::for_tests("test"),
+        );
         let before = inbox(&s, &c, PageQuery::default(), None).await.unwrap();
         assert!(before.items.iter().any(|n| n.kind == "setup"));
-        sqlx::query("INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before) VALUES('key_ops','rlm_ops','ops','ES256','active','{}',decode('11','hex'),decode(repeat('00',12),'hex'),'fixture',NOW())").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO signing_keys(id,realm_id,kid,algorithm,status,public_jwk,encrypted_private_key,encryption_nonce,backend_ref,not_before) VALUES('key_ops','rlm_ops','ops','ES256','active','{}',decode('11','hex'),decode(repeat('00',12),'hex'),'local-dev:fixture',NOW())").execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO oauth_clients(id,realm_id,name,client_type,token_endpoint_auth_method,grant_types,require_pkce) VALUES('cli_ops','rlm_ops','Worker','confidential','client_secret_basic',ARRAY['client_credentials'],TRUE)").execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO client_credentials(id,realm_id,client_id,secret_verifier) VALUES('crd_ops','rlm_ops','cli_ops',decode(repeat('11',32),'hex'))").execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO resource_servers(id,realm_id,name,audience,slug) VALUES('res_ops','rlm_ops','API','https://api.example.test','ops')").execute(&pool).await.unwrap();
