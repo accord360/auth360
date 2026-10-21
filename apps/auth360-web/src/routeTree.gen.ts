@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ConsoleRouteImport } from './routes/console'
 import { Route as RegisterRouteImport } from './routes/register'
+import { Route as AccountNotificationsRouteImport } from './routes/account.notifications'
+import { Route as AccountSessionsRouteImport } from './routes/account.sessions'
 import { Route as TenantsIndexRouteImport } from './routes/tenants.index'
 import { Route as RealmRealmIdIndexRouteImport } from './routes/realm.$realmId.index'
 import { Route as RealmRealmIdRolesRouteImport } from './routes/realm.$realmId.roles'
@@ -98,6 +100,16 @@ const ConsoleRoute = ConsoleRouteImport.update({
 const RegisterRoute = RegisterRouteImport.update({
   id: '/register',
   path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountNotificationsRoute = AccountNotificationsRouteImport.update({
+  id: '/account/notifications',
+  path: '/account/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountSessionsRoute = AccountSessionsRouteImport.update({
+  id: '/account/sessions',
+  path: '/account/sessions',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TenantsIndexRoute = TenantsIndexRouteImport.update({
@@ -528,6 +540,8 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/console': typeof ConsoleRoute
   '/register': typeof RegisterRoute
+  '/account/notifications': typeof AccountNotificationsRoute
+  '/account/sessions': typeof AccountSessionsRoute
   '/tenants/': typeof TenantsIndexRoute
   '/realm/$realmId/roles': typeof RealmRealmIdRolesRouteWithChildren
   '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRouteWithChildren
@@ -605,6 +619,8 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/console': typeof ConsoleRoute
   '/register': typeof RegisterRoute
+  '/account/notifications': typeof AccountNotificationsRoute
+  '/account/sessions': typeof AccountSessionsRoute
   '/tenants': typeof TenantsIndexRoute
   '/realm/$realmId': typeof RealmRealmIdIndexRoute
   '/tenants/$tenantId': typeof TenantsTenantIdIndexRoute
@@ -680,6 +696,8 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/console': typeof ConsoleRoute
   '/register': typeof RegisterRoute
+  '/account/notifications': typeof AccountNotificationsRoute
+  '/account/sessions': typeof AccountSessionsRoute
   '/tenants/': typeof TenantsIndexRoute
   '/realm/$realmId/roles': typeof RealmRealmIdRolesRouteWithChildren
   '/tenants/$tenantId/resource-sets': typeof TenantsTenantIdResourceSetsRouteWithChildren
@@ -759,6 +777,8 @@ export interface FileRouteTypes {
     | '/'
     | '/console'
     | '/register'
+    | '/account/notifications'
+    | '/account/sessions'
     | '/tenants/'
     | '/realm/$realmId/roles'
     | '/tenants/$tenantId/resource-sets'
@@ -836,6 +856,8 @@ export interface FileRouteTypes {
     | '/'
     | '/console'
     | '/register'
+    | '/account/notifications'
+    | '/account/sessions'
     | '/tenants'
     | '/realm/$realmId'
     | '/tenants/$tenantId'
@@ -910,6 +932,8 @@ export interface FileRouteTypes {
     | '/'
     | '/console'
     | '/register'
+    | '/account/notifications'
+    | '/account/sessions'
     | '/tenants/'
     | '/realm/$realmId/roles'
     | '/tenants/$tenantId/resource-sets'
@@ -988,6 +1012,8 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ConsoleRoute: typeof ConsoleRoute
   RegisterRoute: typeof RegisterRoute
+  AccountNotificationsRoute: typeof AccountNotificationsRoute
+  AccountSessionsRoute: typeof AccountSessionsRoute
   TenantsIndexRoute: typeof TenantsIndexRoute
   RealmRealmIdRolesRoute: typeof RealmRealmIdRolesRouteWithChildren
   TenantsTenantIdResourceSetsRoute: typeof TenantsTenantIdResourceSetsRouteWithChildren
@@ -1071,6 +1097,20 @@ declare module '@tanstack/react-router' {
       path: '/register'
       fullPath: '/register'
       preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/notifications': {
+      id: '/account/notifications'
+      path: '/account/notifications'
+      fullPath: '/account/notifications'
+      preLoaderRoute: typeof AccountNotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account/sessions': {
+      id: '/account/sessions'
+      path: '/account/sessions'
+      fullPath: '/account/sessions'
+      preLoaderRoute: typeof AccountSessionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tenants/': {
@@ -1648,6 +1688,8 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ConsoleRoute: ConsoleRoute,
   RegisterRoute: RegisterRoute,
+  AccountNotificationsRoute: AccountNotificationsRoute,
+  AccountSessionsRoute: AccountSessionsRoute,
   TenantsIndexRoute: TenantsIndexRoute,
   RealmRealmIdRolesRoute: RealmRealmIdRolesRouteWithChildren,
   TenantsTenantIdResourceSetsRoute:

@@ -21,6 +21,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/account/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["notifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["read_all_notifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/notifications/{notification_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["read_notification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["account_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sessions/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_account_sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/account/sessions/{session_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_account_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/authenticate": {
         parameters: {
             query?: never;
@@ -177,6 +273,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["logout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/realm/{realm_id}/audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_audit"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -527,6 +639,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["realm_oauth_admin_onboarding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/realm/{realm_id}/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_overview"];
         put?: never;
         post?: never;
         delete?: never;
@@ -893,6 +1021,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/realm/{realm_id}/users/{realm_user_id}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["realm_sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/realm/{realm_id}/users/{realm_user_id}/sessions/revoke-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_realm_sessions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/realm/{realm_id}/users/{realm_user_id}/sessions/{session_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revoke_realm_session"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/realms/{realm_slug}/oauth/authorize": {
         parameters: {
             query?: never;
@@ -1146,6 +1322,20 @@ export interface components {
             /** Format: int64 */
             revision: number;
         };
+        Activity: {
+            actor_id?: string | null;
+            event_type: string;
+            id: string;
+            /** Format: date-time */
+            occurred_at: string;
+            outcome: string;
+            plane: string;
+            target_kind: string;
+        };
+        ActivityPage: {
+            items: components["schemas"]["Activity"][];
+            next_cursor?: string | null;
+        };
         AddRealmGroupMemberRequest: {
             realm_user_id: string;
         };
@@ -1377,6 +1567,26 @@ export interface components {
             session_id: string;
             user_id: string;
         };
+        MutationResult: {
+            /** Format: int64 */
+            changed: number;
+        };
+        Notice: {
+            /** Format: date-time */
+            created_at: string;
+            href: string;
+            id: string;
+            kind: string;
+            /** Format: date-time */
+            read_at?: string | null;
+            title: string;
+        };
+        NotificationPage: {
+            items: components["schemas"]["Notice"][];
+            next_cursor?: string | null;
+            /** Format: int64 */
+            unread_count: number;
+        };
         /**
          * @description The administrator-selected application use case. This is intentionally separate from the
          *     effective OAuth protocol fields: Native and SPA clients are both public PKCE clients today.
@@ -1454,6 +1664,9 @@ export interface components {
             subject_types_supported: string[];
             token_endpoint: string;
             userinfo_endpoint: string;
+        };
+        OperationsOverview: {
+            sections: components["schemas"]["SummarySection"][];
         };
         RealmAuthenticationResult: {
             realm_id: string;
@@ -1706,6 +1919,25 @@ export interface components {
             expected_revision: number;
             security: components["schemas"]["RealmSecurityConfig"];
         };
+        SessionMetadata: {
+            /** Format: date-time */
+            authenticated_at: string;
+            authentication_method: string;
+            current: boolean;
+            /** Format: date-time */
+            expires_at: string;
+            id: string;
+            /** Format: date-time */
+            last_activity_at: string;
+            /** Format: date-time */
+            revoked_at?: string | null;
+        };
+        SessionPage: {
+            can_revoke: boolean;
+            can_revoke_all: boolean;
+            items: components["schemas"]["SessionMetadata"][];
+            next_cursor?: string | null;
+        };
         SigningKeyView: {
             created_at: string;
             id: string;
@@ -1726,6 +1958,12 @@ export interface components {
             email: string;
             password: components["schemas"]["SecretInput"];
             tenant_name: string;
+        };
+        SummarySection: {
+            code: string;
+            /** Format: int64 */
+            count?: number | null;
+            state: string;
         };
         TenantContext: {
             display_name: string;
@@ -1855,6 +2093,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    notifications: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                event_type?: string;
+                outcome?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized personal inbox */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+        };
+    };
+    read_all_notifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read state saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+        };
+    };
+    read_notification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notification_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read state saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+        };
+    };
+    account_sessions: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                event_type?: string;
+                outcome?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe session operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPage"];
+                };
+            };
+        };
+    };
+    revoke_account_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe session operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResult"];
+                };
+            };
+        };
+    };
+    revoke_account_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe session operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResult"];
                 };
             };
         };
@@ -2297,6 +2669,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    realm_audit: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                event_type?: string;
+                outcome?: string;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe activity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityPage"];
+                };
             };
         };
     };
@@ -3744,6 +4143,28 @@ export interface operations {
             };
         };
     };
+    realm_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                realm_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Permitted live summaries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsOverview"];
+                };
+            };
+        };
+    };
     realm_oauth_admin_list_resources: {
         parameters: {
             query?: never;
@@ -5056,6 +5477,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ControlErrorResponse"];
+                };
+            };
+        };
+    };
+    realm_sessions: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+                event_type?: string;
+                outcome?: string;
+            };
+            header?: never;
+            path: {
+                realm_id: string;
+                realm_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe session operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionPage"];
+                };
+            };
+        };
+    };
+    revoke_realm_sessions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                realm_id: string;
+                realm_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe session operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResult"];
+                };
+            };
+        };
+    };
+    revoke_realm_session: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                realm_id: string;
+                realm_user_id: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Safe session operation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MutationResult"];
                 };
             };
         };

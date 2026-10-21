@@ -1,3 +1,4 @@
+import { getOperations } from "./operations.functions";
 import { rememberRealmContext } from "./console-context.server";
 import { clientContext, clientError } from "./client-context.server";
 import { createServerFn } from "@tanstack/react-start";
@@ -59,7 +60,14 @@ export const getTenant = createServerFn({ method: "GET" })
           canListRealms = false;
         }
       }
-      return { console, tenant, permissions: authority.permissions, realms, canListRealms };
+      return {
+        console,
+        tenant,
+        permissions: authority.permissions,
+        realms,
+        canListRealms,
+        operations: await getOperations({ data: { tenantId: data.tenantId } }),
+      };
     } catch (error) {
       if (error instanceof ApiFailure && [403, 404].includes(error.status)) throw notFound();
       throw new Error("Unable to load this Tenant. Try again.");
@@ -116,6 +124,7 @@ export const getRealm = createServerFn({ method: "GET" })
         return {
           console: { ...console, activeRealm: { id: summary.realm.id, name: summary.realm.name } },
           summary,
+          operations: await getOperations({ data }),
           tenantId: data.tenantId,
           canManageRealm: authority.permissions.includes("realm:write"),
         };
@@ -126,7 +135,13 @@ export const getRealm = createServerFn({ method: "GET" })
           params: { path: { realm_id: data.realmId } },
         }),
       );
-      return { console, summary, tenantId: undefined, canManageRealm: true };
+      return {
+        console,
+        summary,
+        tenantId: undefined,
+        canManageRealm: true,
+        operations: await getOperations({ data }),
+      };
     } catch (error) {
       if (error instanceof ApiFailure && [403, 404].includes(error.status)) throw notFound();
       if (error && typeof error === "object" && "isNotFound" in error) throw error;

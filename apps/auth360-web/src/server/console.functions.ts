@@ -1,3 +1,4 @@
+import { getNotifications, getOperations } from "./operations.functions";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest } from "@tanstack/react-start/server";
 import { redirect } from "@tanstack/react-router";
@@ -70,7 +71,18 @@ export const getConsole = createServerFn({ method: "GET" })
           }
         }
       }
+      const notifications = await getNotifications().catch(() => null);
+      const operationsScope =
+        config.mode === "standalone"
+          ? { realmId: config.realmId }
+          : selectedTenantId
+            ? { tenantId: selectedTenantId }
+            : undefined;
+      const operations = operationsScope ? await getOperations({ data: operationsScope }) : null;
       return {
+        operations,
+        operationsScope,
+        notifications,
         identity,
         tenants,
         mode: config.mode,

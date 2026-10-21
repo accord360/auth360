@@ -1,3 +1,4 @@
+import { SessionPanel } from "@/components/session-panel";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ResourceDirectory } from "@/components/resource-directory";
 import { DetailActionDialog } from "@/components/detail-action-dialog";
@@ -118,6 +119,12 @@ function RealmUserDetailContent({ data }: { data: Awaited<ReturnType<typeof getR
           </p>
         ))}
       </section>
+      <SessionPanel
+        key={`${scope.realmId}:${data.user.id}`}
+        scope={{ ...scope, realmUserId: data.user.id }}
+        initial={data.sessions}
+        userId={data.console.identity.userId}
+      />
       {data.canManage && (
         <div className="flex gap-3">
           <Button asChild variant="outline">

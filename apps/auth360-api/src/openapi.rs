@@ -38,6 +38,13 @@ impl Modify for SecuritySchemes {
     info(title = "Auth360 API", version = "0.1.0"),
     paths(
         crate::health,
+        crate::console_operations::account_sessions,
+        crate::console_operations::revoke_account_session,
+        crate::console_operations::revoke_account_sessions,
+        crate::console_operations::notifications,
+        crate::console_operations::read_notification,
+        crate::console_operations::read_all_notifications,
+
         crate::ready,
         crate::discovery::authorization_server_metadata,
         crate::discovery::jwks,
@@ -69,6 +76,8 @@ struct PublicApi;
 
 #[derive(OpenApi)]
 #[openapi(paths(
+    crate::console_operations::tenant_overview,
+    crate::console_operations::tenant_audit,
     crate::tenant_groups::list_groups,
     crate::tenant_groups::group_directory,
     crate::tenant_groups::create_group,
@@ -121,6 +130,11 @@ struct TenantApi;
 
 #[derive(OpenApi)]
 #[openapi(paths(
+    crate::console_operations::realm_overview,
+    crate::console_operations::realm_audit,
+    crate::console_operations::realm_sessions,
+    crate::console_operations::revoke_realm_session,
+    crate::console_operations::revoke_realm_sessions,
     crate::realm_groups::create_group,
     crate::realm_groups::list_groups,
     crate::realm_groups::entity_directory,

@@ -278,3 +278,12 @@ validation, preserve existing assignments and require fresh consent using the
 [scope entitlement migration procedure](migrations/scope-entitlements.md).
 Preparation is automatic on startup; destructive finalization is a separate
 operator action after all Realms are migrated.
+
+## Console operations rollout
+
+The operations dashboard adds an embedded additive migration and PostgreSQL
+notification outbox; no queue service, worker process or environment variables are
+required. Deploy API and UI together after migrations are applied. Inbox reads drain
+bounded outbox batches, so delivery timing follows console activity rather than a
+background push service. Leave additive schema in place on application rollback.
+See [operations rollout](console-operations.md#rollout-and-verification).

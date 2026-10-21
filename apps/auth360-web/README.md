@@ -43,7 +43,7 @@ port 3000 and standalone web traffic on port 3010.
   breadcrumbs at the top left of the main content area, with appearance and account
   controls in the shadcn inset Sidebar footer. Breadcrumb names come from authorized route-loader data;
   resource identifiers from the URL are never used as display names.
-- Tenant/Realm, management User/Group/Role/Resource Set, and Realm User/Group/Role/Permission/Client/Resource Server/Scope directories use URL-backed server-paginated tables and
+- Tenant/Realm, management User/Group/Role/Resource Set, and Realm User/Group/Role/Client/Resource Server/Scope directories use URL-backed server-paginated tables and
   dedicated new/edit routes with shared resource-specific forms. Editor loaders
   block stale reloads before mounting a draft; forms retain their original revision
   and provide explicit discard/reload recovery for conflicts.
@@ -111,3 +111,9 @@ creation uses a separate invitation page; account signup retains Tenant creation
 Built-in Roles/Resource Sets are read-only. Relationship actions use focused shadcn
 dialogs, and successful saves show transient confirmations. Both runtime modes
 share the same Realm feature components and API authorization.
+
+The console and Tenant/Realm overviews show live resource summaries and activity.
+The header notification bell links to a persistent inbox, and the account menu
+opens My Sessions. Realm User detail pages contain their authorized sessions and
+confirmed revocation controls. Initial metadata is SSR-rendered; visible consoles
+refresh at 30-second intervals. See [console operations](../../docs/console-operations.md).

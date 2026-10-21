@@ -109,3 +109,12 @@ Existing databases require an explicit reviewed mapping and fresh-consent
 cutover before protocol readiness. Follow the [scope entitlement migration
 guide](../../docs/migrations/scope-entitlements.md); startup never automatically
 drops legacy permission data or bypasses pending migration state.
+
+## Console operations
+
+Authorized overview/activity projections, Realm User session administration and
+own-account sessions share the existing management middleware. Durable notifications
+use a transactional PostgreSQL outbox and current source authorization. See
+[console operations](../../docs/console-operations.md) for routes, pagination,
+permissions, delivery timing and additive migration rollout. No worker or new
+environment variables are required.

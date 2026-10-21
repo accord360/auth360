@@ -1,3 +1,4 @@
+import { OperationsPanel } from "@/components/operations-panel";
 import { createFileRoute } from "@tanstack/react-router";
 import { ShieldCheck } from "lucide-react";
 import { getConsole } from "@/server/console.functions";
@@ -21,6 +22,13 @@ function Console() {
           {data.mode === "standalone" ? "Realm" : "Tenants and Realms"}.
         </p>
       </section>
+      {data.operations && data.operationsScope && (
+        <OperationsPanel
+          key={`${data.identity.userId}:${JSON.stringify(data.operationsScope)}`}
+          scope={data.operationsScope}
+          initial={data.operations}
+        />
+      )}
       {data.mode === "standalone" ? (
         <Button asChild>
           <a href={`/realm/${data.realmId}`}>Open Realm</a>

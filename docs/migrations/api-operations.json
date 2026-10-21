@@ -8,6 +8,48 @@
       "handler": "authorization_server_metadata"
     },
     {
+      "method": "GET",
+      "path": "/account/notifications",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "notifications"
+    },
+    {
+      "method": "POST",
+      "path": "/account/notifications/read-all",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "read_all_notifications"
+    },
+    {
+      "method": "POST",
+      "path": "/account/notifications/{notification_id}/read",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "read_notification"
+    },
+    {
+      "method": "GET",
+      "path": "/account/sessions",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "account_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/account/sessions/revoke-all",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "revoke_account_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/account/sessions/{session_id}/revoke",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "revoke_account_session"
+    },
+    {
       "method": "POST",
       "path": "/authenticate",
       "module": "management_identity",
@@ -191,6 +233,13 @@
     },
     {
       "method": "GET",
+      "path": "/tenants/{tenant_id}/audit-events",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "tenant_audit"
+    },
+    {
+      "method": "GET",
       "path": "/tenants/{tenant_id}/context",
       "module": "tenant_directory",
       "router": "router",
@@ -289,6 +338,13 @@
     },
     {
       "method": "GET",
+      "path": "/tenants/{tenant_id}/overview",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "tenant_overview"
+    },
+    {
+      "method": "GET",
       "path": "/tenants/{tenant_id}/permission-catalog",
       "module": "management_authorization",
       "router": "router",
@@ -335,6 +391,13 @@
       "module": "tenant_realms",
       "router": "router",
       "handler": "update_realm"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/audit-events",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "realm_audit"
     },
     {
       "method": "GET",
@@ -531,6 +594,13 @@
       "module": "realm_oauth_admin",
       "router": "router",
       "handler": "onboarding"
+    },
+    {
+      "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/overview",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "realm_overview"
     },
     {
       "method": "POST",
@@ -765,6 +835,27 @@
     },
     {
       "method": "GET",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/sessions",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "realm_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/sessions/revoke-all",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "revoke_realm_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/sessions/{session_id}/revoke",
+      "module": "console_operations",
+      "router": "router",
+      "handler": "revoke_realm_session"
+    },
+    {
+      "method": "GET",
       "path": "/tenants/{tenant_id}/resource-sets",
       "module": "tenant_resource_sets",
       "router": "router",
@@ -941,6 +1032,48 @@
       "handler": "authorization_server_metadata"
     },
     {
+      "method": "GET",
+      "path": "/account/notifications",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "notifications"
+    },
+    {
+      "method": "POST",
+      "path": "/account/notifications/read-all",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "read_all_notifications"
+    },
+    {
+      "method": "POST",
+      "path": "/account/notifications/{notification_id}/read",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "read_notification"
+    },
+    {
+      "method": "GET",
+      "path": "/account/sessions",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "account_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/account/sessions/revoke-all",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "revoke_account_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/account/sessions/{session_id}/revoke",
+      "module": "console_operations",
+      "router": "self_service_router",
+      "handler": "revoke_account_session"
+    },
+    {
       "method": "POST",
       "path": "/authenticate",
       "module": "management_identity",
@@ -1002,6 +1135,13 @@
       "module": "realm_authentication",
       "router": "public_router",
       "handler": "logout"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/audit-events",
+      "module": "console_operations",
+      "router": "standalone_router",
+      "handler": "realm_audit"
     },
     {
       "method": "POST",
@@ -1205,6 +1345,13 @@
       "module": "realm_oauth_admin",
       "router": "standalone_router",
       "handler": "onboarding"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/overview",
+      "module": "console_operations",
+      "router": "standalone_router",
+      "handler": "realm_overview"
     },
     {
       "method": "GET",
@@ -1429,6 +1576,27 @@
       "module": "realm_identity",
       "router": "standalone_router",
       "handler": "start_recovery"
+    },
+    {
+      "method": "GET",
+      "path": "/realm/{realm_id}/users/{realm_user_id}/sessions",
+      "module": "console_operations",
+      "router": "standalone_router",
+      "handler": "realm_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/users/{realm_user_id}/sessions/revoke-all",
+      "module": "console_operations",
+      "router": "standalone_router",
+      "handler": "revoke_realm_sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/realm/{realm_id}/users/{realm_user_id}/sessions/{session_id}/revoke",
+      "module": "console_operations",
+      "router": "standalone_router",
+      "handler": "revoke_realm_session"
     },
     {
       "method": "GET",

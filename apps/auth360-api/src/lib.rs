@@ -3,6 +3,7 @@ mod bootstrap;
 mod client_access;
 mod communication;
 pub mod config;
+mod console_operations;
 mod context;
 pub mod contracts;
 #[cfg(test)]
@@ -219,11 +220,15 @@ fn identity_router(state: AppState) -> Router {
         .merge(realm_authentication::public_router())
         .merge(oauth::public_router())
         .merge(discovery::router());
-    let self_service = management_identity::self_service_router().route_layer(
-        middleware::from_fn_with_state(state.clone(), management_identity::require_management),
-    );
+    let self_service = management_identity::self_service_router()
+        .merge(console_operations::self_service_router())
+        .route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            management_identity::require_management,
+        ));
     let realm_core = match state.security.deployment_mode {
         DeploymentMode::Managed => realm_identity::router()
+            .merge(console_operations::router())
             .merge(realm_groups::router())
             .merge(realm_roles::router())
             .merge(client_access::router())
@@ -236,6 +241,7 @@ fn identity_router(state: AppState) -> Router {
             .merge(tenant_roles::router())
             .merge(management_authorization::router()),
         DeploymentMode::Standalone => realm_identity::standalone_router()
+            .merge(console_operations::standalone_router())
             .merge(realm_groups::standalone_router())
             .merge(realm_roles::standalone_router())
             .merge(client_access::standalone_router())

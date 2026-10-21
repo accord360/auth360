@@ -1,3 +1,4 @@
+import { NotificationBell } from "./notification-center";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
@@ -333,6 +334,12 @@ export function ConsoleShell({
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
+              <Link to="/account/sessions">My Sessions</Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/account/notifications">Notifications</Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
               <a href="/logout">
                 <LogOut />
                 Log Out
@@ -438,6 +445,7 @@ export function ConsoleShell({
         <SidebarInset className="min-w-0">
           <header className="sticky top-0 z-30 flex h-18 shrink-0 items-center gap-3 border-b bg-card px-4 sm:px-6">
             <SidebarTrigger aria-label="Toggle Navigation" />
+            <NotificationBell key={data.identity.userId} data={data} />
           </header>
           <div
             id="console-content"

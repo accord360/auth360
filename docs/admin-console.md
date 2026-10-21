@@ -122,3 +122,10 @@ callbacks and credential creation. Built-in management Roles and Resource Sets
 have detail pages without edit actions. Realm Role details show owned scopes and
 effective-authority previews; no separate permission definition is needed. Saves show transient
 confirmations, while revision conflicts retain the draft and offer explicit reload.
+
+## Operational dashboard
+
+Overviews display permitted live counts and attributed activity. Realm User pages
+include session controls. Use the header bell for persistent notifications and the
+account menu for My Sessions. See [console operations](console-operations.md) for
+permissions, cursor pagination, unread state and revocation behavior.

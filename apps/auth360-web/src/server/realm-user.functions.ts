@@ -1,3 +1,4 @@
+import { getSessions } from "./operations.functions";
 import { directorySearch } from "@/lib/directory-schema";
 import { createServerFn } from "@tanstack/react-start";
 import { notFound } from "@tanstack/react-router";
@@ -52,7 +53,13 @@ export const getRealmUser = createServerFn({ method: "GET" })
                 params,
               }),
             );
-      return { ...listing, user };
+      return {
+        ...listing,
+        user,
+        sessions: await getSessions({
+          data: { scope: { tenantId: data.tenantId, realmId: data.realmId, realmUserId: user.id } },
+        }),
+      };
     } catch (error) {
       if (error instanceof ApiFailure && [403, 404].includes(error.status)) throw notFound();
       throw error;

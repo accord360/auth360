@@ -1,3 +1,4 @@
+import { OperationsPanel } from "@/components/operations-panel";
 import { realmHref } from "@/lib/client-schema";
 import { useState } from "react";
 import { useRouter } from "@tanstack/react-router";
@@ -35,6 +36,10 @@ function RealmOverviewContent({ data }: { data: Awaited<ReturnType<typeof getRea
         </div>
         <CopyValue value={summary.realm.id} label="Realm Identifier" />
       </header>
+      <OperationsPanel
+        scope={{ tenantId: data.tenantId, realmId: summary.realm.id }}
+        initial={data.operations}
+      />
       <section className="space-y-4 rounded-xl border bg-card p-6">
         <h2 className="text-xl font-semibold">Connection Details</h2>
         <div>

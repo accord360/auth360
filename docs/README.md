@@ -9,6 +9,7 @@ component-specific commands.
 | [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |
 | [Development](development.md) | Environment configuration, local workflow, tests and fixtures |
 | [Management authorization](management-authorization.md) | Permissions, roles, resource sets and resolution |
+| [Console operations](console-operations.md) | Live summaries, activity, sessions and persistent notifications |
 | [Admin console](admin-console.md) | Console navigation and administration behavior |
 | [Customer onboarding](customer-onboarding.md) | Signup, verification, Tenant creation and invitations |
 | [Protocol standards](standards.md) | Implemented OAuth/OIDC behavior and verification coverage |

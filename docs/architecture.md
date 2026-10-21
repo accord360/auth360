@@ -191,3 +191,19 @@ independently of the API binary. Its build needs no Rust/WASM frontend tooling.
 It validates runtime mode, API URL, trusted public origin and secure-cookie
 configuration. Liveness/readiness, bounded upstream calls, request correlation
 and graceful shutdown are covered by the production runtime checks.
+
+## Operational projections and notification delivery
+
+`console_operations.rs` owns permission-filtered overview, audit, session and inbox
+DTOs and queries. It uses the existing management/Realm authority resolvers in
+both deployment modes. Account sessions remain owner-only. Realm session
+revocation serializes with OAuth issuance and commits refresh-family invalidation,
+audit and notification-outbox effects in the same transaction.
+
+An additive audit insert trigger writes event IDs to the notification outbox.
+Bounded on-demand delivery locks pending rows with `SKIP LOCKED`, resolves current
+recipients, and deduplicates by recipient/source. Inbox reads recheck source access
+before including records in lists, counts or read mutations. Setup notices reconcile
+current protocol readiness. The Start BFF consumes generated contracts; SSR includes
+initial summaries and unread metadata, with visible-console polling every 30 seconds.
+See [console operations](console-operations.md) for the runtime contract and rollout.

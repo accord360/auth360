@@ -1,3 +1,4 @@
+import { OperationsPanel } from "@/components/operations-panel";
 import { createFileRoute } from "@tanstack/react-router";
 import { getTenant } from "@/server/realm.functions";
 import { ConsoleShell } from "@/components/console-shell";
@@ -36,6 +37,7 @@ function Tenant() {
           {data.tenant.membership_role}
         </p>
       </header>
+      <OperationsPanel scope={{ tenantId }} initial={data.operations} />
       <section className="space-y-5">
         <h2 className="text-xl font-semibold">Realms</h2>
         {!data.canListRealms ? (

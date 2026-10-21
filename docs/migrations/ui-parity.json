@@ -510,6 +510,20 @@
       "mode": "managed",
       "journey": "resource-administration",
       "acceptance": "SSR list/detail/new/edit navigation, scoped authorization and supported lifecycle operations"
+    },
+    {
+      "path": "/account/notifications",
+      "replacement": "/account/notifications",
+      "mode": "both",
+      "journey": "console-operations",
+      "acceptance": "SSR initial metadata, owned session revocation, persistent notification read state, safe source links and retry states"
+    },
+    {
+      "path": "/account/sessions",
+      "replacement": "/account/sessions",
+      "mode": "both",
+      "journey": "console-operations",
+      "acceptance": "SSR initial metadata, owned session revocation, persistent notification read state, safe source links and retry states"
     }
   ],
   "server_routes": [
