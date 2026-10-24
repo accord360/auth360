@@ -22,6 +22,10 @@ component-specific commands.
 | [Development key rotation](runbooks/development-key-rotation.md) | Local signing-key rotation |
 | [Template guide](template-guide.md) | Adapting the repository and adding features |
 
+## Proposed designs
+
+- [Identity products and the Auth360 control plane](design/identity-products-and-control-plane.md): shared authentication core, customer/workforce backends, solo and organization ownership, self-hosting, provisioning, and Auth360's own authentication. Proposed direction; not implemented or accepted specification behavior.
+
 ## Migration and release records
 
 - [Resource scope entitlement cutover](migrations/scope-entitlements.md): reviewed legacy mappings, qualified scopes, model-version enforcement and fresh consent.
