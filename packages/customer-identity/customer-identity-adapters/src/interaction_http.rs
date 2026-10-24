@@ -1,0 +1,229 @@
+//! Hosted UI boundary: explicit opaque proofs, trusted origin and server-held request context.
+use crate::{
+    business_http::{BusinessState, bearer, no_store},
+    transport::{ApiError, SafeJson, SafePath as Path, SafeQuery as Query},
+};
+use axum::{
+    Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use customer_identity_application::{
+    interaction::{BeginAuthorization, BrowserInteractions, InteractionProof},
+    protocol::ProtocolError,
+};
+use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+/// Standard authorization request with only supported response mode and PKCE method.
+#[derive(Deserialize, ToSchema, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct AuthorizeQuery {
+    /// Must be code.
+    pub response_type: String,
+    /// Registered client.
+    pub client_id: Uuid,
+    /// Explicit organization context for an organization-bound client.
+    pub organization_id: Option<Uuid>,
+    /// Exact registered destination.
+    pub redirect_uri: String,
+    /// Requested API and intrinsic scopes.
+    pub scope: String,
+    /// RP correlation state.
+    pub state: Option<String>,
+    /// OIDC nonce.
+    pub nonce: Option<String>,
+    /// S256 PKCE challenge.
+    pub code_challenge: String,
+    /// Must be S256.
+    pub code_challenge_method: String,
+}
+/// Safe native consent page data, never a bearer token response.
+#[derive(Serialize, ToSchema)]
+pub struct Interaction {
+    /// Registered client display name.
+    pub client_name: String,
+    /// Validated RP redirect for display.
+    pub redirect_uri: String,
+    /// Frozen requested permissions.
+    pub scopes: Vec<String>,
+    /// Whether login completed for this interaction.
+    pub authenticated: bool,
+}
+/// Consent decision does not accept a redirect, principal or scope override.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CompleteConsent {
+    /// Approve the stored request, or deny it.
+    pub approve: bool,
+}
+/// Safe return target, consumed only by the hosted UI server's native redirect.
+#[derive(Serialize, ToSchema)]
+pub struct AuthorizationRedirect {
+    /// Exactly registered RP destination with server-generated code/error and state.
+    pub redirect_uri: String,
+}
+/// Fixed protocol error without internal diagnostics.
+fn error(value: ProtocolError) -> ApiError {
+    match value {
+        ProtocolError::Unavailable => {
+            ApiError(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable")
+        }
+        ProtocolError::InvalidScope => ApiError(StatusCode::BAD_REQUEST, "invalid_scope"),
+        _ => ApiError(StatusCode::BAD_REQUEST, "invalid_request"),
+    }
+}
+/// Requires the configured UI origin and exactly one explicit server-held interaction proof.
+fn proof<'a>(
+    state: &BusinessState,
+    directory: Uuid,
+    id: Uuid,
+    headers: &'a HeaderMap,
+) -> Result<InteractionProof<'a>, ApiError> {
+    let store = state.signing.as_ref().ok_or(ApiError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "signing_unavailable",
+    ))?;
+    let origin = store
+        .ui_origin()
+        .ok_or(ApiError(StatusCode::SERVICE_UNAVAILABLE, "ui_unavailable"))?;
+    if headers.get_all("origin").iter().count() != 1
+        || headers.get("origin").and_then(|v| v.to_str().ok()) != Some(origin)
+        || headers.get_all("x-interaction-proof").iter().count() != 1
+    {
+        return Err(ApiError(
+            StatusCode::FORBIDDEN,
+            "invalid_interaction_origin",
+        ));
+    }
+    let handle = headers
+        .get("x-interaction-proof")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(ApiError(StatusCode::BAD_REQUEST, "invalid_request"))?;
+    Ok(InteractionProof {
+        directory: IdentityDirectoryId::from_uuid(directory),
+        id: IdentityId::from_uuid(id),
+        handle,
+    })
+}
+/// Starts an authorization request; errors never redirect to an unvalidated URI.
+#[utoipa::path(get,operation_id="interaction_authorize",path="/directories/{identity_directory_id}/oauth/authorize",params(("identity_directory_id"=Uuid,Path),AuthorizeQuery),responses((status=303,description="Trusted hosted UI redirect"),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=503,description="Unavailable",body=crate::transport::ErrorBody)))]
+pub(crate) async fn authorize(
+    State(state): State<Arc<BusinessState>>,
+    Path(directory): Path<Uuid>,
+    Query(input): Query<AuthorizeQuery>,
+) -> Result<Response, ApiError> {
+    if input.response_type != "code" || input.code_challenge_method != "S256" {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid_request"));
+    }
+    let store = state.signing.as_ref().ok_or(ApiError(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "signing_unavailable",
+    ))?;
+    let redirect = store
+        .begin_authorization(BeginAuthorization {
+            directory: IdentityDirectoryId::from_uuid(directory),
+            client: IdentityId::from_uuid(input.client_id),
+            organization: input.organization_id.map(IdentityId::from_uuid),
+            redirect_uri: input.redirect_uri,
+            scope: input.scope,
+            state: input.state,
+            nonce: input.nonce,
+            challenge: input.code_challenge,
+        })
+        .await
+        .map_err(error)?;
+    Ok((
+        StatusCode::SEE_OTHER,
+        [
+            ("location", redirect),
+            ("cache-control", "no-store".into()),
+            ("referrer-policy", "no-referrer".into()),
+        ],
+    )
+        .into_response())
+}
+/// Reads consent-safe data only for the explicitly bound hosted UI request.
+#[utoipa::path(get,operation_id="interaction_read",path="/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",params(("identity_directory_id"=Uuid,Path),("interaction_id"=Uuid,Path)),responses((status=200,description="Safe interaction",body=Interaction),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=403,description="Invalid origin",body=crate::transport::ErrorBody),(status=503,description="Unavailable",body=crate::transport::ErrorBody)))]
+pub(crate) async fn read(
+    State(state): State<Arc<BusinessState>>,
+    Path((directory, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let proof = proof(&state, directory, id, &headers)?;
+    let result = state
+        .signing
+        .as_ref()
+        .ok_or(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "signing_unavailable",
+        ))?
+        .interaction(proof)
+        .await
+        .map_err(error)?;
+    Ok(no_store(Interaction {
+        client_name: result.client_name,
+        redirect_uri: result.redirect_uri,
+        scopes: result.scopes,
+        authenticated: result.authenticated,
+    }))
+}
+/// Binds the customer session supplied by the native-form UI server.
+#[utoipa::path(post,operation_id="interaction_authenticate",path="/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",params(("identity_directory_id"=Uuid,Path),("interaction_id"=Uuid,Path)),responses((status=200,description="Bound session",body=crate::transport::Completed),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=401,description="Missing customer session",body=crate::transport::ErrorBody),(status=403,description="Invalid origin",body=crate::transport::ErrorBody),(status=503,description="Unavailable",body=crate::transport::ErrorBody)))]
+pub(crate) async fn authenticate(
+    State(state): State<Arc<BusinessState>>,
+    Path((directory, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let proof = proof(&state, directory, id, &headers)?;
+    let session = bearer(&headers)?;
+    state
+        .signing
+        .as_ref()
+        .ok_or(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "signing_unavailable",
+        ))?
+        .authenticate_interaction(proof, &session)
+        .await
+        .map_err(error)?;
+    Ok(no_store(crate::transport::Completed {
+        status: "completed",
+    }))
+}
+/// Completes consent once against the same current session and frozen request.
+#[utoipa::path(post,operation_id="interaction_consent",path="/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",params(("identity_directory_id"=Uuid,Path),("interaction_id"=Uuid,Path)),request_body=CompleteConsent,responses((status=200,description="Registered redirect",body=AuthorizationRedirect),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=401,description="Missing customer session",body=crate::transport::ErrorBody),(status=403,description="Invalid origin",body=crate::transport::ErrorBody),(status=503,description="Unavailable",body=crate::transport::ErrorBody)))]
+pub(crate) async fn consent(
+    State(state): State<Arc<BusinessState>>,
+    Path((directory, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+    SafeJson(input): SafeJson<CompleteConsent>,
+) -> Result<Response, ApiError> {
+    let proof = proof(&state, directory, id, &headers)?;
+    let session = bearer(&headers)?;
+    let redirect = state
+        .signing
+        .as_ref()
+        .ok_or(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "signing_unavailable",
+        ))?
+        .consent(proof, &session, input.approve)
+        .await
+        .map_err(error)?;
+    Ok(no_store(AuthorizationRedirect {
+        redirect_uri: redirect,
+    }))
+}
+/// Composes browser-facing authorization and server-to-server hosted interaction routes.
+pub(crate) fn router() -> Router<Arc<BusinessState>> {
+    Router::new().route("/directories/{identity_directory_id}/oauth/authorize",get(authorize))
+    .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",get(read))
+    .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",post(authenticate))
+    .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",post(consent))
+}

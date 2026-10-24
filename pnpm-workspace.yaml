@@ -1,6 +1,7 @@
 packages:
   - apps/auth360-web
   - packages/api-client
+  - packages/customer-identity-api-client
 
 saveExact: true
 

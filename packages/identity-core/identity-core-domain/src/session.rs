@@ -47,6 +47,27 @@ impl std::fmt::Display for SessionError {
 /// Supports standard error propagation for construction failures.
 impl std::error::Error for SessionError {}
 
+/// Authentication method captured by a session, without provider tokens or secrets.
+/// Revisions must be compared against current persisted method and directory policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthenticationEvidence {
+    /// Existing password sessions retain their credential/security-revision checks.
+    Password,
+    /// An external identity proved through a configured, currently trusted provider.
+    External {
+        /// Directory-local provider identifier.
+        provider_id: Uuid,
+        /// Directory-local linked identity identifier.
+        link_id: Uuid,
+        /// Provider configuration revision accepted during authentication.
+        provider_revision: u64,
+        /// Linked identity revision accepted during authentication.
+        link_revision: u64,
+        /// Directory authentication policy revision accepted during authentication.
+        policy_revision: u64,
+    },
+}
+
 /// A local session lifecycle snapshot belonging to a scoped identity.
 ///
 /// This contains no bearer token and does not establish current identity
@@ -63,6 +84,8 @@ pub struct Session {
     expires_at: Timestamp,
     /// Whether this snapshot has been explicitly revoked.
     revoked: bool,
+    /// Method evidence captured at authentication time.
+    evidence: AuthenticationEvidence,
 }
 
 /// Construction, lifetime evaluation and local revocation operations.
@@ -87,7 +110,26 @@ impl Session {
             created_at,
             expires_at,
             revoked: false,
+            evidence: AuthenticationEvidence::Password,
         })
+    }
+
+    /// Constructs a session with explicit method evidence; this does not authenticate.
+    pub fn with_evidence(
+        id: SessionId,
+        owner: IdentityRef,
+        created_at: Timestamp,
+        expires_at: Timestamp,
+        evidence: AuthenticationEvidence,
+    ) -> Result<Self, SessionError> {
+        let mut session = Self::new(id, owner, created_at, expires_at)?;
+        session.evidence = evidence;
+        Ok(session)
+    }
+
+    /// Returns the method and revisions captured at authentication time.
+    pub fn evidence(&self) -> AuthenticationEvidence {
+        self.evidence
     }
 
     /// Returns the record ID, not an authentication secret.

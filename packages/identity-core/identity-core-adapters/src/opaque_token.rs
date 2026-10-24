@@ -1,0 +1,165 @@
+//! HMAC-SHA256 token verifiers with versioned unambiguous identity binding.
+use crate::random::{Entropy, SystemEntropy};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use identity_core_application::{
+    ports::{
+        error::DependencyError,
+        opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose, TokenVerifier},
+    },
+    session::token::SessionToken,
+};
+use identity_core_domain::identity::IdentityScope;
+use ring::hmac;
+use std::fmt;
+
+/// A single configured purpose-family key; use distinct instances for identity planes.
+pub struct HmacTokenProtector {
+    /// Secret MAC key, never exposed or serialized.
+    key: hmac::Key,
+}
+/// Construction does not generate or silently replace deployment keys.
+impl HmacTokenProtector {
+    /// Takes an operator-provided 32-byte key; products validate distinctness and sources.
+    pub fn new(key: &[u8; 32]) -> Self {
+        Self {
+            key: hmac::Key::new(hmac::HMAC_SHA256, key),
+        }
+    }
+}
+/// Secret-free diagnostic formatting.
+impl fmt::Debug for HmacTokenProtector {
+    /// Omits all key bytes.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("HmacTokenProtector([REDACTED])")
+    }
+}
+/// No scope or purpose supplied by a bearer token itself is trusted.
+impl OpaqueTokenProtector for HmacTokenProtector {
+    /// Uses fallible OS entropy and produces no partial token on failure.
+    fn generate(&self) -> Result<SessionToken, DependencyError> {
+        generate_with(&SystemEntropy)
+    }
+    /// HMAC binds a format version, purpose, scope, subject and exact bearer bytes.
+    fn derive(&self, context: TokenContext, token: &SessionToken) -> TokenVerifier {
+        let tag = hmac::sign(&self.key, &message(context, token));
+        let mut bytes = [0u8; 32];
+        bytes.copy_from_slice(tag.as_ref());
+        TokenVerifier::from_bytes(bytes)
+    }
+    /// ring verifies MACs using constant-time comparison.
+    fn verify(
+        &self,
+        context: TokenContext,
+        token: &SessionToken,
+        verifier: &TokenVerifier,
+    ) -> bool {
+        hmac::verify(&self.key, &message(context, token), verifier.expose_bytes()).is_ok()
+    }
+}
+/// Fixed-length context fields prevent ambiguous concatenation and cross-plane reuse.
+fn message(context: TokenContext, token: &SessionToken) -> Vec<u8> {
+    let mut value = b"identity-core-token-v1".to_vec();
+    value.push(match context.purpose {
+        TokenPurpose::Session => 1,
+        TokenPurpose::Activation => 2,
+        TokenPurpose::Verification => 3,
+        TokenPurpose::Recovery => 4,
+        TokenPurpose::Invitation => 5,
+        TokenPurpose::Refresh => 6,
+        TokenPurpose::AuthorizationCode => 7,
+        TokenPurpose::ClientSecret => 8,
+        TokenPurpose::SigningKey => 9,
+        TokenPurpose::ProviderSecret => 10,
+        TokenPurpose::ExternalState => 11,
+        TokenPurpose::Interaction => 12,
+        TokenPurpose::InteractionCsrf => 13,
+        TokenPurpose::OrganizationInvitation => 14,
+        TokenPurpose::AdministratorInvitation => 15,
+        TokenPurpose::AdministratorRecovery => 16,
+    });
+    match context.scope {
+        IdentityScope::Management => {
+            value.push(0);
+            value.extend_from_slice(&[0u8; 16]);
+        }
+        IdentityScope::Application { directory_id } => {
+            value.push(1);
+            value.extend_from_slice(directory_id.as_uuid().as_bytes());
+        }
+    }
+    value.extend_from_slice(context.subject.as_uuid().as_bytes());
+    value.extend_from_slice(token.expose_secret().as_bytes());
+    value
+}
+/// Injectable entropy boundary; a failed fill never yields bearer material.
+fn generate_with(entropy: &impl Entropy) -> Result<SessionToken, DependencyError> {
+    let mut bytes = [0u8; 32];
+    entropy
+        .fill(&mut bytes)
+        .map_err(|_| DependencyError::Unavailable)?;
+    SessionToken::new(URL_SAFE_NO_PAD.encode(bytes)).map_err(|_| DependencyError::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Substitution, randomness and redaction regressions.
+    use super::*;
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+    use uuid::Uuid;
+    /// Every context dimension and key changes authorization.
+    #[test]
+    fn context_substitution_is_rejected() {
+        let protector = HmacTokenProtector::new(&[1; 32]);
+        let context = TokenContext {
+            scope: IdentityScope::Management,
+            subject: IdentityId::from_uuid(Uuid::from_u128(1)),
+            purpose: TokenPurpose::Session,
+        };
+        let token = protector.generate().unwrap();
+        let verifier = protector.derive(context, &token);
+        assert!(protector.verify(context, &token, &verifier));
+        for other in [
+            TokenContext {
+                scope: IdentityScope::Application {
+                    directory_id: IdentityDirectoryId::from_uuid(Uuid::nil()),
+                },
+                ..context
+            },
+            TokenContext {
+                purpose: TokenPurpose::Recovery,
+                ..context
+            },
+            TokenContext {
+                subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                ..context
+            },
+        ] {
+            assert!(!protector.verify(other, &token, &verifier));
+        }
+        assert!(!HmacTokenProtector::new(&[2; 32]).verify(context, &token, &verifier));
+        assert!(!protector.verify(context, &protector.generate().unwrap(), &verifier));
+        assert_eq!(
+            URL_SAFE_NO_PAD.decode(token.expose_secret()).unwrap().len(),
+            32
+        );
+        assert!(!format!("{protector:?} {token:?} {verifier:?}").contains(token.expose_secret()));
+    }
+    /// A failed entropy source never returns partially generated material.
+    #[test]
+    fn entropy_failure_yields_no_token() {
+        /// Failed entropy stand-in.
+        struct Failed;
+        /// Fails even if a partial output was filled.
+        impl Entropy for Failed {
+            /// Discards partial output through the error result.
+            fn fill(&self, output: &mut [u8]) -> Result<(), DependencyError> {
+                output.fill(7);
+                Err(DependencyError::Unavailable)
+            }
+        }
+        assert!(matches!(
+            generate_with(&Failed),
+            Err(DependencyError::Unavailable)
+        ));
+    }
+}

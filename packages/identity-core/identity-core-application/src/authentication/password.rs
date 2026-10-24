@@ -193,6 +193,7 @@ impl<
                 identity: session.owner(),
                 session_id: session.id(),
                 expires_at: session.expires_at(),
+                evidence: session.evidence(),
             },
             token: material.token,
         })

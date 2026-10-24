@@ -1,0 +1,16 @@
+ALTER TABLE customer_installation DROP CONSTRAINT customer_installation_schema_version_check;
+ALTER TABLE customer_installation ADD CONSTRAINT customer_installation_schema_version_check CHECK(schema_version BETWEEN 1 AND 20);
+ALTER TABLE customer_clients ADD COLUMN require_organization BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE customer_clients ADD CONSTRAINT customer_client_organization_interactive CHECK(NOT require_organization OR (authorization_code AND NOT client_credentials));
+ALTER TABLE customer_oauth_interactions ADD COLUMN organization_id UUID;
+ALTER TABLE customer_oauth_interactions ADD COLUMN membership_revision BIGINT;
+ALTER TABLE customer_oauth_interactions ADD COLUMN organization_revision BIGINT;
+ALTER TABLE customer_oauth_interactions ADD FOREIGN KEY(identity_directory_id,organization_id) REFERENCES customer_organizations(identity_directory_id,id);
+ALTER TABLE customer_oauth_interactions ADD FOREIGN KEY(identity_directory_id,organization_id,user_id) REFERENCES customer_organization_memberships(identity_directory_id,organization_id,user_id);
+ALTER TABLE customer_oauth_interactions ADD CHECK((membership_revision IS NULL AND organization_revision IS NULL) OR (organization_id IS NOT NULL AND user_id IS NOT NULL AND membership_revision>0 AND organization_revision>0));
+ALTER TABLE customer_oauth_grants ADD COLUMN organization_id UUID;
+ALTER TABLE customer_oauth_grants ADD COLUMN membership_revision BIGINT;
+ALTER TABLE customer_oauth_grants ADD COLUMN organization_revision BIGINT;
+ALTER TABLE customer_oauth_grants ADD FOREIGN KEY(identity_directory_id,organization_id,user_id) REFERENCES customer_organization_memberships(identity_directory_id,organization_id,user_id);
+ALTER TABLE customer_oauth_grants ADD CHECK((organization_id IS NULL AND membership_revision IS NULL AND organization_revision IS NULL) OR (organization_id IS NOT NULL AND user_id IS NOT NULL AND session_id IS NOT NULL AND membership_revision>0 AND organization_revision>0));
+UPDATE customer_installation SET schema_version=20;

@@ -1,0 +1,50 @@
+# Independent customer product deployment. No platform or workforce services or volumes.
+name: auth360-customer
+services:
+  customer-postgres:
+    image: postgres:17-alpine
+    profiles: [customer]
+    environment:
+      POSTGRES_DB: customer_identity
+      POSTGRES_USER: customer
+      POSTGRES_PASSWORD: ${CUSTOMER_POSTGRES_PASSWORD:?Set an independent customer database password}
+    volumes:
+      - customer-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U customer -d customer_identity"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+  customer-api:
+    profiles: [customer]
+    build:
+      context: ../..
+      dockerfile: apps/customer-identity-api/Dockerfile
+    env_file: ${CUSTOMER_ENV_FILE:-../../apps/customer-identity-api/.env}
+    environment:
+      CUSTOMER_DATABASE_URL: postgres://customer:${CUSTOMER_POSTGRES_PASSWORD}@customer-postgres:5432/customer_identity
+      CUSTOMER_BIND_ADDRESS: 0.0.0.0:3002
+    ports:
+      - "127.0.0.1:${CUSTOMER_HOST_PORT:-3002}:3002"
+    depends_on:
+      customer-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:3002/health/ready]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    stop_grace_period: 15s
+    restart: unless-stopped
+  customer-jaeger:
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.22.0
+    profiles: [customer-observability]
+    command: ["--config=/etc/jaeger/config.yaml"]
+    volumes:
+      - ../jaeger/config.yaml:/etc/jaeger/config.yaml:ro
+    ports:
+      - "127.0.0.1:16687:16686"
+    mem_limit: 512m
+volumes:
+  customer-postgres-data:

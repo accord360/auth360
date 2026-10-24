@@ -1,6 +1,6 @@
 # Architecture
 
-Auth360 has two deployables: a Rust/Axum domain API and a TanStack Start
+The existing Auth360 platform has two deployables: a Rust/Axum domain API and a TanStack Start
 React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
 The [API README](../apps/auth360-api/README.md),
 [web README](../apps/auth360-web/README.md) and
@@ -242,3 +242,21 @@ online Realm token operations. Provider disable and unlink invalidate sessions
 transactionally. Native Start forms handle account linking and optional password
 enrollment; Realm reminder recipients never cross into management notifications.
 See [federated authentication](federated-authentication.md) for the exact boundaries.
+
+## Independent customer identity API
+
+The [customer identity API](../apps/customer-identity-api/README.md) implements
+independent product administration, directory-local customers, organizations,
+groups/roles/client access, OAuth/OIDC and external identity linking. Its Rust
+libraries use inward dependencies: domain policy, focused application ports,
+infrastructure adapters, and a thin executable composition root. Domain/application
+import no HTTP, SQL or telemetry dependencies. Shared authentication mechanisms
+and method-aware evidence live in identity-core.
+
+Every owned table carries database-maintained timestamps. Security mutations and
+scoped audits commit together. Explicit custody, encrypted SMTP outboxes, bounded
+workers and readiness are independent of platform/workforce services. The hosted
+production UI remains a separate application; a native-form fixture verifies its
+integration contract. Existing platform runtime code and migrations are unchanged.
+See the [library guide](../packages/customer-identity/README.md) for checks and
+[operation inventory](customer-identity-api.md) for the implemented boundary.

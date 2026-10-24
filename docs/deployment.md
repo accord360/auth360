@@ -16,10 +16,9 @@ docker build -f apps/auth360-api/Dockerfile -t auth360-api .
 docker build -f apps/auth360-web/Dockerfile -t auth360-web .
 ```
 
-Start deployment profiles are `web`/`full-web` (managed) and `standalone-web`.
-`apps`/`full` and `standalone` now run Start; `web`/`full-web` and
-`standalone-web` remain profile aliases. The retired Dioxus source is no longer
-a build input; the migration runbook records the retained rollback image. See the
+The current Compose profiles are described under Local stack below. Standalone
+runtime mode remains supported by the API, but the root Compose file no longer
+includes standalone or test services. See the
 [migration runbook](migrations/ui-migration.md#transition-deployment-configuration)
 for exact runtime configuration, bootstrap/readiness requirements, TLS/origin
 handling, graceful shutdown, request correlation, and the release/rollback gate.
@@ -181,31 +180,31 @@ of readiness at once.
 
 ## Local stack
 
-```sh
-docker compose --profile apps up --build         # managed mode: api:3001, ui:3000
-docker compose --profile standalone up --build   # standalone mode: api-standalone:3011, ui-standalone:3010
-```
-
-The `standalone` profile runs against its own `postgres-standalone` database
-(port 5434) so it never shares state with `apps`. It ships with bootstrap
-credentials commented out — starting it only runs migrations — because the
-standalone Realm row does not exist yet; follow the "Standalone" steps above,
-uncomment `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER`/`_PASSWORD_VERIFIER` in
-`docker-compose.yml`, set `AUTH360_UI_STANDALONE_REALM_ID` to the minted
-`rlm_...` id, and restart.
-
-Compose persists development data in the `postgres-data` /
-`postgres-standalone-data` volumes. To stop a stack without deleting data:
+| Profile | Services |
+| --- | --- |
+| `persistence` | PostgreSQL |
+| `observability` | Jaeger |
+| `app_deps` | PostgreSQL and Jaeger |
+| `api` | PostgreSQL and API |
+| `web`, `apps` | PostgreSQL, API and web |
+| `full` | PostgreSQL, API, web and Jaeger |
 
 ```sh
-docker compose down
+docker compose --profile app_deps up -d
+docker compose --profile apps up --build
+docker compose --profile full up --build
 ```
 
-To intentionally remove the development database(s) too:
+The managed API listens on port 3001, web on 3000 and PostgreSQL on 5432.
+Jaeger's UI is loopback-only on port 16686, with OTLP HTTP on 4318.
+The root Compose file does not define standalone or test services. For a
+standalone installation, run separately configured images using the standalone
+runtime and bootstrap instructions above.
 
-```sh
-docker compose down --volumes
-```
+Compose persists development database data in `postgres-data`. Removing unused
+volume declarations does not delete previously created Docker volumes.
+Stop without deleting data with `docker compose --profile full down`; add
+`--volumes` only when intentionally deleting the current development database.
 
 ## Secret generation and rotation
 
@@ -305,3 +304,10 @@ provider client secrets through custody. Outbound provider traffic requires publ
 HTTPS DNS endpoints; private providers and proxy forwarding are unsupported.
 Provider records start disabled with signup closed. Follow the
 [federation rollout and setup guide](federated-authentication.md) for both modes.
+
+## Independent customer product
+
+The customer API uses its own [Compose file](../infra/customer/compose.yml), database
+and secrets. Follow the [customer deployment, backup and recovery guide](../apps/customer-identity-api/README.md#independent-docker-deployment). It does not require
+platform/workforce services. Its hosted production UI is a separate deployment;
+the included native-form fixture exists only for acceptance testing.

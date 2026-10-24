@@ -1,0 +1,7528 @@
+//! Real PostgreSQL checks; explicitly run ignored tests with a CREATEDB fixture role.
+use customer_identity_adapters::{
+    config::Config, postgres::PostgresProbe, telemetry::Measurements,
+};
+use customer_identity_application::ReadinessProbe;
+use opentelemetry::metrics::MeterProvider;
+use sqlx::{ConnectOptions, PgPool};
+use uuid::Uuid;
+
+/// Isolated randomly named database; never drops an operator-provided database.
+struct Fixture {
+    /// Administrative fixture connection.
+    admin: PgPool,
+    /// Only generated database names reach CREATE/DROP statements.
+    name: String,
+    /// Connection URL for this newly created database.
+    url: String,
+}
+/// Safe fixture lifecycle.
+impl Fixture {
+    /// Creates a fresh dedicated database using the explicitly supplied test role.
+    async fn new() -> Self {
+        let base = std::env::var("CUSTOMER_TEST_DATABASE_URL")
+            .expect("set CUSTOMER_TEST_DATABASE_URL to a CREATEDB test role");
+        let options = base
+            .parse::<sqlx::postgres::PgConnectOptions>()
+            .unwrap()
+            .disable_statement_logging();
+        let admin = sqlx::postgres::PgPoolOptions::new()
+            .connect_with(options)
+            .await
+            .unwrap();
+        let name = format!("customer_fixture_{}", Uuid::new_v4().simple());
+        sqlx::query(&format!("CREATE DATABASE {name}"))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let mut url = url::Url::parse(&base).unwrap();
+        url.set_path(&name);
+        Self {
+            admin,
+            name,
+            url: url.into(),
+        }
+    }
+    /// Connects a test controller without statement logging.
+    async fn control(&self) -> PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .connect_with(
+                self.url
+                    .parse::<sqlx::postgres::PgConnectOptions>()
+                    .unwrap()
+                    .disable_statement_logging(),
+            )
+            .await
+            .unwrap()
+    }
+    /// Constructs bounded settings for this generated database only.
+    fn config(&self) -> Config {
+        Config::parse(|k| match k {
+            "CUSTOMER_DATABASE_URL" => Some(self.url.clone()),
+            "CUSTOMER_DB_TIMEOUT_SECONDS" => Some("1".into()),
+            _ => None,
+        })
+        .unwrap()
+    }
+    /// Drops only the fixture database after connections close.
+    async fn cleanup(self) {
+        sqlx::query(&format!("DROP DATABASE {} WITH (FORCE)", self.name))
+            .execute(&self.admin)
+            .await
+            .unwrap();
+        self.admin.close().await;
+    }
+}
+/// No-export metric instruments for persistence tests.
+fn measurements() -> Measurements {
+    Measurements::new(opentelemetry_sdk::metrics::SdkMeterProvider::default().meter("test"))
+}
+
+/// Fresh, repeated and concurrent startup preserve metadata and serialize migrations.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn migration_restart_concurrency_and_history() {
+    let fixture = Fixture::new().await;
+    let a = fixture.config();
+    let b = fixture.config();
+    let (a, b) = tokio::join!(
+        PostgresProbe::initialize(&a, measurements()),
+        PostgresProbe::initialize(&b, measurements())
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert!(a.check().await.is_ok());
+    a.close().await;
+    b.close().await;
+    let controller = fixture.control().await;
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_installation")
+        .fetch_one(&controller)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
+    let restarted = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    restarted.close().await;
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = decode('00','hex')")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(
+        PostgresProbe::initialize(&fixture.config(), measurements())
+            .await
+            .is_err()
+    );
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Foreign schemas and missing applied migration history are rejected rather than adopted.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn refuses_unrelated_database_and_missing_history() {
+    let fixture = Fixture::new().await;
+    let controller = fixture.control().await;
+    sqlx::query("CREATE TABLE unrelated (id integer)")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(
+        PostgresProbe::initialize(&fixture.config(), measurements())
+            .await
+            .is_err()
+    );
+    sqlx::query("DROP TABLE unrelated")
+        .execute(&controller)
+        .await
+        .unwrap();
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    probe.close().await;
+    sqlx::query("DELETE FROM _sqlx_migrations")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(
+        PostgresProbe::initialize(&fixture.config(), measurements())
+            .await
+            .is_err()
+    );
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Readiness fails on locked/missing data and recovers without reconstructing the adapter.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn readiness_timeout_incompatibility_and_recovery() {
+    let fixture = Fixture::new().await;
+    let controller = fixture.control().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let mut transaction = controller.begin().await.unwrap();
+    sqlx::query("LOCK TABLE customer_installation IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    assert!(probe.check().await.is_err());
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    transaction.rollback().await.unwrap();
+    assert!(probe.check().await.is_ok());
+    sqlx::query("DELETE FROM customer_installation")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(probe.check().await.is_err());
+    assert!(
+        PostgresProbe::initialize(&fixture.config(), measurements())
+            .await
+            .is_err()
+    );
+    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',24)")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(probe.check().await.is_ok());
+    sqlx::query("ALTER TABLE customer_installation DROP CONSTRAINT customer_installation_schema_version_check")
+        .execute(&controller).await.unwrap();
+    sqlx::query("UPDATE customer_installation SET schema_version = 999")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(probe.check().await.is_err());
+    assert!(
+        PostgresProbe::initialize(&fixture.config(), measurements())
+            .await
+            .is_err()
+    );
+    probe.close().await;
+    assert!(probe.check().await.is_err());
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// An exact foundation database upgrades without erasing its migration provenance.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn foundation_upgrade_and_administration_constraints() {
+    let fixture = Fixture::new().await;
+    let controller = fixture.control().await;
+    let mut foundation = sqlx::migrate!("./migrations");
+    foundation.migrations = std::borrow::Cow::Owned(foundation.iter().take(1).cloned().collect());
+    foundation.run(&controller).await.unwrap();
+    let checksum: Vec<u8> = sqlx::query_scalar("SELECT checksum FROM _sqlx_migrations")
+        .fetch_one(&controller)
+        .await
+        .unwrap();
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    assert!(probe.check().await.is_ok());
+    assert_eq!(
+        sqlx::query_scalar::<_, Vec<u8>>(
+            "SELECT checksum FROM _sqlx_migrations ORDER BY version LIMIT 1"
+        )
+        .fetch_one(&controller)
+        .await
+        .unwrap(),
+        checksum
+    );
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let admin = Uuid::new_v4();
+    for directory in [a, b] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES ($1,'Customers',$2,'active','closed')").bind(directory).bind(format!("https://example.test/directories/{directory}")).execute(&controller).await.unwrap();
+    }
+    sqlx::query("INSERT INTO customer_administrators(id,normalized_identifier,display_name,status) VALUES ($1,'owner@example.test','Owner','active')").bind(admin).execute(&controller).await.unwrap();
+    for directory in [a, b] {
+        sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,permissions) VALUES ($1,$2,$3,ARRAY['users.read'])").bind(Uuid::new_v4()).bind(admin).bind(directory).execute(&controller).await.unwrap();
+    }
+    assert!(sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,permissions) VALUES ($1,$2,$3,ARRAY['users.read'])").bind(Uuid::new_v4()).bind(admin).bind(Uuid::new_v4()).execute(&controller).await.is_err());
+    assert!(
+        sqlx::query("UPDATE identity_directories SET issuer = 'https://other.test' WHERE id=$1")
+            .bind(a)
+            .execute(&controller)
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE identity_directories SET status='retired' WHERE id=$1")
+        .bind(a)
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert!(
+        sqlx::query("UPDATE identity_directories SET status='active' WHERE id=$1")
+            .bind(a)
+            .execute(&controller)
+            .await
+            .is_err()
+    );
+    let event = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_administration_audit(id,identity_directory_id,administrator_id,actor_kind,action,target_id,revision) VALUES ($1,$2,$3,'administrator','directory.updated',$2,1)").bind(event).bind(b).bind(admin).execute(&controller).await.unwrap();
+    assert!(
+        sqlx::query("DELETE FROM customer_administration_audit WHERE id=$1")
+            .bind(event)
+            .execute(&controller)
+            .await
+            .is_err()
+    );
+    probe.close().await;
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Bootstrap serializes across instances and never resets an established credential.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn bootstrap_is_one_time_and_audited() {
+    let fixture = Fixture::new().await;
+    let config = || {
+        Config::parse(|key| match key {
+        "CUSTOMER_DATABASE_URL" => Some(fixture.url.clone()),
+        "CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER" => Some(" Owner@Example.Test ".into()),
+        "CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER" => Some("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q".into()),
+        _ => None,
+    }).unwrap()
+    };
+    let a = config();
+    let b = config();
+    let (a, b) = tokio::join!(
+        PostgresProbe::initialize(&a, measurements()),
+        PostgresProbe::initialize(&b, measurements())
+    );
+    a.unwrap().close().await;
+    b.unwrap().close().await;
+    let controller = fixture.control().await;
+    let state: (i64,bool) = sqlx::query_as("SELECT count(*),bool_and(must_rotate_credential AND normalized_identifier='owner@example.test') FROM customer_administrators").fetch_one(&controller).await.unwrap();
+    assert_eq!(state, (1, true));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_administration_audit WHERE actor_kind='bootstrap'"
+        )
+        .fetch_one(&controller)
+        .await
+        .unwrap(),
+        1
+    );
+    sqlx::query("UPDATE customer_administrator_credentials SET revision=7")
+        .execute(&controller)
+        .await
+        .unwrap();
+    let restarted = PostgresProbe::initialize(&config(), measurements())
+        .await
+        .unwrap();
+    restarted.close().await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT revision FROM customer_administrator_credentials")
+            .fetch_one(&controller)
+            .await
+            .unwrap(),
+        7
+    );
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// A failed required audit write rolls back owner, grant, credential and marker.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn bootstrap_audit_failure_rolls_back_everything() {
+    let fixture = Fixture::new().await;
+    PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap()
+        .close()
+        .await;
+    let controller = fixture.control().await;
+    sqlx::raw_sql("CREATE FUNCTION test_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'secret-canary'; END; $$; CREATE TRIGGER test_fail_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION test_fail_audit();").execute(&controller).await.unwrap();
+    let config = Config::parse(|key| match key {
+        "CUSTOMER_DATABASE_URL" => Some(fixture.url.clone()),
+        "CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER" => Some("owner@example.test".into()),
+        "CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER" => Some("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q".into()),
+        _ => None,
+    }).unwrap();
+    assert!(
+        PostgresProbe::initialize(&config, measurements())
+            .await
+            .is_err()
+    );
+    for table in [
+        "customer_administrators",
+        "customer_administrator_credentials",
+        "customer_administrator_grants",
+        "customer_bootstrap",
+    ] {
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM {table}"))
+                .fetch_one(&controller)
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// All customer tables receive timestamps; creation is immutable and updates are automatic.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn record_timestamps_cover_every_owned_table() {
+    let fixture = Fixture::new().await;
+    let controller = fixture.control().await;
+    let mut prior = sqlx::migrate!("./migrations");
+    prior.migrations = std::borrow::Cow::Owned(prior.iter().take(4).cloned().collect());
+    prior.run(&controller).await.unwrap();
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_administrators(id,normalized_identifier,display_name,status) VALUES ($1,'timestamps@example.test','Before','active')").bind(id).execute(&controller).await.unwrap();
+    let original: String =
+        sqlx::query_scalar("SELECT created_at::text FROM customer_administrators WHERE id=$1")
+            .bind(id)
+            .fetch_one(&controller)
+            .await
+            .unwrap();
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let missing:Vec<String>=sqlx::query_scalar("SELECT t.table_name FROM information_schema.tables t WHERE t.table_schema='public' AND t.table_type='BASE TABLE' AND t.table_name<>'_sqlx_migrations' AND (SELECT count(*) FROM information_schema.columns c WHERE c.table_schema=t.table_schema AND c.table_name=t.table_name AND c.column_name IN ('created_at','updated_at') AND c.data_type='timestamp with time zone' AND c.is_nullable='NO')<>2").fetch_all(&controller).await.unwrap();
+    assert!(missing.is_empty(), "missing timestamps: {missing:?}");
+    sqlx::query("UPDATE customer_administrators SET display_name='After',created_at='2000-01-01',updated_at='2000-01-01' WHERE id=$1").bind(id).execute(&controller).await.unwrap();
+    let (created, advanced): (String, bool) = sqlx::query_as(
+        "SELECT created_at::text,updated_at>created_at FROM customer_administrators WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&controller)
+    .await
+    .unwrap();
+    assert_eq!(created, original);
+    assert!(advanced);
+    let backfilled: bool = sqlx::query_scalar(
+        "SELECT created_at IS NOT NULL AND updated_at IS NOT NULL FROM customer_installation",
+    )
+    .fetch_one(&controller)
+    .await
+    .unwrap();
+    assert!(backfilled);
+    probe.close().await;
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Calls the actual business router with a real trusted socket peer and JSON request.
+async fn business_request(
+    router: &axum::Router,
+    method: &str,
+    path: &str,
+    token: Option<&str>,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut builder = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .extension(axum::extract::ConnectInfo(
+            "127.0.0.1:40000".parse::<std::net::SocketAddr>().unwrap(),
+        ));
+    if let Some(token) = token {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
+    let response = router
+        .clone()
+        .oneshot(
+            builder
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = serde_json::from_slice(&bytes)
+        .unwrap_or_else(|_| serde_json::json!({"raw":String::from_utf8_lossy(&bytes)}));
+    (status, value)
+}
+/// Boots a real independent customer router with deterministic test-only keys.
+async fn business_router(fixture: &Fixture) -> (PostgresProbe, axum::Router) {
+    business_router_configured(fixture, false).await
+}
+/// Enables explicit local delivery configuration without starting any external mail connection.
+async fn business_router_configured(
+    fixture: &Fixture,
+    delivery: bool,
+) -> (PostgresProbe, axum::Router) {
+    business_router_capabilities(fixture, delivery, false).await
+}
+/// Composes optional real local custody without connecting to cloud services.
+async fn business_router_capabilities(
+    fixture: &Fixture,
+    delivery: bool,
+    signing: bool,
+) -> (PostgresProbe, axum::Router) {
+    business_router_provider(fixture, delivery, signing, None).await
+}
+/// Composes one explicit controlled loopback provider without changing process environment.
+async fn business_router_provider(
+    fixture: &Fixture,
+    delivery: bool,
+    signing: bool,
+    provider_origin: Option<&str>,
+) -> (PostgresProbe, axum::Router) {
+    use base64::Engine;
+    let config=Config::parse(|key|match key {
+        "CUSTOMER_DATABASE_URL"=>Some(fixture.url.clone()),
+        "CUSTOMER_PROVIDER_FIXTURE_ORIGIN"=>provider_origin.map(str::to_owned),
+        "CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER"=>Some("owner@example.test".into()),
+        "CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER"=>Some("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q".into()),
+        "CUSTOMER_ADMIN_SESSION_KEY"=>Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([1u8;32])),
+        "CUSTOMER_USER_SESSION_KEY"=>Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([2u8;32])),
+        "CUSTOMER_PUBLIC_ORIGIN"=>Some("https://identity.example.test".into()),
+        "CUSTOMER_ENVIRONMENT" if delivery || signing=>Some("local".into()),
+        "CUSTOMER_SIGNING_BACKEND" if signing=>Some("local_dev".into()),
+        "CUSTOMER_SIGNING_ENCRYPTION_KEY" if signing=>Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([5u8;32])),
+        "CUSTOMER_MAIL_TRANSPORT" if delivery=>Some("smtp".into()),
+        "CUSTOMER_CHALLENGE_KEY" if delivery=>Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([3u8;32])),
+        "CUSTOMER_DELIVERY_ENCRYPTION_KEY" if delivery=>Some(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([4u8;32])),
+        "CUSTOMER_SMTP_HOST" if delivery=>Some("127.0.0.1".into()),
+        "CUSTOMER_SMTP_SECURITY" if delivery=>Some("local_fixture".into()),
+        "CUSTOMER_SMTP_PORT" if delivery=>Some("2525".into()),
+        "CUSTOMER_SMTP_FROM" if delivery=>Some("identity@example.test".into()),
+        "CUSTOMER_AUTH_UI_ORIGIN" if delivery=>Some("http://127.0.0.1:3000".into()),
+        _=>None,
+    }).unwrap();
+    let probe = PostgresProbe::initialize(&config, measurements())
+        .await
+        .unwrap();
+    let state = customer_identity_adapters::business_http::BusinessState::initialize_services(
+        probe.pool(),
+        config.authentication.as_ref().unwrap(),
+        config.delivery.as_ref(),
+        config.signing.as_ref(),
+    )
+    .await
+    .unwrap();
+    (
+        probe,
+        customer_identity_adapters::business_http::router(state),
+    )
+}
+/// Exercises forced rotation, profile concurrency, directory lifecycle and session ownership.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn administrator_http_rotation_and_directory_lifecycle() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let (status, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":" OWNER@example.test ","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(status, 200, "{login}");
+    let token = login["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(&router, "GET", "/v1/admin/me", Some(token), json!(null))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/identity-directories",
+            Some(token),
+            json!({"name":"Forbidden before rotation"})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            Some(token),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", "/v1/admin/me", Some(token), json!(null))
+            .await
+            .0,
+        401
+    );
+    let (status, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{login}");
+    let token = login["access_token"].as_str().unwrap();
+    let (status, profile) =
+        business_request(&router, "GET", "/v1/admin/me", Some(token), json!(null)).await;
+    assert_eq!(status, 200, "{profile}");
+    let revision = profile["revision"].as_u64().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            "/v1/admin/me",
+            Some(token),
+            json!({"expected_revision":revision,"display_name":"Changed"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            "/v1/admin/me",
+            Some(token),
+            json!({"expected_revision":revision,"display_name":"Stale"})
+        )
+        .await
+        .0,
+        409
+    );
+    let (status, directory) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"Customers"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{directory}");
+    let id = directory["id"].as_str().unwrap();
+    let path = format!("/v1/admin/identity-directories/{id}");
+    let issuer = directory["issuer"].clone();
+    assert_eq!(business_request(&router,"PATCH",&path,Some(token),json!({"expected_revision":1,"name":"Customers","signup_policy":"open","issuer":"https://attacker.test"})).await.0,400);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/disable"),
+            Some(token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/enable"),
+            Some(token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/enable"),
+            Some(token),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        200
+    );
+    let (status, retired) = business_request(
+        &router,
+        "POST",
+        &format!("{path}/retire"),
+        Some(token),
+        json!({"expected_revision":3}),
+    )
+    .await;
+    assert_eq!(status, 200, "{retired}");
+    assert_eq!(retired["issuer"], issuer);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/enable"),
+            Some(token),
+            json!({"expected_revision":4})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &format!("/v1/admin/me/sessions/{}", Uuid::new_v4()),
+            Some(token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/logout",
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", "/v1/admin/me", Some(token), json!(null))
+            .await
+            .0,
+        401
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Equal emails in two directories remain unrelated and sessions never cross planes.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn customer_http_isolation_and_online_revocation() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let controller = fixture.control().await;
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let user_a = Uuid::new_v4();
+    let user_b = Uuid::new_v4();
+    for (directory, user) in [(a, user_a), (b, user_b)] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES ($1,'Customers',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&controller).await.unwrap();
+        sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES ($1,$2,'Customer','active')").bind(directory).bind(user).execute(&controller).await.unwrap();
+        sqlx::query("INSERT INTO customer_user_identifiers(identity_directory_id,user_id,normalized_identifier,verified) VALUES ($1,$2,'same@example.test',true)").bind(directory).bind(user).execute(&controller).await.unwrap();
+        sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES ($1,$2,$3)").bind(directory).bind(user).bind("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q").execute(&controller).await.unwrap();
+    }
+    assert!(sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES ($1,$2,'foreign')").bind(a).bind(user_b).execute(&controller).await.is_err());
+    let prefix = |id| format!("/v1/identity-directories/{id}");
+    let (status, login_a) = business_request(
+        &router,
+        "POST",
+        &format!("{}/auth/login", prefix(a)),
+        None,
+        json!({"identifier":"SAME@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(status, 200, "{login_a}");
+    let unknown = business_request(
+        &router,
+        "POST",
+        &format!("{}/auth/login", prefix(a)),
+        None,
+        json!({"identifier":"unknown@example.test","password":"wrong password"}),
+    )
+    .await;
+    let wrong = business_request(
+        &router,
+        "POST",
+        &format!("{}/auth/login", prefix(a)),
+        None,
+        json!({"identifier":"same@example.test","password":"wrong password"}),
+    )
+    .await;
+    assert_eq!(unknown, wrong);
+    assert_eq!(wrong.0, 401);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/login",
+            None,
+            json!({"identifier":"same@example.test","password":" correct café "})
+        )
+        .await
+        .0,
+        401
+    );
+    let token_a = login_a["access_token"].as_str().unwrap();
+    let (status, login_b) = business_request(
+        &router,
+        "POST",
+        &format!("{}/auth/login", prefix(b)),
+        None,
+        json!({"identifier":"same@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(status, 200, "{login_b}");
+    let token_b = login_b["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{}/me", prefix(b)),
+            Some(token_a),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(&router, "GET", "/v1/admin/me", Some(token_a), json!(null))
+            .await
+            .0,
+        401
+    );
+    let (status, admin) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{}/me", prefix(a)),
+            admin["access_token"].as_str(),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let (status, profile) = business_request(
+        &router,
+        "GET",
+        &format!("{}/me", prefix(a)),
+        Some(token_a),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(profile["id"], user_a.to_string());
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{}/me", prefix(b)),
+            Some(token_b),
+            json!(null)
+        )
+        .await
+        .1["id"],
+        user_b.to_string()
+    );
+    let foreign_session = token_b.split('.').next().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &format!("{}/me/sessions/{foreign_session}", prefix(a)),
+            Some(token_a),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        404
+    );
+    sqlx::query(
+        "UPDATE identity_directories SET status='disabled',revision=revision+1 WHERE id=$1",
+    )
+    .bind(a)
+    .execute(&controller)
+    .await
+    .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{}/me/session", prefix(a)),
+            Some(token_a),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{}/me/session", prefix(b)),
+            Some(token_b),
+            json!(null)
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{}/me/password", prefix(b)),
+            Some(token_b),
+            json!({"current_password":" correct café ","new_password":"new customer secret"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{}/me", prefix(b)),
+            Some(token_b),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let persisted: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM customer_user_sessions WHERE octet_length(token_verifier)=32",
+    )
+    .fetch_one(&controller)
+    .await
+    .unwrap();
+    assert_eq!(persisted, 2);
+    probe.close().await;
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Replicas share identifier/source/global admission counters in PostgreSQL.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn replica_wide_attempt_limiting_and_issuance_rechecks() {
+    use identity_core_application::{
+        authentication::input::{AttemptSource, LoginIdentifier, Password},
+        ports::authentication::{
+            AttemptLimiter, CredentialReader, IssueError, IssueSession, SessionIssuer,
+        },
+    };
+    use identity_core_domain::{
+        identity::IdentityScope,
+        session::{Session, SessionId},
+    };
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let first = customer_identity_adapters::identity_store::PgIdentityStore::new(
+        probe.pool(),
+        &[1; 32],
+        &[2; 32],
+    );
+    let second = first.clone();
+    let login = LoginIdentifier::new("OWNER@example.test".into()).unwrap();
+    let source = AttemptSource::new("192.0.2.1".into()).unwrap();
+    for index in 0..10 {
+        let store = if index % 2 == 0 { &first } else { &second };
+        assert!(
+            store
+                .consume(IdentityScope::Management, &login, &source)
+                .await
+                .is_ok()
+        );
+    }
+    assert!(
+        second
+            .consume(
+                IdentityScope::Management,
+                &LoginIdentifier::new(" owner@example.test ".into()).unwrap(),
+                &source
+            )
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/login",
+            None,
+            serde_json::json!({"identifier":"owner@example.test","password":" correct café "})
+        )
+        .await
+        .0,
+        429
+    );
+    let snapshot = first
+        .find_password(IdentityScope::Management, &login)
+        .await
+        .unwrap()
+        .unwrap();
+    let now = jiff::Timestamp::now();
+    let session = Session::new(
+        SessionId::from_uuid(Uuid::new_v4()),
+        snapshot.identity.identity,
+        now,
+        now.checked_add(jiff::SignedDuration::from_secs(3600))
+            .unwrap(),
+    )
+    .unwrap();
+    let controller = fixture.control().await;
+    sqlx::query("UPDATE customer_administrator_credentials SET revision=revision+1")
+        .execute(&controller)
+        .await
+        .unwrap();
+    let token = identity_core_application::session::token::SessionToken::new(
+        "never-persist-this-token".into(),
+    )
+    .unwrap();
+    let result = first
+        .issue(IssueSession {
+            session: &session,
+            token: &token,
+            credential_id: snapshot.credential.id(),
+            credential_revision: snapshot.credential_revision,
+            security_revision: snapshot.identity.security_revision,
+            policy_revision: snapshot.policy_revision,
+        })
+        .await;
+    assert_eq!(result, Err(IssueError::Rejected));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_administrator_sessions")
+            .fetch_one(&controller)
+            .await
+            .unwrap(),
+        0
+    );
+    // Keep password inputs out of diagnostics even when testing failed authentication.
+    assert!(
+        !format!("{:?}", Password::new("secret-canary".into()).unwrap()).contains("secret-canary")
+    );
+    probe.close().await;
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Scoped administrator grants cannot expose or mutate another directory, even with a valid session.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn directory_permissions_foreign_denial_and_audit_rollback() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let controller = fixture.control().await;
+    let (_, initial) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    let token = initial["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            Some(token),
+            json!({"current_password":" correct café ","new_password":"a secure changed password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a secure changed password"}),
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (_, a) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"A"}),
+    )
+    .await;
+    let (_, b) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"B"}),
+    )
+    .await;
+    let a = Uuid::parse_str(a["id"].as_str().unwrap()).unwrap();
+    let b = b["id"].as_str().unwrap();
+    let admin: Uuid = sqlx::query_scalar("SELECT id FROM customer_administrators")
+        .fetch_one(&controller)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM customer_administrator_grants")
+        .execute(&controller)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,permissions) VALUES ($1,$2,$3,ARRAY['directory.read','directory.write'])").bind(Uuid::new_v4()).bind(admin).bind(a).execute(&controller).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/admin/identity-directories/{b}"),
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("/v1/admin/identity-directories/{b}/disable"),
+            Some(token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            "/v1/admin/identity-directories/secret-canary",
+            Some(token),
+            json!(null)
+        )
+        .await,
+        (400, json!({"error":"invalid_path"}))
+    );
+    let (status, page) = business_request(
+        &router,
+        "GET",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(page["items"].as_array().unwrap().len(), 1);
+    sqlx::raw_sql("CREATE FUNCTION fail_directory_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'secret-canary'; END; $$; CREATE TRIGGER fail_directory_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION fail_directory_audit();").execute(&controller).await.unwrap();
+    let (status, error) = business_request(
+        &router,
+        "POST",
+        &format!("/v1/admin/identity-directories/{a}/disable"),
+        Some(token),
+        json!({"expected_revision":1}),
+    )
+    .await;
+    assert_eq!(status, 503);
+    assert!(!error.to_string().contains("secret-canary"));
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM identity_directories WHERE id=$1")
+            .bind(a)
+            .fetch_one(&controller)
+            .await
+            .unwrap(),
+        "active"
+    );
+    probe.close().await;
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Session issuance and its audit cannot commit independently.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn login_audit_failure_never_returns_or_persists_session() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let controller = fixture.control().await;
+    sqlx::raw_sql("CREATE FUNCTION fail_session_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'secret-canary'; END; $$; CREATE TRIGGER fail_session_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION fail_session_audit();").execute(&controller).await.unwrap();
+    let (status, body) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(status, 503);
+    assert!(body.get("access_token").is_none());
+    assert!(!body.to_string().contains("secret-canary"));
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_administrator_sessions")
+            .fetch_one(&controller)
+            .await
+            .unwrap(),
+        0
+    );
+    probe.close().await;
+    controller.close().await;
+    fixture.cleanup().await;
+}
+
+/// Administrator customer lifecycle preserves verification, isolation and atomic session invalidation.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn administrator_customer_lifecycle_is_scoped_and_atomic() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let controller = fixture.control().await;
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(login.0, 200);
+    let rotation = business_request(
+        &router,
+        "POST",
+        "/v1/admin/me/password",
+        login.1["access_token"].as_str(),
+        json!({"current_password":" correct café ","new_password":"a new secure password"}),
+    )
+    .await;
+    assert_eq!(rotation.0, 200);
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let token = login.1["access_token"].as_str().unwrap();
+    let mut directories = Vec::new();
+    for name in ["First", "Second"] {
+        let result = business_request(
+            &router,
+            "POST",
+            "/v1/admin/identity-directories",
+            Some(token),
+            json!({"name":name}),
+        )
+        .await;
+        assert_eq!(result.0, 200, "{}", result.1);
+        directories.push(result.1["id"].as_str().unwrap().to_string());
+    }
+    let base = format!("/v1/admin/identity-directories/{}/users", directories[0]);
+    let other = format!("/v1/admin/identity-directories/{}/users", directories[1]);
+    let first = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(token),
+        json!({"identifier":" Same@Example.test ","display_name":"First"}),
+    )
+    .await;
+    assert_eq!(first.0, 200, "{}", first.1);
+    assert_eq!(first.1["status"], "pending");
+    assert_eq!(first.1["verified"], false);
+    assert_eq!(first.1["identifier"], "same@example.test");
+    let id = first.1["id"].as_str().unwrap();
+    let path = format!("{base}/{id}");
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &base,
+            Some(token),
+            json!({"identifier":"same@example.test","display_name":"Duplicate"})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &other,
+            Some(token),
+            json!({"identifier":"same@example.test","display_name":"Independent"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &base,
+            Some(token),
+            json!({"identifier":"unsafe@example.test","display_name":"Unsafe","verified":true})
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{other}/{id}"),
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/suspend"),
+            Some(token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    let pending = business_request(
+        &router,
+        "POST",
+        &format!("{path}/reactivate"),
+        Some(token),
+        json!({"expected_revision":2}),
+    )
+    .await;
+    assert_eq!(pending.0, 200);
+    assert_eq!(pending.1["status"], "pending");
+    let (a, b) = tokio::join!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(token),
+            json!({"expected_revision":3,"display_name":"Winner A"})
+        ),
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(token),
+            json!({"expected_revision":3,"display_name":"Winner B"})
+        )
+    );
+    let mut statuses = [a.0, b.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let page = business_request(
+        &router,
+        "GET",
+        &format!("{base}?limit=1"),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(page.0, 200);
+    assert_eq!(page.1["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{base}?limit=101"),
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        400
+    );
+
+    // Fixture-only verification and credential setup stand in for the separately required activation workflow.
+    let directory = Uuid::parse_str(&directories[0]).unwrap();
+    let user = Uuid::parse_str(id).unwrap();
+    sqlx::query("UPDATE customer_user_identifiers SET verified=true WHERE identity_directory_id=$1 AND user_id=$2").bind(directory).bind(user).execute(&controller).await.unwrap();
+    sqlx::query(
+        "UPDATE customer_users SET status='active' WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory)
+    .bind(user)
+    .execute(&controller)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES($1,$2,$3)").bind(directory).bind(user).bind("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q").execute(&controller).await.unwrap();
+    let public = format!("/v1/identity-directories/{directory}");
+    let customer = business_request(
+        &router,
+        "POST",
+        &format!("{public}/auth/login"),
+        None,
+        json!({"identifier":"same@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(customer.0, 200);
+    let customer_token = customer.1["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &base, Some(customer_token), json!(null))
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/suspend"),
+            Some(token),
+            json!({"expected_revision":4})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{public}/me"),
+            Some(customer_token),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/auth/login"),
+            None,
+            json!({"identifier":"same@example.test","password":" correct café "})
+        )
+        .await
+        .0,
+        401
+    );
+    let activated = business_request(
+        &router,
+        "POST",
+        &format!("{path}/reactivate"),
+        Some(token),
+        json!({"expected_revision":5}),
+    )
+    .await;
+    assert_eq!(activated.1["status"], "active");
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{public}/me"),
+            Some(customer_token),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let customer = business_request(
+        &router,
+        "POST",
+        &format!("{public}/auth/login"),
+        None,
+        json!({"identifier":"same@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(customer.0, 200);
+    let customer_token = customer.1["access_token"].as_str().unwrap();
+    // Audit failure must roll back both security revision and revocation flags.
+    sqlx::query("CREATE FUNCTION test_customer_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='customer.sessions_revoked' THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$").execute(&controller).await.unwrap();
+    sqlx::query("CREATE TRIGGER test_customer_audit_failure BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION test_customer_audit_failure()").execute(&controller).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/sessions/revoke"),
+            Some(token),
+            json!({"expected_revision":6})
+        )
+        .await
+        .0,
+        503
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{public}/me"),
+            Some(customer_token),
+            json!(null)
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query("DROP TRIGGER test_customer_audit_failure ON customer_administration_audit")
+        .execute(&controller)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/sessions/revoke"),
+            Some(token),
+            json!({"expected_revision":6})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{public}/me"),
+            Some(customer_token),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    // Replace the fixture owner's grants to test actual scoped read-only permission decisions.
+    sqlx::query("DELETE FROM customer_administrator_grants")
+        .execute(&controller)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,deployment_owner,permissions) SELECT $1,id,$2,false,ARRAY['users.read'] FROM customer_administrators").bind(Uuid::new_v4()).bind(directory).execute(&controller).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &base, Some(token), json!(null))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &other, Some(token), json!(null))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(token),
+            json!({"expected_revision":7,"display_name":"Denied"})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &other,
+            Some(token),
+            json!({"identifier":"foreign@example.test","display_name":"Denied"})
+        )
+        .await
+        .0,
+        404
+    );
+    controller.close().await;
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Challenge proofs are single-use, context-bound and atomic with credential changes and audit.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn customer_challenge_envelopes_resend_consumption_and_rollback() {
+    use customer_identity_adapters::{
+        challenge_store::{ChallengeDelivery, PgChallengeStore, challenge_context},
+        identity_store::PgIdentityStore,
+    };
+    use customer_identity_application::{
+        administration::AdministratorContext,
+        challenge::{CompleteChallenge, CustomerChallenges},
+    };
+    use customer_identity_domain::challenge::ChallengePurpose;
+    use identity_core_adapters::{envelope::LocalSecretEnvelope, password::Argon2PasswordVerifier};
+    use identity_core_application::{
+        authentication::input::PasswordHash, ports::envelope::SecretEnvelope,
+        session::token::SessionToken,
+    };
+    use identity_core_domain::{
+        identity::{IdentityDirectoryId, IdentityId, IdentityRef, IdentityScope},
+        session::SessionId,
+    };
+    use serde_json::json;
+    use std::sync::Arc;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let controller = fixture.control().await;
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let token = login.1["access_token"].as_str().unwrap();
+    let (admin, security): (Uuid, i64) =
+        sqlx::query_as("SELECT id,security_revision FROM customer_administrators")
+            .fetch_one(&controller)
+            .await
+            .unwrap();
+    let actor = AdministratorContext {
+        actor: IdentityRef::new(IdentityId::from_uuid(admin), IdentityScope::Management),
+        session_id: SessionId::from_uuid(
+            Uuid::parse_str(token.split('.').next().unwrap()).unwrap(),
+        ),
+        security_revision: security as u64,
+    };
+    let directory = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"Challenges"}),
+    )
+    .await;
+    let directory = IdentityDirectoryId::from_uuid(
+        Uuid::parse_str(directory.1["id"].as_str().unwrap()).unwrap(),
+    );
+    let base = format!(
+        "/v1/admin/identity-directories/{}/users",
+        directory.as_uuid()
+    );
+    let user = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(token),
+        json!({"identifier":"invite@example.test","display_name":"Invite"}),
+    )
+    .await;
+    let user = IdentityId::from_uuid(Uuid::parse_str(user.1["id"].as_str().unwrap()).unwrap());
+    let store = PgChallengeStore::new(
+        PgIdentityStore::new(probe.pool(), &[1; 32], &[2; 32]),
+        &[3; 32],
+        LocalSecretEnvelope::new(&[4; 32]).unwrap(),
+        Arc::new(
+            Argon2PasswordVerifier::new(Default::default())
+                .await
+                .unwrap(),
+        ),
+    );
+    let purpose = ChallengePurpose::Invitation;
+    let first = store
+        .issue(actor, directory, user, 1, purpose)
+        .await
+        .unwrap();
+    let encrypted:Vec<u8>=sqlx::query_scalar("SELECT encrypted_payload FROM customer_delivery_outbox WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(first.id.as_uuid()).fetch_one(&controller).await.unwrap();
+    let envelope = LocalSecretEnvelope::new(&[4; 32]).unwrap();
+    let payload: ChallengeDelivery = serde_json::from_slice(
+        &envelope
+            .open(
+                challenge_context(directory, user, purpose, first.id),
+                &encrypted,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(payload.recipient, "invite@example.test");
+    assert!(
+        !encrypted
+            .windows(payload.token.len())
+            .any(|v| v == payload.token.as_bytes())
+    );
+    assert!(
+        envelope
+            .open(
+                challenge_context(directory, user, ChallengePurpose::Recovery, first.id),
+                &encrypted
+            )
+            .await
+            .is_err()
+    );
+    assert!(
+        envelope
+            .open(
+                challenge_context(
+                    IdentityDirectoryId::from_uuid(Uuid::new_v4()),
+                    user,
+                    purpose,
+                    first.id
+                ),
+                &encrypted
+            )
+            .await
+            .is_err()
+    );
+    let second = store
+        .issue(actor, directory, user, 1, purpose)
+        .await
+        .unwrap();
+    let purged:bool=sqlx::query_scalar("SELECT encrypted_payload IS NULL AND status='expired' FROM customer_delivery_outbox WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(first.id.as_uuid()).fetch_one(&controller).await.unwrap();
+    assert!(purged);
+    let input = |directory, purpose, token: String| {
+        CompleteChallenge{directory,purpose,token:SessionToken::new(token).unwrap(),password:Some(PasswordHash::new("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q".into()).unwrap())}
+    };
+    assert!(
+        store
+            .complete(input(directory, purpose, payload.token))
+            .await
+            .is_err()
+    );
+    let encrypted:Vec<u8>=sqlx::query_scalar("SELECT encrypted_payload FROM customer_delivery_outbox WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(second.id.as_uuid()).fetch_one(&controller).await.unwrap();
+    let payload: ChallengeDelivery = serde_json::from_slice(
+        &envelope
+            .open(
+                challenge_context(directory, user, purpose, second.id),
+                &encrypted,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        store
+            .complete(input(
+                directory,
+                ChallengePurpose::Recovery,
+                payload.token.clone()
+            ))
+            .await
+            .is_err()
+    );
+    assert!(
+        store
+            .complete(input(
+                IdentityDirectoryId::from_uuid(Uuid::new_v4()),
+                purpose,
+                payload.token.clone()
+            ))
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE customer_user_challenges SET expires_at_seconds=0 WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(second.id.as_uuid()).execute(&controller).await.unwrap();
+    assert!(
+        store
+            .complete(input(directory, purpose, payload.token.clone()))
+            .await
+            .is_err()
+    );
+    sqlx::query("UPDATE customer_user_challenges SET expires_at_seconds=$3 WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(second.id.as_uuid()).bind(second.expires_at_seconds).execute(&controller).await.unwrap();
+    sqlx::query("CREATE FUNCTION test_challenge_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture failure'; END $$").execute(&controller).await.unwrap();
+    sqlx::query("CREATE TRIGGER test_challenge_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION test_challenge_audit_failure()").execute(&controller).await.unwrap();
+    assert!(
+        store
+            .complete(input(directory, purpose, payload.token.clone()))
+            .await
+            .is_err()
+    );
+    let unconsumed:bool=sqlx::query_scalar("SELECT NOT consumed FROM customer_user_challenges WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(second.id.as_uuid()).fetch_one(&controller).await.unwrap();
+    assert!(unconsumed);
+    let credentials:i64=sqlx::query_scalar("SELECT count(*) FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2").bind(directory.as_uuid()).bind(user.as_uuid()).fetch_one(&controller).await.unwrap();
+    assert_eq!(credentials, 0);
+    sqlx::query("DROP TRIGGER test_challenge_audit_failure ON customer_identity_audit")
+        .execute(&controller)
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        store.complete(input(directory, purpose, payload.token.clone())),
+        store.complete(input(directory, purpose, payload.token.clone()))
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    assert!(
+        store
+            .complete(input(directory, purpose, payload.token))
+            .await
+            .is_err()
+    );
+    let account:(String,bool)=sqlx::query_as("SELECT u.status,i.verified FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) WHERE u.identity_directory_id=$1 AND u.id=$2").bind(directory.as_uuid()).bind(user.as_uuid()).fetch_one(&controller).await.unwrap();
+    assert_eq!(account, ("active".into(), true));
+    let purged: bool = sqlx::query_scalar(
+        "SELECT bool_and(encrypted_payload IS NULL) FROM customer_delivery_outbox",
+    )
+    .fetch_one(&controller)
+    .await
+    .unwrap();
+    assert!(purged);
+    // Composite ownership prevents swapping outbox attribution even when IDs are known.
+    assert!(sqlx::query("UPDATE customer_delivery_outbox SET user_id=$3 WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(second.id.as_uuid()).bind(Uuid::new_v4()).execute(&controller).await.is_err());
+    controller.close().await;
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Replica claims, stale acknowledgments, retries, expiry and delivery purging use real PostgreSQL.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn delivery_leases_retries_and_purging() {
+    use customer_identity_adapters::{
+        challenge_store::{ChallengeDelivery, challenge_context},
+        delivery_store::PgDeliveryQueue,
+        identity_store::PgIdentityStore,
+        mail::{EncryptedMailDelivery, LocalMailCapture},
+    };
+    use customer_identity_application::delivery::{
+        DeliveryQueue, DeliveryUnavailable, DeliveryWorker, MailMessage, MailTransport,
+    };
+    use customer_identity_domain::challenge::ChallengePurpose;
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use identity_core_application::ports::envelope::SecretEnvelope;
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = probe.pool();
+    let directory = IdentityDirectoryId::from_uuid(Uuid::new_v4());
+    let user = IdentityId::from_uuid(Uuid::new_v4());
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Delivery','https://example.test/issuer','active','closed')").bind(directory.as_uuid()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'Customer','pending')").bind(directory.as_uuid()).bind(user.as_uuid()).execute(&pool).await.unwrap();
+    let purpose = ChallengePurpose::Invitation;
+    let envelope = LocalSecretEnvelope::new(&[4; 32]).unwrap();
+    let mut records = Vec::new();
+    for _ in 0..4 {
+        let id = IdentityId::from_uuid(Uuid::new_v4());
+        records.push(id);
+        let payload = serde_json::to_vec(&ChallengeDelivery {
+            recipient: "delivery@example.test".into(),
+            token: format!("{}.secret-canary", id.as_uuid()),
+            purpose: purpose.as_str().into(),
+        })
+        .unwrap();
+        let encrypted = envelope
+            .seal(challenge_context(directory, user, purpose, id), &payload)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO customer_user_challenges(identity_directory_id,id,user_id,purpose,token_verifier,security_revision,expires_at_seconds) VALUES($1,$2,$3,'invitation',$4,1,extract(epoch FROM now())::bigint+3600)").bind(directory.as_uuid()).bind(id.as_uuid()).bind(user.as_uuid()).bind(vec![0u8;32]).execute(&pool).await.unwrap();
+        // Keep later jobs unavailable until the relevant test stage.
+        sqlx::query("INSERT INTO customer_delivery_outbox(identity_directory_id,id,user_id,purpose,encrypted_payload,available_at_seconds,expires_at_seconds) VALUES($1,$2,$3,'invitation',$4,extract(epoch FROM now())::bigint+1800,extract(epoch FROM now())::bigint+3600)").bind(directory.as_uuid()).bind(id.as_uuid()).bind(user.as_uuid()).bind(encrypted).execute(&pool).await.unwrap();
+    }
+    let queue = PgDeliveryQueue::new(PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]));
+    sqlx::query("UPDATE customer_delivery_outbox SET available_at_seconds=0 WHERE id=$1")
+        .bind(records[0].as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let replica = queue.clone();
+    let (a, b) = tokio::join!(queue.claim(), replica.claim());
+    let a = a.unwrap();
+    let b = b.unwrap();
+    assert_ne!(a.is_some(), b.is_some());
+    let stale = a.or(b).unwrap();
+    sqlx::query("UPDATE customer_delivery_outbox SET lease_expires_at_seconds=0 WHERE id=$1")
+        .bind(stale.id.as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let current = replica.claim().await.unwrap().unwrap();
+    assert_ne!(stale.lease, current.lease);
+    queue.finish(&stale, true).await.unwrap();
+    let leased:bool=sqlx::query_scalar("SELECT status='leased' AND encrypted_payload IS NOT NULL AND lease_id=$2 FROM customer_delivery_outbox WHERE id=$1").bind(current.id.as_uuid()).bind(current.lease.as_uuid()).fetch_one(&pool).await.unwrap();
+    assert!(leased);
+    queue.finish(&current, true).await.unwrap();
+    let purged:bool=sqlx::query_scalar("SELECT status='delivered' AND encrypted_payload IS NULL FROM customer_delivery_outbox WHERE id=$1").bind(current.id.as_uuid()).fetch_one(&pool).await.unwrap();
+    assert!(purged);
+    /// A temporary provider failure never changes identity state or emits payloads.
+    struct UnavailableMail;
+    impl MailTransport for UnavailableMail {
+        /// Fails safely before external delivery.
+        async fn send(&self, _message: MailMessage) -> Result<(), DeliveryUnavailable> {
+            Err(DeliveryUnavailable)
+        }
+    }
+    sqlx::query("UPDATE customer_delivery_outbox SET available_at_seconds=0 WHERE id=$1")
+        .bind(records[1].as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let failing = DeliveryWorker::new(
+        queue.clone(),
+        EncryptedMailDelivery::new(LocalSecretEnvelope::new(&[4; 32]).unwrap(), UnavailableMail),
+    );
+    let progress = failing.run_batch().await.unwrap();
+    assert_eq!(progress.failed, 1);
+    assert_eq!(progress.delivered, 0);
+    assert!(queue.claim().await.unwrap().is_none());
+    sqlx::query("UPDATE customer_delivery_outbox SET available_at_seconds=0 WHERE id=$1")
+        .bind(records[1].as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let capture = LocalMailCapture::default();
+    let worker = DeliveryWorker::new(
+        queue.clone(),
+        EncryptedMailDelivery::new(LocalSecretEnvelope::new(&[4; 32]).unwrap(), capture.clone()),
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    assert_eq!(capture.take().unwrap().len(), 1);
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 0);
+    let identities: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(identities, 1);
+    sqlx::query("UPDATE customer_delivery_outbox SET expires_at_seconds=0 WHERE id=$1")
+        .bind(records[2].as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE customer_delivery_outbox SET attempts=8 WHERE id=$1")
+        .bind(records[3].as_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(queue.claim().await.unwrap().is_none());
+    let purged:bool=sqlx::query_scalar("SELECT bool_and(encrypted_payload IS NULL AND status IN ('delivered','expired')) FROM customer_delivery_outbox").fetch_one(&pool).await.unwrap();
+    assert!(purged);
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// A loopback-only SMTP fixture accepting probe and delivery connections until aborted.
+async fn running_smtp_fixture() -> (
+    std::net::SocketAddr,
+    tokio::task::JoinHandle<()>,
+    tokio::sync::mpsc::Receiver<()>,
+) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sent, received) = tokio::sync::mpsc::channel(8);
+    let task = tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let sent = sent.clone();
+            tokio::spawn(async move {
+                socket
+                    .write_all(b"220 localhost fixture\r\n")
+                    .await
+                    .unwrap();
+                let (read, mut write) = socket.split();
+                let mut reader = BufReader::new(read);
+                let mut data = false;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).await.unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let response = if data {
+                        if line == ".\r\n" {
+                            data = false;
+                            let _ = sent.try_send(());
+                            Some("250 accepted\r\n")
+                        } else {
+                            None
+                        }
+                    } else if line.starts_with("EHLO") {
+                        Some("250-localhost\r\n250 8BITMIME\r\n")
+                    } else if line.starts_with("DATA") {
+                        data = true;
+                        Some("354 send\r\n")
+                    } else if line.starts_with("QUIT") {
+                        let _ = write.write_all(b"221 bye\r\n").await;
+                        break;
+                    } else {
+                        Some("250 ok\r\n")
+                    };
+                    if let Some(response) = response
+                        && write.write_all(response.as_bytes()).await.is_err()
+                    {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    (address, task, received)
+}
+
+/// Configured runtime resumes durable jobs, exposes dependency health and stops cleanly.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn delivery_runtime_health_and_shutdown() {
+    use customer_identity_adapters::{
+        auth_config::AuthenticationConfig,
+        challenge_store::{ChallengeDelivery, challenge_context},
+        delivery_config::DeliveryConfig,
+        delivery_runtime::DeliveryRuntime,
+        mail::{SmtpSecurity, SmtpSettings},
+    };
+    use customer_identity_domain::challenge::ChallengePurpose;
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use identity_core_application::ports::envelope::SecretEnvelope;
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = probe.pool();
+    let directory = IdentityDirectoryId::from_uuid(Uuid::new_v4());
+    let user = IdentityId::from_uuid(Uuid::new_v4());
+    let id = IdentityId::from_uuid(Uuid::new_v4());
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Delivery','https://example.test/issuer','active','closed')").bind(directory.as_uuid()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'Customer','pending')").bind(directory.as_uuid()).bind(user.as_uuid()).execute(&pool).await.unwrap();
+    let payload = serde_json::to_vec(&ChallengeDelivery {
+        recipient: "runtime@example.test".into(),
+        token: format!("{}.secret-canary", id.as_uuid()),
+        purpose: "invitation".into(),
+    })
+    .unwrap();
+    let encrypted = LocalSecretEnvelope::new(&[4; 32])
+        .unwrap()
+        .seal(
+            challenge_context(directory, user, ChallengePurpose::Invitation, id),
+            &payload,
+        )
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_user_challenges(identity_directory_id,id,user_id,purpose,token_verifier,security_revision,expires_at_seconds) VALUES($1,$2,$3,'invitation',$4,1,extract(epoch FROM now())::bigint+3600)").bind(directory.as_uuid()).bind(id.as_uuid()).bind(user.as_uuid()).bind(vec![0u8;32]).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_delivery_outbox(identity_directory_id,id,user_id,purpose,encrypted_payload,available_at_seconds,expires_at_seconds) VALUES($1,$2,$3,'invitation',$4,0,extract(epoch FROM now())::bigint+3600)").bind(directory.as_uuid()).bind(id.as_uuid()).bind(user.as_uuid()).bind(encrypted).execute(&pool).await.unwrap();
+    let (address, smtp, mut delivered) = running_smtp_fixture().await;
+    let config = DeliveryConfig {
+        challenge_key: [3; 32],
+        encryption_key: [4; 32],
+        smtp: SmtpSettings {
+            host: address.ip().to_string(),
+            port: address.port(),
+            security: SmtpSecurity::LocalFixture(address),
+            credentials: None,
+            from: "identity@example.test".into(),
+            ui_origin: "http://127.0.0.1:3000".into(),
+        },
+    };
+    let authentication = AuthenticationConfig {
+        admin_key: [1; 32],
+        user_key: [2; 32],
+        public_origin: "https://identity.example.test".into(),
+        trusted_proxies: vec![],
+    };
+    let runtime = DeliveryRuntime::start(config, &authentication, pool.clone()).unwrap();
+    let readiness = runtime.readiness(probe.clone());
+    tokio::time::timeout(std::time::Duration::from_secs(5), delivered.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while readiness.check().await.is_err() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let purged:bool=sqlx::query_scalar("SELECT encrypted_payload IS NULL AND status='delivered' FROM customer_delivery_outbox WHERE id=$1").bind(id.as_uuid()).fetch_one(&pool).await.unwrap();
+    assert!(purged);
+    // Expiry cleanup must run even while the SMTP probe is failing.
+    sqlx::query("UPDATE customer_delivery_outbox SET status='pending',encrypted_payload=$2,expires_at_seconds=0 WHERE id=$1").bind(id.as_uuid()).bind(vec![0u8;29]).execute(&pool).await.unwrap();
+    smtp.abort();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while readiness.check().await.is_ok() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let expired:bool=sqlx::query_scalar("SELECT encrypted_payload IS NULL AND status='expired' FROM customer_delivery_outbox WHERE id=$1").bind(id.as_uuid()).fetch_one(&pool).await.unwrap();
+    assert!(expired);
+    runtime.shutdown().await;
+    assert!(readiness.check().await.is_err());
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Public signup/verification/recovery and closed-directory invitations work through real HTTP and outbox delivery.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn customer_onboarding_http_journey() {
+    use customer_identity_adapters::{
+        delivery_store::PgDeliveryQueue,
+        identity_store::PgIdentityStore,
+        mail::{EncryptedMailDelivery, LocalMailCapture},
+    };
+    use customer_identity_application::delivery::DeliveryWorker;
+    use customer_identity_domain::challenge::ChallengePurpose;
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_configured(&fixture, true).await;
+    let pool = probe.pool();
+    let capture = LocalMailCapture::default();
+    let worker = DeliveryWorker::new(
+        PgDeliveryQueue::new(PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32])),
+        EncryptedMailDelivery::new(LocalSecretEnvelope::new(&[4; 32]).unwrap(), capture.clone()),
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let mut dirs = vec![];
+    for name in ["Open", "Closed"] {
+        let result = business_request(
+            &router,
+            "POST",
+            "/v1/admin/identity-directories",
+            Some(admin),
+            json!({"name":name}),
+        )
+        .await;
+        assert_eq!(result.0, 200);
+        dirs.push(result.1["id"].as_str().unwrap().to_string());
+    }
+    let public = format!("/v1/identity-directories/{}/auth", dirs[0]);
+    let closed = format!("/v1/identity-directories/{}/auth", dirs[1]);
+    let signup = json!({"identifier":"signup@example.test","display_name":"Signup","password":"a customer password"});
+    let denied = business_request(
+        &router,
+        "POST",
+        &format!("{public}/signup"),
+        None,
+        signup.clone(),
+    )
+    .await;
+    assert_eq!(denied.0, 200);
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &format!("/v1/admin/identity-directories/{}/settings", dirs[0]),
+            Some(admin),
+            json!({"expected_revision":1,"signup_policy":"open"})
+        )
+        .await
+        .0,
+        200
+    );
+    let accepted = business_request(
+        &router,
+        "POST",
+        &format!("{public}/signup"),
+        None,
+        signup.clone(),
+    )
+    .await;
+    assert_eq!(accepted, denied);
+    assert_eq!(business_request(&router,"POST",&format!("{public}/signup"),None,json!({"identifier":"SIGNUP@example.test","display_name":"Overwrite","password":"an attacker password"})).await,accepted);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/login"),
+            None,
+            json!({"identifier":"signup@example.test","password":"a customer password"})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let activation = capture.take().unwrap().pop().unwrap();
+    assert_eq!(
+        activation.purpose,
+        customer_identity_application::delivery::DeliveryPurpose::Customer(
+            ChallengePurpose::Activation
+        )
+    );
+    // Current policy, not the policy at issuance, governs public activation.
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &format!("/v1/admin/identity-directories/{}/settings", dirs[0]),
+            Some(admin),
+            json!({"expected_revision":2,"signup_policy":"closed"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/activation"),
+            None,
+            json!({"token":activation.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &format!("/v1/admin/identity-directories/{}/settings", dirs[0]),
+            Some(admin),
+            json!({"expected_revision":3,"signup_policy":"open"})
+        )
+        .await
+        .0,
+        200
+    );
+    let pending_id:Uuid=sqlx::query_scalar("SELECT user_id FROM customer_user_identifiers WHERE normalized_identifier='signup@example.test'").fetch_one(&pool).await.unwrap();
+    let resend_path = format!(
+        "/v1/admin/identity-directories/{}/users/{pending_id}/activation/resend",
+        dirs[0]
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &resend_path,
+            Some(admin),
+            json!({"expected_revision":99})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &resend_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!(
+                "/v1/admin/identity-directories/{}/users/{pending_id}/activation/resend",
+                dirs[1]
+            ),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &format!("/v1/admin/identity-directories/{}/settings", dirs[1]),
+            Some(admin),
+            json!({"expected_revision":1,"signup_policy":"invite_only"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{closed}/signup"),
+            None,
+            signup.clone()
+        )
+        .await,
+        accepted
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &format!("/v1/admin/identity-directories/{}/settings", dirs[1]),
+            Some(admin),
+            json!({"expected_revision":2,"signup_policy":"closed"})
+        )
+        .await
+        .0,
+        200
+    );
+
+    let resend = business_request(
+        &router,
+        "POST",
+        &format!("{public}/verification/resend"),
+        None,
+        json!({"identifier":"signup@example.test"}),
+    )
+    .await;
+    assert_eq!(
+        resend,
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/verification/resend"),
+            None,
+            json!({"identifier":"unknown@example.test"})
+        )
+        .await
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let verification = capture.take().unwrap().pop().unwrap();
+    assert_eq!(
+        verification.purpose,
+        customer_identity_application::delivery::DeliveryPurpose::Customer(
+            ChallengePurpose::Verification
+        )
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/activation"),
+            None,
+            json!({"token":activation.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{closed}/verification"),
+            None,
+            json!({"token":verification.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/activation"),
+            None,
+            json!({"token":verification.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/verification"),
+            None,
+            json!({"token":verification.token.expose_secret()})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/verification"),
+            None,
+            json!({"token":verification.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        &format!("{public}/login"),
+        None,
+        json!({"identifier":"signup@example.test","password":"a customer password"}),
+    )
+    .await;
+    assert_eq!(login.0, 200, "{}", login.1);
+    let customer = login.1["access_token"].as_str().unwrap();
+    let recovery = business_request(
+        &router,
+        "POST",
+        &format!("{public}/recovery"),
+        None,
+        json!({"identifier":"signup@example.test"}),
+    )
+    .await;
+    assert_eq!(
+        recovery,
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/recovery"),
+            None,
+            json!({"identifier":"unknown@example.test"})
+        )
+        .await
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let recovery = capture.take().unwrap().pop().unwrap();
+    assert_eq!(
+        recovery.purpose,
+        customer_identity_application::delivery::DeliveryPurpose::Customer(
+            ChallengePurpose::Recovery
+        )
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/invitations/accept"),
+            None,
+            json!({"token":recovery.token.expose_secret(),"password":"a recovered password"})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/recovery/complete"),
+            None,
+            json!({"token":recovery.token.expose_secret(),"new_password":"a recovered password"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{}/me", dirs[0]),
+            Some(customer),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    // Reset only fixture limiter counters so this long journey does not hit its intentionally low account bound.
+    sqlx::query("DELETE FROM customer_authentication_attempts")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/login"),
+            None,
+            json!({"identifier":"signup@example.test","password":"a customer password"})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/login"),
+            None,
+            json!({"identifier":"signup@example.test","password":"a recovered password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let invitations = format!(
+        "/v1/admin/identity-directories/{}/users/invitations",
+        dirs[1]
+    );
+    let invite = business_request(
+        &router,
+        "POST",
+        &invitations,
+        Some(admin),
+        json!({"identifier":"invite@example.test","display_name":"Invited"}),
+    )
+    .await;
+    assert_eq!(invite.0, 200, "{}", invite.1);
+    assert!(invite.1.get("token").is_none());
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let invitation = capture.take().unwrap().pop().unwrap();
+    assert_eq!(
+        invitation.purpose,
+        customer_identity_application::delivery::DeliveryPurpose::Customer(
+            ChallengePurpose::Invitation
+        )
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{closed}/invitations/accept"),
+            None,
+            json!({"token":invitation.token.expose_secret(),"password":"an invited password"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{closed}/invitations/accept"),
+            None,
+            json!({"token":invitation.token.expose_secret(),"password":"an invited password"})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{closed}/login"),
+            None,
+            json!({"identifier":"invite@example.test","password":"an invited password"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &invitations,
+            Some(admin),
+            json!({"identifier":"invite@example.test","display_name":"Overwrite"})
+        )
+        .await
+        .0,
+        409
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    sqlx::query("CREATE FUNCTION test_invite_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='customer.invited' THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER test_invite_audit_failure BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION test_invite_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &invitations,
+            Some(admin),
+            json!({"identifier":"rollback@example.test","display_name":"Rollback"})
+        )
+        .await
+        .0,
+        503
+    );
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_users")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 2);
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 0);
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Groups preserve contextual ownership, eligibility, optimistic revisions and atomic audit.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn groups_and_memberships_are_scoped_revisioned_and_audited() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let user_a = Uuid::new_v4();
+    let user_b = Uuid::new_v4();
+    for (directory, user) in [(a, user_a), (b, user_b)] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Groups',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'Member','active')").bind(directory).bind(user).execute(&pool).await.unwrap();
+    }
+    let base = format!("/v1/admin/identity-directories/{a}/groups");
+    let other = format!("/v1/admin/identity-directories/{b}/groups");
+    let created = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(admin),
+        json!({"name":"Engineers"}),
+    )
+    .await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let id = created.1["id"].as_str().unwrap();
+    let group = Uuid::parse_str(id).unwrap();
+    let path = format!("{base}/{id}");
+    let members = format!("{path}/members");
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{other}/{id}"),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &members,
+            Some(admin),
+            json!({"user_id":user_b})
+        )
+        .await
+        .0,
+        404
+    );
+    assert!(sqlx::query("INSERT INTO customer_group_memberships(identity_directory_id,id,group_id,user_id) VALUES($1,$2,$3,$4)").bind(a).bind(Uuid::new_v4()).bind(group).bind(user_b).execute(&pool).await.is_err());
+    let added = business_request(
+        &router,
+        "POST",
+        &members,
+        Some(admin),
+        json!({"user_id":user_a}),
+    )
+    .await;
+    assert_eq!(added.0, 200, "{}", added.1);
+    assert_eq!(added.1["eligible"], true);
+    let member = added.1["id"].as_str().unwrap();
+    let member_path = format!("{members}/{member}");
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &members,
+            Some(admin),
+            json!({"user_id":user_a})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(admin),
+            json!({"expected_revision":1,"name":"Engineers","status":"disabled"})
+        )
+        .await
+        .0,
+        200
+    );
+    let page = business_request(&router, "GET", &members, Some(admin), json!(null)).await;
+    assert_eq!(page.1["items"][0]["eligible"], false);
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(admin),
+            json!({"expected_revision":1,"name":"Stale","status":"active"})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(admin),
+            json!({"expected_revision":2,"name":"Engineers","status":"active"})
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query("UPDATE customer_users SET status='suspended',security_revision=security_revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(user_a).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &members, Some(admin), json!(null))
+            .await
+            .1["items"][0]["eligible"],
+        false
+    );
+    sqlx::query(
+        "UPDATE customer_users SET status='active' WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(a)
+    .bind(user_a)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &member_path,
+            Some(admin),
+            json!({"expected_revision":99})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &member_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    let page = business_request(&router, "GET", &members, Some(admin), json!(null)).await;
+    assert_eq!(page.1["items"][0]["active"], false);
+    assert_eq!(page.1["items"][0]["eligible"], false);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &members,
+            Some(admin),
+            json!({"user_id":user_a})
+        )
+        .await
+        .0,
+        409
+    );
+    let readded = business_request(
+        &router,
+        "POST",
+        &members,
+        Some(admin),
+        json!({"user_id":user_a,"expected_revision":2}),
+    )
+    .await;
+    assert_eq!(readded.0, 200);
+    assert_eq!(readded.1["id"], member);
+    assert_eq!(readded.1["revision"], 3);
+    sqlx::query("CREATE FUNCTION test_group_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action LIKE 'group.%' THEN RAISE EXCEPTION 'fixture failure'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER test_group_audit_failure BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION test_group_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &member_path,
+            Some(admin),
+            json!({"expected_revision":3})
+        )
+        .await
+        .0,
+        503
+    );
+    assert_eq!(
+        business_request(&router, "GET", &members, Some(admin), json!(null))
+            .await
+            .1["items"][0]["active"],
+        true
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":3})
+        )
+        .await
+        .0,
+        503
+    );
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(admin), json!(null))
+            .await
+            .0,
+        200
+    );
+    sqlx::query("DROP TRIGGER test_group_audit_failure ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Two concurrent updates with the same revision cannot both commit.
+    let (first, second) = tokio::join!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(admin),
+            json!({"expected_revision":3,"name":"First","status":"active"})
+        ),
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(admin),
+            json!({"expected_revision":3,"name":"Second","status":"active"})
+        )
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    sqlx::query("DELETE FROM customer_administrator_grants")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,deployment_owner,permissions) SELECT $1,id,$2,false,ARRAY['groups.read'] FROM customer_administrators").bind(Uuid::new_v4()).bind(a).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &base, Some(admin), json!(null))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &other, Some(admin), json!(null))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":4})
+        )
+        .await
+        .0,
+        403
+    );
+    sqlx::query(
+        "UPDATE customer_administrator_grants SET permissions=ARRAY['groups.read','groups.write']",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":4})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(admin), json!(null))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &members,
+            Some(admin),
+            json!({"user_id":user_a})
+        )
+        .await
+        .0,
+        404
+    );
+    assert!(
+        business_request(&router, "GET", &base, Some(admin), json!(null))
+            .await
+            .1["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Resource names are reusable only with new IDs; current scope eligibility is contextual.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn resource_scopes_preserve_identity_isolation_and_revisions() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for directory in [a, b] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Resources',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+    }
+    let base = format!("/v1/admin/identity-directories/{a}/resource-servers");
+    let other = format!("/v1/admin/identity-directories/{b}/resource-servers");
+    let create = json!({"slug":"orders","name":"Orders","audience":"https://orders.example.test","enabled":true});
+    let created = business_request(&router, "POST", &base, Some(admin), create.clone()).await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let id = created.1["id"].as_str().unwrap();
+    let path = format!("{base}/{id}");
+    let scopes = format!("{path}/scopes");
+    assert_eq!(
+        business_request(&router, "POST", &base, Some(admin), create.clone())
+            .await
+            .0,
+        409
+    );
+    assert_eq!(
+        business_request(&router, "POST", &other, Some(admin), create.clone())
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{other}/{id}"),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    for audience in [
+        "http://example.test",
+        "https://user:pass@example.test",
+        "https://example.test/#fragment",
+        "file:///tmp/a",
+        "https://example.test/\nsecret",
+    ] {
+        let mut value = create.clone();
+        value["slug"] = json!("invalid");
+        value["audience"] = json!(audience);
+        assert_eq!(
+            business_request(&router, "POST", &base, Some(admin), value)
+                .await
+                .0,
+            400
+        );
+    }
+    let scope = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"Read:all","description":"Read orders"}),
+    )
+    .await;
+    assert_eq!(scope.0, 200, "{}", scope.1);
+    assert_eq!(scope.1["qualified_name"], "orders:Read:all");
+    assert_eq!(scope.1["eligible"], true);
+    let sid = scope.1["id"].as_str().unwrap();
+    let scope_path = format!("{scopes}/{sid}");
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &scopes,
+            Some(admin),
+            json!({"name":"Read:all","description":"Duplicate"})
+        )
+        .await
+        .0,
+        409
+    );
+    assert!(sqlx::query("INSERT INTO customer_resource_scopes(identity_directory_id,id,resource_server_id,name) VALUES($1,$2,$3,'foreign')").bind(b).bind(Uuid::new_v4()).bind(Uuid::parse_str(id).unwrap()).execute(&pool).await.is_err());
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    let update = json!({"expected_revision":1,"name":"Orders","audience":"https://orders.example.test","enabled":false});
+    let (first, second) = tokio::join!(
+        business_request(&router, "PATCH", &path, Some(admin), update.clone()),
+        business_request(&router, "PATCH", &path, Some(admin), update)
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let catalog = format!("/v1/admin/identity-directories/{a}/scope-catalog");
+    let page = business_request(&router, "GET", &catalog, Some(admin), json!(null)).await;
+    assert_eq!(page.0, 200);
+    assert_eq!(page.1["items"][0]["eligible"], false);
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":1,"description":"Updated","enabled":false})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":1,"description":"Stale","enabled":true})
+        )
+        .await
+        .0,
+        409
+    );
+    sqlx::query("CREATE FUNCTION resource_reject_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER resource_reject_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION resource_reject_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        503
+    );
+    let retained:bool=sqlx::query_scalar("SELECT NOT retired AND revision=2 FROM customer_resource_scopes WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(Uuid::parse_str(sid).unwrap()).fetch_one(&pool).await.unwrap();
+    assert!(retained);
+    sqlx::query("DROP TRIGGER resource_reject_audit ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        200
+    );
+    let replacement = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"Read:all","description":"New identity"}),
+    )
+    .await;
+    assert_eq!(replacement.0, 200);
+    assert_ne!(replacement.1["id"], scope.1["id"]);
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":3,"description":"Restore old","enabled":true})
+        )
+        .await
+        .0,
+        404
+    );
+    let replacement_path = format!("{scopes}/{}", replacement.1["id"].as_str().unwrap());
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &replacement_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(admin), json!(null))
+            .await
+            .0,
+        404
+    );
+    let replacement = business_request(&router, "POST", &base, Some(admin), create).await;
+    assert_eq!(replacement.0, 200);
+    assert_ne!(replacement.1["id"], created.1["id"]);
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Client registration, scope dependencies, one-time secret custody and audit commit together.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn clients_and_live_scope_grants_are_atomic_and_isolated() {
+    use identity_core_adapters::opaque_token::HmacTokenProtector;
+    use identity_core_application::{
+        ports::opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose, TokenVerifier},
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for directory in [a, b] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Clients',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+    }
+    let base = format!("/v1/admin/identity-directories/{a}/clients");
+    let other = format!("/v1/admin/identity-directories/{b}/clients");
+    let resources = format!("/v1/admin/identity-directories/{a}/resource-servers");
+    let resource=business_request(&router,"POST",&resources,Some(admin),json!({"slug":"orders","name":"Orders","audience":"https://orders.example.test","enabled":true})).await;
+    let resource_path = format!("{resources}/{}", resource.1["id"].as_str().unwrap());
+    let scopes = format!("{resource_path}/scopes");
+    let scope = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"read","description":"Read orders"}),
+    )
+    .await;
+    assert_eq!(scope.0, 200);
+    let sid = scope.1["id"].as_str().unwrap();
+    let scope_path = format!("{scopes}/{sid}");
+    let mut config = json!({"name":"Web","enabled":true,"token_endpoint_auth_method":"none","authorization_code":true,"refresh_token":true,"client_credentials":false,"require_pkce":true,"require_dpop":false,"redirect_uris":["https://app.example.test/callback?exact=1"],"post_logout_redirect_uris":["https://app.example.test/logout"],"oidc_scopes":["openid","email"],"scope_ids":[sid]});
+    let created = business_request(&router, "POST", &base, Some(admin), config.clone()).await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let id = created.1["id"].as_str().unwrap();
+    let path = format!("{base}/{id}");
+    let secret_path = format!("{path}/secret");
+    assert_eq!(created.1["client_type"], "public");
+    assert_eq!(created.1["has_secret"], false);
+    assert!(created.1.get("client_secret").is_none());
+    assert_eq!(created.1["redirect_uris"], config["redirect_uris"]);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &secret_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{other}/{id}"),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(&router, "POST", &other, Some(admin), config.clone())
+            .await
+            .0,
+        404
+    );
+    let foreign: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM customer_clients WHERE identity_directory_id=$1)",
+    )
+    .bind(b)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!foreign);
+    assert!(sqlx::query("INSERT INTO customer_client_scopes(identity_directory_id,client_id,scope_id) VALUES($1,$2,$3)").bind(b).bind(Uuid::parse_str(id).unwrap()).bind(Uuid::parse_str(sid).unwrap()).execute(&pool).await.is_err());
+    let mut duplicate = config.clone();
+    duplicate["scope_ids"] = json!([sid, sid]);
+    assert_eq!(
+        business_request(&router, "POST", &base, Some(admin), duplicate)
+            .await
+            .0,
+        400
+    );
+    let mut invalid = config.clone();
+    invalid["redirect_uris"] = json!(["https://app.example.test/*"]);
+    assert_eq!(
+        business_request(&router, "POST", &base, Some(admin), invalid)
+            .await
+            .0,
+        400
+    );
+    let mut invalid = config.clone();
+    invalid["token_endpoint_auth_method"] = json!("private_key_jwt");
+    assert_eq!(
+        business_request(&router, "POST", &base, Some(admin), invalid)
+            .await
+            .0,
+        400
+    );
+    let grant_created: String = sqlx::query_scalar("SELECT created_at::text FROM customer_client_scopes WHERE identity_directory_id=$1 AND client_id=$2 AND scope_id=$3").bind(a).bind(Uuid::parse_str(id).unwrap()).bind(Uuid::parse_str(sid).unwrap()).fetch_one(&pool).await.unwrap();
+    config["enabled"] = json!(false);
+    config["token_endpoint_auth_method"] = json!("client_secret_basic");
+    config["expected_revision"] = json!(1);
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        409
+    );
+    let retained_created: String = sqlx::query_scalar("SELECT created_at::text FROM customer_client_scopes WHERE identity_directory_id=$1 AND client_id=$2 AND scope_id=$3").bind(a).bind(Uuid::parse_str(id).unwrap()).bind(Uuid::parse_str(sid).unwrap()).fetch_one(&pool).await.unwrap();
+    assert_eq!(grant_created, retained_created);
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    let machine = json!({"name":"Worker","enabled":true,"token_endpoint_auth_method":"client_secret_basic","authorization_code":false,"refresh_token":false,"client_credentials":true,"require_pkce":true,"require_dpop":true,"redirect_uris":[],"post_logout_redirect_uris":[],"oidc_scopes":[],"scope_ids":[]});
+    let machine = business_request(&router, "POST", &base, Some(admin), machine).await;
+    assert_eq!(machine.0, 200, "{}", machine.1);
+    assert_eq!(machine.1["client_type"], "confidential");
+    let issued = business_request(
+        &router,
+        "POST",
+        &secret_path,
+        Some(admin),
+        json!({"expected_revision":2}),
+    )
+    .await;
+    assert_eq!(issued.0, 200, "{}", issued.1);
+    let first_secret = issued.1["client_secret"].as_str().unwrap();
+    let saved: Vec<u8> = sqlx::query_scalar(
+        "SELECT secret_verifier FROM customer_clients WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(a)
+    .bind(Uuid::parse_str(id).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(saved.len(), 32);
+    assert_ne!(saved.as_slice(), first_secret.as_bytes());
+    let context = TokenContext {
+        scope: IdentityScope::Application {
+            directory_id: IdentityDirectoryId::from_uuid(a),
+        },
+        subject: IdentityId::from_uuid(Uuid::parse_str(id).unwrap()),
+        purpose: TokenPurpose::ClientSecret,
+    };
+    let protector = HmacTokenProtector::new(&[2; 32]);
+    let verifier = TokenVerifier::from_bytes(saved.clone().try_into().unwrap());
+    let token = SessionToken::new(first_secret.into()).unwrap();
+    assert!(protector.verify(context, &token, &verifier));
+    assert!(!protector.verify(
+        TokenContext {
+            purpose: TokenPurpose::Session,
+            ..context
+        },
+        &token,
+        &verifier
+    ));
+    assert!(!protector.verify(
+        TokenContext {
+            scope: IdentityScope::Application {
+                directory_id: IdentityDirectoryId::from_uuid(b)
+            },
+            ..context
+        },
+        &token,
+        &verifier
+    ));
+    let read = business_request(&router, "GET", &path, Some(admin), json!(null)).await;
+    assert_eq!(read.1["has_secret"], true);
+    assert!(!read.1.to_string().contains(first_secret));
+    assert!(read.1.get("secret_verifier").is_none());
+    sqlx::query("CREATE FUNCTION reject_client_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_client_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION reject_client_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &secret_path,
+            Some(admin),
+            json!({"expected_revision":3})
+        )
+        .await
+        .0,
+        503
+    );
+    config["expected_revision"] = json!(3);
+    config["scope_ids"] = json!([]);
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        503
+    );
+    let retained:Vec<u8>=sqlx::query_scalar("SELECT secret_verifier FROM customer_clients WHERE identity_directory_id=$1 AND id=$2 AND revision=3").bind(a).bind(Uuid::parse_str(id).unwrap()).fetch_one(&pool).await.unwrap();
+    assert_eq!(retained, saved);
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    sqlx::query("DROP TRIGGER reject_client_audit ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (first, second) = tokio::join!(
+        business_request(
+            &router,
+            "POST",
+            &secret_path,
+            Some(admin),
+            json!({"expected_revision":3})
+        ),
+        business_request(
+            &router,
+            "POST",
+            &secret_path,
+            Some(admin),
+            json!({"expected_revision":3})
+        )
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let saved: Vec<u8> = sqlx::query_scalar(
+        "SELECT secret_verifier FROM customer_clients WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(a)
+    .bind(Uuid::parse_str(id).unwrap())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(!protector.verify(
+        context,
+        &token,
+        &TokenVerifier::from_bytes(saved.try_into().unwrap())
+    ));
+    config["expected_revision"] = json!(4);
+    config["token_endpoint_auth_method"] = json!("none");
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        409
+    );
+    config["token_endpoint_auth_method"] = json!("client_secret_basic");
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &scope_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    let replacement = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"read","description":"Recreated"}),
+    )
+    .await;
+    assert_ne!(replacement.1["id"], scope.1["id"]);
+    config["expected_revision"] = json!(5);
+    config["scope_ids"] = json!([sid]);
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        404
+    );
+    config["scope_ids"] = json!([replacement.1["id"]]);
+    assert_eq!(
+        business_request(&router, "PATCH", &path, Some(admin), config.clone())
+            .await
+            .0,
+        200
+    );
+    sqlx::query("DELETE FROM customer_administrator_grants")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,deployment_owner,permissions) SELECT $1,id,$2,false,ARRAY['clients.read'] FROM customer_administrators").bind(Uuid::new_v4()).bind(a).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &base, Some(admin), json!(null))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &other, Some(admin), json!(null))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &secret_path,
+            Some(admin),
+            json!({"expected_revision":6})
+        )
+        .await
+        .0,
+        403
+    );
+    sqlx::query("UPDATE customer_administrator_grants SET permissions=ARRAY['clients.read','clients.write','resources.write']").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":6})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(admin), json!(null))
+            .await
+            .0,
+        404
+    );
+    let replacement_path = format!("{scopes}/{}", replacement.1["id"].as_str().unwrap());
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &replacement_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &resource_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Scope-ID roles and typed mappings reject foreign ownership and preserve transactional audit.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn roles_and_mappings_are_scoped_revisioned_and_atomic() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let ua = Uuid::new_v4();
+    let ub = Uuid::new_v4();
+    let ga = Uuid::new_v4();
+    let gb = Uuid::new_v4();
+    for (directory, user, group) in [(a, ua, ga), (b, ub, gb)] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Roles',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'User','active')").bind(directory).bind(user).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO customer_groups(identity_directory_id,id,name) VALUES($1,$2,'Group')",
+        )
+        .bind(directory)
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let root = format!("/v1/admin/identity-directories/{a}");
+    let base = format!("{root}/roles");
+    let other = format!("/v1/admin/identity-directories/{b}/roles");
+    let resource = business_request(
+        &router,
+        "POST",
+        &format!("{root}/resource-servers"),
+        Some(admin),
+        json!({"slug":"api","name":"API","audience":"https://api.example.test","enabled":true}),
+    )
+    .await;
+    let scopes = format!(
+        "{root}/resource-servers/{}/scopes",
+        resource.1["id"].as_str().unwrap()
+    );
+    let scope = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"read","description":"Read"}),
+    )
+    .await;
+    let sid = scope.1["id"].as_str().unwrap();
+    let body = json!({"name":"Reader","enabled":true,"scope_ids":[sid]});
+    assert_eq!(
+        business_request(&router, "POST", &other, Some(admin), body.clone())
+            .await
+            .0,
+        404
+    );
+    for bad in [
+        json!({"name":"Reader","enabled":true,"scope_ids":[sid,sid]}),
+        json!({"name":"Reader","enabled":true,"scope_ids":["openid"]}),
+        json!({"name":"Reader","enabled":true,"scope_ids":[],"permissions":["users.write"]}),
+    ] {
+        assert_eq!(
+            business_request(&router, "POST", &base, Some(admin), bad)
+                .await
+                .0,
+            400
+        );
+    }
+    let created = business_request(&router, "POST", &base, Some(admin), body.clone()).await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let id = created.1["id"].as_str().unwrap();
+    let rid = Uuid::parse_str(id).unwrap();
+    let path = format!("{base}/{id}");
+    assert_eq!(
+        business_request(&router, "POST", &base, Some(admin), body)
+            .await
+            .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{other}/{id}"),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    let users = format!("{root}/users/{ua}/roles");
+    let groups = format!("{root}/groups/{ga}/roles");
+    let map = json!({"role_id":id});
+    let direct = business_request(&router, "POST", &users, Some(admin), map.clone()).await;
+    let group = business_request(&router, "POST", &groups, Some(admin), map.clone()).await;
+    assert_eq!(direct.0, 200);
+    assert_eq!(group.0, 200);
+    assert_eq!(
+        business_request(&router, "POST", &users, Some(admin), map.clone())
+            .await
+            .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{root}/users/{ub}/roles"),
+            Some(admin),
+            map.clone()
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{root}/groups/{gb}/roles"),
+            Some(admin),
+            map.clone()
+        )
+        .await
+        .0,
+        404
+    );
+    assert!(sqlx::query("INSERT INTO customer_role_mappings(identity_directory_id,id,role_id,user_id) VALUES($1,$2,$3,$4)").bind(a).bind(Uuid::new_v4()).bind(rid).bind(ub).execute(&pool).await.is_err());
+    assert!(sqlx::query("INSERT INTO customer_role_scopes(identity_directory_id,role_id,scope_id) VALUES($1,$2,$3)").bind(b).bind(rid).bind(Uuid::parse_str(sid).unwrap()).execute(&pool).await.is_err());
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    let update = json!({"expected_revision":1,"name":"Reader","enabled":false,"scope_ids":[sid]});
+    let (first, second) = tokio::join!(
+        business_request(&router, "PATCH", &path, Some(admin), update.clone()),
+        business_request(&router, "PATCH", &path, Some(admin), update)
+    );
+    let mut statuses = [first.0, second.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let direct_path = format!("{users}/{}", direct.1["id"].as_str().unwrap());
+    let group_path = format!("{groups}/{}", group.1["id"].as_str().unwrap());
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_path,
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        409
+    );
+    sqlx::query("CREATE FUNCTION reject_role_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_role_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION reject_role_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        503
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(admin),
+            json!({"expected_revision":2,"name":"Lost","enabled":true,"scope_ids":[]})
+        )
+        .await
+        .0,
+        503
+    );
+    let read = business_request(&router, "GET", &path, Some(admin), json!(null)).await;
+    assert_eq!(read.1["revision"], 2);
+    assert_eq!(read.1["scope_ids"], json!([sid]));
+    assert_eq!(
+        business_request(&router, "GET", &users, Some(admin), json!(null))
+            .await
+            .1["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    sqlx::query("DROP TRIGGER reject_role_audit ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE customer_groups SET status='retired',revision=revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(ga).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &groups, Some(admin), json!(null))
+            .await
+            .1["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        business_request(&router, "POST", &groups, Some(admin), map.clone())
+            .await
+            .0,
+        404
+    );
+    sqlx::query("DELETE FROM customer_administrator_grants")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,deployment_owner,permissions) SELECT $1,id,$2,false,ARRAY['roles.read'] FROM customer_administrators").bind(Uuid::new_v4()).bind(a).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &base, Some(admin), json!(null))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &other, Some(admin), json!(null))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        403
+    );
+    sqlx::query(
+        "UPDATE customer_administrator_grants SET permissions=ARRAY['roles.read','roles.write']",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &group_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &path,
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "POST", &users, Some(admin), map)
+            .await
+            .0,
+        404
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Access assignment and scope entitlement respond to every current lifecycle gate.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn client_assignment_and_authority_preview_follow_current_state() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    let ua = Uuid::new_v4();
+    let ub = Uuid::new_v4();
+    let ga = Uuid::new_v4();
+    let gb = Uuid::new_v4();
+    for (directory, user, group) in [(a, ua, ga), (b, ub, gb)] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Roles',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'User','active')").bind(directory).bind(user).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO customer_groups(identity_directory_id,id,name) VALUES($1,$2,'Group')",
+        )
+        .bind(directory)
+        .bind(group)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let root = format!("/v1/admin/identity-directories/{a}");
+    let base = format!("{root}/roles");
+    let resource = business_request(
+        &router,
+        "POST",
+        &format!("{root}/resource-servers"),
+        Some(admin),
+        json!({"slug":"api","name":"API","audience":"https://api.example.test","enabled":true}),
+    )
+    .await;
+    let scopes = format!(
+        "{root}/resource-servers/{}/scopes",
+        resource.1["id"].as_str().unwrap()
+    );
+    let scope = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"read","description":"Read"}),
+    )
+    .await;
+    let sid = scope.1["id"].as_str().unwrap();
+
+    let write = business_request(
+        &router,
+        "POST",
+        &scopes,
+        Some(admin),
+        json!({"name":"write","description":"Write"}),
+    )
+    .await;
+    let wid = write.1["id"].as_str().unwrap();
+    let role = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(admin),
+        json!({"name":"Reader","enabled":true,"scope_ids":[sid,wid]}),
+    )
+    .await;
+    let rid = role.1["id"].as_str().unwrap();
+    let user_roles = format!("{root}/users/{ua}/roles");
+    let group_roles = format!("{root}/groups/{ga}/roles");
+    let direct_role = business_request(
+        &router,
+        "POST",
+        &user_roles,
+        Some(admin),
+        json!({"role_id":rid}),
+    )
+    .await;
+    assert_eq!(direct_role.0, 200);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &group_roles,
+            Some(admin),
+            json!({"role_id":rid})
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query("INSERT INTO customer_group_memberships(identity_directory_id,id,group_id,user_id) VALUES($1,$2,$3,$4)").bind(a).bind(Uuid::new_v4()).bind(ga).bind(ua).execute(&pool).await.unwrap();
+    let clients = format!("{root}/clients");
+    let client=business_request(&router,"POST",&clients,Some(admin),json!({"name":"App","enabled":true,"token_endpoint_auth_method":"none","authorization_code":true,"refresh_token":true,"client_credentials":false,"require_pkce":true,"require_dpop":false,"redirect_uris":["https://app.example.test/callback"],"post_logout_redirect_uris":[],"oidc_scopes":["openid"],"scope_ids":[sid]})).await;
+    assert_eq!(client.0, 200, "{}", client.1);
+    let cid = client.1["id"].as_str().unwrap();
+    let client_path = format!("{clients}/{cid}");
+    let preview = format!("{root}/users/{ua}/effective-authority?client_id={cid}");
+    let before = business_request(&router, "GET", &preview, Some(admin), json!(null)).await;
+    assert_eq!(before.0, 200, "{}", before.1);
+    assert_eq!(before.1["eligible"], true);
+    assert_eq!(before.1["assigned"], false);
+    assert_eq!(before.1["role_ids"].as_array().unwrap().len(), 1);
+    assert_eq!(before.1["scopes"].as_array().unwrap().len(), 2);
+    assert!(
+        before.1["scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["permitted"] == false)
+    );
+    let user_assignments = format!("{client_path}/users");
+    let group_assignments = format!("{client_path}/groups");
+    let (one, two) = tokio::join!(
+        business_request(
+            &router,
+            "POST",
+            &user_assignments,
+            Some(admin),
+            json!({"subject_id":ua})
+        ),
+        business_request(
+            &router,
+            "POST",
+            &user_assignments,
+            Some(admin),
+            json!({"subject_id":ua})
+        )
+    );
+    let mut statuses = [one.0, two.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let assignment = if one.0 == 200 { one.1 } else { two.1 };
+    let direct_path = format!("{user_assignments}/{}", assignment["id"].as_str().unwrap());
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &user_assignments,
+            Some(admin),
+            json!({"subject_id":ub})
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &group_assignments,
+            Some(admin),
+            json!({"subject_id":gb})
+        )
+        .await
+        .0,
+        404
+    );
+    assert!(sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(a).bind(Uuid::new_v4()).bind(Uuid::parse_str(cid).unwrap()).bind(ub).execute(&pool).await.is_err());
+    let current = business_request(&router, "GET", &preview, Some(admin), json!(null)).await;
+    assert_eq!(current.1["assigned"], true);
+    for scope in current.1["scopes"].as_array().unwrap() {
+        assert_eq!(scope["permitted"], scope["id"] == sid);
+    }
+    let page = business_request(
+        &router,
+        "GET",
+        &format!("{preview}&limit=1"),
+        Some(admin),
+        json!(null),
+    )
+    .await;
+    assert_eq!(page.1["scopes"].as_array().unwrap().len(), 1);
+    let cursor = page.1["next_cursor"].as_str().unwrap();
+    let next = business_request(
+        &router,
+        "GET",
+        &format!("{preview}&limit=1&cursor={cursor}"),
+        Some(admin),
+        json!(null),
+    )
+    .await;
+    assert_eq!(next.1["scopes"].as_array().unwrap().len(), 1);
+    assert_ne!(page.1["scopes"][0]["id"], next.1["scopes"][0]["id"]);
+    let group_assignment = business_request(
+        &router,
+        "POST",
+        &group_assignments,
+        Some(admin),
+        json!({"subject_id":ga}),
+    )
+    .await;
+    assert_eq!(group_assignment.0, 200);
+    let group_path = format!(
+        "{group_assignments}/{}",
+        group_assignment.1["id"].as_str().unwrap()
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &client_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_path,
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &preview, Some(admin), json!(null))
+            .await
+            .1["assigned"],
+        true
+    );
+    sqlx::query(
+        "UPDATE customer_groups SET status='disabled' WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(a)
+    .bind(ga)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let disabled = business_request(&router, "GET", &preview, Some(admin), json!(null)).await;
+    assert_eq!(disabled.1["assigned"], false);
+    assert_eq!(disabled.1["role_ids"].as_array().unwrap().len(), 1);
+    let direct_role_path = format!("{user_roles}/{}", direct_role.1["id"].as_str().unwrap());
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &direct_role_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert!(
+        business_request(&router, "GET", &preview, Some(admin), json!(null))
+            .await
+            .1["role_ids"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    sqlx::query(
+        "UPDATE customer_groups SET status='active' WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(a)
+    .bind(ga)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (table, column, value, restored, id) in [
+        ("customer_users", "status", "suspended", "active", ua),
+        ("identity_directories", "status", "disabled", "active", a),
+    ] {
+        // Table/column/value inputs are fixed fixture literals, never request data.
+        sqlx::query(&format!(
+            "UPDATE {table} SET {column}='{value}' WHERE id=$1"
+        ))
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let response = business_request(&router, "GET", &preview, Some(admin), json!(null)).await;
+        assert_eq!(response.1["eligible"], false);
+        assert!(response.1["scopes"].as_array().unwrap().is_empty());
+        sqlx::query(&format!(
+            "UPDATE {table} SET {column}='{restored}' WHERE id=$1"
+        ))
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (table, id) in [
+        ("customer_clients", Uuid::parse_str(cid).unwrap()),
+        ("customer_roles", Uuid::parse_str(rid).unwrap()),
+        (
+            "customer_resource_servers",
+            Uuid::parse_str(resource.1["id"].as_str().unwrap()).unwrap(),
+        ),
+    ] {
+        sqlx::query(&format!(
+            "UPDATE {table} SET enabled=false WHERE identity_directory_id=$1 AND id=$2"
+        ))
+        .bind(a)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            business_request(&router, "GET", &preview, Some(admin), json!(null))
+                .await
+                .1["scopes"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        sqlx::query(&format!(
+            "UPDATE {table} SET enabled=true WHERE identity_directory_id=$1 AND id=$2"
+        ))
+        .bind(a)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE customer_resource_scopes SET enabled=false WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(Uuid::parse_str(sid).unwrap()).execute(&pool).await.unwrap();
+    let disabled = business_request(&router, "GET", &preview, Some(admin), json!(null)).await;
+    assert_eq!(disabled.1["scopes"].as_array().unwrap().len(), 1);
+    assert_eq!(disabled.1["scopes"][0]["permitted"], false);
+    sqlx::query("UPDATE customer_group_memberships SET active=false WHERE identity_directory_id=$1 AND user_id=$2").bind(a).bind(ua).execute(&pool).await.unwrap();
+    let removed = business_request(&router, "GET", &preview, Some(admin), json!(null)).await;
+    assert_eq!(removed.1["assigned"], false);
+    assert!(removed.1["role_ids"].as_array().unwrap().is_empty());
+    sqlx::query("CREATE FUNCTION reject_assignment_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_assignment_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION reject_assignment_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &group_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        503
+    );
+    assert_eq!(
+        business_request(&router, "GET", &group_assignments, Some(admin), json!(null))
+            .await
+            .1["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    sqlx::query("DROP TRIGGER reject_assignment_audit ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM customer_administrator_grants")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,deployment_owner,permissions) SELECT $1,id,$2,false,ARRAY['roles.read'] FROM customer_administrators").bind(Uuid::new_v4()).bind(a).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &preview, Some(admin), json!(null))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        business_request(&router, "GET", &group_assignments, Some(admin), json!(null))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!(
+                "/v1/admin/identity-directories/{b}/users/{ub}/effective-authority?client_id={cid}"
+            ),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    sqlx::query("UPDATE customer_administrator_grants SET permissions=ARRAY['roles.read','clients.read','clients.write']").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &group_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &client_path,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Keys preserve immutable ownership, safe public JWKS and serialized overlap transitions.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn signing_keys_rotation_custody_and_jwks_are_scoped() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_capabilities(&fixture, false, true).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for directory in [a, b] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Signing',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+    }
+    let base = format!("/v1/admin/identity-directories/{a}/signing-keys");
+    let jwks = format!("/directories/{a}/jwks");
+    let first = business_request(&router, "POST", &base, Some(admin), json!({})).await;
+    assert_eq!(first.0, 200, "{}", first.1);
+    let one = first.1["id"].as_str().unwrap();
+    let one_id = Uuid::parse_str(one).unwrap();
+    let first_path = format!("{base}/{one}");
+    assert_eq!(first.1["status"], "staged");
+    assert!(first.1.get("protected_material").is_none());
+    assert!(first.1["public_jwk"].get("d").is_none());
+    assert!(
+        business_request(&router, "GET", &jwks, None, json!(null))
+            .await
+            .1["keys"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/admin/identity-directories/{b}/signing-keys/{one}"),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{first_path}/activate"),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    let second = business_request(&router, "POST", &base, Some(admin), json!({})).await;
+    let two = second.1["id"].as_str().unwrap();
+    let second_path = format!("{base}/{two}");
+    let activate = format!("{second_path}/activate");
+    let (left, right) = tokio::join!(
+        business_request(
+            &router,
+            "POST",
+            &activate,
+            Some(admin),
+            json!({"expected_revision":1})
+        ),
+        business_request(
+            &router,
+            "POST",
+            &activate,
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+    );
+    let mut statuses = [left.0, right.0];
+    statuses.sort();
+    assert_eq!(statuses, [200, 409]);
+    let active:i64=sqlx::query_scalar("SELECT count(*) FROM customer_signing_keys WHERE identity_directory_id=$1 AND status='active'").bind(a).fetch_one(&pool).await.unwrap();
+    assert_eq!(active, 1);
+    let public = business_request(&router, "GET", &jwks, None, json!(null)).await;
+    assert_eq!(public.1["keys"].as_array().unwrap().len(), 2);
+    for jwk in public.1["keys"].as_array().unwrap() {
+        assert_eq!(jwk["alg"], "ES256");
+        assert_eq!(
+            URL_SAFE_NO_PAD
+                .decode(jwk["x"].as_str().unwrap())
+                .unwrap()
+                .len(),
+            32
+        );
+        assert_eq!(
+            URL_SAFE_NO_PAD
+                .decode(jwk["y"].as_str().unwrap())
+                .unwrap()
+                .len(),
+            32
+        );
+        assert!(jwk.get("d").is_none());
+    }
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{first_path}/retire"),
+            Some(admin),
+            json!({"expected_revision":3})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{second_path}/retire"),
+            Some(admin),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        409
+    );
+    assert!(sqlx::query("UPDATE customer_signing_keys SET identity_directory_id=$2 WHERE identity_directory_id=$1 AND id=$3").bind(a).bind(b).bind(one_id).execute(&pool).await.is_err());
+    let third = business_request(&router, "POST", &base, Some(admin), json!({})).await;
+    let three = third.1["id"].as_str().unwrap();
+    let third_path = format!("{base}/{three}");
+    let three_id = Uuid::parse_str(three).unwrap();
+    let original:Vec<u8>=sqlx::query_scalar("SELECT protected_material FROM customer_signing_keys WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(three_id).fetch_one(&pool).await.unwrap();
+    sqlx::query("UPDATE customer_signing_keys SET protected_material=(SELECT protected_material FROM customer_signing_keys WHERE identity_directory_id=$1 AND id=$2) WHERE identity_directory_id=$1 AND id=$3").bind(a).bind(one_id).bind(three_id).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{third_path}/activate"),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        503
+    );
+    sqlx::query("UPDATE customer_signing_keys SET protected_material=$3 WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(three_id).bind(original).execute(&pool).await.unwrap();
+    sqlx::query("CREATE FUNCTION reject_signing_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_signing_audit BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION reject_signing_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{third_path}/activate"),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        503
+    );
+    assert_eq!(
+        business_request(&router, "GET", &second_path, Some(admin), json!(null))
+            .await
+            .1["status"],
+        "active"
+    );
+    sqlx::query("DROP TRIGGER reject_signing_audit ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{third_path}/retire"),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query(
+        "UPDATE customer_signing_keys SET retain_until=$3 WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(a)
+    .bind(one_id)
+    .bind(jiff::Timestamp::now().as_second() - 1)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{first_path}/retire"),
+            Some(admin),
+            json!({"expected_revision":3})
+        )
+        .await
+        .0,
+        200
+    );
+    let purged:bool=sqlx::query_scalar("SELECT protected_material IS NULL FROM customer_signing_keys WHERE identity_directory_id=$1 AND id=$2").bind(a).bind(one_id).fetch_one(&pool).await.unwrap();
+    assert!(purged);
+    assert_eq!(
+        business_request(&router, "GET", &jwks, None, json!(null))
+            .await
+            .1["keys"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    sqlx::query("UPDATE identity_directories SET status='disabled' WHERE id=$1")
+        .bind(a)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(&router, "GET", &jwks, None, json!(null))
+            .await
+            .0,
+        404
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Protocol ownership is enforced by composite keys even when application checks are bypassed.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn protocol_storage_rejects_foreign_owners_and_refresh_successors() {
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = probe.pool();
+    let directory = Uuid::new_v4();
+    let foreign = Uuid::new_v4();
+    let client = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    let other = Uuid::new_v4();
+    let session = Uuid::new_v4();
+    for dir in [directory, foreign] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Protocol',$2,'active','closed')").bind(dir).bind(format!("https://identity.example.test/directories/{dir}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes) VALUES($1,$2,'RP','none',true,true,false,true,false,ARRAY['https://rp.example.test/callback'],'{}',ARRAY['openid'])").bind(dir).bind(client).execute(&pool).await.unwrap();
+        for who in [user, other] {
+            sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'User','active')").bind(dir).bind(who).execute(&pool).await.unwrap();
+        }
+    }
+    sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,$4,1,100,200)").bind(directory).bind(session).bind(user).bind(vec![1u8;32]).execute(&pool).await.unwrap();
+    for (dir, who, valid) in [
+        (directory, user, true),
+        (directory, other, false),
+        (foreign, user, false),
+    ] {
+        let result=sqlx::query("INSERT INTO customer_oauth_interactions(identity_directory_id,id,client_id,binding_verifier,csrf_verifier,redirect_uri,pkce_challenge,scope_ids,oidc_scopes,user_id,session_id,expires_at_seconds) VALUES($1,$2,$3,$4,$4,'https://rp.example.test/callback',$5,'{}',ARRAY['openid'],$6,$7,200)").bind(dir).bind(Uuid::new_v4()).bind(client).bind(vec![2u8;32]).bind("a".repeat(43)).bind(who).bind(session).execute(&pool).await;
+        assert_eq!(result.is_ok(), valid, "interaction owner constraint");
+        let result=sqlx::query("INSERT INTO customer_oauth_grants(identity_directory_id,id,client_id,user_id,session_id,security_revision,oidc_scopes,expires_at_seconds) VALUES($1,$2,$3,$4,$5,1,ARRAY['openid'],200)").bind(dir).bind(Uuid::new_v4()).bind(client).bind(who).bind(session).execute(&pool).await;
+        assert_eq!(result.is_ok(), valid, "grant owner constraint");
+    }
+    let families = [Uuid::new_v4(), Uuid::new_v4()];
+    let tokens = [Uuid::new_v4(), Uuid::new_v4()];
+    for (index, family) in families.iter().enumerate() {
+        sqlx::query("INSERT INTO customer_oauth_grants(identity_directory_id,id,client_id,user_id,session_id,security_revision,oidc_scopes,expires_at_seconds) VALUES($1,$2,$3,$4,$5,1,ARRAY['openid'],200)").bind(directory).bind(family).bind(client).bind(user).bind(session).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_oauth_refresh_tokens(identity_directory_id,id,grant_id,client_id,verifier,scope_ids,oidc_scopes,expires_at_seconds) VALUES($1,$2,$3,$4,$5,'{}',ARRAY['openid'],200)").bind(directory).bind(tokens[index]).bind(family).bind(client).bind(vec![index as u8;32]).execute(&pool).await.unwrap();
+    }
+    assert!(sqlx::query("UPDATE customer_oauth_refresh_tokens SET consumed=true,successor_id=$3 WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(tokens[0]).bind(tokens[1]).execute(&pool).await.is_err());
+    let successor = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_oauth_refresh_tokens(identity_directory_id,id,grant_id,client_id,verifier,scope_ids,oidc_scopes,expires_at_seconds) VALUES($1,$2,$3,$4,$5,'{}',ARRAY['openid'],200)").bind(directory).bind(successor).bind(families[0]).bind(client).bind(vec![3u8;32]).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE customer_oauth_refresh_tokens SET consumed=true,successor_id=$3 WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(tokens[0]).bind(successor).execute(&pool).await.unwrap();
+    assert!(sqlx::query("UPDATE customer_oauth_grants SET expires_at_seconds=300 WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(families[0]).execute(&pool).await.is_err());
+    sqlx::query(
+        "UPDATE customer_oauth_grants SET revoked=true WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory)
+    .bind(families[0])
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(sqlx::query("UPDATE customer_oauth_grants SET revoked=false WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(families[0]).execute(&pool).await.is_err());
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Sends bounded form requests and retains safe responses for protocol assertions.
+async fn token_request(
+    router: &axum::Router,
+    directory: Uuid,
+    client: Uuid,
+    secret: &str,
+    scope: &str,
+    proof: Option<&str>,
+) -> (u16, serde_json::Value) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("grant_type", "client_credentials")
+        .append_pair("scope", scope)
+        .finish();
+    let mut request = axum::http::Request::builder()
+        .method("POST")
+        .uri(format!("/directories/{directory}/oauth/token"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header(
+            "authorization",
+            format!("Basic {}", STANDARD.encode(format!("{client}:{secret}"))),
+        );
+    if let Some(proof) = proof {
+        request = request.header("dpop", proof);
+    }
+    let response = router
+        .clone()
+        .oneshot(request.body(axum::body::Body::from(body)).unwrap())
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&body).unwrap())
+}
+/// Constructs a real signed proof using an independent ring key fixture.
+fn proof_fixture(key: &ring::signature::EcdsaKeyPair, target: &str, jti: &str, iat: i64) -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+    use ring::signature::KeyPair;
+    let public = key.public_key().as_ref();
+    let header=B64.encode(serde_json::json!({"typ":"dpop+jwt","alg":"ES256","jwk":{"kty":"EC","crv":"P-256","x":B64.encode(&public[1..33]),"y":B64.encode(&public[33..])}}).to_string());
+    let claims =
+        B64.encode(serde_json::json!({"jti":jti,"iat":iat,"htu":target,"htm":"POST"}).to_string());
+    let message = format!("{header}.{claims}");
+    let signature = key
+        .sign(&ring::rand::SystemRandom::new(), message.as_bytes())
+        .unwrap();
+    format!("{message}.{}", B64.encode(signature.as_ref()))
+}
+/// Machine issuance requires live grants, confidential authentication, proof freshness and audit commit.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn machine_tokens_are_signed_scoped_proof_bound_and_atomic() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+    use identity_core_application::{
+        ports::opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose},
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_capabilities(&fixture, false, true).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"a new secure password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"a new secure password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let directory = Uuid::new_v4();
+    let client = Uuid::new_v4();
+    let resource = Uuid::new_v4();
+    let scope = Uuid::new_v4();
+    let issuer = format!("https://identity.example.test/directories/{directory}");
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Machine',$2,'active','closed')").bind(directory).bind(&issuer).execute(&pool).await.unwrap();
+    let secret = "one-time-machine-secret";
+    let verifier = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[2; 32]).derive(
+        TokenContext {
+            scope: IdentityScope::Application {
+                directory_id: IdentityDirectoryId::from_uuid(directory),
+            },
+            subject: IdentityId::from_uuid(client),
+            purpose: TokenPurpose::ClientSecret,
+        },
+        &SessionToken::new(secret.into()).unwrap(),
+    );
+    sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes,secret_verifier) VALUES($1,$2,'Machine','client_secret_basic',false,false,true,true,false,'{}','{}','{}',$3)").bind(directory).bind(client).bind(verifier.expose_bytes().as_slice()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_resource_servers(identity_directory_id,id,slug,name,audience) VALUES($1,$2,'orders','Orders','https://orders.example.test')").bind(directory).bind(resource).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_resource_scopes(identity_directory_id,id,resource_server_id,name) VALUES($1,$2,$3,'read')").bind(directory).bind(scope).bind(resource).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_client_scopes(identity_directory_id,client_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(client).bind(scope).execute(&pool).await.unwrap();
+    assert_eq!(
+        token_request(&router, directory, client, secret, "orders:read", None)
+            .await
+            .0,
+        503
+    );
+    let keys = format!("/v1/admin/identity-directories/{directory}/signing-keys");
+    let key = business_request(&router, "POST", &keys, Some(admin), json!({})).await;
+    let key_id = key.1["id"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{keys}/{key_id}/activate"),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        token_request(&router, directory, client, "wrong", "orders:read", None)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        token_request(&router, directory, client, secret, "orders:write", None)
+            .await
+            .0,
+        400
+    );
+    assert_eq!(
+        token_request(&router, Uuid::new_v4(), client, secret, "orders:read", None)
+            .await
+            .0,
+        401
+    );
+    let issued = token_request(&router, directory, client, secret, "orders:read", None).await;
+    assert_eq!(issued.0, 200, "{}", issued.1);
+    assert_eq!(issued.1["token_type"], "Bearer");
+    let token = issued.1["access_token"].as_str().unwrap();
+    let parts: Vec<_> = token.split('.').collect();
+    let claims: serde_json::Value = serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+    assert_eq!(claims["iss"], issuer);
+    assert_eq!(claims["aud"], json!(["https://orders.example.test"]));
+    assert_eq!(claims["sub"], client.to_string());
+    assert_eq!(claims["scope"], "orders:read");
+    assert_eq!(
+        claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
+        900
+    );
+    let jwk = &key.1["public_jwk"];
+    let mut public = vec![4];
+    public.extend(B64.decode(jwk["x"].as_str().unwrap()).unwrap());
+    public.extend(B64.decode(jwk["y"].as_str().unwrap()).unwrap());
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ECDSA_P256_SHA256_FIXED, &public)
+        .verify(
+            format!("{}.{}", parts[0], parts[1]).as_bytes(),
+            &B64.decode(parts[2]).unwrap(),
+        )
+        .unwrap();
+    let discovery = business_request(
+        &router,
+        "GET",
+        &format!("/directories/{directory}/.well-known/openid-configuration"),
+        None,
+        json!(null),
+    )
+    .await;
+    assert_eq!(discovery.0, 200);
+    assert_eq!(
+        discovery.1["grant_types_supported"],
+        json!(["client_credentials"])
+    );
+    assert!(discovery.1.get("authorization_endpoint").is_none());
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, token, false)
+            .await
+            .1["active"],
+        true
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, "wrong", token, false)
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, "unknown", false)
+            .await
+            .1,
+        json!({"active":false})
+    );
+    let tampered = format!(
+        "{}.{}.{}",
+        parts[0],
+        B64.encode(json!({"jti":claims["jti"],"client_id":client,"iss":issuer}).to_string()),
+        parts[2]
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, &tampered, false)
+            .await
+            .1,
+        json!({"active":false})
+    );
+    sqlx::query("UPDATE customer_resource_servers SET audience='https://changed.example.test' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(resource).execute(&pool).await.unwrap();
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, token, false)
+            .await
+            .1,
+        json!({"active":false})
+    );
+    sqlx::query("UPDATE customer_resource_servers SET audience='https://orders.example.test' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(resource).execute(&pool).await.unwrap();
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, token, true)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, token, false)
+            .await
+            .1,
+        json!({"active":false})
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, token, true)
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, "unknown", true)
+            .await
+            .0,
+        200
+    );
+    let rng = ring::rand::SystemRandom::new();
+    let pkcs = ring::signature::EcdsaKeyPair::generate_pkcs8(
+        &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        &rng,
+    )
+    .unwrap();
+    let proof_key = ring::signature::EcdsaKeyPair::from_pkcs8(
+        &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        pkcs.as_ref(),
+        &rng,
+    )
+    .unwrap();
+    let target = format!("{issuer}/oauth/token");
+    let now = jiff::Timestamp::now().as_second();
+    sqlx::query(
+        "UPDATE customer_clients SET require_dpop=true WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory)
+    .bind(client)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        token_request(&router, directory, client, secret, "orders:read", None)
+            .await
+            .0,
+        400
+    );
+    let proof = proof_fixture(&proof_key, &target, "one", now);
+    let issued = token_request(
+        &router,
+        directory,
+        client,
+        secret,
+        "orders:read",
+        Some(&proof),
+    )
+    .await;
+    assert_eq!(issued.0, 200, "{}", issued.1);
+    assert_eq!(issued.1["token_type"], "DPoP");
+    assert_eq!(
+        token_request(
+            &router,
+            directory,
+            client,
+            secret,
+            "orders:read",
+            Some(&proof)
+        )
+        .await
+        .0,
+        400
+    );
+    for (target, at) in [
+        (target.as_str(), now - 120),
+        ("https://wrong.example.test", now),
+    ] {
+        let proof = proof_fixture(&proof_key, target, "bad", at);
+        assert_eq!(
+            token_request(
+                &router,
+                directory,
+                client,
+                secret,
+                "orders:read",
+                Some(&proof)
+            )
+            .await
+            .0,
+            400
+        );
+    }
+    sqlx::query("CREATE FUNCTION reject_protocol_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_protocol_audit BEFORE INSERT ON customer_protocol_audit FOR EACH ROW EXECUTE FUNCTION reject_protocol_audit()").execute(&pool).await.unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_oauth_access_tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let retry = proof_fixture(&proof_key, &target, "retry", now);
+    assert_eq!(
+        token_request(
+            &router,
+            directory,
+            client,
+            secret,
+            "orders:read",
+            Some(&retry)
+        )
+        .await
+        .0,
+        503
+    );
+    let after: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_oauth_access_tokens")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, after);
+    sqlx::query("DROP TRIGGER reject_protocol_audit ON customer_protocol_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        token_request(
+            &router,
+            directory,
+            client,
+            secret,
+            "orders:read",
+            Some(&retry)
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query("UPDATE customer_resource_servers SET enabled=false WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(resource).execute(&pool).await.unwrap();
+    let proof = proof_fixture(&proof_key, &target, "disabled", now);
+    assert_eq!(
+        token_request(
+            &router,
+            directory,
+            client,
+            secret,
+            "orders:read",
+            Some(&proof)
+        )
+        .await
+        .0,
+        400
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Sends client-authenticated online token requests without printing credentials.
+async fn inspect_request(
+    router: &axum::Router,
+    directory: Uuid,
+    client: Uuid,
+    secret: &str,
+    token: &str,
+    revoke: bool,
+) -> (u16, serde_json::Value) {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let operation = if revoke { "revoke" } else { "introspect" };
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("token", token)
+        .finish();
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri(format!("/directories/{directory}/oauth/{operation}"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header(
+            "authorization",
+            format!("Basic {}", STANDARD.encode(format!("{client}:{secret}"))),
+        )
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        if bytes.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::from_slice(&bytes).unwrap()
+        },
+    )
+}
+
+/// Sends explicit hosted UI proof and optional customer session; no ambient cookies are used.
+async fn interaction_request(
+    router: &axum::Router,
+    path: &str,
+    method: &str,
+    handle: &str,
+    session: Option<&str>,
+    origin: &str,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut request = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("origin", origin)
+        .header("x-interaction-proof", handle)
+        .header("content-type", "application/json");
+    if let Some(session) = session {
+        request = request.header("authorization", format!("Bearer {session}"));
+    }
+    let response = router
+        .clone()
+        .oneshot(
+            request
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+/// Authorization fixes the client, redirect, session and approved scope state before a one-use code.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn browser_interactions_bind_current_sessions_and_consume_once() {
+    browser_protocol_journey(false, false, false).await;
+}
+/// Explicit organization bindings survive exchange and fail on current membership/lifecycle changes.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn organization_bound_protocol_preserves_membership_ceiling() {
+    browser_protocol_journey(true, false, false).await;
+}
+/// Shared independent protocol journey exercises solo and explicitly organization-bound clients.
+/// Proof-bound interactive grants rotate with the original key and protect UserInfo.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn interactive_dpop_code_refresh_and_userinfo() {
+    browser_protocol_journey(false, true, false).await;
+}
+/// Persisted refresh ceilings reject new entitlements, name reuse and changed audiences.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn refresh_scope_identity_and_audience_ceilings() {
+    browser_protocol_journey(false, false, true).await;
+}
+async fn browser_protocol_journey(
+    organization_bound: bool,
+    proof_bound: bool,
+    resource_ceiling: bool,
+) {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+    use identity_core_application::{
+        ports::{
+            envelope::EnvelopeContext,
+            opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose},
+            signing::Es256Signer,
+        },
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
+    let random = ring::rand::SystemRandom::new();
+    let pkcs8 = ring::signature::EcdsaKeyPair::generate_pkcs8(
+        &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        &random,
+    )
+    .unwrap();
+    let proof_key = ring::signature::EcdsaKeyPair::from_pkcs8(
+        &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+        pkcs8.as_ref(),
+        &random,
+    )
+    .unwrap();
+    let proof = proof_bound.then_some(&proof_key);
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_capabilities(&fixture, true, true).await;
+    let pool = probe.pool();
+    let directory = Uuid::new_v4();
+    let client = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    let session = Uuid::new_v4();
+    let key = Uuid::new_v4();
+    let scope = IdentityScope::Application {
+        directory_id: IdentityDirectoryId::from_uuid(directory),
+    };
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Browser',$2,'active','closed')").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes) VALUES($1,$2,'RP','none',true,true,false,true,false,ARRAY['https://rp.example.test/callback'],'{}',ARRAY['openid','email'])").bind(directory).bind(client).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'User','active')").bind(directory).bind(user).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_user_identifiers(identity_directory_id,user_id,normalized_identifier,verified) VALUES($1,$2,'customer@example.test',true)").bind(directory).bind(user).execute(&pool).await.unwrap();
+    let verifier = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[2; 32]).derive(
+        TokenContext {
+            scope,
+            subject: IdentityId::from_uuid(user),
+            purpose: TokenPurpose::Session,
+        },
+        &SessionToken::new("session-secret".into()).unwrap(),
+    );
+    let now = jiff::Timestamp::now().as_second();
+    sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,$4,1,$5,$6)").bind(directory).bind(session).bind(user).bind(verifier.expose_bytes().as_slice()).bind(now-1).bind(now+3600).execute(&pool).await.unwrap();
+    let bearer = format!("{session}.session-secret");
+    sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+    let resource = Uuid::new_v4();
+    let resource_scope = Uuid::new_v4();
+    let role = Uuid::new_v4();
+    if resource_ceiling {
+        sqlx::query("INSERT INTO customer_resource_servers(identity_directory_id,id,slug,name,audience) VALUES($1,$2,'orders','Orders','https://orders.example.test')").bind(directory).bind(resource).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_resource_scopes(identity_directory_id,id,resource_server_id,name) VALUES($1,$2,$3,'read')").bind(directory).bind(resource_scope).bind(resource).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_client_scopes(identity_directory_id,client_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(client).bind(resource_scope).execute(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO customer_roles(identity_directory_id,id,name) VALUES($1,$2,'Reader')",
+        )
+        .bind(directory)
+        .bind(role)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO customer_role_scopes(identity_directory_id,role_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(role).bind(resource_scope).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_role_mappings(identity_directory_id,id,role_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(role).bind(user).execute(&pool).await.unwrap();
+    }
+    let signer = identity_core_adapters::signing::LocalEs256Signer::new(
+        identity_core_adapters::envelope::LocalSecretEnvelope::new(&[5; 32]).unwrap(),
+    );
+    let key_id = IdentityId::from_uuid(key);
+    let material = signer
+        .provision(
+            EnvelopeContext {
+                token: TokenContext {
+                    scope,
+                    subject: key_id,
+                    purpose: TokenPurpose::SigningKey,
+                },
+                record: key_id,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_signing_keys(identity_directory_id,id,backend,public_key,protected_material,status) VALUES($1,$2,'local_dev',$3,$4,'active')").bind(directory).bind(key).bind(material.public_key).bind(material.protected).execute(&pool).await.unwrap();
+    let organization = Uuid::new_v4();
+    if organization_bound {
+        sqlx::query("INSERT INTO customer_organizations(identity_directory_id,id,name) VALUES($1,$2,'Bound organization')").bind(directory).bind(organization).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_organization_memberships(identity_directory_id,organization_id,user_id,role) VALUES($1,$2,$3,'owner')").bind(directory).bind(organization).bind(user).execute(&pool).await.unwrap();
+        sqlx::query("UPDATE customer_clients SET require_organization=true WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
+    }
+    let mut logout_hint = None;
+    for approve in [true, false] {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &client.to_string())
+            .append_pair("redirect_uri", "https://rp.example.test/callback")
+            .append_pair(
+                "scope",
+                if resource_ceiling {
+                    "openid email orders:read"
+                } else {
+                    "openid email"
+                },
+            )
+            .append_pair("state", "rp-state")
+            .append_pair("nonce", "rp-nonce")
+            .append_pair(
+                "code_challenge",
+                &B64.encode(Sha256::digest("V".repeat(43).as_bytes())),
+            )
+            .append_pair("code_challenge_method", "S256")
+            .finish();
+        let query = if organization_bound {
+            format!("{query}&organization_id={organization}")
+        } else {
+            query
+        };
+        if organization_bound {
+            let foreign_query =
+                query.replace(&organization.to_string(), &Uuid::new_v4().to_string());
+            let denied = router
+                .clone()
+                .oneshot(
+                    axum::http::Request::builder()
+                        .uri(format!(
+                            "/directories/{directory}/oauth/authorize?{foreign_query}"
+                        ))
+                        .body(axum::body::Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(denied.status(), 400);
+        }
+        let request = axum::http::Request::builder()
+            .uri(format!("/directories/{directory}/oauth/authorize?{query}"))
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let response = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 303);
+        assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+        let location = url::Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
+        assert_eq!(
+            location.origin().ascii_serialization(),
+            "http://127.0.0.1:3000"
+        );
+        let handle = location
+            .query_pairs()
+            .find(|(key, _)| key == "interaction")
+            .unwrap()
+            .1
+            .into_owned();
+        let id = handle.split('.').next().unwrap();
+        let path = format!("/v1/identity-directories/{directory}/interactions/{id}");
+        assert_eq!(
+            interaction_request(
+                &router,
+                &path,
+                "GET",
+                &handle,
+                None,
+                "https://evil.example.test",
+                json!(null)
+            )
+            .await
+            .0,
+            403
+        );
+        assert_eq!(
+            interaction_request(
+                &router,
+                &path,
+                "GET",
+                "wrong",
+                None,
+                "http://127.0.0.1:3000",
+                json!(null)
+            )
+            .await
+            .0,
+            400
+        );
+        let view = interaction_request(
+            &router,
+            &path,
+            "GET",
+            &handle,
+            None,
+            "http://127.0.0.1:3000",
+            json!(null),
+        )
+        .await;
+        assert_eq!(view.0, 200);
+        assert_eq!(view.1["authenticated"], false);
+        assert_eq!(
+            view.1["scopes"],
+            if resource_ceiling {
+                json!(["orders:read", "openid", "email"])
+            } else {
+                json!(["openid", "email"])
+            }
+        );
+        assert!(view.1.get("session").is_none());
+        assert_eq!(
+            interaction_request(
+                &router,
+                &format!("{path}/consent"),
+                "POST",
+                &handle,
+                Some(&bearer),
+                "http://127.0.0.1:3000",
+                json!({"approve":approve})
+            )
+            .await
+            .0,
+            400
+        );
+        assert_eq!(
+            interaction_request(
+                &router,
+                &format!("{path}/authenticate"),
+                "POST",
+                &handle,
+                Some(&bearer),
+                "http://127.0.0.1:3000",
+                json!(null)
+            )
+            .await
+            .0,
+            200
+        );
+        let consent = interaction_request(
+            &router,
+            &format!("{path}/consent"),
+            "POST",
+            &handle,
+            Some(&bearer),
+            "http://127.0.0.1:3000",
+            json!({"approve":approve}),
+        )
+        .await;
+        assert_eq!(consent.0, 200, "{}", consent.1);
+        let target = url::Url::parse(consent.1["redirect_uri"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            target.origin().ascii_serialization(),
+            "https://rp.example.test"
+        );
+        assert!(
+            target
+                .query_pairs()
+                .any(|(k, v)| k == "state" && v == "rp-state")
+        );
+        assert!(
+            target
+                .query_pairs()
+                .any(|(k, _)| k == if approve { "code" } else { "error" })
+        );
+        if approve {
+            let code = target
+                .query_pairs()
+                .find(|(k, _)| k == "code")
+                .unwrap()
+                .1
+                .into_owned();
+            let client_text = client.to_string();
+            let verifier = "V".repeat(43);
+            let wrong = "W".repeat(43);
+            let mut fields = vec![
+                ("grant_type", "authorization_code"),
+                ("client_id", client_text.as_str()),
+                ("code", code.as_str()),
+                ("redirect_uri", "https://rp.example.test/callback"),
+                ("code_verifier", wrong.as_str()),
+            ];
+            assert_eq!(
+                proof_protocol_request(&router, directory, &fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            fields[4].1 = &verifier;
+            sqlx::query("DELETE FROM customer_client_assignments WHERE identity_directory_id=$1 AND client_id=$2 AND user_id=$3").bind(directory).bind(client).bind(user).execute(&pool).await.unwrap();
+            assert_eq!(
+                proof_protocol_request(&router, directory, &fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+            sqlx::query("UPDATE customer_clients SET require_dpop=true WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).bind(proof_bound).execute(&pool).await.unwrap();
+            assert_eq!(
+                public_protocol_request(&router, directory, &fields).await.0,
+                400
+            );
+            sqlx::query("UPDATE customer_clients SET require_dpop=$3 WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).bind(proof_bound).execute(&pool).await.unwrap();
+            sqlx::query("CREATE FUNCTION reject_code_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='code.exchanged' THEN RAISE EXCEPTION 'fixture'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+            sqlx::query("CREATE TRIGGER reject_code_audit BEFORE INSERT ON customer_protocol_audit FOR EACH ROW EXECUTE FUNCTION reject_code_audit()").execute(&pool).await.unwrap();
+            assert_eq!(
+                proof_protocol_request(&router, directory, &fields, proof)
+                    .await
+                    .0,
+                503
+            );
+            let consumed:bool=sqlx::query_scalar("SELECT consumed FROM customer_oauth_codes WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(Uuid::parse_str(code.split('.').next().unwrap()).unwrap()).fetch_one(&pool).await.unwrap();
+            assert!(!consumed);
+            sqlx::query("DROP TRIGGER reject_code_audit ON customer_protocol_audit")
+                .execute(&pool)
+                .await
+                .unwrap();
+            if organization_bound {
+                sqlx::query("UPDATE customer_organization_memberships SET active=false WHERE identity_directory_id=$1 AND organization_id=$2 AND user_id=$3").bind(directory).bind(organization).bind(user).execute(&pool).await.unwrap();
+                assert_eq!(
+                    proof_protocol_request(&router, directory, &fields, proof)
+                        .await
+                        .0,
+                    400
+                );
+                sqlx::query("UPDATE customer_organization_memberships SET active=true WHERE identity_directory_id=$1 AND organization_id=$2 AND user_id=$3").bind(directory).bind(organization).bind(user).execute(&pool).await.unwrap();
+            }
+            let exchanged = proof_protocol_request(&router, directory, &fields, proof).await;
+            assert_eq!(exchanged.0, 200, "{}", exchanged.1);
+            assert!(exchanged.1["refresh_token"].as_str().is_some());
+            let id_token = exchanged.1["id_token"].as_str().unwrap();
+            logout_hint = Some(id_token.to_owned());
+            let parts: Vec<_> = id_token.split('.').collect();
+            let claims: serde_json::Value =
+                serde_json::from_slice(&B64.decode(parts[1]).unwrap()).unwrap();
+            assert_eq!(claims["aud"], client_text);
+            assert_eq!(claims["sub"], user.to_string());
+            assert_eq!(claims["nonce"], "rp-nonce");
+            if organization_bound {
+                assert_eq!(claims["organization_id"], organization.to_string());
+            } else {
+                assert!(claims.get("organization_id").is_none());
+            }
+            assert_eq!(claims["email"], "customer@example.test");
+            assert_eq!(claims["email_verified"], true);
+            assert!(claims.get("name").is_none());
+            let public:Vec<u8>=sqlx::query_scalar("SELECT public_key FROM customer_signing_keys WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(key).fetch_one(&pool).await.unwrap();
+            ring::signature::UnparsedPublicKey::new(
+                &ring::signature::ECDSA_P256_SHA256_FIXED,
+                &public,
+            )
+            .verify(
+                format!("{}.{}", parts[0], parts[1]).as_bytes(),
+                &B64.decode(parts[2]).unwrap(),
+            )
+            .unwrap();
+            if resource_ceiling {
+                // Preview is an independent HTTP consumer of the same current resolver used above.
+                let initial = business_request(
+                    &router,
+                    "POST",
+                    "/v1/admin/auth/login",
+                    None,
+                    json!({"identifier":"owner@example.test","password":" correct café "}),
+                )
+                .await;
+                assert_eq!(business_request(&router,"POST","/v1/admin/me/password",initial.1["access_token"].as_str(),json!({"current_password":" correct café ","new_password":"preview owner password"})).await.0,200);
+                let administrator = business_request(
+                    &router,
+                    "POST",
+                    "/v1/admin/auth/login",
+                    None,
+                    json!({"identifier":"owner@example.test","password":"preview owner password"}),
+                )
+                .await;
+                let preview=business_request(&router,"GET",&format!("/v1/admin/identity-directories/{directory}/users/{user}/effective-authority?client_id={client}"),administrator.1["access_token"].as_str(),json!(null)).await;
+                assert_eq!(preview.0, 200);
+                assert_eq!(preview.1["assigned"], true);
+                let permitted: Vec<_> = preview.1["scopes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|scope| scope["permitted"] == true)
+                    .map(|scope| scope["name"].as_str().unwrap())
+                    .collect();
+                assert_eq!(permitted, vec!["orders:read"]);
+                assert!(
+                    exchanged.1["scope"]
+                        .as_str()
+                        .unwrap()
+                        .split_ascii_whitespace()
+                        .any(|scope| scope == permitted[0])
+                );
+            }
+            let access = exchanged.1["access_token"].as_str().unwrap();
+            let info = if let Some(key) = proof {
+                let resource_proof = userinfo_proof(key, directory, access, "resource-one");
+                let result = dpop_userinfo(&router, directory, access, &resource_proof).await;
+                assert_eq!(
+                    dpop_userinfo(&router, directory, access, &resource_proof)
+                        .await
+                        .0,
+                    401
+                );
+                let wrong = userinfo_proof(key, directory, "wrong access token", "wrong-ath");
+                assert_eq!(
+                    dpop_userinfo(&router, directory, access, &wrong).await.0,
+                    401
+                );
+                result
+            } else {
+                business_request(
+                    &router,
+                    "GET",
+                    &format!("/directories/{directory}/oidc/userinfo"),
+                    Some(access),
+                    json!(null),
+                )
+                .await
+            };
+            assert_eq!(info.0, 200, "{}", info.1);
+            assert_eq!(info.1["sub"], user.to_string());
+            assert_eq!(info.1["email"], "customer@example.test");
+            assert!(info.1.get("name").is_none());
+            let refresh = exchanged.1["refresh_token"].as_str().unwrap();
+            if resource_ceiling {
+                let original = [
+                    ("grant_type", "refresh_token"),
+                    ("client_id", client_text.as_str()),
+                    ("refresh_token", refresh),
+                ];
+                // A resource's current audience must match its consent-time identity.
+                sqlx::query("UPDATE customer_resource_servers SET audience='https://changed.example.test' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(resource).execute(&pool).await.unwrap();
+                assert_eq!(
+                    public_protocol_request(&router, directory, &original)
+                        .await
+                        .0,
+                    400
+                );
+                sqlx::query("UPDATE customer_resource_servers SET audience='https://orders.example.test' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(resource).execute(&pool).await.unwrap();
+                // A new role entitlement cannot expand a previously approved family.
+                let new_scope = Uuid::new_v4();
+                let new_role = Uuid::new_v4();
+                sqlx::query("INSERT INTO customer_resource_scopes(identity_directory_id,id,resource_server_id,name) VALUES($1,$2,$3,'write')").bind(directory).bind(new_scope).bind(resource).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO customer_client_scopes(identity_directory_id,client_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(client).bind(new_scope).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO customer_roles(identity_directory_id,id,name) VALUES($1,$2,'Writer')").bind(directory).bind(new_role).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO customer_role_scopes(identity_directory_id,role_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(new_role).bind(new_scope).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO customer_role_mappings(identity_directory_id,id,role_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(new_role).bind(user).execute(&pool).await.unwrap();
+                let mut expanded = original.to_vec();
+                expanded.push(("scope", "openid orders:read orders:write"));
+                assert_eq!(
+                    public_protocol_request(&router, directory, &expanded)
+                        .await
+                        .0,
+                    400
+                );
+                // Retiring an old identity and reusing its name never transfers approval.
+                sqlx::query("UPDATE customer_resource_scopes SET enabled=false,retired=true WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(resource_scope).execute(&pool).await.unwrap();
+                let replacement = Uuid::new_v4();
+                sqlx::query("INSERT INTO customer_resource_scopes(identity_directory_id,id,resource_server_id,name) VALUES($1,$2,$3,'read')").bind(directory).bind(replacement).bind(resource).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO customer_client_scopes(identity_directory_id,client_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(client).bind(replacement).execute(&pool).await.unwrap();
+                sqlx::query("INSERT INTO customer_role_scopes(identity_directory_id,role_id,scope_id) VALUES($1,$2,$3)").bind(directory).bind(role).bind(replacement).execute(&pool).await.unwrap();
+                assert_eq!(
+                    public_protocol_request(&router, directory, &original)
+                        .await
+                        .0,
+                    400
+                );
+                // The subsequent explicit openid-only refresh may legitimately drop the dead resource.
+            }
+            let mut refresh_fields = vec![
+                ("grant_type", "refresh_token"),
+                ("client_id", client_text.as_str()),
+                ("refresh_token", refresh),
+                ("scope", "openid profile"),
+            ];
+            assert_eq!(
+                proof_protocol_request(&router, directory, &refresh_fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            refresh_fields[3].1 = "openid";
+            if organization_bound {
+                sqlx::query("UPDATE customer_organizations SET enabled=false WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(organization).execute(&pool).await.unwrap();
+                assert_eq!(
+                    proof_protocol_request(&router, directory, &refresh_fields, proof)
+                        .await
+                        .0,
+                    400
+                );
+                assert_eq!(
+                    business_request(
+                        &router,
+                        "GET",
+                        &format!("/directories/{directory}/oidc/userinfo"),
+                        Some(access),
+                        json!(null)
+                    )
+                    .await
+                    .0,
+                    401
+                );
+                sqlx::query("UPDATE customer_organizations SET enabled=true WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(organization).execute(&pool).await.unwrap();
+                sqlx::query("UPDATE customer_organization_memberships SET revision=revision+1 WHERE identity_directory_id=$1 AND organization_id=$2 AND user_id=$3").bind(directory).bind(organization).bind(user).execute(&pool).await.unwrap();
+                assert_eq!(
+                    proof_protocol_request(&router, directory, &refresh_fields, proof)
+                        .await
+                        .0,
+                    400
+                );
+                // Fixture restoration allows the remainder of the independent replay journey.
+                sqlx::query("UPDATE customer_organization_memberships SET revision=revision-1 WHERE identity_directory_id=$1 AND organization_id=$2 AND user_id=$3").bind(directory).bind(organization).bind(user).execute(&pool).await.unwrap();
+            }
+            if proof_bound {
+                assert_eq!(
+                    public_protocol_request(&router, directory, &refresh_fields)
+                        .await
+                        .0,
+                    400
+                );
+                let other_pkcs = ring::signature::EcdsaKeyPair::generate_pkcs8(
+                    &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+                    &random,
+                )
+                .unwrap();
+                let other = ring::signature::EcdsaKeyPair::from_pkcs8(
+                    &ring::signature::ECDSA_P256_SHA256_FIXED_SIGNING,
+                    other_pkcs.as_ref(),
+                    &random,
+                )
+                .unwrap();
+                assert_eq!(
+                    proof_protocol_request(&router, directory, &refresh_fields, Some(&other))
+                        .await
+                        .0,
+                    400
+                );
+            }
+            let rotated = proof_protocol_request(&router, directory, &refresh_fields, proof).await;
+            assert_eq!(rotated.0, 200, "{}", rotated.1);
+            assert_eq!(rotated.1["scope"], "openid");
+            use customer_identity_application::maintenance::Cleanup;
+            customer_identity_adapters::identity_store::PgIdentityStore::new(
+                pool.clone(),
+                &[1; 32],
+                &[2; 32],
+            )
+            .cleanup()
+            .await
+            .unwrap();
+            let retained:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_oauth_refresh_tokens WHERE identity_directory_id=$1 AND id=$2 AND consumed)").bind(directory).bind(Uuid::parse_str(refresh.split('.').next().unwrap()).unwrap()).fetch_one(&pool).await.unwrap();
+            assert!(retained);
+            let next = rotated.1["refresh_token"].as_str().unwrap();
+            assert_ne!(next, refresh);
+            refresh_fields[2].1 = next;
+            refresh_fields[3].1 = "openid email";
+            assert_eq!(
+                proof_protocol_request(&router, directory, &refresh_fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            refresh_fields[3].1 = "openid";
+            let (left, right) = tokio::join!(
+                proof_protocol_request(&router, directory, &refresh_fields, proof),
+                proof_protocol_request(&router, directory, &refresh_fields, proof)
+            );
+            let mut statuses = [left.0, right.0];
+            statuses.sort();
+            assert_eq!(statuses, [200, 400]);
+            let winner = if left.0 == 200 { left } else { right };
+            let descendant = winner.1["refresh_token"].as_str().unwrap();
+            refresh_fields[2].1 = descendant;
+            assert_eq!(
+                proof_protocol_request(&router, directory, &refresh_fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            refresh_fields[2].1 = refresh;
+            refresh_fields[3].1 = "openid";
+            assert_eq!(
+                proof_protocol_request(&router, directory, &refresh_fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            refresh_fields[2].1 = next;
+            assert_eq!(
+                proof_protocol_request(&router, directory, &refresh_fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            assert_eq!(
+                business_request(
+                    &router,
+                    "GET",
+                    &format!("/directories/{directory}/oidc/userinfo"),
+                    Some(access),
+                    json!(null)
+                )
+                .await
+                .0,
+                401
+            );
+            assert_eq!(
+                proof_protocol_request(&router, directory, &fields, proof)
+                    .await
+                    .0,
+                400
+            );
+            let active:i64=sqlx::query_scalar("SELECT count(*) FROM customer_oauth_grants WHERE identity_directory_id=$1 AND NOT revoked").bind(directory).fetch_one(&pool).await.unwrap();
+            assert_eq!(active, 0);
+        }
+        assert_eq!(
+            interaction_request(
+                &router,
+                &format!("{path}/consent"),
+                "POST",
+                &handle,
+                Some(&bearer),
+                "http://127.0.0.1:3000",
+                json!({"approve":approve})
+            )
+            .await
+            .0,
+            400
+        );
+    }
+    let discovery = business_request(
+        &router,
+        "GET",
+        &format!("/directories/{directory}/.well-known/openid-configuration"),
+        None,
+        json!(null),
+    )
+    .await;
+    assert_eq!(discovery.0, 200);
+    assert_eq!(discovery.1["response_types_supported"], json!(["code"]));
+    assert_eq!(
+        discovery.1["grant_types_supported"],
+        json!(["authorization_code", "refresh_token"])
+    );
+    let hint = logout_hint.unwrap();
+    let fields = [
+        ("id_token_hint", hint.as_str()),
+        ("post_logout_redirect_uri", "https://evil.example.test"),
+    ];
+    assert_eq!(
+        public_form_request(&router, directory, "oidc/logout", &fields)
+            .await
+            .0,
+        400
+    );
+    let valid: bool = sqlx::query_scalar(
+        "SELECT NOT revoked FROM customer_user_sessions WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory)
+    .bind(session)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(valid);
+    sqlx::query("UPDATE customer_clients SET post_logout_redirect_uris=ARRAY['https://rp.example.test/logout'] WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
+    let fields = [
+        ("id_token_hint", hint.as_str()),
+        ("post_logout_redirect_uri", "https://rp.example.test/logout"),
+        ("state", "after-logout"),
+    ];
+    let logout = public_form_request(&router, directory, "oidc/logout", &fields).await;
+    assert_eq!(logout.0, 200, "{}", logout.1);
+    assert_eq!(
+        logout.1["redirect_uri"],
+        "https://rp.example.test/logout?state=after-logout"
+    );
+    let revoked: bool = sqlx::query_scalar(
+        "SELECT revoked FROM customer_user_sessions WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory)
+    .bind(session)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(revoked);
+    assert_eq!(
+        public_form_request(&router, directory, "oidc/logout", &fields)
+            .await
+            .0,
+        200
+    );
+    let codes: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_oauth_codes")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(codes, 1);
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Sends a public-client token request with explicit form fields.
+async fn public_form_request(
+    router: &axum::Router,
+    directory: Uuid,
+    endpoint: &str,
+    fields: &[(&str, &str)],
+) -> (u16, serde_json::Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(fields.iter().copied())
+        .finish();
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri(format!("/directories/{directory}/{endpoint}"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(axum::body::Body::from(body))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
+/// Public token endpoint fixture wrapper.
+async fn public_protocol_request(
+    router: &axum::Router,
+    directory: Uuid,
+    fields: &[(&str, &str)],
+) -> (u16, serde_json::Value) {
+    public_form_request(router, directory, "oauth/token", fields).await
+}
+
+/// Seeds an eligible customer/session fixture without exercising already-covered password hashing.
+async fn seed_customer_session(
+    pool: &PgPool,
+    directory: Uuid,
+    user: Uuid,
+    identifier: &str,
+) -> String {
+    use identity_core_application::{
+        ports::opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose},
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+    sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'User','active')").bind(directory).bind(user).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_user_identifiers(identity_directory_id,user_id,normalized_identifier,verified) VALUES($1,$2,$3,true)").bind(directory).bind(user).bind(identifier).execute(pool).await.unwrap();
+    let id = Uuid::new_v4();
+    let secret = "customer-fixture-session";
+    let scope = IdentityScope::Application {
+        directory_id: IdentityDirectoryId::from_uuid(directory),
+    };
+    let verifier = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[2; 32]).derive(
+        TokenContext {
+            scope,
+            subject: IdentityId::from_uuid(user),
+            purpose: TokenPurpose::Session,
+        },
+        &SessionToken::new(secret.into()).unwrap(),
+    );
+    let now = jiff::Timestamp::now().as_second();
+    sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,$4,1,$5,$6)").bind(directory).bind(id).bind(user).bind(verifier.expose_bytes().as_slice()).bind(now-1).bind(now+3600).execute(pool).await.unwrap();
+    format!("{id}.{secret}")
+}
+/// Solo accounts, organization roles and ownership are independent of directory identity.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn organizations_are_scoped_and_preserve_the_last_owner() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let a = Uuid::new_v4();
+    let b = Uuid::new_v4();
+    for dir in [a, b] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Organizations',$2,'active','closed')").bind(dir).bind(format!("https://identity.example.test/directories/{dir}")).execute(&pool).await.unwrap();
+    }
+    let owner = Uuid::new_v4();
+    let member = Uuid::new_v4();
+    let admin = Uuid::new_v4();
+    let owner_token = seed_customer_session(&pool, a, owner, "owner@example.test").await;
+    let member_token = seed_customer_session(&pool, a, member, "member@example.test").await;
+    let admin_token = seed_customer_session(&pool, a, admin, "admin@example.test").await;
+    let foreign_token = seed_customer_session(&pool, b, owner, "owner@example.test").await;
+    let base = format!("/v1/identity-directories/{a}/organizations");
+    let solo = business_request(&router, "GET", &base, Some(&owner_token), json!(null)).await;
+    assert_eq!(solo.0, 200);
+    assert_eq!(solo.1["items"], json!([]));
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &base,
+            Some(&owner_token),
+            json!({"name":"Example"})
+        )
+        .await
+        .0,
+        403
+    );
+    sqlx::query("UPDATE identity_directories SET allow_organization_creation=true WHERE id=$1")
+        .bind(a)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &base,
+            Some(&owner_token),
+            json!({"name":"Example","owner_id":member})
+        )
+        .await
+        .0,
+        403
+    );
+    let created = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(&owner_token),
+        json!({"name":"Example"}),
+    )
+    .await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let id = Uuid::parse_str(created.1["id"].as_str().unwrap()).unwrap();
+    let path = format!("{base}/{id}");
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(&member_token), json!(null))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(&foreign_token), json!(null))
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{b}/organizations/{id}"),
+            Some(&foreign_token),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &format!("{path}/members/{owner}"),
+            Some(&owner_token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        403
+    );
+    for (user, role) in [(member, "member"), (admin, "admin")] {
+        sqlx::query("INSERT INTO customer_organization_memberships(identity_directory_id,organization_id,user_id,role) VALUES($1,$2,$3,$4)").bind(a).bind(id).bind(user).bind(role).execute(&pool).await.unwrap();
+    }
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &format!("{path}/members/{member}"),
+            Some(&member_token),
+            json!({"expected_revision":1,"role":"admin"})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &format!("{path}/members/{admin}"),
+            Some(&admin_token),
+            json!({"expected_revision":1,"role":"owner"})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &format!("{path}/members/{owner}"),
+            Some(&admin_token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        403
+    );
+    let transfer = format!("{path}/transfer-ownership");
+    let (left, right) = tokio::join!(
+        business_request(
+            &router,
+            "POST",
+            &transfer,
+            Some(&owner_token),
+            json!({"expected_revision":1,"new_owner_id":member})
+        ),
+        business_request(
+            &router,
+            "POST",
+            &transfer,
+            Some(&owner_token),
+            json!({"expected_revision":1,"new_owner_id":admin})
+        )
+    );
+    assert_eq!([left.0, right.0].iter().filter(|s| **s == 200).count(), 1);
+    assert!(
+        [left.0, right.0]
+            .iter()
+            .all(|s| [200, 403, 409].contains(s))
+    );
+    let new_token = if left.0 == 200 {
+        &member_token
+    } else {
+        &admin_token
+    };
+    let owners:i64=sqlx::query_scalar("SELECT count(*) FROM customer_organization_memberships WHERE identity_directory_id=$1 AND organization_id=$2 AND role='owner' AND active").bind(a).bind(id).fetch_one(&pool).await.unwrap();
+    assert_eq!(owners, 1);
+    sqlx::query("CREATE FUNCTION reject_organization_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='organization.updated' THEN RAISE EXCEPTION 'fixture'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_organization_audit BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION reject_organization_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &path,
+            Some(new_token),
+            json!({"expected_revision":2,"name":"Changed"})
+        )
+        .await
+        .0,
+        503
+    );
+    let current = business_request(&router, "GET", &path, Some(new_token), json!(null)).await;
+    assert_eq!(current.1["name"], "Example");
+    assert_eq!(current.1["revision"], 2);
+    sqlx::query("DROP TRIGGER reject_organization_audit ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/disable"),
+            Some(new_token),
+            json!({"expected_revision":2})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{path}/enable"),
+            Some(new_token),
+            json!({"expected_revision":3})
+        )
+        .await
+        .0,
+        200
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Organization links are delivered, recipient-bound, revision-bound and single use.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn organization_invitations_require_current_recipient_and_inviter() {
+    use customer_identity_adapters::{
+        delivery_store::PgDeliveryQueue,
+        identity_store::PgIdentityStore,
+        mail::{EncryptedMailDelivery, LocalMailCapture},
+    };
+    use customer_identity_application::delivery::{DeliveryPurpose, DeliveryWorker};
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_configured(&fixture, true).await;
+    let pool = probe.pool();
+    let capture = LocalMailCapture::default();
+    let worker = DeliveryWorker::new(
+        PgDeliveryQueue::new(PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32])),
+        EncryptedMailDelivery::new(LocalSecretEnvelope::new(&[4; 32]).unwrap(), capture.clone()),
+    );
+    let directory = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,allow_organization_creation) VALUES($1,'Invites',$2,'active','closed',true)").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+    let owner = Uuid::new_v4();
+    let recipient = Uuid::new_v4();
+    let stranger = Uuid::new_v4();
+    let owner_token = seed_customer_session(&pool, directory, owner, "owner@example.test").await;
+    let recipient_token =
+        seed_customer_session(&pool, directory, recipient, "recipient@example.test").await;
+    let stranger_token =
+        seed_customer_session(&pool, directory, stranger, "stranger@example.test").await;
+    let base = format!("/v1/identity-directories/{directory}/organizations");
+    let created = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(&owner_token),
+        json!({"name":"Team"}),
+    )
+    .await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let org = created.1["id"].as_str().unwrap();
+    let invites = format!("{base}/{org}/invitations");
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &invites,
+            Some(&owner_token),
+            json!({"identifier":"recipient@example.test","role":"owner"})
+        )
+        .await
+        .0,
+        403
+    );
+    let invited = business_request(
+        &router,
+        "POST",
+        &invites,
+        Some(&owner_token),
+        json!({"identifier":"RECIPIENT@example.test","role":"admin"}),
+    )
+    .await;
+    assert_eq!(invited.0, 200, "{}", invited.1);
+    assert!(invited.1.get("token").is_none());
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let old = capture.take().unwrap().pop().unwrap();
+    assert_eq!(old.purpose, DeliveryPurpose::OrganizationInvitation);
+    let resend = format!("{invites}/{}/resend", invited.1["id"].as_str().unwrap());
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &resend,
+            Some(&owner_token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &resend,
+            Some(&owner_token),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let new = capture.take().unwrap().pop().unwrap();
+    let accept = format!("{base}/invitations/accept");
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &accept,
+            Some(&recipient_token),
+            json!({"token":old.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &accept,
+            Some(&stranger_token),
+            json!({"token":new.token.expose_secret()})
+        )
+        .await
+        .0,
+        403
+    );
+    sqlx::query("CREATE FUNCTION reject_org_accept_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture audit unavailable'; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_org_accept_audit BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION reject_org_accept_audit()").execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &accept,
+            Some(&recipient_token),
+            json!({"token":new.token.expose_secret()})
+        )
+        .await
+        .0,
+        503
+    );
+    let consumed:bool=sqlx::query_scalar("SELECT consumed FROM customer_organization_invitations WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(Uuid::parse_str(invited.1["id"].as_str().unwrap()).unwrap()).fetch_one(&pool).await.unwrap();
+    assert!(!consumed);
+    sqlx::query("DROP TRIGGER reject_org_accept_audit ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE customer_organization_invitations SET expires_at_seconds=1 WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(Uuid::parse_str(invited.1["id"].as_str().unwrap()).unwrap()).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &accept,
+            Some(&recipient_token),
+            json!({"token":new.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    // Restore fixture expiry to exercise successful consumption of the unchanged proof.
+    sqlx::query("UPDATE customer_organization_invitations SET expires_at_seconds=$3 WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(Uuid::parse_str(invited.1["id"].as_str().unwrap()).unwrap()).bind(jiff::Timestamp::now().as_second()+3600).execute(&pool).await.unwrap();
+    let accepted = business_request(
+        &router,
+        "POST",
+        &accept,
+        Some(&recipient_token),
+        json!({"token":new.token.expose_secret()}),
+    )
+    .await;
+    assert_eq!(accepted.0, 200, "{}", accepted.1);
+    assert_eq!(accepted.1["role"], "admin");
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &accept,
+            Some(&recipient_token),
+            json!({"token":new.token.expose_secret()})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &invites,
+            Some(&recipient_token),
+            json!({"identifier":"stranger@example.test","role":"admin"})
+        )
+        .await
+        .0,
+        403
+    );
+    let pending = business_request(
+        &router,
+        "POST",
+        &invites,
+        Some(&recipient_token),
+        json!({"identifier":"stranger@example.test","role":"member"}),
+    )
+    .await;
+    assert_eq!(pending.0, 200);
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let proof = capture.take().unwrap().pop().unwrap();
+    sqlx::query("UPDATE customer_organization_memberships SET active=false WHERE identity_directory_id=$1 AND user_id=$2").bind(directory).bind(recipient).execute(&pool).await.unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &accept,
+            Some(&stranger_token),
+            json!({"token":proof.token.expose_secret()})
+        )
+        .await
+        .0,
+        403
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Administrator delegation, recovery and last-owner safety remain in the management plane.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn administrator_invitations_grants_recovery_and_final_owner() {
+    use customer_identity_adapters::{
+        delivery_store::PgDeliveryQueue,
+        identity_store::PgIdentityStore,
+        mail::{EncryptedMailDelivery, LocalMailCapture},
+    };
+    use customer_identity_application::delivery::{DeliveryPurpose, DeliveryWorker};
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_configured(&fixture, true).await;
+    let pool = probe.pool();
+    let capture = LocalMailCapture::default();
+    let worker = DeliveryWorker::new(
+        PgDeliveryQueue::new(PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32])),
+        EncryptedMailDelivery::new(LocalSecretEnvelope::new(&[4; 32]).unwrap(), capture.clone()),
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"new owner password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"new owner password"}),
+    )
+    .await;
+    let owner_token = login.1["access_token"].as_str().unwrap();
+    let owner: Uuid = sqlx::query_scalar(
+        "SELECT id FROM customer_administrators WHERE normalized_identifier='owner@example.test'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let owner_revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM customer_administrators WHERE id=$1")
+            .bind(owner)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("/v1/admin/administrators/{owner}/suspend"),
+            Some(owner_token),
+            json!({"expected_revision":owner_revision})
+        )
+        .await
+        .0,
+        409
+    );
+    let invited = business_request(
+        &router,
+        "POST",
+        "/v1/admin/administrators/invitations",
+        Some(owner_token),
+        json!({"identifier":"delegate@example.test","display_name":"Delegate"}),
+    )
+    .await;
+    assert_eq!(invited.0, 200, "{}", invited.1);
+    let delegate = Uuid::parse_str(invited.1["administrator_id"].as_str().unwrap()).unwrap();
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let proof = capture.take().unwrap().pop().unwrap();
+    assert_eq!(proof.purpose, DeliveryPurpose::AdministratorInvitation);
+    let accept = json!({"token":proof.token.expose_secret(),"password":"delegate secure password"});
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/invitations/accept",
+            None,
+            accept.clone()
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/invitations/accept",
+            None,
+            accept
+        )
+        .await
+        .0,
+        401
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"delegate@example.test","password":"delegate secure password"}),
+    )
+    .await;
+    assert_eq!(login.0, 200);
+    let delegate_token = login.1["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            "/v1/admin/administrators",
+            Some(delegate_token),
+            json!(null)
+        )
+        .await
+        .0,
+        403
+    );
+    let dir = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(owner_token),
+        json!({"name":"Delegated"}),
+    )
+    .await;
+    let directory = Uuid::parse_str(dir.1["id"].as_str().unwrap()).unwrap();
+    let grant = Uuid::new_v4();
+    let grant_path = format!("/v1/admin/administrators/{delegate}/grants/{grant}");
+    assert_eq!(business_request(&router,"PUT",&grant_path,Some(owner_token),json!({"expected_revision":0,"identity_directory_id":directory,"deployment_owner":false,"permissions":["directory.read"]})).await.0,200);
+    assert_eq!(business_request(&router,"PUT",&grant_path,Some(delegate_token),json!({"expected_revision":1,"identity_directory_id":directory,"deployment_owner":false,"permissions":["directory.read","users.write"]})).await.0,403);
+    let owner_grant = Uuid::new_v4();
+    let owner_path = format!("/v1/admin/administrators/{delegate}/grants/{owner_grant}");
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &owner_path,
+            Some(delegate_token),
+            json!({"expected_revision":0,"deployment_owner":true,"permissions":[]})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &owner_path,
+            Some(owner_token),
+            json!({"expected_revision":0,"deployment_owner":true,"permissions":[]})
+        )
+        .await
+        .0,
+        200
+    );
+    let recovery = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/recovery",
+        None,
+        json!({"identifier":"delegate@example.test"}),
+    )
+    .await;
+    assert_eq!(
+        recovery,
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/recovery",
+            None,
+            json!({"identifier":"unknown@example.test"})
+        )
+        .await
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let recovery_proof = capture.take().unwrap().pop().unwrap();
+    assert_eq!(
+        recovery_proof.purpose,
+        DeliveryPurpose::AdministratorRecovery
+    );
+    assert_eq!(business_request(&router,"POST","/v1/admin/auth/recovery/complete",None,json!({"token":proof.token.expose_secret(),"new_password":"replacement secure password"})).await.0,401);
+    sqlx::query("CREATE FUNCTION reject_admin_recovery() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='administrator.recovered' THEN RAISE EXCEPTION 'fixture'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+    sqlx::query("CREATE TRIGGER reject_admin_recovery BEFORE INSERT ON customer_administration_audit FOR EACH ROW EXECUTE FUNCTION reject_admin_recovery()").execute(&pool).await.unwrap();
+    assert_eq!(business_request(&router,"POST","/v1/admin/auth/recovery/complete",None,json!({"token":recovery_proof.token.expose_secret(),"new_password":"replacement secure password"})).await.0,503);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            "/v1/admin/me",
+            Some(delegate_token),
+            json!(null)
+        )
+        .await
+        .0,
+        200
+    );
+    sqlx::query("DROP TRIGGER reject_admin_recovery ON customer_administration_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let completed=business_request(&router,"POST","/v1/admin/auth/recovery/complete",None,json!({"token":recovery_proof.token.expose_secret(),"new_password":"replacement secure password"})).await;
+    assert_eq!(completed.0, 200, "{}", completed.1);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            "/v1/admin/me",
+            Some(delegate_token),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"delegate@example.test","password":"replacement secure password"}),
+    )
+    .await;
+    assert_eq!(login.0, 200);
+    let delegate_token = login.1["access_token"].as_str().unwrap();
+    let rev: i64 = sqlx::query_scalar("SELECT revision FROM customer_administrators WHERE id=$1")
+        .bind(delegate)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let first = format!("/v1/admin/administrators/{owner}/suspend");
+    let second = format!("/v1/admin/administrators/{delegate}/suspend");
+    let (a, b) = tokio::join!(
+        business_request(
+            &router,
+            "POST",
+            &first,
+            Some(owner_token),
+            json!({"expected_revision":owner_revision})
+        ),
+        business_request(
+            &router,
+            "POST",
+            &second,
+            Some(delegate_token),
+            json!({"expected_revision":rev})
+        )
+    );
+    assert!(
+        (a.0 == 200 && b.0 == 409) || (a.0 == 409 && b.0 == 200),
+        "{a:?} {b:?}"
+    );
+    let owners:i64=sqlx::query_scalar("SELECT count(*) FROM customer_administrators a JOIN customer_administrator_grants g ON g.administrator_id=a.id WHERE a.status='active' AND g.deployment_owner").fetch_one(&pool).await.unwrap();
+    assert_eq!(owners, 1);
+    let suspended: String = sqlx::query_scalar(
+        "SELECT normalized_identifier FROM customer_administrators WHERE status='suspended'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let recovery_hash: String = sqlx::query_scalar(
+        "SELECT password_hash FROM customer_administrator_credentials WHERE administrator_id=$1",
+    )
+    .bind(delegate)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let values = |key: &str| match key {
+        "CUSTOMER_OPERATOR_RECOVERY_CONFIRM" => Some("restore-deployment-owner".to_string()),
+        "CUSTOMER_OPERATOR_RECOVERY_IDENTIFIER" => Some(suspended.clone()),
+        "CUSTOMER_OPERATOR_RECOVERY_PASSWORD_VERIFIER" => Some(recovery_hash.clone()),
+        _ => None,
+    };
+    let config =
+        customer_identity_adapters::operator_recovery::RecoveryConfig::parse(&values).unwrap();
+    let store = PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]);
+    customer_identity_adapters::operator_recovery::execute(config, &store)
+        .await
+        .unwrap();
+    let recovered:(String,bool)=sqlx::query_as("SELECT status,must_rotate_credential FROM customer_administrators WHERE normalized_identifier=$1").bind(suspended).fetch_one(&pool).await.unwrap();
+    assert_eq!(recovered, ("active".into(), true));
+    let audit:i64=sqlx::query_scalar("SELECT count(*) FROM customer_administration_audit WHERE actor_kind='operator' AND action='operator.owner_recovered'").fetch_one(&pool).await.unwrap();
+    assert_eq!(audit, 1);
+
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+mod support;
+/// Requests a native external flow while preserving HttpOnly cookie metadata for assertions.
+async fn external_request(
+    router: &axum::Router,
+    method: &str,
+    path: &str,
+    session: Option<&str>,
+    cookie: Option<&str>,
+    body: serde_json::Value,
+) -> (u16, serde_json::Value, Option<String>) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut request = axum::http::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("origin", "http://127.0.0.1:3000")
+        .header("content-type", "application/json")
+        .extension(axum::extract::ConnectInfo(
+            "127.0.0.1:4242".parse::<std::net::SocketAddr>().unwrap(),
+        ));
+    if let Some(value) = session {
+        request = request.header("authorization", format!("Bearer {value}"));
+    }
+    if let Some(value) = cookie {
+        request = request.header("cookie", value);
+    }
+    let response = router
+        .clone()
+        .oneshot(
+            request
+                .body(axum::body::Body::from(body.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    let cookie = response
+        .headers()
+        .get("set-cookie")
+        .map(|v| v.to_str().unwrap().to_owned());
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap(), cookie)
+}
+/// Starts a browser-bound provider flow and returns the callback plus its independent cookie.
+async fn provider_callback(
+    router: &axum::Router,
+    provider: &support::provider::ProviderFixture,
+    path: &str,
+    session: Option<&str>,
+) -> (String, String) {
+    let start = external_request(router, "POST", path, session, None, serde_json::json!({})).await;
+    assert_eq!(start.0, 200, "{}", start.1);
+    let cookie = start.2.unwrap();
+    assert!(
+        cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax") && cookie.contains("Secure")
+    );
+    let callback = provider
+        .authorize(start.1["authorization_url"].as_str().unwrap())
+        .await;
+    let path = format!("{}?{}", callback.path(), callback.query().unwrap());
+    (path, cookie.split(';').next().unwrap().to_owned())
+}
+/// Real controlled OIDC verifies PKCE/signatures, isolation, no email merging and revocable evidence.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn external_only_login_linking_and_method_revocation() {
+    use serde_json::json;
+    let upstream = support::provider::ProviderFixture::start().await;
+    let fixture = Fixture::new().await;
+    let (probe, router) =
+        business_router_provider(&fixture, true, true, Some(&upstream.origin)).await;
+    let pool = probe.pool();
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login.1["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"new owner password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"new owner password"}),
+    )
+    .await;
+    let admin = login.1["access_token"].as_str().unwrap();
+    let created = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(admin),
+        json!({"name":"External"}),
+    )
+    .await;
+    let dir = created.1["id"].as_str().unwrap();
+    let directory = Uuid::parse_str(dir).unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "PUT",
+            &format!("/v1/admin/identity-directories/{dir}/settings"),
+            Some(admin),
+            json!({"expected_revision":1,"signup_policy":"open","allow_organization_creation":true})
+        )
+        .await
+        .0,
+        200
+    );
+    let providers = format!("/v1/admin/identity-directories/{dir}/identity-providers");
+    assert_eq!(business_request(&router,"POST",&providers,Some(admin),json!({"name":"Unsafe","kind":"oidc","issuer":"http://169.254.169.254","client_id":"fixture-client"})).await.0,400);
+    let created=business_request(&router,"POST",&providers,Some(admin),json!({"name":"Fixture","kind":"oidc","issuer":upstream.origin,"client_id":"fixture-client"})).await;
+    assert_eq!(created.0, 200, "{}", created.1);
+    let id = created.1["id"].as_str().unwrap();
+    let provider_path = format!("{providers}/{id}");
+    let secret = business_request(
+        &router,
+        "POST",
+        &format!("{provider_path}/secret"),
+        Some(admin),
+        json!({"expected_revision":1,"secret":"fixture-provider-secret"}),
+    )
+    .await;
+    assert_eq!(secret.0, 200);
+    assert!(!secret.1.to_string().contains("fixture-provider-secret"));
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &provider_path,
+            Some(admin),
+            json!({"expected_revision":2,"name":"Fixture","enabled":true})
+        )
+        .await
+        .0,
+        200
+    );
+    let start = format!("/v1/identity-directories/{dir}/auth/external/{id}/start");
+    let (callback, cookie) = provider_callback(&router, &upstream, &start, None).await;
+    assert_eq!(
+        external_request(&router, "GET", &callback, None, None, json!(null))
+            .await
+            .0,
+        401
+    );
+    let logged =
+        external_request(&router, "GET", &callback, None, Some(&cookie), json!(null)).await;
+    assert_eq!(logged.0, 200, "{}", logged.1);
+    let session = logged.1["access_token"].as_str().unwrap();
+    assert!(!logged.1.to_string().contains("upstream-access-secret"));
+    assert_eq!(
+        external_request(&router, "GET", &callback, None, Some(&cookie), json!(null))
+            .await
+            .0,
+        401
+    );
+    let profile = business_request(
+        &router,
+        "GET",
+        &format!("/v1/identity-directories/{dir}/me"),
+        Some(session),
+        json!(null),
+    )
+    .await;
+    assert_eq!(profile.0, 200, "{}", profile.1);
+    let credentials: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM customer_user_credentials WHERE identity_directory_id=$1",
+    )
+    .bind(directory)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(credentials, 0);
+    let organization = business_request(
+        &router,
+        "POST",
+        &format!("/v1/identity-directories/{dir}/organizations"),
+        Some(session),
+        json!({"name":"External founders"}),
+    )
+    .await;
+    assert_eq!(organization.0, 200, "{}", organization.1);
+    let links = format!("/v1/identity-directories/{dir}/me/linked-identities");
+    let linked = business_request(&router, "GET", &links, Some(session), json!(null)).await;
+    assert_eq!(linked.0, 200);
+    let link = linked.1["items"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &format!("{links}/{link}"),
+            Some(session),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        409
+    );
+    upstream.subject("other-subject-same-email");
+    let (callback, cookie) = provider_callback(&router, &upstream, &start, None).await;
+    assert_eq!(
+        external_request(&router, "GET", &callback, None, Some(&cookie), json!(null))
+            .await
+            .0,
+        401
+    );
+    upstream.subject("upstream-subject");
+    upstream.bad_nonce(true);
+    let (callback, cookie) = provider_callback(&router, &upstream, &start, None).await;
+    assert_eq!(
+        external_request(&router, "GET", &callback, None, Some(&cookie), json!(null))
+            .await
+            .0,
+        401
+    );
+    upstream.bad_nonce(false);
+    // Explicit linking proves both the current local session and a distinct upstream subject.
+    upstream.subject("linked-second-subject");
+    let (callback, cookie) = provider_callback(
+        &router,
+        &upstream,
+        &format!("{links}/{id}/start"),
+        Some(session),
+    )
+    .await;
+    let linked_result =
+        external_request(&router, "GET", &callback, None, Some(&cookie), json!(null)).await;
+    assert_eq!(linked_result.0, 200, "{}", linked_result.1);
+    assert!(linked_result.1["access_token"].is_null());
+    // The externally authenticated customer completes organization-bound OAuth without a password.
+    let keys = format!("/v1/admin/identity-directories/{dir}/signing-keys");
+    let key = business_request(&router, "POST", &keys, Some(admin), json!({})).await;
+    assert_eq!(key.0, 200);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{keys}/{}/activate", key.1["id"].as_str().unwrap()),
+            Some(admin),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    let client = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,require_organization,redirect_uris,post_logout_redirect_uris,oidc_scopes) VALUES($1,$2,'External RP','client_secret_basic',true,true,false,true,false,true,ARRAY['https://rp.example.test/callback'],'{}',ARRAY['openid','email'])").bind(directory).bind(client).execute(&pool).await.unwrap();
+    use identity_core_application::{
+        ports::opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose},
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+    let secret = "external-rp-secret";
+    let verifier = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[2; 32]).derive(
+        TokenContext {
+            scope: IdentityScope::Application {
+                directory_id: IdentityDirectoryId::from_uuid(directory),
+            },
+            subject: IdentityId::from_uuid(client),
+            purpose: TokenPurpose::ClientSecret,
+        },
+        &SessionToken::new(secret.into()).unwrap(),
+    );
+    sqlx::query(
+        "UPDATE customer_clients SET secret_verifier=$3 WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory)
+    .bind(client)
+    .bind(verifier.expose_bytes().as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let user:Uuid=sqlx::query_scalar("SELECT user_id FROM customer_user_identifiers WHERE identity_directory_id=$1 AND normalized_identifier='external@example.test'").bind(directory).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+    let org = Uuid::parse_str(organization.1["id"].as_str().unwrap()).unwrap();
+    let code = authorize_customer(&router, directory, client, session, org).await;
+    let verifier = "V".repeat(43);
+    let exchanged = confidential_form(
+        &router,
+        directory,
+        client,
+        secret,
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("redirect_uri", "https://rp.example.test/callback"),
+            ("code_verifier", &verifier),
+        ],
+    )
+    .await;
+    assert_eq!(exchanged.0, 200, "{}", exchanged.1);
+    let access = exchanged.1["access_token"].as_str().unwrap();
+    let refresh = exchanged.1["refresh_token"].as_str().unwrap();
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, access, false)
+            .await
+            .1["active"],
+        true
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/directories/{dir}/oidc/userinfo"),
+            Some(access),
+            json!(null)
+        )
+        .await
+        .0,
+        200
+    );
+    let rotated = confidential_form(
+        &router,
+        directory,
+        client,
+        secret,
+        &[("grant_type", "refresh_token"), ("refresh_token", refresh)],
+    )
+    .await;
+    assert_eq!(rotated.0, 200, "{}", rotated.1);
+    let refresh = rotated.1["refresh_token"].as_str().unwrap();
+    let pending_code = authorize_customer(&router, directory, client, session, org).await;
+    // Provider revision changes invalidate even an otherwise valid local session immediately.
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &provider_path,
+            Some(admin),
+            json!({"expected_revision":3,"name":"Fixture","enabled":false})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        inspect_request(&router, directory, client, secret, access, false)
+            .await
+            .1,
+        json!({"active":false})
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/directories/{dir}/oidc/userinfo"),
+            Some(access),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        confidential_form(
+            &router,
+            directory,
+            client,
+            secret,
+            &[("grant_type", "refresh_token"), ("refresh_token", refresh)]
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        confidential_form(
+            &router,
+            directory,
+            client,
+            secret,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &pending_code),
+                ("redirect_uri", "https://rp.example.test/callback"),
+                ("code_verifier", &verifier)
+            ]
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{dir}/me/session"),
+            Some(session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{dir}/organizations"),
+            Some(session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &provider_path,
+            Some(admin),
+            json!({"expected_revision":4,"name":"Fixture","enabled":true})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{dir}/me"),
+            Some(session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let (callback, cookie) = provider_callback(&router, &upstream, &start, None).await;
+    let login = external_request(&router, "GET", &callback, None, Some(&cookie), json!(null)).await;
+    assert_eq!(login.0, 200);
+    let session = login.1["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("/v1/identity-directories/{dir}/me/password/enroll"),
+            Some(session),
+            json!({"password":"new external password"})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{dir}/me"),
+            Some(session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let password = business_request(
+        &router,
+        "POST",
+        &format!("/v1/identity-directories/{dir}/auth/login"),
+        None,
+        json!({"identifier":"external@example.test","password":"new external password"}),
+    )
+    .await;
+    assert_eq!(password.0, 200);
+    let bearer = password.1["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "DELETE",
+            &format!("{links}/{link}"),
+            Some(bearer),
+            json!({"expected_revision":1})
+        )
+        .await
+        .0,
+        200
+    );
+    let audit = business_request(
+        &router,
+        "GET",
+        &format!("/v1/admin/identity-directories/{dir}/audit-events"),
+        Some(admin),
+        json!(null),
+    )
+    .await;
+    assert_eq!(audit.0, 200, "{}", audit.1);
+    assert!(
+        audit.1["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["plane"] == "federation")
+    );
+    assert!(
+        !audit.1.to_string().contains("fixture-provider-secret")
+            && !audit.1.to_string().contains("upstream-access-secret")
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/admin/identity-directories/{dir}/audit-events"),
+            Some(bearer),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Confidential RP token requests for independent external-session protocol checks.
+async fn confidential_form(
+    router: &axum::Router,
+    directory: Uuid,
+    client: Uuid,
+    secret: &str,
+    fields: &[(&str, &str)],
+) -> (u16, serde_json::Value) {
+    use base64::Engine;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let mut body = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in fields {
+        body.append_pair(k, v);
+    }
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri(format!("/directories/{directory}/oauth/token"))
+        .header("content-type", "application/x-www-form-urlencoded")
+        .header(
+            "authorization",
+            format!(
+                "Basic {}",
+                base64::engine::general_purpose::STANDARD.encode(format!("{client}:{secret}"))
+            ),
+        )
+        .body(axum::body::Body::from(body.finish()))
+        .unwrap();
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status().as_u16();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+/// Obtains a real code through the hosted-UI API while retaining server-side interaction proof.
+async fn authorize_customer(
+    router: &axum::Router,
+    directory: Uuid,
+    client: Uuid,
+    session: &str,
+    organization: Uuid,
+) -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+    use sha2::{Digest, Sha256};
+    use tower::ServiceExt;
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client.to_string())
+        .append_pair("redirect_uri", "https://rp.example.test/callback")
+        .append_pair("scope", "openid email")
+        .append_pair("organization_id", &organization.to_string())
+        .append_pair("nonce", "external-rp-nonce")
+        .append_pair(
+            "code_challenge",
+            &B64.encode(Sha256::digest("V".repeat(43).as_bytes())),
+        )
+        .append_pair("code_challenge_method", "S256")
+        .finish();
+    let response = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/directories/{directory}/oauth/authorize?{query}"))
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 303);
+    let location = url::Url::parse(response.headers()["location"].to_str().unwrap()).unwrap();
+    let handle = location
+        .query_pairs()
+        .find(|(k, _)| k == "interaction")
+        .unwrap()
+        .1
+        .into_owned();
+    let id = handle.split('.').next().unwrap();
+    let path = format!("/v1/identity-directories/{directory}/interactions/{id}");
+    assert_eq!(
+        interaction_request(
+            router,
+            &format!("{path}/authenticate"),
+            "POST",
+            &handle,
+            Some(session),
+            "http://127.0.0.1:3000",
+            serde_json::json!({})
+        )
+        .await
+        .0,
+        200
+    );
+    let consent = interaction_request(
+        router,
+        &format!("{path}/consent"),
+        "POST",
+        &handle,
+        Some(session),
+        "http://127.0.0.1:3000",
+        serde_json::json!({"approve":true}),
+    )
+    .await;
+    assert_eq!(consent.0, 200, "{}", consent.1);
+    url::Url::parse(consent.1["redirect_uri"].as_str().unwrap())
+        .unwrap()
+        .query_pairs()
+        .find(|(k, _)| k == "code")
+        .unwrap()
+        .1
+        .into_owned()
+}
+
+/// Cleanup makes bounded progress and readiness reflects the required worker lifecycle.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn cleanup_bounds_retention_and_worker_readiness() {
+    use customer_identity_adapters::{cleanup::CleanupRuntime, identity_store::PgIdentityStore};
+    use customer_identity_application::{ReadinessProbe, maintenance::Cleanup};
+    let fixture = Fixture::new().await;
+    let (probe, _) = business_router(&fixture).await;
+    let pool = probe.pool();
+    let dir = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Cleanup',$2,'active','closed')").bind(dir).bind(format!("https://identity.example.test/directories/{dir}")).execute(&pool).await.unwrap();
+    for i in 0..250i64 {
+        let mut digest = vec![0u8; 32];
+        digest[..8].copy_from_slice(&i.to_be_bytes());
+        sqlx::query("INSERT INTO customer_dpop_replays(identity_directory_id,proof_digest,expires_at_seconds) VALUES($1,$2,1)").bind(dir).bind(digest).execute(&pool).await.unwrap();
+    }
+    let store = PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]);
+    store.cleanup().await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_dpop_replays")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 150);
+    let worker = CleanupRuntime::start(store);
+    let readiness = worker.readiness(probe.clone());
+    for _ in 0..100 {
+        if readiness.check().await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert!(readiness.check().await.is_ok());
+    worker.shutdown().await;
+    assert!(readiness.check().await.is_err());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_dpop_replays")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 50);
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Public protocol request with a fresh independently signed proof when selected.
+async fn proof_protocol_request(
+    router: &axum::Router,
+    directory: Uuid,
+    fields: &[(&str, &str)],
+    key: Option<&ring::signature::EcdsaKeyPair>,
+) -> (u16, serde_json::Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let Some(key) = key else {
+        return public_protocol_request(router, directory, fields).await;
+    };
+    let proof = proof_fixture(
+        key,
+        &format!("https://identity.example.test/directories/{directory}/oauth/token"),
+        &Uuid::new_v4().to_string(),
+        jiff::Timestamp::now().as_second(),
+    );
+    let body = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs(fields.iter().copied())
+        .finish();
+    let response = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(format!("/directories/{directory}/oauth/token"))
+                .header("content-type", "application/x-www-form-urlencoded")
+                .header("dpop", proof)
+                .body(axum::body::Body::from(body))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    (
+        status,
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap(),
+    )
+}
+/// Independent resource proof includes the access-token hash and GET method.
+fn userinfo_proof(
+    key: &ring::signature::EcdsaKeyPair,
+    directory: Uuid,
+    access: &str,
+    jti: &str,
+) -> String {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
+    use sha2::{Digest, Sha256};
+    let original = proof_fixture(key, "unused", jti, jiff::Timestamp::now().as_second());
+    let header = original.split('.').next().unwrap();
+    let claims=B64.encode(serde_json::json!({"jti":jti,"iat":jiff::Timestamp::now().as_second(),"htm":"GET","htu":format!("https://identity.example.test/directories/{directory}/oidc/userinfo"),"ath":B64.encode(Sha256::digest(access.as_bytes()))}).to_string());
+    let message = format!("{header}.{claims}");
+    let signature = key
+        .sign(&ring::rand::SystemRandom::new(), message.as_bytes())
+        .unwrap();
+    format!("{message}.{}", B64.encode(signature.as_ref()))
+}
+/// Resource request using the required DPoP authorization scheme.
+async fn dpop_userinfo(
+    router: &axum::Router,
+    directory: Uuid,
+    access: &str,
+    proof: &str,
+) -> (u16, serde_json::Value) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let response = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(format!("/directories/{directory}/oidc/userinfo"))
+                .header("authorization", format!("DPoP {access}"))
+                .header("dpop", proof)
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status().as_u16();
+    (
+        status,
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap(),
+    )
+}

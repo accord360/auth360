@@ -10,7 +10,10 @@
     "test:e2e": "vp run --filter @auth360/web test:e2e",
     "contracts:generate": "uv run scripts/api-contracts.py --write",
     "contracts:check": "uv run scripts/api-contracts.py --check --coverage",
-    "contracts:coverage": "uv run scripts/api-contracts.py --check --coverage"
+    "contracts:coverage": "uv run scripts/api-contracts.py --check --coverage",
+    "customer-contracts:generate": "uv run scripts/customer-api-contracts.py --write",
+    "customer-contracts:check": "uv run scripts/customer-api-contracts.py --check",
+    "customer-contracts:coverage": "uv run scripts/customer-api-contracts.py --check --coverage"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

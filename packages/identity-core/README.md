@@ -15,9 +15,18 @@ or a nested workspace. Dependencies point from adapters to application/domain,
 never from domain or application to adapters. Capability-specific traits and
 constructor injection implement the SOLID dependency boundaries.
 
-The application workflows are implemented against ports. Production database and rate-limiting adapters, enrollment and backend integration
+The application workflows are implemented against ports. Production database and rate-limiting adapters and backend integration
 are still required. Existing API behavior, identity planes and UI remain unchanged.
 
 See the [application guide](identity-core-application/README.md) for usage,
 security contracts and checks, and the [design](../../docs/design/identity-core.md)
 for the broader direction, including capabilities not yet implemented.
+
+Shared adapters also implement bounded password enrollment and purpose/scope/subject-bound
+opaque HMAC token verifiers. These are cryptographic mechanisms, not a complete signup
+or recovery workflow; customer/workforce products own those policies and transactions.
+
+Authenticated secret envelopes now use a narrow asynchronous application port.
+The explicit local AES-256-GCM adapter binds plane/directory, subject, purpose and
+record identity, uses fresh OS entropy and bounds payload size. It provides no
+KMS custody or implicit production fallback; products choose their key source.

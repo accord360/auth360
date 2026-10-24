@@ -249,3 +249,50 @@ async fn worker_failure_releases_capacity() {
 }
 
 mod application;
+
+/// Enrollment produces unique supported salts and preserves exact password bytes.
+#[tokio::test]
+async fn enrollment_matches_profile_and_preserves_bytes() {
+    let verifier = Argon2PasswordVerifier::new(Argon2Config::default())
+        .await
+        .unwrap();
+    let first = verifier.hash(&password(SECRET)).await.unwrap();
+    let second = verifier.hash(&password(SECRET)).await.unwrap();
+    assert_ne!(first.expose_secret(), second.expose_secret());
+    verifier.validate_hash(&first).unwrap();
+    assert!(verifier.verify(&password(SECRET), &first).await.unwrap());
+    assert!(
+        !verifier
+            .verify(&password(SECRET.trim()), &first)
+            .await
+            .unwrap()
+    );
+    assert!(!format!("{first:?}").contains(first.expose_secret()));
+}
+
+/// Failed entropy cannot produce a password hash or consume expensive capacity.
+#[tokio::test]
+async fn enrollment_entropy_failure() {
+    /// A failed OS entropy stand-in; partial bytes must be discarded.
+    struct Failed;
+    /// Always fails after touching the output.
+    impl Entropy for Failed {
+        /// Simulates an incomplete random fill.
+        fn fill(&self, output: &mut [u8]) -> Result<(), DependencyError> {
+            output.fill(7);
+            Err(DependencyError::Unavailable)
+        }
+    }
+    let verifier = Argon2PasswordVerifier::new(Argon2Config::default())
+        .await
+        .unwrap();
+    assert!(matches!(
+        verifier.hash_with(&password(SECRET), &Failed).await,
+        Err(DependencyError::Unavailable)
+    ));
+    verifier.pool.permits.close();
+    assert!(matches!(
+        verifier.hash(&password(SECRET)).await,
+        Err(DependencyError::Unavailable)
+    ));
+}

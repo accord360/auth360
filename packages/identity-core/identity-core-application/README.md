@@ -124,3 +124,10 @@ RUSTDOCFLAGS="-D warnings -D missing_docs" cargo doc --locked -p identity-core-d
 Tests cover input bounds/redaction, call order, failure handling, policy denial,
 revision races, time boundaries, session ownership, revocation idempotence and
 independent stores. They simulate transactions rather than prove database guarantees.
+
+Session snapshots include current authentication-method evidence. Password callers
+retain the existing constructor; external sessions carry provider, link and policy
+revisions without upstream secrets. Session readers must load current evidence
+consistently with owner state; disabled/unlinked methods return no current evidence.
+Validation rejects any mismatch. Product mutations must recheck that evidence in
+their own transaction before granting authority.

@@ -39,6 +39,7 @@ impl<'a, S: SessionReader, C: Clock> ValidateSession<'a, S, C> {
         if session.owner().scope() != scope
             || snapshot.identity.identity != session.owner()
             || snapshot.issued_security_revision != snapshot.identity.security_revision
+            || snapshot.current_evidence != Some(session.evidence())
             || !session.is_valid_at(self.clock.now())
         {
             return Err(ValidateSessionError::InvalidSession);
@@ -50,6 +51,7 @@ impl<'a, S: SessionReader, C: Clock> ValidateSession<'a, S, C> {
             identity: session.owner(),
             session_id: session.id(),
             expires_at: session.expires_at(),
+            evidence: session.evidence(),
         })
     }
 }

@@ -2,6 +2,7 @@
 
 | Application | Purpose | Local address |
 | --- | --- | --- |
+| [Customer identity API](customer-identity-api/README.md) | Independent customer accounts, organizations, OAuth/OIDC, federation and administration | `http://127.0.0.1:3003` |
 | [API](auth360-api/README.md) | Rust/Axum identity, authorization and OAuth services | `http://localhost:3001` |
 | [Web console](auth360-web/README.md) | TanStack Start React/TypeScript SSR and server-only BFF | `http://127.0.0.1:3002` |
 | [Basic example](examples/basic-example/README.md) | Independent JWT-verifying resource server | `http://127.0.0.1:4010` |

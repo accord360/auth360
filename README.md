@@ -51,9 +51,9 @@ docker compose --profile apps up --build
 ```
 
 Open <http://localhost:3000>. The `web` profile is an alias for the managed Start
-stack. Standalone deployments use `--profile standalone` (alias `standalone-web`),
-a separate database, the existing Realm/bootstrap prerequisites, and an explicit
-`AUTH360_UI_STANDALONE_REALM_ID`. See [deployment](docs/deployment.md).
+stack. Use `full` to include Jaeger, or `app_deps` for PostgreSQL and Jaeger only.
+Standalone runtime mode requires separately configured images; it is not a
+profile in the current Compose file. See [deployment](docs/deployment.md).
 
 ## Verify
 

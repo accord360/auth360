@@ -126,3 +126,13 @@ pub trait SessionIssuer {
         request: IssueSession<'_>,
     ) -> impl Future<Output = Result<(), IssueError>> + Send;
 }
+
+/// Enrolls a password with the same exact bounded profile used for verification.
+/// Policy (length, reuse and permitted methods) remains owned by the product.
+pub trait PasswordEnrollment {
+    /// Generates a fresh cryptographic salt and returns a redacted persisted PHC.
+    fn hash(
+        &self,
+        password: &Password,
+    ) -> impl Future<Output = Result<PasswordHash, DependencyError>> + Send;
+}

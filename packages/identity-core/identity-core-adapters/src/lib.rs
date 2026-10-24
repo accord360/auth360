@@ -8,3 +8,12 @@ pub mod clock;
 pub mod password;
 mod random;
 pub mod session_token;
+
+pub mod opaque_token;
+
+pub mod envelope;
+
+pub mod signing;
+
+#[cfg(feature = "aws-kms")]
+pub mod kms;

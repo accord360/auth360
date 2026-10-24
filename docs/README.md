@@ -6,6 +6,7 @@ component-specific commands.
 
 | Guide | Use it for |
 | --- | --- |
+| [Customer identity API](customer-identity-api.md) | Implemented endpoint, DTO and permission inventory for the independent customer API |
 | [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |
 | [API entity relationships](entity-relationships.md) | Object ownership, identity planes, authorization mappings and OAuth ER diagrams |
 | [Development](development.md) | Environment configuration, local workflow, tests and fixtures |

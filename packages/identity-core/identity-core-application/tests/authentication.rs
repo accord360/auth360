@@ -176,6 +176,9 @@ impl Fake {
             s.records.push(Record {
                 token: bearer.into(),
                 snapshot: SessionSnapshot {
+                    current_evidence: Some(
+                        identity_core_domain::session::AuthenticationEvidence::Password,
+                    ),
                     session: Session::new(
                         sid(id),
                         who,
@@ -354,6 +357,9 @@ impl SessionIssuer for Fake {
         s.records.push(Record {
             token: request.token.expose_secret().into(),
             snapshot: SessionSnapshot {
+                current_evidence: Some(
+                    identity_core_domain::session::AuthenticationEvidence::Password,
+                ),
                 session: request.session.clone(),
                 identity,
                 issued_security_revision: request.security_revision,
@@ -847,5 +853,72 @@ async fn revocation_denials_do_not_mutate_or_audit() {
             assert!(!s.records[1].snapshot.session.is_revoked());
             assert_eq!(s.audits, 0);
         });
+    }
+}
+
+/// External sessions need current method evidence, without any synthetic password.
+#[tokio::test]
+async fn external_session_evidence_is_current_and_method_bound() {
+    use identity_core_domain::session::AuthenticationEvidence;
+    let evidence = AuthenticationEvidence::External {
+        provider_id: Uuid::from_u128(20),
+        link_id: Uuid::from_u128(21),
+        provider_revision: 1,
+        link_revision: 2,
+        policy_revision: 3,
+    };
+    let fake = Fake::new();
+    fake.add_session(1, "external", owner());
+    fake.edit(|s| {
+        let snapshot = &mut s.records[0].snapshot;
+        let old = &snapshot.session;
+        snapshot.session = Session::with_evidence(
+            old.id(),
+            old.owner(),
+            old.created_at(),
+            old.expires_at(),
+            evidence,
+        )
+        .unwrap();
+        snapshot.current_evidence = Some(evidence);
+    });
+    let validated = ValidateSession::new(&fake, &fake)
+        .execute(scope(10), &token("external"))
+        .await
+        .unwrap();
+    assert_eq!(validated.evidence(), evidence);
+    for current in [
+        None,
+        Some(AuthenticationEvidence::Password),
+        Some(AuthenticationEvidence::External {
+            provider_id: Uuid::from_u128(20),
+            link_id: Uuid::from_u128(21),
+            provider_revision: 2,
+            link_revision: 2,
+            policy_revision: 3,
+        }),
+        Some(AuthenticationEvidence::External {
+            provider_id: Uuid::from_u128(20),
+            link_id: Uuid::from_u128(21),
+            provider_revision: 1,
+            link_revision: 3,
+            policy_revision: 3,
+        }),
+        Some(AuthenticationEvidence::External {
+            provider_id: Uuid::from_u128(20),
+            link_id: Uuid::from_u128(21),
+            provider_revision: 1,
+            link_revision: 2,
+            policy_revision: 4,
+        }),
+    ] {
+        fake.edit(|s| s.records[0].snapshot.current_evidence = current);
+        assert_eq!(
+            ValidateSession::new(&fake, &fake)
+                .execute(scope(10), &token("external"))
+                .await
+                .unwrap_err(),
+            ValidateSessionError::InvalidSession
+        );
     }
 }

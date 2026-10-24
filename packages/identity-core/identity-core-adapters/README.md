@@ -7,8 +7,9 @@ or the application's normal dependencies. Existing API/UI behavior is unchanged.
 
 | Adapter | Application port | Responsibility |
 | --- | --- | --- |
+| `opaque_token::HmacTokenProtector` | `OpaqueTokenProtector` | Random tokens and purpose/scope/subject-bound HMAC-SHA256 verifiers |
 | `clock::SystemClock` | `Clock` | Jiff system wall clock |
-| `password::Argon2PasswordVerifier` | `PasswordVerifier` | Bounded exact-profile Argon2id verification and real dummy work |
+| `password::Argon2PasswordVerifier` | `PasswordVerifier`, `PasswordEnrollment` | Bounded exact-profile hashing, verification and real dummy work |
 | `session_token::SecureSessionTokenFactory` | `SessionTokenFactory` | Independent random UUIDv4 and 256-bit bearer secret |
 
 ## Construction and injection
@@ -63,8 +64,8 @@ stored data returns `InvalidData`. Runtime, entropy, admission or worker failure
 return sanitized `Unavailable`. The application denies login on either error.
 
 Password bytes are preserved exactly, including whitespace and UTF-8 encoding.
-No normalization, pepper, associated data, enrollment or automatic rehashing is
-provided. The existing API uses peppered hashes: matching PHC cost fields alone
+Enrollment generates fresh 16-byte salts and shares verification admission.
+No normalization, pepper, associated data or automatic rehashing is provided. The existing API uses peppered hashes: matching PHC cost fields alone
 **does not make those hashes compatible**. Inventory credentials and design an
 explicit migration/compatibility policy before connecting an existing backend.
 
@@ -107,3 +108,19 @@ Production RNG sample uniqueness is a smoke check, not proof of entropy quality.
 The fixtures do not establish real database isolation or audit guarantees.
 
 See the [core design](../../../docs/design/identity-core.md) for broader ownership.
+
+## Purpose-bound opaque tokens
+
+`HmacTokenProtector` takes a deployment-owned 32-byte key and derives a versioned
+HMAC-SHA256 verifier from purpose, management/application scope, directory, subject
+and exact token bytes. Verification uses constant-time MAC comparison. Generate
+returns a 256-bit random bearer; persist only `TokenVerifier` bytes. Products must
+supply distinct keys for their administrator/customer/challenge boundaries and
+reconstruct trusted context from persistence. These mechanisms do not replace
+expiry, one-use, replay, ownership or transaction checks. Debug output redacts keys,
+bearers and verifiers. Existing password/session callers remain compatible.
+
+Authenticated secret envelopes now use a narrow asynchronous application port.
+The explicit local AES-256-GCM adapter binds plane/directory, subject, purpose and
+record identity, uses fresh OS entropy and bounds payload size. It provides no
+KMS custody or implicit production fallback; products choose their key source.

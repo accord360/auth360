@@ -7,7 +7,10 @@ use argon2::{
 };
 use identity_core_application::{
     authentication::input::{Password, PasswordHash},
-    ports::{authentication::PasswordVerifier, error::DependencyError},
+    ports::{
+        authentication::{PasswordEnrollment, PasswordVerifier},
+        error::DependencyError,
+    },
 };
 use std::{fmt, sync::Arc};
 use work::WorkPool;
@@ -19,7 +22,7 @@ pub use config::{Argon2Config, ConfigError};
 /// An exact-profile password verifier. Clones share capacity and a private dummy hash.
 ///
 /// Construct once per resource boundary and clone as needed. This adapter does not
-/// enroll passwords, rehash credentials, support peppers or accept arbitrary profiles.
+/// support peppers or accept arbitrary profiles. Enrollment shares verification capacity.
 #[derive(Clone)]
 pub struct Argon2PasswordVerifier {
     /// Immutable accepted cost tuple and resource budget.
@@ -106,6 +109,48 @@ impl Argon2PasswordVerifier {
                 }
             })
             .await
+    }
+}
+
+/// Shares verification admission so enrollment cannot bypass resource budgets.
+impl PasswordEnrollment for Argon2PasswordVerifier {
+    /// Preserves exact password bytes and creates an independent 128-bit salt.
+    async fn hash(&self, password: &Password) -> Result<PasswordHash, DependencyError> {
+        self.hash_with(password, &SystemEntropy).await
+    }
+}
+
+/// Private entropy injection supports deterministic failure verification.
+impl Argon2PasswordVerifier {
+    /// Generates no hash when entropy or worker admission fails.
+    async fn hash_with(
+        &self,
+        password: &Password,
+        entropy: &impl Entropy,
+    ) -> Result<PasswordHash, DependencyError> {
+        let mut salt = [0u8; 16];
+        entropy
+            .fill(&mut salt)
+            .map_err(|_| DependencyError::Unavailable)?;
+        let password = password.expose_secret().as_bytes().to_vec();
+        let config = self.config;
+        self.pool
+            .run(move || {
+                let salt =
+                    SaltString::encode_b64(&salt).map_err(|_| DependencyError::Unavailable)?;
+                let encoded = config
+                    .hasher()
+                    .map_err(|_| DependencyError::Unavailable)?
+                    .hash_password(&password, &salt)
+                    .map_err(|_| DependencyError::Unavailable)?
+                    .to_string();
+                PasswordHash::new(encoded).map_err(|_| DependencyError::Unavailable)
+            })
+            .await
+    }
+    /// Validates a supplied bootstrap PHC before storing or admitting expensive work.
+    pub fn validate_hash(&self, hash: &PasswordHash) -> Result<(), DependencyError> {
+        preflight(hash.expose_secret(), self.config).map(|_| ())
     }
 }
 

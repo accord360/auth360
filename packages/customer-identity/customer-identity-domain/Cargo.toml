@@ -1,0 +1,11 @@
+[package]
+name = "customer-identity-domain"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+url.workspace = true
+identity-core-domain = { path = "../../identity-core/identity-core-domain" }
+
+uuid.workspace = true

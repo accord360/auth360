@@ -158,14 +158,8 @@ without a database, validated for references and complete mode-specific route
 coverage, then checked for generated TypeScript drift. The Node SSR frontend
 build does not compile Rust or WASM.
 
-Or run the tests in containers with an ephemeral test database:
-
-```sh
-docker compose --profile test run --rm test
-```
-
-The test container connects to the isolated `postgres-test` service rather than
-the persistent development database.
+The current root Compose file has no test runner profile. Run the Cargo checks
+above against an explicitly configured PostgreSQL test database and role.
 
 SQLx creates an isolated database for each `#[sqlx::test]`, applies migrations,
 and removes it after the test. The configured Postgres user therefore needs
@@ -287,3 +281,11 @@ is required for the local suite. Development signing remains local-only.
 The [federation guide](federated-authentication.md#try-the-integration) provides
 SQLx/provider and production-browser commands. Tests use a public test-only RSA
 key and disposable databases; no Google or Microsoft credentials are required.
+
+## Customer identity foundation
+
+Use the [customer service guide](../apps/customer-identity-api/README.md) for its
+independent configuration and dedicated database. The optional `observability`
+Compose profile runs Jaeger for trace inspection. Database and process fixtures
+use randomly named databases; commands and prerequisites are in the
+[customer library verification guide](../packages/customer-identity/README.md#verification).
