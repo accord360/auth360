@@ -24,6 +24,7 @@ component-specific commands.
 
 ## Proposed designs
 
+- [Identity core](design/identity-core.md): Rust crate boundaries, shared authentication components, scoped password/session flows, transaction contracts, and a manual implementation sequence.
 - [Identity products and the Auth360 control plane](design/identity-products-and-control-plane.md): shared authentication core, customer/workforce backends, solo and organization ownership, self-hosting, provisioning, and Auth360's own authentication. Proposed direction; not implemented or accepted specification behavior.
 
 ## Migration and release records

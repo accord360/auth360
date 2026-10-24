@@ -1,0 +1,9 @@
+[package]
+name = "identity-core-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+identity-core-application = { path = "../identity-core-application" }
+jiff.workspace = true

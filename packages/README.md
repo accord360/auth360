@@ -3,6 +3,7 @@
 | Package | Purpose |
 | --- | --- |
 | [API client contracts](api-client/README.md) | API-owned managed/standalone OpenAPI and generated TypeScript declarations |
+| [Identity core adapters](identity-core/identity-core-adapters/README.md) | Shared application-port implementations; currently the Jiff system clock, not yet integrated with the running API |
 
 Rust contracts belong to the API's
 [`src/contracts`](../apps/auth360-api/src/contracts/mod.rs) modules or their

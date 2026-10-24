@@ -659,6 +659,7 @@ bootstrap/recovery without circular dependencies.
 
 ## Related documentation
 
+- [Identity core detailed design](identity-core.md)
 - [Current architecture](../architecture.md)
 - [Deployment](../deployment.md)
 - [Management authorization](../management-authorization.md)
