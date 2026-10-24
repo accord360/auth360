@@ -25,7 +25,19 @@ use uuid::Uuid;
 /// No redirect or account selector can be supplied by the initiating browser.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct ExternalStart {}
+pub struct ExternalStart {
+    /// Omitted or api preserves direct API completion; hosted_ui selects the configured UI.
+    pub callback_mode: Option<CallbackMode>,
+}
+/// Closed callback selection; arbitrary redirect URLs are not accepted.
+#[derive(Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CallbackMode {
+    /// Direct API callback, compatible with existing clients.
+    Api,
+    /// Server-consumed callback at the configured UI origin.
+    HostedUi,
+}
 /// Upstream redirect only; browser proof is exclusively an HttpOnly cookie.
 #[derive(Serialize, ToSchema)]
 pub struct ExternalRedirect {
@@ -40,7 +52,11 @@ pub struct CallbackQuery {
     /// One-use state returned by the upstream provider.
     pub state: String,
     /// Upstream code for exact registered callback and PKCE verifier.
-    pub code: String,
+    pub code: Option<String>,
+    /// Bounded upstream denial, mutually exclusive with code.
+    pub error: Option<String>,
+    /// Bounded provider diagnostic, never returned or logged.
+    pub error_description: Option<String>,
     /// Optional provider session-state hint, ignored for identity decisions.
     pub session_state: Option<String>,
 }
@@ -103,6 +119,7 @@ async fn begin(
     peer: SocketAddr,
     headers: HeaderMap,
     link: bool,
+    hosted: bool,
 ) -> Result<Response, ApiError> {
     origin(state, &headers)?;
     crate::enrollment_http::limit(state, directory, peer, &headers, &provider.to_string()).await?;
@@ -111,13 +128,23 @@ async fn begin(
         StatusCode::SERVICE_UNAVAILABLE,
         "federation_unavailable",
     ))?;
-    let result = store
-        .start_external(
-            IdentityDirectoryId::from_uuid(directory),
-            IdentityId::from_uuid(provider),
-            session.as_ref(),
-        )
-        .await?;
+    let result = if hosted {
+        store
+            .start_external_hosted(
+                IdentityDirectoryId::from_uuid(directory),
+                IdentityId::from_uuid(provider),
+                session.as_ref(),
+            )
+            .await?
+    } else {
+        store
+            .start_external(
+                IdentityDirectoryId::from_uuid(directory),
+                IdentityId::from_uuid(provider),
+                session.as_ref(),
+            )
+            .await?
+    };
     let url = url::Url::parse(&result.authorization_url)
         .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, "unavailable"))?;
     let selector = url
@@ -153,9 +180,18 @@ pub(crate) async fn start(
     headers: HeaderMap,
     Path((directory, provider)): Path<(Uuid, Uuid)>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    SafeJson(_input): SafeJson<ExternalStart>,
+    SafeJson(input): SafeJson<ExternalStart>,
 ) -> Result<Response, ApiError> {
-    begin(&state, directory, provider, peer, headers, false).await
+    begin(
+        &state,
+        directory,
+        provider,
+        peer,
+        headers,
+        false,
+        matches!(input.callback_mode, Some(CallbackMode::HostedUi)),
+    )
+    .await
 }
 
 /// Link start with current directory and method evidence checks.
@@ -165,9 +201,18 @@ pub(crate) async fn link_start(
     headers: HeaderMap,
     Path((directory, provider)): Path<(Uuid, Uuid)>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    SafeJson(_input): SafeJson<ExternalStart>,
+    SafeJson(input): SafeJson<ExternalStart>,
 ) -> Result<Response, ApiError> {
-    begin(&state, directory, provider, peer, headers, true).await
+    begin(
+        &state,
+        directory,
+        provider,
+        peer,
+        headers,
+        true,
+        matches!(input.callback_mode, Some(CallbackMode::HostedUi)),
+    )
+    .await
 }
 
 /// Callback with current directory and method evidence checks.
@@ -213,15 +258,30 @@ pub(crate) async fn callback(
         StatusCode::SERVICE_UNAVAILABLE,
         "federation_unavailable",
     ))?;
-    let value = store
-        .complete_external(ExternalCallback {
-            directory: IdentityDirectoryId::from_uuid(directory),
-            provider: IdentityId::from_uuid(provider),
-            state: &input.state,
-            browser_proof: proofs[0],
-            code: &input.code,
-        })
-        .await?;
+    if input.code.is_some() == input.error.is_some()
+        || input
+            .error
+            .as_ref()
+            .is_some_and(|e| e.is_empty() || e.len() > 128)
+        || input
+            .error_description
+            .as_ref()
+            .is_some_and(|e| e.len() > 1024)
+    {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "invalid_request"));
+    }
+    let callback = ExternalCallback {
+        directory: IdentityDirectoryId::from_uuid(directory),
+        provider: IdentityId::from_uuid(provider),
+        state: &input.state,
+        browser_proof: proofs[0],
+        code: input.code.as_deref().unwrap_or(""),
+    };
+    let value = if input.error.is_some() {
+        store.cancel_external(callback).await?
+    } else {
+        store.complete_external(callback).await?
+    };
     let mut response = no_store(ExternalLoginResult {
         access_token: value.session,
         expires_in_seconds: value.expires_in_seconds,

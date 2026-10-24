@@ -174,6 +174,32 @@
         ],
         "type": "object"
       },
+      "AdministratorView": {
+        "description": "Current administrator presentation context.",
+        "properties": {
+          "deployment_owner": {
+            "description": "Deployment owner flag after rotation.",
+            "type": "boolean"
+          },
+          "grants": {
+            "description": "Own scoped grants, never mutation authority.",
+            "items": {
+              "$ref": "#/components/schemas/OwnGrant"
+            },
+            "type": "array"
+          },
+          "must_rotate_credential": {
+            "description": "Initial password rotation gate.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "must_rotate_credential",
+          "deployment_owner",
+          "grants"
+        ],
+        "type": "object"
+      },
       "AuditEvent": {
         "description": "Sanitized immutable audit event.",
         "properties": {
@@ -249,6 +275,32 @@
         ],
         "type": "string"
       },
+      "AuthenticationOptions": {
+        "description": "Public active directory options without private registration metadata.",
+        "properties": {
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "providers": {
+            "description": "Eligible external options.",
+            "items": {
+              "$ref": "#/components/schemas/ProviderOption"
+            },
+            "type": "array"
+          },
+          "signup_policy": {
+            "description": "Current signup policy.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "signup_policy",
+          "providers"
+        ],
+        "type": "object"
+      },
       "AuthorityScope": {
         "description": "AuthorityScope safe metadata contract.",
         "properties": {
@@ -296,6 +348,14 @@
           "redirect_uri"
         ],
         "type": "object"
+      },
+      "CallbackMode": {
+        "description": "Closed callback selection; arbitrary redirect URLs are not accepted.",
+        "enum": [
+          "api",
+          "hosted_ui"
+        ],
+        "type": "string"
       },
       "Client": {
         "description": "Client API contract.",
@@ -981,6 +1041,24 @@
         ],
         "type": "object"
       },
+      "CustomerSecurity": {
+        "description": "Current own customer method availability.",
+        "properties": {
+          "has_password": {
+            "description": "Local password presence only.",
+            "type": "boolean"
+          },
+          "recent_authentication_required": {
+            "description": "Recent authentication must be renewed for protected changes.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "has_password",
+          "recent_authentication_required"
+        ],
+        "type": "object"
+      },
       "DirectoryPage": {
         "description": "Bounded page of directories the caller may read.",
         "properties": {
@@ -1268,6 +1346,19 @@
       "ExternalStart": {
         "additionalProperties": false,
         "description": "No redirect or account selector can be supplied by the initiating browser.",
+        "properties": {
+          "callback_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CallbackMode",
+                "description": "Omitted or api preserves direct API completion; hosted_ui selects the configured UI."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
         "type": "object"
       },
       "GrantPage": {
@@ -1549,6 +1640,14 @@
             "description": "Registered client display name.",
             "type": "string"
           },
+          "organization_id": {
+            "description": "Frozen organization selector, never selected by consent submission.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "redirect_uri": {
             "description": "Validated RP redirect for display.",
             "type": "string"
@@ -1663,6 +1762,71 @@
           "id",
           "user_id",
           "expires_at_seconds"
+        ],
+        "type": "object"
+      },
+      "InvitationPage": {
+        "description": "Bounded invitation page.",
+        "properties": {
+          "items": {
+            "description": "Safe metadata only.",
+            "items": {
+              "$ref": "#/components/schemas/InvitationView"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Keyset continuation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "InvitationView": {
+        "description": "Safe manager-visible invitation metadata.",
+        "properties": {
+          "consumed": {
+            "description": "Terminal acceptance flag.",
+            "type": "boolean"
+          },
+          "expires_at_seconds": {
+            "description": "Exclusive expiry.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Scoped selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "recipient": {
+            "description": "Recipient email.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Current resend revision.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "role": {
+            "description": "Proposed role.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "recipient",
+          "role",
+          "revision",
+          "expires_at_seconds",
+          "consumed"
         ],
         "type": "object"
       },
@@ -2014,6 +2178,41 @@
         ],
         "type": "object"
       },
+      "OrganizationRoleView": {
+        "description": "Current own organization authority, not a mutation capability.",
+        "properties": {
+          "role": {
+            "description": "Owner, admin or member.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "type": "object"
+      },
+      "OwnGrant": {
+        "description": "One current directory permission projection.",
+        "properties": {
+          "identity_directory_id": {
+            "description": "Exact directory.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "permissions": {
+            "description": "Current permission names.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "identity_directory_id",
+          "permissions"
+        ],
+        "type": "object"
+      },
       "PasswordChange": {
         "additionalProperties": false,
         "description": "Password change requires both a current session and current-password evidence.",
@@ -2086,6 +2285,25 @@
           "display_name",
           "identifier",
           "revision"
+        ],
+        "type": "object"
+      },
+      "ProviderOption": {
+        "description": "Public eligible provider label.",
+        "properties": {
+          "id": {
+            "description": "Provider selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display label.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -10237,6 +10455,123 @@
       }
     },
     "/v1/admin/identity-directories/{identity_directory_id}/organizations/{organization_id}/invitations": {
+      "get": {
+        "operationId": "organization_admin_invitations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requested maximum results (1\u2013100), default 50.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque keyset cursor, never SQL or an arbitrary offset.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPage"
+                }
+              }
+            },
+            "description": "Current projection"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads current authorized organization admin invitations.",
+        "tags": [
+          "crate::presentation_http"
+        ]
+      },
       "post": {
         "operationId": "organization_admin_invite",
         "parameters": [
@@ -15593,6 +15928,82 @@
         ]
       }
     },
+    "/v1/admin/me/authorization": {
+      "get": {
+        "operationId": "administrator_view",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdministratorView"
+                }
+              }
+            },
+            "description": "Current context"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable directory"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads current safe administrator view data.",
+        "tags": [
+          "crate::presentation_http"
+        ]
+      }
+    },
     "/v1/admin/me/logout": {
       "post": {
         "operationId": "admin_logout",
@@ -16186,7 +16597,25 @@
             "description": "Upstream code for exact registered callback and PKCE verifier.",
             "in": "query",
             "name": "code",
-            "required": true,
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bounded upstream denial, mutually exclusive with code.",
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bounded provider diagnostic, never returned or logged.",
+            "in": "query",
+            "name": "error_description",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -16621,6 +17050,68 @@
         "summary": "Customer authentication resolves its directory exclusively from the path.",
         "tags": [
           "Customer"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/options": {
+      "get": {
+        "operationId": "authentication_options",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationOptions"
+                }
+              }
+            },
+            "description": "Current context"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable directory"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Reads current safe authentication options data.",
+        "tags": [
+          "crate::presentation_http"
         ]
       }
     },
@@ -18342,6 +18833,93 @@
         ]
       }
     },
+    "/v1/identity-directories/{identity_directory_id}/me/security": {
+      "get": {
+        "operationId": "customer_security",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerSecurity"
+                }
+              }
+            },
+            "description": "Current context"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable directory"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads current safe customer security data.",
+        "tags": [
+          "crate::presentation_http"
+        ]
+      }
+    },
     "/v1/identity-directories/{identity_directory_id}/me/session": {
       "get": {
         "operationId": "customer_session",
@@ -19480,6 +20058,123 @@
       }
     },
     "/v1/identity-directories/{identity_directory_id}/organizations/{organization_id}/invitations": {
+      "get": {
+        "operationId": "organization_customer_invitations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requested maximum results (1\u2013100), default 50.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque keyset cursor, never SQL or an arbitrary offset.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPage"
+                }
+              }
+            },
+            "description": "Current projection"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads current authorized organization customer invitations.",
+        "tags": [
+          "crate::presentation_http"
+        ]
+      },
       "post": {
         "operationId": "organization_customer_invite",
         "parameters": [
@@ -19717,6 +20412,102 @@
         "summary": "Customer membership invitation resend with current scoped authority.",
         "tags": [
           "crate::organization_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/organizations/{organization_id}/me": {
+      "get": {
+        "operationId": "organization_role",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "organization_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationRoleView"
+                }
+              }
+            },
+            "description": "Current projection"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads current authorized organization role.",
+        "tags": [
+          "crate::presentation_http"
         ]
       }
     },

@@ -1,5 +1,6 @@
 packages:
   - apps/auth360-web
+  - apps/customer-identity-ui
   - packages/api-client
   - packages/customer-identity-api-client
 

@@ -52,6 +52,18 @@ pub trait ExternalIdentity: Send + Sync {
         provider: IdentityId,
         link: Option<&SessionToken>,
     ) -> impl Future<Output = Result<ExternalRedirect, AdministrationError>> + Send;
+    /// Starts with a callback derived exclusively from the trusted hosted UI origin.
+    fn start_external_hosted(
+        &self,
+        directory: IdentityDirectoryId,
+        provider: IdentityId,
+        link: Option<&SessionToken>,
+    ) -> impl Future<Output = Result<ExternalRedirect, AdministrationError>> + Send;
+    /// Validates both proofs and consumes a provider-denied transaction without login.
+    fn cancel_external(
+        &self,
+        input: ExternalCallback<'_>,
+    ) -> impl Future<Output = Result<ExternalResult, AdministrationError>> + Send;
     /// Consumes state once, validates upstream proof, then creates a local session or explicit link.
     fn complete_external(
         &self,

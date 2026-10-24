@@ -1,0 +1,36 @@
+import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
+import css from "../styles/app.css?url";
+export const Route = createRootRoute({
+  head: () => ({
+    meta: [
+      { charSet: "utf-8" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "Customer Identity" },
+    ],
+    links: [{ rel: "stylesheet", href: css }],
+  }),
+  shellComponent: ({ children }) => (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <HeadContent />
+      </head>
+      <body>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  ),
+  component: Outlet,
+  errorComponent: () => (
+    <main className="p-10">
+      <h1>Unable to load this page</h1>
+      <a href="/">Return home</a>
+    </main>
+  ),
+  notFoundComponent: () => (
+    <main className="p-10">
+      <h1>Page unavailable</h1>
+      <a href="/">Return home</a>
+    </main>
+  ),
+});

@@ -46,6 +46,8 @@ pub struct AuthorizeQuery {
 /// Safe native consent page data, never a bearer token response.
 #[derive(Serialize, ToSchema)]
 pub struct Interaction {
+    /// Frozen organization selector, never selected by consent submission.
+    pub organization_id: Option<Uuid>,
     /// Registered client display name.
     pub client_name: String,
     /// Validated RP redirect for display.
@@ -167,6 +169,7 @@ pub(crate) async fn read(
         .await
         .map_err(error)?;
     Ok(no_store(Interaction {
+        organization_id: result.organization_id.map(|id| *id.as_uuid()),
         client_name: result.client_name,
         redirect_uri: result.redirect_uri,
         scopes: result.scopes,

@@ -260,3 +260,13 @@ production UI remains a separate application; a native-form fixture verifies its
 integration contract. Existing platform runtime code and migrations are unchanged.
 See the [library guide](../packages/customer-identity/README.md) for checks and
 [operation inventory](customer-identity-api.md) for the implemented boundary.
+
+
+## Independent customer identity UI
+
+`apps/customer-identity-ui` is the customer product's independent SSR deployable.
+Administrator and directory-customer areas share presentation but use separate sealed
+session cookies and API authorization contexts. Its generated client comes from
+`packages/customer-identity-api-client`; it imports neither Rust nor the legacy web app.
+Native credential, proof, consent and external callback routes run only on the UI server.
+See the [customer UI guide](../apps/customer-identity-ui/README.md) for deployment and checks.

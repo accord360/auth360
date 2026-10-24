@@ -6,6 +6,7 @@ component-specific commands.
 
 | Guide | Use it for |
 | --- | --- |
+| [Customer identity UI](../apps/customer-identity-ui/README.md) | Independent admin/customer screens, configuration, Docker and browser verification |
 | [Customer identity API](customer-identity-api.md) | Implemented endpoint, DTO and permission inventory for the independent customer API |
 | [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |
 | [API entity relationships](entity-relationships.md) | Object ownership, identity planes, authorization mappings and OAuth ER diagrams |

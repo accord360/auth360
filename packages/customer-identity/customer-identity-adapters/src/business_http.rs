@@ -397,6 +397,7 @@ pub fn router(state: Arc<BusinessState>) -> Router {
         .merge(crate::provider_http::router())
         .merge(crate::federation_http::router())
         .merge(crate::audit_http::router())
+        .merge(crate::presentation_http::router())
         .merge(admin_account_routes())
         .merge(customer_account_routes())
         .layer(DefaultBodyLimit::max(16 * 1024))

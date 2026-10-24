@@ -270,6 +270,7 @@ impl BrowserInteractions for PgSigningStore {
         scopes.extend(row.oidc_scopes);
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(InteractionView {
+            organization_id: row.organization_id.map(IdentityId::from_uuid),
             client_name: client.settings.name,
             redirect_uri: row.redirect_uri,
             scopes,

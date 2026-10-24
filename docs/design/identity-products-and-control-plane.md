@@ -666,3 +666,15 @@ bootstrap/recovery without circular dependencies.
 - [Federated authentication](../federated-authentication.md)
 - [Accepted specifications](../../openspec/specs)
 - [Active proposals](../../openspec/changes)
+
+## Customer UI implementation
+
+The first independent product UI is implemented in `apps/customer-identity-ui`. It
+combines product-administrator screens and directory-local customer self-service
+with native hosted authentication, while keeping their cookies and authority
+separate. It talks to `customer-identity-api` through a server-only generated client.
+It is an independent non-root Docker service in the optional `customer-ui` profile
+of `infra/customer/compose.yml`; API-only deployment remains available.
+See the [UI guide](../../apps/customer-identity-ui/README.md) for configuration,
+email/provider callback paths, observability, rollout and rollback. The Auth360
+platform UI/API and future workforce UI/API remain separate product deployables.

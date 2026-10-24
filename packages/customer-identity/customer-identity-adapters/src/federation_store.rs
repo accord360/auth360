@@ -28,6 +28,12 @@ struct Payload {
     nonce: String,
     /// Proof for the upstream code exchange.
     verifier: String,
+    /// Exact callback selected at start; absent only for legacy direct transactions.
+    #[serde(default)]
+    callback_uri: Option<String>,
+    /// Whether the trusted UI origin was selected.
+    #[serde(default)]
+    hosted: bool,
 }
 /// Trusted transaction projection; lookup never authenticates without both proofs.
 #[derive(sqlx::FromRow)]
@@ -108,359 +114,29 @@ impl ExternalIdentity for PgFederationStore {
     async fn start_external(
         &self,
         directory: IdentityDirectoryId,
-        id: IdentityId,
+        provider: IdentityId,
         link: Option<&SessionToken>,
     ) -> Result<ExternalRedirect, Error> {
-        if self.ui_origin.is_none() {
-            return Err(Error::Unavailable);
-        }
-        let mut tx = self
-            .identities
-            .transaction()
+        self.start_external_mode(directory, provider, link, false)
             .await
-            .map_err(|_| Error::Unavailable)?;
-        let (policy_revision, _) = policy(&mut tx, directory).await?;
-        let provider = provider(&mut tx, directory, id).await?;
-        if !provider.enabled
-            || provider.encrypted_secret.is_none()
-            || provider.custody_backend.as_deref() != Some(self.custody.name())
-        {
-            return Err(Error::Unauthenticated);
-        }
-        let scope = IdentityScope::Application {
-            directory_id: directory,
-        };
-        let actor = if let Some(token) = link {
-            let actor = self.identities.actor(&mut tx, scope, token, false).await?;
-            if actor.created < jiff::Timestamp::now().as_second() - 300 {
-                return Err(Error::Unauthenticated);
-            }
-            Some(actor)
-        } else {
-            None
-        };
-        let count:i64=sqlx::query_scalar("SELECT count(*) FROM customer_external_transactions WHERE NOT consumed AND expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint").fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-        if count >= 10000 {
-            return Err(Error::Unavailable);
-        }
-        let transaction = IdentityId::from_uuid(Uuid::new_v4());
-        let protector = self.identities.protector(scope);
-        let state = protector.generate().map_err(|_| Error::Unavailable)?;
-        let browser = protector.generate().map_err(|_| Error::Unavailable)?;
-        let nonce = protector.generate().map_err(|_| Error::Unavailable)?;
-        let verifier = protector.generate().map_err(|_| Error::Unavailable)?;
-        let payload = Payload {
-            nonce: nonce.expose_secret().into(),
-            verifier: verifier.expose_secret().into(),
-        };
-        let envelope = EnvelopeContext {
-            token: proof_context(directory, id, TokenPurpose::ExternalState),
-            record: transaction,
-        };
-        let encrypted = self
-            .custody
-            .seal(
-                envelope,
-                &serde_json::to_vec(&payload).map_err(|_| Error::Unavailable)?,
-            )
+    }
+    async fn start_external_hosted(
+        &self,
+        directory: IdentityDirectoryId,
+        provider: IdentityId,
+        link: Option<&SessionToken>,
+    ) -> Result<ExternalRedirect, Error> {
+        self.start_external_mode(directory, provider, link, true)
             .await
-            .map_err(|_| Error::Unavailable)?;
-        let state_verifier = protector.derive(
-            proof_context(directory, transaction, TokenPurpose::ExternalState),
-            &state,
-        );
-        let browser_verifier = protector.derive(
-            proof_context(directory, transaction, TokenPurpose::InteractionCsrf),
-            &browser,
-        );
-        sqlx::query("INSERT INTO customer_external_transactions(identity_directory_id,id,provider_id,provider_revision,policy_revision,state_verifier,browser_verifier,encrypted_payload,custody_backend,linking_user_id,linking_session_id,expires_at_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(directory.as_uuid()).bind(transaction.as_uuid()).bind(id.as_uuid()).bind(provider.revision).bind(policy_revision).bind(state_verifier.expose_bytes().as_slice()).bind(browser_verifier.expose_bytes().as_slice()).bind(encrypted).bind(self.custody.name()).bind(actor.as_ref().map(|a|a.owner)).bind(actor.as_ref().map(|a|a.id)).bind(jiff::Timestamp::now().as_second()+300).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-        use base64::Engine;
-        use sha2::{Digest, Sha256};
-        let mut url = self
-            .network
-            .endpoint(&provider.registration(), &provider.authorization_endpoint)?;
-        let callback = format!(
-            "{}/v1/identity-directories/{}/auth/external/{}/callback",
-            self.public_origin,
-            directory.as_uuid(),
-            id.as_uuid()
-        );
-        url.query_pairs_mut()
-            .append_pair("response_type", "code")
-            .append_pair("client_id", &provider.client_id)
-            .append_pair("redirect_uri", &callback)
-            .append_pair("scope", "openid email profile")
-            .append_pair(
-                "state",
-                &format!("{}.{}", transaction.as_uuid(), state.expose_secret()),
-            )
-            .append_pair("nonce", &payload.nonce)
-            .append_pair(
-                "code_challenge",
-                &base64::engine::general_purpose::URL_SAFE_NO_PAD
-                    .encode(Sha256::digest(payload.verifier.as_bytes())),
-            )
-            .append_pair("code_challenge_method", "S256");
-        federation_audit(
-            &mut tx,
-            directory,
-            id,
-            actor.as_ref().map(|a| a.owner),
-            "external.started",
-            *transaction.as_uuid(),
-        )
-        .await?;
-        tx.commit().await.map_err(|_| Error::Unavailable)?;
-        Ok(ExternalRedirect {
-            authorization_url: url.into(),
-            browser_proof: browser.expose_secret().into(),
-        })
     }
     async fn complete_external(
         &self,
         input: ExternalCallback<'_>,
     ) -> Result<ExternalResult, Error> {
-        if input.state.len() > 256
-            || input.code.is_empty()
-            || input.code.len() > 4096
-            || input.browser_proof.len() > 256
-        {
-            return Err(Error::Unauthenticated);
-        }
-        let (id, secret) = input.state.split_once('.').ok_or(Error::Unauthenticated)?;
-        let id = IdentityId::from_uuid(Uuid::parse_str(id).map_err(|_| Error::Unauthenticated)?);
-        let secret = SessionToken::new(secret.to_owned()).map_err(|_| Error::Unauthenticated)?;
-        let browser = SessionToken::new(input.browser_proof.to_owned())
-            .map_err(|_| Error::Unauthenticated)?;
-        let mut tx = self
-            .identities
-            .transaction()
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        let row:ExternalRow=sqlx::query_as("SELECT provider_revision,policy_revision,state_verifier,browser_verifier,encrypted_payload,custody_backend,linking_user_id,linking_session_id FROM customer_external_transactions WHERE identity_directory_id=$1 AND id=$2 AND provider_id=$3 AND NOT consumed AND expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint").bind(input.directory.as_uuid()).bind(id.as_uuid()).bind(input.provider.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Unauthenticated)?;
-        let scope = IdentityScope::Application {
-            directory_id: input.directory,
-        };
-        let protector = self.identities.protector(scope);
-        for (value, bytes, purpose) in [
-            (&secret, &row.state_verifier, TokenPurpose::ExternalState),
-            (
-                &browser,
-                &row.browser_verifier,
-                TokenPurpose::InteractionCsrf,
-            ),
-        ] {
-            let verifier = TokenVerifier::from_bytes(
-                bytes
-                    .as_slice()
-                    .try_into()
-                    .map_err(|_| Error::Unavailable)?,
-            );
-            if !protector.verify(
-                proof_context(input.directory, id, purpose),
-                value,
-                &verifier,
-            ) {
-                return Err(Error::Unauthenticated);
-            }
-        }
-        let upstream = provider(&mut tx, input.directory, input.provider).await?;
-        if !upstream.enabled
-            || upstream.revision != row.provider_revision
-            || policy(&mut tx, input.directory).await?.0 != row.policy_revision
-            || row.custody_backend != self.custody.name()
-        {
-            return Err(Error::Unauthenticated);
-        }
-        if let (Some(user), Some(session)) = (row.linking_user_id, row.linking_session_id) {
-            link_session(&mut tx, input.directory, user, session).await?;
-        }
-        sqlx::query("UPDATE customer_external_transactions SET consumed=true,encrypted_payload=NULL WHERE identity_directory_id=$1 AND id=$2").bind(input.directory.as_uuid()).bind(id.as_uuid()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-        federation_audit(
-            &mut tx,
-            input.directory,
-            input.provider,
-            row.linking_user_id,
-            "external.callback_consumed",
-            *id.as_uuid(),
-        )
-        .await?;
-        tx.commit().await.map_err(|_| Error::Unavailable)?;
-        // One-use consumption commits before remote I/O. Failures require a fresh flow, never callback replay.
-        let envelope = EnvelopeContext {
-            token: proof_context(input.directory, input.provider, TokenPurpose::ExternalState),
-            record: id,
-        };
-        let plain = self
-            .custody
-            .open(envelope, &row.encrypted_payload)
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        let payload: Payload = serde_json::from_slice(&plain).map_err(|_| Error::Unavailable)?;
-        if upstream.custody_backend.as_deref() != Some(self.custody.name()) {
-            return Err(Error::Unavailable);
-        }
-        let version = IdentityId::from_uuid(upstream.secret_version.ok_or(Error::Unavailable)?);
-        let credential = self
-            .custody
-            .open(
-                secret_context(input.directory, input.provider, version),
-                upstream
-                    .encrypted_secret
-                    .as_ref()
-                    .ok_or(Error::Unavailable)?,
-            )
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        let credential = std::str::from_utf8(&credential).map_err(|_| Error::Unavailable)?;
-        let callback = format!(
-            "{}/v1/identity-directories/{}/auth/external/{}/callback",
-            self.public_origin,
-            input.directory.as_uuid(),
-            input.provider.as_uuid()
-        );
-        let registration = upstream.registration();
-        let token_url = self
-            .network
-            .endpoint(&registration, &upstream.token_endpoint)?;
-        let response = self
-            .network
-            .json(
-                &token_url,
-                Some(&[
-                    ("grant_type", "authorization_code"),
-                    ("client_id", &upstream.client_id),
-                    ("client_secret", credential),
-                    ("code", input.code),
-                    ("redirect_uri", &callback),
-                    ("code_verifier", &payload.verifier),
-                ]),
-            )
-            .await?;
-        let token = response["id_token"]
-            .as_str()
-            .ok_or(Error::Unauthenticated)?;
-        let jwks = self
-            .network
-            .json(
-                &self.network.endpoint(&registration, &upstream.jwks_uri)?,
-                None,
-            )
-            .await?;
-        let claims = crate::provider_token::validate(
-            token,
-            &jwks,
-            &upstream.issuer,
-            &upstream.client_id,
-            &payload.nonce,
-        )?;
-        let mut tx = self
-            .identities
-            .transaction()
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        let current = provider(&mut tx, input.directory, input.provider).await?;
-        let (policy_revision, signup) = policy(&mut tx, input.directory).await?;
-        if !current.enabled
-            || current.revision != row.provider_revision
-            || policy_revision != row.policy_revision
-        {
-            return Err(Error::Unauthenticated);
-        }
-        let existing:Option<(Uuid,Uuid,i64,bool)>=sqlx::query_as("SELECT id,user_id,revision,active FROM customer_external_links WHERE identity_directory_id=$1 AND provider_id=$2 AND issuer=$3 AND subject=$4").bind(input.directory.as_uuid()).bind(input.provider.as_uuid()).bind(&claims.iss).bind(&claims.sub).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-        let (user, link, link_revision) = if let (Some(user), Some(session)) =
-            (row.linking_user_id, row.linking_session_id)
-        {
-            link_session(&mut tx, input.directory, user, session).await?;
-            if let Some((link, owner, revision, active)) = existing {
-                if owner != user {
-                    return Err(Error::Conflict);
-                }
-                if !active {
-                    sqlx::query("UPDATE customer_external_links SET active=true,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(input.directory.as_uuid()).bind(link).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-                }
-                (user, link, revision + i64::from(!active))
-            } else {
-                let link = Uuid::new_v4();
-                insert_link(
-                    &mut tx,
-                    input.directory,
-                    input.provider,
-                    user,
-                    link,
-                    &claims,
-                )
-                .await?;
-                (user, link, 1)
-            }
-        } else if let Some((link, user, revision, true)) = existing {
-            (user, link, revision)
-        } else if existing.is_some() {
-            return Err(Error::Unauthenticated);
-        } else {
-            if signup != "open" || claims.email_verified != Some(true) {
-                return Err(Error::Unauthenticated);
-            }
-            let email = customer_identity_domain::customer::normalize_identifier(
-                claims.email.as_deref().ok_or(Error::Unauthenticated)?,
-            )
-            .map_err(|_| Error::Unauthenticated)?;
-            if email.parse::<lettre::Address>().is_err() {
-                return Err(Error::Unauthenticated);
-            }
-            let collision:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_identifiers WHERE identity_directory_id=$1 AND normalized_identifier=$2)").bind(input.directory.as_uuid()).bind(&email).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-            if collision {
-                return Err(Error::Unauthenticated);
-            }
-            let user = Uuid::new_v4();
-            let link = Uuid::new_v4();
-            let name = claims
-                .name
-                .as_deref()
-                .filter(|s| !s.trim().is_empty() && s.chars().count() <= 200)
-                .unwrap_or("Customer");
-            sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,$3,'active')").bind(input.directory.as_uuid()).bind(user).bind(name).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-            sqlx::query("INSERT INTO customer_user_identifiers(identity_directory_id,user_id,normalized_identifier,verified) VALUES($1,$2,$3,true)").bind(input.directory.as_uuid()).bind(user).bind(email).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-            insert_link(
-                &mut tx,
-                input.directory,
-                input.provider,
-                user,
-                link,
-                &claims,
-            )
-            .await?;
-            (user, link, 1)
-        };
-        let security:i64=sqlx::query_scalar("SELECT u.security_revision FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) WHERE u.identity_directory_id=$1 AND u.id=$2 AND u.status='active' AND i.verified").bind(input.directory.as_uuid()).bind(user).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Unauthenticated)?;
-        let session = if row.linking_user_id.is_none() {
-            let session = Uuid::new_v4();
-            let secret = protector.generate().map_err(|_| Error::Unavailable)?;
-            let verifier = protector.derive(context(scope, user), &secret);
-            let now = jiff::Timestamp::now().as_second();
-            sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds,external_provider_id,external_link_id,provider_revision,link_revision,policy_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(input.directory.as_uuid()).bind(session).bind(user).bind(verifier.expose_bytes().as_slice()).bind(security).bind(now).bind(now+3600).bind(input.provider.as_uuid()).bind(link).bind(current.revision).bind(link_revision).bind(policy_revision).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-            Some(format!("{session}.{}", secret.expose_secret()))
-        } else {
-            None
-        };
-        federation_audit(
-            &mut tx,
-            input.directory,
-            input.provider,
-            Some(user),
-            if session.is_some() {
-                "external.authenticated"
-            } else {
-                "external.linked"
-            },
-            link,
-        )
-        .await?;
-        tx.commit().await.map_err(|_| Error::Unavailable)?;
-        Ok(ExternalResult {
-            expires_in_seconds: session.as_ref().map(|_| 3600),
-            session,
-        })
+        self.finish_external(input, false).await
+    }
+    async fn cancel_external(&self, input: ExternalCallback<'_>) -> Result<ExternalResult, Error> {
+        self.finish_external(input, true).await
     }
     async fn linked_identities(
         &self,
@@ -613,4 +289,389 @@ async fn insert_link(
 ) -> Result<(), Error> {
     sqlx::query("INSERT INTO customer_external_links(identity_directory_id,id,user_id,provider_id,issuer,subject) VALUES($1,$2,$3,$4,$5,$6)").bind(directory.as_uuid()).bind(link).bind(user).bind(provider.as_uuid()).bind(&claims.iss).bind(&claims.sub).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     Ok(())
+}
+
+impl PgFederationStore {
+    async fn start_external_mode(
+        &self,
+        directory: IdentityDirectoryId,
+        id: IdentityId,
+        link: Option<&SessionToken>,
+        hosted: bool,
+    ) -> Result<ExternalRedirect, Error> {
+        if self.ui_origin.is_none() {
+            return Err(Error::Unavailable);
+        }
+        let mut tx = self
+            .identities
+            .transaction()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let (policy_revision, _) = policy(&mut tx, directory).await?;
+        let provider = provider(&mut tx, directory, id).await?;
+        if !provider.enabled
+            || provider.encrypted_secret.is_none()
+            || provider.custody_backend.as_deref() != Some(self.custody.name())
+        {
+            return Err(Error::Unauthenticated);
+        }
+        let scope = IdentityScope::Application {
+            directory_id: directory,
+        };
+        let actor = if let Some(token) = link {
+            let actor = self.identities.actor(&mut tx, scope, token, false).await?;
+            if actor.created < jiff::Timestamp::now().as_second() - 300 {
+                return Err(Error::Unauthenticated);
+            }
+            Some(actor)
+        } else {
+            None
+        };
+        let count:i64=sqlx::query_scalar("SELECT count(*) FROM customer_external_transactions WHERE NOT consumed AND expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint").fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        if count >= 10000 {
+            return Err(Error::Unavailable);
+        }
+        let transaction = IdentityId::from_uuid(Uuid::new_v4());
+        let protector = self.identities.protector(scope);
+        let state = protector.generate().map_err(|_| Error::Unavailable)?;
+        let browser = protector.generate().map_err(|_| Error::Unavailable)?;
+        let nonce = protector.generate().map_err(|_| Error::Unavailable)?;
+        let verifier = protector.generate().map_err(|_| Error::Unavailable)?;
+        let callback = format!(
+            "{}/v1/identity-directories/{}/auth/external/{}/callback",
+            if hosted {
+                self.ui_origin.as_deref().ok_or(Error::Unavailable)?
+            } else {
+                &self.public_origin
+            },
+            directory.as_uuid(),
+            id.as_uuid()
+        );
+        let payload = Payload {
+            callback_uri: Some(callback.clone()),
+            hosted,
+            nonce: nonce.expose_secret().into(),
+            verifier: verifier.expose_secret().into(),
+        };
+        let envelope = EnvelopeContext {
+            token: proof_context(directory, id, TokenPurpose::ExternalState),
+            record: transaction,
+        };
+        let encrypted = self
+            .custody
+            .seal(
+                envelope,
+                &serde_json::to_vec(&payload).map_err(|_| Error::Unavailable)?,
+            )
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let state_verifier = protector.derive(
+            proof_context(directory, transaction, TokenPurpose::ExternalState),
+            &state,
+        );
+        let browser_verifier = protector.derive(
+            proof_context(directory, transaction, TokenPurpose::InteractionCsrf),
+            &browser,
+        );
+        sqlx::query("INSERT INTO customer_external_transactions(identity_directory_id,id,provider_id,provider_revision,policy_revision,state_verifier,browser_verifier,encrypted_payload,custody_backend,linking_user_id,linking_session_id,expires_at_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(directory.as_uuid()).bind(transaction.as_uuid()).bind(id.as_uuid()).bind(provider.revision).bind(policy_revision).bind(state_verifier.expose_bytes().as_slice()).bind(browser_verifier.expose_bytes().as_slice()).bind(encrypted).bind(self.custody.name()).bind(actor.as_ref().map(|a|a.owner)).bind(actor.as_ref().map(|a|a.id)).bind(jiff::Timestamp::now().as_second()+300).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        use base64::Engine;
+        use sha2::{Digest, Sha256};
+        let mut url = self
+            .network
+            .endpoint(&provider.registration(), &provider.authorization_endpoint)?;
+        url.query_pairs_mut()
+            .append_pair("response_type", "code")
+            .append_pair("client_id", &provider.client_id)
+            .append_pair("redirect_uri", &callback)
+            .append_pair("scope", "openid email profile")
+            .append_pair(
+                "state",
+                &format!("{}.{}", transaction.as_uuid(), state.expose_secret()),
+            )
+            .append_pair("nonce", &payload.nonce)
+            .append_pair(
+                "code_challenge",
+                &base64::engine::general_purpose::URL_SAFE_NO_PAD
+                    .encode(Sha256::digest(payload.verifier.as_bytes())),
+            )
+            .append_pair("code_challenge_method", "S256");
+        federation_audit(
+            &mut tx,
+            directory,
+            id,
+            actor.as_ref().map(|a| a.owner),
+            "external.started",
+            *transaction.as_uuid(),
+        )
+        .await?;
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
+        Ok(ExternalRedirect {
+            authorization_url: url.into(),
+            browser_proof: browser.expose_secret().into(),
+        })
+    }
+    async fn finish_external(
+        &self,
+        input: ExternalCallback<'_>,
+        denied: bool,
+    ) -> Result<ExternalResult, Error> {
+        if input.state.len() > 256
+            || (!denied && input.code.is_empty())
+            || input.code.len() > 4096
+            || input.browser_proof.len() > 256
+        {
+            return Err(Error::Unauthenticated);
+        }
+        let (id, secret) = input.state.split_once('.').ok_or(Error::Unauthenticated)?;
+        let id = IdentityId::from_uuid(Uuid::parse_str(id).map_err(|_| Error::Unauthenticated)?);
+        let secret = SessionToken::new(secret.to_owned()).map_err(|_| Error::Unauthenticated)?;
+        let browser = SessionToken::new(input.browser_proof.to_owned())
+            .map_err(|_| Error::Unauthenticated)?;
+        let mut tx = self
+            .identities
+            .transaction()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let row:ExternalRow=sqlx::query_as("SELECT provider_revision,policy_revision,state_verifier,browser_verifier,encrypted_payload,custody_backend,linking_user_id,linking_session_id FROM customer_external_transactions WHERE identity_directory_id=$1 AND id=$2 AND provider_id=$3 AND NOT consumed AND expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint").bind(input.directory.as_uuid()).bind(id.as_uuid()).bind(input.provider.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Unauthenticated)?;
+        let scope = IdentityScope::Application {
+            directory_id: input.directory,
+        };
+        let protector = self.identities.protector(scope);
+        for (value, bytes, purpose) in [
+            (&secret, &row.state_verifier, TokenPurpose::ExternalState),
+            (
+                &browser,
+                &row.browser_verifier,
+                TokenPurpose::InteractionCsrf,
+            ),
+        ] {
+            let verifier = TokenVerifier::from_bytes(
+                bytes
+                    .as_slice()
+                    .try_into()
+                    .map_err(|_| Error::Unavailable)?,
+            );
+            if !protector.verify(
+                proof_context(input.directory, id, purpose),
+                value,
+                &verifier,
+            ) {
+                return Err(Error::Unauthenticated);
+            }
+        }
+        let upstream = provider(&mut tx, input.directory, input.provider).await?;
+        if !upstream.enabled
+            || upstream.revision != row.provider_revision
+            || policy(&mut tx, input.directory).await?.0 != row.policy_revision
+            || row.custody_backend != self.custody.name()
+        {
+            return Err(Error::Unauthenticated);
+        }
+        if let (Some(user), Some(session)) = (row.linking_user_id, row.linking_session_id) {
+            link_session(&mut tx, input.directory, user, session).await?;
+        }
+        sqlx::query("UPDATE customer_external_transactions SET consumed=true,encrypted_payload=NULL WHERE identity_directory_id=$1 AND id=$2").bind(input.directory.as_uuid()).bind(id.as_uuid()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        federation_audit(
+            &mut tx,
+            input.directory,
+            input.provider,
+            row.linking_user_id,
+            "external.callback_consumed",
+            *id.as_uuid(),
+        )
+        .await?;
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
+        if denied {
+            return Ok(ExternalResult {
+                session: None,
+                expires_in_seconds: None,
+            });
+        }
+        // One-use consumption commits before remote I/O. Failures require a fresh flow, never callback replay.
+        let envelope = EnvelopeContext {
+            token: proof_context(input.directory, input.provider, TokenPurpose::ExternalState),
+            record: id,
+        };
+        let plain = self
+            .custody
+            .open(envelope, &row.encrypted_payload)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let payload: Payload = serde_json::from_slice(&plain).map_err(|_| Error::Unavailable)?;
+        if upstream.custody_backend.as_deref() != Some(self.custody.name()) {
+            return Err(Error::Unavailable);
+        }
+        let version = IdentityId::from_uuid(upstream.secret_version.ok_or(Error::Unavailable)?);
+        let credential = self
+            .custody
+            .open(
+                secret_context(input.directory, input.provider, version),
+                upstream
+                    .encrypted_secret
+                    .as_ref()
+                    .ok_or(Error::Unavailable)?,
+            )
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let credential = std::str::from_utf8(&credential).map_err(|_| Error::Unavailable)?;
+        let callback = format!(
+            "{}/v1/identity-directories/{}/auth/external/{}/callback",
+            if payload.hosted {
+                self.ui_origin.as_deref().ok_or(Error::Unavailable)?
+            } else {
+                &self.public_origin
+            },
+            input.directory.as_uuid(),
+            input.provider.as_uuid()
+        );
+        if payload
+            .callback_uri
+            .as_ref()
+            .is_some_and(|stored| stored != &callback)
+        {
+            return Err(Error::Unauthenticated);
+        }
+        let registration = upstream.registration();
+        let token_url = self
+            .network
+            .endpoint(&registration, &upstream.token_endpoint)?;
+        let response = self
+            .network
+            .json(
+                &token_url,
+                Some(&[
+                    ("grant_type", "authorization_code"),
+                    ("client_id", &upstream.client_id),
+                    ("client_secret", credential),
+                    ("code", input.code),
+                    ("redirect_uri", &callback),
+                    ("code_verifier", &payload.verifier),
+                ]),
+            )
+            .await?;
+        let token = response["id_token"]
+            .as_str()
+            .ok_or(Error::Unauthenticated)?;
+        let jwks = self
+            .network
+            .json(
+                &self.network.endpoint(&registration, &upstream.jwks_uri)?,
+                None,
+            )
+            .await?;
+        let claims = crate::provider_token::validate(
+            token,
+            &jwks,
+            &upstream.issuer,
+            &upstream.client_id,
+            &payload.nonce,
+        )?;
+        let mut tx = self
+            .identities
+            .transaction()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let current = provider(&mut tx, input.directory, input.provider).await?;
+        let (policy_revision, signup) = policy(&mut tx, input.directory).await?;
+        if !current.enabled
+            || current.revision != row.provider_revision
+            || policy_revision != row.policy_revision
+        {
+            return Err(Error::Unauthenticated);
+        }
+        let existing:Option<(Uuid,Uuid,i64,bool)>=sqlx::query_as("SELECT id,user_id,revision,active FROM customer_external_links WHERE identity_directory_id=$1 AND provider_id=$2 AND issuer=$3 AND subject=$4").bind(input.directory.as_uuid()).bind(input.provider.as_uuid()).bind(&claims.iss).bind(&claims.sub).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let (user, link, link_revision) = if let (Some(user), Some(session)) =
+            (row.linking_user_id, row.linking_session_id)
+        {
+            link_session(&mut tx, input.directory, user, session).await?;
+            if let Some((link, owner, revision, active)) = existing {
+                if owner != user {
+                    return Err(Error::Conflict);
+                }
+                if !active {
+                    sqlx::query("UPDATE customer_external_links SET active=true,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(input.directory.as_uuid()).bind(link).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+                }
+                (user, link, revision + i64::from(!active))
+            } else {
+                let link = Uuid::new_v4();
+                insert_link(
+                    &mut tx,
+                    input.directory,
+                    input.provider,
+                    user,
+                    link,
+                    &claims,
+                )
+                .await?;
+                (user, link, 1)
+            }
+        } else if let Some((link, user, revision, true)) = existing {
+            (user, link, revision)
+        } else if existing.is_some() {
+            return Err(Error::Unauthenticated);
+        } else {
+            if signup != "open" || claims.email_verified != Some(true) {
+                return Err(Error::Unauthenticated);
+            }
+            let email = customer_identity_domain::customer::normalize_identifier(
+                claims.email.as_deref().ok_or(Error::Unauthenticated)?,
+            )
+            .map_err(|_| Error::Unauthenticated)?;
+            if email.parse::<lettre::Address>().is_err() {
+                return Err(Error::Unauthenticated);
+            }
+            let collision:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_identifiers WHERE identity_directory_id=$1 AND normalized_identifier=$2)").bind(input.directory.as_uuid()).bind(&email).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            if collision {
+                return Err(Error::Unauthenticated);
+            }
+            let user = Uuid::new_v4();
+            let link = Uuid::new_v4();
+            let name = claims
+                .name
+                .as_deref()
+                .filter(|s| !s.trim().is_empty() && s.chars().count() <= 200)
+                .unwrap_or("Customer");
+            sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,$3,'active')").bind(input.directory.as_uuid()).bind(user).bind(name).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            sqlx::query("INSERT INTO customer_user_identifiers(identity_directory_id,user_id,normalized_identifier,verified) VALUES($1,$2,$3,true)").bind(input.directory.as_uuid()).bind(user).bind(email).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            insert_link(
+                &mut tx,
+                input.directory,
+                input.provider,
+                user,
+                link,
+                &claims,
+            )
+            .await?;
+            (user, link, 1)
+        };
+        let security:i64=sqlx::query_scalar("SELECT u.security_revision FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) WHERE u.identity_directory_id=$1 AND u.id=$2 AND u.status='active' AND i.verified").bind(input.directory.as_uuid()).bind(user).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Unauthenticated)?;
+        let session = if row.linking_user_id.is_none() {
+            let session = Uuid::new_v4();
+            let secret = protector.generate().map_err(|_| Error::Unavailable)?;
+            let verifier = protector.derive(context(scope, user), &secret);
+            let now = jiff::Timestamp::now().as_second();
+            sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds,external_provider_id,external_link_id,provider_revision,link_revision,policy_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(input.directory.as_uuid()).bind(session).bind(user).bind(verifier.expose_bytes().as_slice()).bind(security).bind(now).bind(now+3600).bind(input.provider.as_uuid()).bind(link).bind(current.revision).bind(link_revision).bind(policy_revision).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            Some(format!("{session}.{}", secret.expose_secret()))
+        } else {
+            None
+        };
+        federation_audit(
+            &mut tx,
+            input.directory,
+            input.provider,
+            Some(user),
+            if session.is_some() {
+                "external.authenticated"
+            } else {
+                "external.linked"
+            },
+            link,
+        )
+        .await?;
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
+        Ok(ExternalResult {
+            expires_in_seconds: session.as_ref().map(|_| 3600),
+            session,
+        })
+    }
 }

@@ -4,13 +4,13 @@ Independent Rust executable (`customer-identity-api`, Cargo package
 `customer-identity-api-server`) with directory administration, customer accounts,
 organizations, application authorization, OAuth/OIDC, external OIDC login and
 method-aware sessions. SMTP delivery, cleanup, OpenTelemetry and self-hosted
-Scalar are included. The 148 business operations are listed in the
+Scalar are included. The 154 business operations are listed in the
 [operation inventory](../../docs/customer-identity-api.md); health adds two routes.
 
 Product administrators and application identities are separate. This deployment
 has its own database, credentials and signing custody and does not require the
 Auth360 platform or workforce backend. It does not adopt legacy accounts/tables.
-The production hosted UI is a separate application. The native-form browser fixture
+The production hosted UI is the separate [customer-identity-ui](../customer-identity-ui/README.md) application. The native-form browser fixture
 in this package verifies the integration contract and is **not a production UI**.
 See the [library boundaries](../../packages/customer-identity/README.md) and
 [target design](../../docs/design/identity-products-and-control-plane.md).

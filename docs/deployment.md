@@ -311,3 +311,14 @@ The customer API uses its own [Compose file](../infra/customer/compose.yml), dat
 and secrets. Follow the [customer deployment, backup and recovery guide](../apps/customer-identity-api/README.md#independent-docker-deployment). It does not require
 platform/workforce services. Its hosted production UI is a separate deployment;
 the included native-form fixture exists only for acceptance testing.
+
+
+## Independent customer UI and API
+
+Use the [customer UI deployment guide](../apps/customer-identity-ui/README.md#docker)
+for the optional `customer-ui` Compose profile. Both UI and API are separate images;
+PostgreSQL remains private. Configure matching trusted UI origins, persistent UI keys,
+SMTP for email workflows and registered hosted provider callbacks. The Auth360 platform
+and workforce services are not dependencies. Deploy additive API contracts before the
+UI. Roll back the UI image independently; do not downgrade database migrations or change
+the API's persisted issuer origin.

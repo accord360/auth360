@@ -1,6 +1,6 @@
 # Customer identity API operation inventory
 
-The complete customer backend implements the 148 business operations below, plus
+The complete customer backend implements the 154 business operations below, plus
 two operational health endpoints. Generated `/openapi.json` and the customer-only
 TypeScript client cover this inventory. Capability configuration still applies:
 SMTP enables onboarding/recovery; signing custody enables protocol/federation;
@@ -209,3 +209,23 @@ payloads, directory ownership, revision checks and atomic audit. Legacy permissi
 and intrinsic scope-name payloads are rejected. Client assignment and bounded effective-authority preview endpoints are also implemented.
 Preview and issuance use the same current-state resolver; refresh retains immutable
 consent-time scope identities and audiences.
+
+## UI presentation projections
+
+These six additional read-only operations support the independent customer UI:
+
+| Method | Path | Request DTO | Response DTO | Authority / policy |
+| --- | --- | --- | --- | --- |
+| GET | /v1/admin/me/authorization | — | AdministratorView | Own administrator session; rotation gate |
+| GET | /v1/identity-directories/{identity_directory_id}/me/security | — | CustomerSecurity | Own directory customer session |
+| GET | /v1/identity-directories/{identity_directory_id}/auth/options | — | AuthenticationOptions | Public active directory |
+| GET | /v1/identity-directories/{identity_directory_id}/organizations/{organization_id}/me | — | OrganizationRoleView | Current organization member |
+| GET | /v1/identity-directories/{identity_directory_id}/organizations/{organization_id}/invitations | PageQuery | InvitationPage | Current organization owner/admin |
+| GET | /v1/admin/identity-directories/{identity_directory_id}/organizations/{organization_id}/invitations | PageQuery | InvitationPage | Directory organizations.write |
+
+They expose no passwords, session handles, provider credentials or email proofs.
+Invitation collections use the same bounded cursor pagination as other collections.
+External starts accept `callback_mode: "hosted_ui"` for the configured UI callback;
+omission retains the direct API callback. Provider denial validates and consumes the
+same browser-bound transaction without authenticating. No caller-supplied callback
+URL is accepted. See [UI deployment](../apps/customer-identity-ui/README.md).

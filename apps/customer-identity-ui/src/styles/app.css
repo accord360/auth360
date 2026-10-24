@@ -1,0 +1,271 @@
+@import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  color-scheme: light dark;
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-synthesis: none;
+  --font-mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --bg: light-dark(#f5f7f6, #101412);
+  --surface: light-dark(#ffffff, #171c19);
+  --surface-raised: light-dark(#ffffff, #1d231f);
+  --surface-muted: light-dark(#eef2ef, #202722);
+  --border: light-dark(#d9e0dc, #303a34);
+  --border-strong: light-dark(#bdc8c1, #46534b);
+  --text: light-dark(#18211c, #edf3ef);
+  --text-muted: light-dark(#5f6d65, #a9b6ae);
+  --accent: light-dark(#176b46, #62d69a);
+  --accent-strong: light-dark(#0f5135, #8ce8b7);
+  --accent-soft: light-dark(#e2f3ea, #173728);
+  --danger: light-dark(#a33131, #ff8d8d);
+  --danger-soft: light-dark(#fae9e8, #3c2020);
+  --warning: light-dark(#895b08, #f1c66d);
+  --warning-soft: light-dark(#fff3d4, #382e17);
+  /* Fixed like --danger/--warning above: "done" should read as green in every palette, not
+     shift hue with the chosen accent (Indigo, Amber, Slate all have a non-green accent). */
+  --success: light-dark(#176b46, #62d69a);
+  --success-soft: light-dark(#e2f3ea, #173728);
+  --focus: light-dark(#176b46, #79dfa8);
+  --shadow: 0 10px 30px rgba(10, 24, 16, 0.08);
+  --radius-sm: 0.35rem;
+  --radius: 0.65rem;
+  --radius-lg: 0.9rem;
+  --sidebar-width: 16rem;
+  /* The sidebar's brand block and the main pane's topbar are separate elements in
+     separate grid columns, but their bottom borders must read as ONE horizontal
+     rule across the viewport. Both derive their height from this token - never
+     hard-code either, or the two lines drift apart by a few pixels. */
+  --topbar-height: 4.5rem;
+  /* Semantic aliases make every surface themeable without coupling components to a palette. A
+     host can override these tokens on `[data-theme]`; the defaults follow the OS scheme. */
+  --color-canvas: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-raised: var(--surface-raised);
+  --color-text: var(--text);
+  --color-text-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-danger: var(--danger);
+  --color-border: var(--border);
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent-soft);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+/* Explicit theme override: every token above (and every other `light-dark()`
+   call in this file) resolves off the `color-scheme` property, which by
+   default follows the OS preference. Setting `color-scheme` explicitly here
+   makes both this file's tokens and the vendored `dx-components-theme.css`
+   (which already keys off the same `[data-theme]` attribute) agree, without
+   duplicating each token's light/dark value a second time. */
+html[data-theme="light"] {
+  color-scheme: light;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------------------
+   Palettes. The second theme axis, independent of the light/dark mode axis
+   above.
+
+   `html` *is* `:root`, so `html[data-palette=...]` (0,1,1) outranks the bare
+   `:root` defaults (0,1,0) on the same element. Each palette therefore only
+   redeclares token values - every `light-dark()` call site elsewhere in this
+   file keeps working, and `color-scheme` still drives light vs. dark inside
+   whichever palette is active. N palettes cost N blocks, not 2N.
+
+   The attribute MUST stay on `<html>`: Tailwind's `@theme` mapping in
+   `input.css` emits `--color-accent: var(--accent)` on `:root`, so a palette
+   set any lower in the tree would leave every Tailwind utility resolving the
+   default palette while raw `var(--accent)` usages switched.
+
+   `emerald` is the default and lives ONLY in the `:root` block above - it must
+   NOT also get an attribute block of its own. Writing it out
+   twice gives two rules with byte-identical declarations, and the asset
+   pipeline (Lightning CSS) responds by deleting the whole `:root` token set as
+   redundant - taking `--sidebar-width`, the spacing scale, and the radii with
+   it, which silently collapses the console's sidebar grid. The `data-palette`
+   attribute is still set to `emerald`; with no matching block it simply falls
+   through to `:root`. `emerald_has_no_attribute_block` in `src/theme.rs` guards
+   this, and `root_defaults_match_the_default_palette` keeps `:root` equal to
+   the Rust table's emerald entry.
+   --------------------------------------------------------------------------- */
+html[data-palette="indigo"] {
+  --bg: light-dark(#f5f6fa, #0f1016);
+  --surface: light-dark(#ffffff, #161720);
+  --surface-raised: light-dark(#ffffff, #1c1e2a);
+  --surface-muted: light-dark(#eeeff7, #20222f);
+  --border: light-dark(#d9dcea, #2f3244);
+  --border-strong: light-dark(#bdc2d8, #454a63);
+  --text: light-dark(#1a1c2b, #eeeff7);
+  --text-muted: light-dark(#5f6478, #a9aec6);
+  --accent: light-dark(#4b4bd6, #9d9dfb);
+  --accent-strong: light-dark(#3a3aad, #c0c0ff);
+  --accent-soft: light-dark(#e6e6fa, #22224a);
+  --focus: light-dark(#4b4bd6, #b0b0ff);
+}
+
+html[data-palette="amber"] {
+  --bg: light-dark(#faf7f2, #151109);
+  --surface: light-dark(#ffffff, #1c1710);
+  --surface-raised: light-dark(#ffffff, #231d14);
+  --surface-muted: light-dark(#f5efe4, #272016);
+  --border: light-dark(#e6dcc9, #3a3122);
+  --border-strong: light-dark(#cfc0a4, #544733);
+  --text: light-dark(#231b0d, #f5efe4);
+  --text-muted: light-dark(#6b5c40, #c0b294);
+  --accent: light-dark(#9a5b06, #f0b355);
+  --accent-strong: light-dark(#6f4104, #f7cd8c);
+  --accent-soft: light-dark(#fbeed5, #3a2a10);
+  --focus: light-dark(#9a5b06, #f5c47a);
+}
+
+html[data-palette="slate"] {
+  --bg: light-dark(#f4f6f8, #0e1116);
+  --surface: light-dark(#ffffff, #151a21);
+  --surface-raised: light-dark(#ffffff, #1b212a);
+  --surface-muted: light-dark(#eceff3, #1f252e);
+  --border: light-dark(#d6dce4, #2e3641);
+  --border-strong: light-dark(#b7c1cd, #44505f);
+  --text: light-dark(#161c24, #eceff3);
+  --text-muted: light-dark(#5b6675, #a6b1c0);
+  --accent: light-dark(#47566b, #9fb0c8);
+  --accent-strong: light-dark(#2f3b4c, #c3cfe0);
+  --accent-soft: light-dark(#e6eaf0, #232c38);
+  --focus: light-dark(#47566b, #b0bed4);
+}
+
+:root {
+  --background: var(--bg);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover: var(--surface-raised);
+  --popover-foreground: var(--text);
+  --primary: var(--accent);
+  --primary-foreground: var(--surface);
+  --secondary: var(--surface-muted);
+  --secondary-foreground: var(--text);
+  --muted: var(--surface-muted);
+  --muted-foreground: var(--text-muted);
+  --accent-foreground: var(--surface);
+  --destructive: var(--danger);
+  --destructive-foreground: var(--surface);
+  --input: var(--border-strong);
+  --ring: var(--focus);
+}
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-strong: var(--accent-strong);
+  --color-accent-soft: var(--accent-soft);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+}
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply m-0 bg-background text-foreground antialiased;
+    overflow-wrap: anywhere;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+  }
+}
+
+/* Keep anchor and programmatic scrolling consistent, including Radix viewports. */
+@media (prefers-reduced-motion: no-preference) {
+  html,
+  [data-slot="sidebar-content"],
+  [data-radix-scroll-area-viewport] {
+    scroll-behavior: smooth;
+  }
+}
+
+.theme-palette-name {
+  display: none;
+}
+html[data-palette="emerald"] [data-palette-name="emerald"],
+html[data-palette="indigo"] [data-palette-name="indigo"],
+html[data-palette="amber"] [data-palette-name="amber"],
+html[data-palette="slate"] [data-palette-name="slate"] {
+  display: inline;
+}
+
+html:not([data-palette]) [data-palette-name="emerald"] {
+  display: inline;
+}
+
+/* Keep context selectors and navigation usable on short desktop windows. */
+@media (max-height: 550px) {
+  [data-slot="sidebar-header"] {
+    height: 3rem;
+  }
+  [data-console-navigation] {
+    padding: 0.5rem;
+  }
+  [data-console-selectors] {
+    padding-bottom: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  [data-console-selectors] > p:first-child {
+    display: none;
+  }
+  [data-console-selectors] > * {
+    margin-block: 0.25rem;
+  }
+  [data-console-selectors] [data-slot="field"] {
+    gap: 0.25rem;
+  }
+  [data-console-footer] {
+    padding-top: 0.5rem;
+    gap: 0.25rem;
+  }
+  [data-console-footer] > * {
+    margin-block: 0;
+  }
+}

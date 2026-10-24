@@ -811,7 +811,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Reads current authorized organization admin invitations. */
+        get: operations["organization_admin_invitations"];
         put?: never;
         /** Admin membership invitation invite with current scoped authority. */
         post: operations["organization_admin_invite"];
@@ -1328,6 +1329,23 @@ export interface paths {
         patch: operations["admin_update_profile"];
         trace?: never;
     };
+    "/v1/admin/me/authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads current safe administrator view data. */
+        get: operations["administrator_view"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/me/logout": {
         parameters: {
             query?: never;
@@ -1492,6 +1510,23 @@ export interface paths {
         put?: never;
         /** Customer authentication resolves its directory exclusively from the path. */
         post: operations["customer_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads current safe authentication options data. */
+        get: operations["authentication_options"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1754,6 +1789,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/me/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads current safe customer security data. */
+        get: operations["customer_security"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identity-directories/{identity_directory_id}/me/session": {
         parameters: {
             query?: never;
@@ -1899,7 +1951,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Reads current authorized organization customer invitations. */
+        get: operations["organization_customer_invitations"];
         put?: never;
         /** Customer membership invitation invite with current scoped authority. */
         post: operations["organization_customer_invite"];
@@ -1920,6 +1973,23 @@ export interface paths {
         put?: never;
         /** Customer membership invitation resend with current scoped authority. */
         post: operations["organization_customer_resend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/organizations/{organization_id}/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads current authorized organization role. */
+        get: operations["organization_role"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2065,6 +2135,15 @@ export interface components {
             /** @description Keyset continuation. */
             next_cursor?: string | null;
         };
+        /** @description Current administrator presentation context. */
+        AdministratorView: {
+            /** @description Deployment owner flag after rotation. */
+            deployment_owner: boolean;
+            /** @description Own scoped grants, never mutation authority. */
+            grants: components["schemas"]["OwnGrant"][];
+            /** @description Initial password rotation gate. */
+            must_rotate_credential: boolean;
+        };
         /** @description Sanitized immutable audit event. */
         AuditEvent: {
             /** @description Server-selected action. */
@@ -2104,6 +2183,15 @@ export interface components {
          * @enum {string}
          */
         Authentication: "none" | "client_secret_basic";
+        /** @description Public active directory options without private registration metadata. */
+        AuthenticationOptions: {
+            /** @description Display name. */
+            name: string;
+            /** @description Eligible external options. */
+            providers: components["schemas"]["ProviderOption"][];
+            /** @description Current signup policy. */
+            signup_policy: string;
+        };
         /** @description AuthorityScope safe metadata contract. */
         AuthorityScope: {
             /** @description Exact current resource audience. */
@@ -2128,6 +2216,11 @@ export interface components {
             /** @description Exactly registered RP destination with server-generated code/error and state. */
             redirect_uri: string;
         };
+        /**
+         * @description Closed callback selection; arbitrary redirect URLs are not accepted.
+         * @enum {string}
+         */
+        CallbackMode: "api" | "hosted_ui";
         /** @description Client API contract. */
         Client: {
             /** @description Interactive grant enabled. */
@@ -2416,6 +2509,13 @@ export interface components {
             /** @description Continuation when another page may exist. */
             next_cursor?: string | null;
         };
+        /** @description Current own customer method availability. */
+        CustomerSecurity: {
+            /** @description Local password presence only. */
+            has_password: boolean;
+            /** @description Recent authentication must be renewed for protected changes. */
+            recent_authentication_required: boolean;
+        };
         /** @description Bounded page of directories the caller may read. */
         DirectoryPage: {
             /** @description Only currently authorized directories. */
@@ -2515,7 +2615,9 @@ export interface components {
             authorization_url: string;
         };
         /** @description No redirect or account selector can be supplied by the initiating browser. */
-        ExternalStart: Record<string, never>;
+        ExternalStart: {
+            callback_mode?: components["schemas"]["CallbackMode"] | null;
+        };
         /** @description Bounded visible delegation page. */
         GrantPage: {
             /** @description Currently delegable grants only. */
@@ -2653,6 +2755,11 @@ export interface components {
             authenticated: boolean;
             /** @description Registered client display name. */
             client_name: string;
+            /**
+             * Format: uuid
+             * @description Frozen organization selector, never selected by consent submission.
+             */
+            organization_id?: string | null;
             /** @description Validated RP redirect for display. */
             redirect_uri: string;
             /** @description Frozen requested permissions. */
@@ -2699,6 +2806,37 @@ export interface components {
              * @description Directory-local pending customer.
              */
             user_id: string;
+        };
+        /** @description Bounded invitation page. */
+        InvitationPage: {
+            /** @description Safe metadata only. */
+            items: components["schemas"]["InvitationView"][];
+            /** @description Keyset continuation. */
+            next_cursor?: string | null;
+        };
+        /** @description Safe manager-visible invitation metadata. */
+        InvitationView: {
+            /** @description Terminal acceptance flag. */
+            consumed: boolean;
+            /**
+             * Format: int64
+             * @description Exclusive expiry.
+             */
+            expires_at_seconds: number;
+            /**
+             * Format: uuid
+             * @description Scoped selector.
+             */
+            id: string;
+            /** @description Recipient email. */
+            recipient: string;
+            /**
+             * Format: int64
+             * @description Current resend revision.
+             */
+            revision: number;
+            /** @description Proposed role. */
+            role: string;
         };
         /** @description Recipient-owned administrator invitation. */
         InviteAdministrator: {
@@ -2853,6 +2991,21 @@ export interface components {
             /** @description Keyset continuation. */
             next_cursor?: string | null;
         };
+        /** @description Current own organization authority, not a mutation capability. */
+        OrganizationRoleView: {
+            /** @description Owner, admin or member. */
+            role: string;
+        };
+        /** @description One current directory permission projection. */
+        OwnGrant: {
+            /**
+             * Format: uuid
+             * @description Exact directory.
+             */
+            identity_directory_id: string;
+            /** @description Current permission names. */
+            permissions: string[];
+        };
         /** @description Password change requires both a current session and current-password evidence. */
         PasswordChange: {
             /**
@@ -2892,6 +3045,16 @@ export interface components {
              * @description Optimistic concurrency revision.
              */
             revision: number;
+        };
+        /** @description Public eligible provider label. */
+        ProviderOption: {
+            /**
+             * Format: uuid
+             * @description Provider selector.
+             */
+            id: string;
+            /** @description Display label. */
+            name: string;
         };
         /** @description Bounded metadata page. */
         ProviderPage: {
@@ -8462,6 +8625,79 @@ export interface operations {
             };
         };
     };
+    organization_admin_invitations: {
+        parameters: {
+            query?: {
+                /** @description Requested maximum results (1–100), default 50. */
+                limit?: number;
+                /** @description Opaque keyset cursor, never SQL or an arbitrary offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current projection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     organization_admin_invite: {
         parameters: {
             query?: never;
@@ -12288,6 +12524,71 @@ export interface operations {
             };
         };
     };
+    administrator_view: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current context */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdministratorView"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable directory */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_logout: {
         parameters: {
             query?: never;
@@ -12732,7 +13033,11 @@ export interface operations {
                 /** @description One-use state returned by the upstream provider. */
                 state: string;
                 /** @description Upstream code for exact registered callback and PKCE verifier. */
-                code: string;
+                code?: string;
+                /** @description Bounded upstream denial, mutually exclusive with code. */
+                error?: string;
+                /** @description Bounded provider diagnostic, never returned or logged. */
+                error_description?: string;
                 /** @description Optional provider session-state hint, ignored for identity decisions. */
                 session_state?: string;
             };
@@ -13060,6 +13365,55 @@ export interface operations {
             };
             /** @description Attempt limit exceeded */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    authentication_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current context */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationOptions"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable directory */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14375,6 +14729,73 @@ export interface operations {
             };
         };
     };
+    customer_security: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current context */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerSecurity"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable directory */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     customer_session: {
         parameters: {
             query?: never;
@@ -15192,6 +15613,79 @@ export interface operations {
             };
         };
     };
+    organization_customer_invitations: {
+        parameters: {
+            query?: {
+                /** @description Requested maximum results (1–100), default 50. */
+                limit?: number;
+                /** @description Opaque keyset cursor, never SQL or an arbitrary offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current projection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     organization_customer_invite: {
         parameters: {
             query?: never;
@@ -15337,6 +15831,74 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    organization_role: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current projection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationRoleView"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

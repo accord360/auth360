@@ -24,5 +24,5 @@ export default defineConfig({
       "pnpm-lock.yaml",
     ],
   },
-  test: { projects: ["apps/auth360-web"] },
+  test: { projects: ["apps/auth360-web", "apps/customer-identity-ui"] },
 });

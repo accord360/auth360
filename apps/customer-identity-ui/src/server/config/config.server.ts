@@ -1,0 +1,69 @@
+import { readFileSync } from "node:fs";
+export interface Config {
+  apiUrl: string;
+  origin: string;
+  local: boolean;
+  keys: Buffer[];
+}
+function secret(env: NodeJS.ProcessEnv, name: string): string {
+  if (env[name] && env[`${name}_FILE`]) throw new Error(`Conflicting ${name} sources`);
+  return env[`${name}_FILE`]
+    ? readFileSync(env[`${name}_FILE`]!, "utf8").trim()
+    : (env[name] ?? "");
+}
+export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const local = env.CUSTOMER_UI_ENVIRONMENT === "local";
+  if (
+    env.CUSTOMER_UI_TELEMETRY_ENABLED &&
+    !["true", "false"].includes(env.CUSTOMER_UI_TELEMETRY_ENABLED)
+  )
+    throw new Error("Invalid UI telemetry setting");
+  if (env.CUSTOMER_UI_TELEMETRY_ENABLED === "true") {
+    const endpoint = new URL(env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT ?? "");
+    if (
+      !["http:", "https:"].includes(endpoint.protocol) ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      !endpoint.pathname.endsWith("/v1/traces")
+    )
+      throw new Error("Invalid UI telemetry endpoint");
+  }
+
+  function origin(name: string, internal = false) {
+    const value = env[name];
+    if (!value) throw new Error(`Missing ${name}`);
+    const url = new URL(value);
+    if (
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname !== "/" ||
+      !["http:", "https:"].includes(url.protocol) ||
+      (!internal &&
+        url.protocol !== "https:" &&
+        !(local && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+    )
+      throw new Error(`Invalid ${name}`);
+    return url.origin;
+  }
+  const keys = secret(env, "CUSTOMER_UI_SESSION_KEYS")
+    .split(",")
+    .map((key) => {
+      if (!/^[A-Za-z0-9_-]{43}$/.test(key)) throw new Error("Invalid UI session keyring");
+      const bytes = Buffer.from(key, "base64url");
+      if (bytes.length !== 32 || bytes.toString("base64url") !== key)
+        throw new Error("Invalid UI session keyring");
+      return bytes;
+    });
+  if (keys.length > 3 || new Set(keys.map((k) => k.toString("hex"))).size !== keys.length)
+    throw new Error("Invalid UI session keyring");
+  return {
+    apiUrl: origin("API_URL", true),
+    origin: origin("CUSTOMER_UI_PUBLIC_ORIGIN"),
+    local,
+    keys,
+  };
+}

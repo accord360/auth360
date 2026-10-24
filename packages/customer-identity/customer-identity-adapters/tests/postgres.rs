@@ -7414,8 +7414,17 @@ async fn cleanup_bounds_retention_and_worker_readiness() {
         digest[..8].copy_from_slice(&i.to_be_bytes());
         sqlx::query("INSERT INTO customer_dpop_replays(identity_directory_id,proof_digest,expires_at_seconds) VALUES($1,$2,1)").bind(dir).bind(digest).execute(&pool).await.unwrap();
     }
+    // Attempt windows use epoch minutes; maintenance must not reset live limits.
+    sqlx::query("INSERT INTO customer_authentication_attempts(bucket,window_start,attempts) VALUES($1,floor(extract(epoch FROM clock_timestamp())/60)::bigint,10),($2,1,10)")
+        .bind(vec![255u8; 32]).bind(vec![254u8; 32]).execute(&pool).await.unwrap();
     let store = PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]);
     store.cleanup().await.unwrap();
+    let attempts: Vec<(Vec<u8>, i32)> =
+        sqlx::query_as("SELECT bucket,attempts FROM customer_authentication_attempts")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(attempts, vec![(vec![255u8; 32], 10)]);
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_dpop_replays")
         .fetch_one(&pool)
         .await
@@ -7525,4 +7534,108 @@ async fn dpop_userinfo(
         status,
         serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap(),
     )
+}
+
+/// UI read models expose only current own authority and never bypass forced rotation.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn ui_presentation_rotation_and_directory_isolation() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router(&fixture).await;
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (status, view) = business_request(
+        &router,
+        "GET",
+        "/v1/admin/me/authorization",
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        view,
+        json!({"must_rotate_credential":true,"deployment_owner":false,"grants":[]})
+    );
+    assert_eq!(
+        business_request(&router, "GET", "/v1/admin/me", Some(token), json!(null))
+            .await
+            .0,
+        403
+    );
+    assert_eq!(business_request(&router,"POST","/v1/admin/me/password",Some(token),json!({"current_password":" correct café ","new_password":"presentation fixture password"})).await.0,200);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            "/v1/admin/me/authorization",
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"presentation fixture password"}),
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (_, view) = business_request(
+        &router,
+        "GET",
+        "/v1/admin/me/authorization",
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(view["deployment_owner"], true);
+    let (_, directory) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"Public methods"}),
+    )
+    .await;
+    let id = directory["id"].as_str().unwrap();
+    let (status, options) = business_request(
+        &router,
+        "GET",
+        &format!("/v1/identity-directories/{id}/auth/options"),
+        None,
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        options,
+        json!({"name":"Public methods","signup_policy":"closed","providers":[]})
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{id}/me/security"),
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    probe.close().await;
+    fixture.cleanup().await;
 }

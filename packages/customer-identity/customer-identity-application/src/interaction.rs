@@ -33,6 +33,8 @@ pub struct InteractionProof<'a> {
 }
 /// Safe consent projection without bearer sessions or credentials.
 pub struct InteractionView {
+    /// Frozen organization selector, if the client requires one.
+    pub organization_id: Option<IdentityId>,
     /// Display name of the registered client.
     pub client_name: String,
     /// Exact approved redirect for display, never supplied by completion calls.

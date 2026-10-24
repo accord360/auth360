@@ -227,6 +227,8 @@ class Handler(BaseHTTPRequestHandler):
                     ),
                     "code_challenge_method": "S256",
                 }
+                if STATE.get("organization_id"):
+                    params["organization_id"] = STATE["organization_id"]
                 self.reply(
                     location=STATE["api"]
                     + STATE["protocol"]
