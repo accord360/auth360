@@ -7,3 +7,10 @@ license.workspace = true
 [dependencies]
 identity-core-application = { path = "../identity-core-application" }
 jiff.workspace = true
+identity-core-domain = { path = "../identity-core-domain" }
+argon2.workspace = true
+ring.workspace = true
+base64.workspace = true
+uuid.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+thiserror.workspace = true

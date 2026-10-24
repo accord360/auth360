@@ -3,8 +3,8 @@
 | Package | Purpose |
 | --- | --- |
 | [API client contracts](api-client/README.md) | API-owned managed/standalone OpenAPI and generated TypeScript declarations |
-| [Identity core](identity-core/README.md) | Shared Rust domain values and authentication/session use cases; production adapters and backend integration remain pending |
-| [Identity core adapters](identity-core/identity-core-adapters/README.md) | Shared application-port implementations; currently the Jiff system clock, not yet integrated with the running API |
+| [Identity core](identity-core/README.md) | Shared Rust domain values and authentication/session use cases; crypto adapters implemented; persistence, limiting and backend integration remain pending |
+| [Identity core adapters](identity-core/identity-core-adapters/README.md) | Shared application-port implementations; Jiff clock, bounded Argon2id verification and secure session generation; not yet integrated with the running API |
 
 Rust contracts belong to the API's
 [`src/contracts`](../apps/auth360-api/src/contracts/mod.rs) modules or their

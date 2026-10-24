@@ -86,7 +86,9 @@ behavior. This crate includes no production persistence, limiter, password or
 randomness adapter. Its test fake uses deterministic values and plaintext token
 matching solely to exercise orchestration. Future PostgreSQL adapters require
 real isolation, concurrency, audit rollback and collision tests before production
-integration. Crypto/limiter adapters need their own verification too.
+integration. The [adapter crate](../identity-core-adapters/README.md) now supplies tested
+Argon2id verification and secure session generation; production limiter adapters
+remain to be implemented.
 
 ## Limits and compatibility
 
