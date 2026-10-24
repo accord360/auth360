@@ -1,6 +1,7 @@
-//! Session bearer inputs and application-level validation failure types.
-//!
-//! These types do not yet implement session lookup or authentication.
+//! Scoped session validation, self-service revocation and safe bearer types.
 
 pub mod error;
+pub mod model;
+pub mod revoke;
 pub mod token;
+pub mod validate;

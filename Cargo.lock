@@ -1834,6 +1834,9 @@ version = "0.1.0"
 dependencies = [
  "identity-core-domain",
  "jiff",
+ "thiserror 2.0.20",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -8,8 +8,9 @@
 
 The web server calls the API; the API owns PostgreSQL persistence and all domain
 authorization. The example verifies issued tokens over HTTP/JWKS without
-depending on the API crate or database. The Cargo workspace contains the API
-and example; the web app belongs to the Vite+/pnpm workspace.
+depending on the API crate or database. The Cargo workspace contains the API,
+example and shared identity-core library crates; the web app belongs to the
+Vite+/pnpm workspace.
 
 Commands in application READMEs run from the repository root unless stated
 otherwise. Start with the [repository setup](../README.md#develop-locally) and

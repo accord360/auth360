@@ -19,7 +19,8 @@ API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start funct
 
 - The API owns cross-cutting Rust contracts and value types in `src/contracts`,
   grouped by errors, secrets, permissions, Realm settings, OAuth/discovery and
-  onboarding. There is no separate shared Rust crate.
+  onboarding. The separate `packages/identity-core` crates provide shared domain
+  values and application use cases, but are not yet integrated with this API.
 - The API owns HTTP/domain rules, persistence and forward-only migrations.
 - The web app owns presentation, SSR/hydration and a server-only BFF. It imports
   generated TypeScript contracts, never the API crate or database code.

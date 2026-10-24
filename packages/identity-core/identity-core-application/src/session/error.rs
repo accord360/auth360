@@ -34,3 +34,6 @@ impl fmt::Display for ValidateSessionError {
         }
     }
 }
+
+/// Supports standard propagation of session-validation failures.
+impl std::error::Error for ValidateSessionError {}

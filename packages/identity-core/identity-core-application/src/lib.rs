@@ -1,7 +1,12 @@
-//! Shared application contracts for identity authentication.
+//! Shared password authentication and session lifecycle orchestration.
 //!
-//! Currently exposes a clock port and session input/error types. Authentication
-//! use cases and transactional storage ports are planned but not implemented.
+//! Consumers inject capability-specific ports. Storage adapters must satisfy the
+//! documented atomicity contracts; these use cases do not grant product permissions.
 
+#[doc = include_str!("../README.md")]
+/// Library integration and verification guide.
+pub mod guide {}
+
+pub mod authentication;
 pub mod ports;
 pub mod session;

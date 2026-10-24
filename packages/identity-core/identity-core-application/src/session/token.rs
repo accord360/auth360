@@ -16,22 +16,28 @@ pub struct SessionToken(
 pub enum SessionTokenError {
     /// The supplied string has zero bytes.
     Empty,
+    /// Input exceeds the accepted 4096-byte limit.
+    TooLong,
 }
 
 /// Wraps bearer input without verifying its authenticity.
 impl SessionToken {
     /// Wraps a nonempty string, preserving its bytes without trimming.
     ///
-    /// This currently enforces no size or format limit and does not authenticate.
+    /// Enforces a 4096-byte limit but does not validate format or authenticate.
     /// The backing string is not guaranteed to be erased on drop.
     ///
     /// # Errors
-    /// Returns [`SessionTokenError::Empty`] when the input is empty.
+    /// Returns [`SessionTokenError::Empty`] for empty input or
+    /// [`SessionTokenError::TooLong`] for more than 4096 bytes.
     pub fn new(value: String) -> Result<Self, SessionTokenError> {
         if value.is_empty() {
             return Err(SessionTokenError::Empty);
         }
 
+        if value.len() > 4096 {
+            return Err(SessionTokenError::TooLong);
+        }
         Ok(Self(value))
     }
 
@@ -56,6 +62,7 @@ impl fmt::Display for SessionTokenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Empty => write!(f, "session token cannot be empty"),
+            Self::TooLong => write!(f, "session token exceeds its byte limit"),
         }
     }
 }

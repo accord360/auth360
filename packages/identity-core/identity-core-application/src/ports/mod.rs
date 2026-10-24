@@ -1,5 +1,6 @@
-//! Outbound capabilities required by application workflows.
-//!
-//! Traits are owned here; concrete implementations belong in adapters.
+//! Application-owned capabilities implemented by replaceable infrastructure.
 
+pub mod authentication;
 pub mod clock;
+pub mod error;
+pub mod session;

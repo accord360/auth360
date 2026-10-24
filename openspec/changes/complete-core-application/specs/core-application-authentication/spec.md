@@ -59,6 +59,20 @@ against the verified snapshot and commit the session with its audit event.
 - **WHEN** the session transaction fails, including its audit write
 - **THEN** no successful login result is returned and the transaction leaves no partial mutation
 
+### Requirement: Session issuance lifetime
+
+The library SHALL accept only a positive configured session lifetime of at most
+30 elapsed days, SHALL reject timestamp arithmetic overflow, and SHALL NOT issue
+a session whose expiry has already passed when its persistence transaction runs.
+
+#### Scenario: Invalid lifetime or unrepresentable expiry
+- **WHEN** configuration requests zero, negative or greater-than-30-day lifetime, or issuance cannot represent the resulting expiry
+- **THEN** the library fails without creating a session or returning a bearer token
+
+#### Scenario: Delayed persistence
+- **WHEN** expiry is reached before the session can be committed
+- **THEN** the transaction rejects issuance without a successful-authentication audit event
+
 ### Requirement: Session validation
 
 Validation SHALL resolve a secret token within trusted scope, enforce creation
@@ -104,7 +118,8 @@ acting session SHALL not duplicate the target transition or audit event.
 ### Requirement: Secret handling and bounded attempts
 
 Passwords, tokens and encoded password hashes SHALL be excluded from debug output
-and errors. Inputs SHALL have explicit size bounds and secret bytes SHALL NOT be
+and errors. Login identifiers and passwords SHALL be nonempty and at most 1024
+bytes; session tokens SHALL be nonempty and at most 4096 bytes. Secret bytes SHALL NOT be
 trimmed or normalized. Authentication SHALL consult a scoped attempt limiter
 before expensive verification and fail closed on required dependency failures.
 
@@ -115,6 +130,10 @@ before expensive verification and fail closed on required dependency failures.
 #### Scenario: Oversized secret or debug formatting
 - **WHEN** an oversized secret is constructed or a secret-bearing command/result is debug-formatted
 - **THEN** construction rejects the oversized input and debug output never contains secret values
+
+#### Scenario: Exact input preservation
+- **WHEN** a nonempty input meets its byte limit
+- **THEN** the core preserves its bytes, including whitespace in passwords and tokens, and leaves identifier normalization to the product's scoped policy
 
 ### Requirement: Independent library integration
 
