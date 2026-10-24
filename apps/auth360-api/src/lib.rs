@@ -168,6 +168,11 @@ impl AppState {
             tokio::time::timeout(std::time::Duration::from_secs(30), self.custody_ready())
                 .await
                 .map_err(|_| kms::unavailable())??;
+        } else if let Some(key) = &self.security.development_key_encryption_key {
+            self.custody = Some(Arc::new(secret_custody::EnvelopeStore {
+                transport: Arc::new(secret_custody::LocalWrapping(key.clone())),
+                keys: vec![secret_custody::LOCAL_WRAPPING_KEY.into()],
+            }));
         }
         Ok(())
     }
@@ -708,3 +713,5 @@ mod router_tests {
         assert_eq!(ready(pool).await, StatusCode::OK);
     }
 }
+
+mod realm_retirement;

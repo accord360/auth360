@@ -306,7 +306,43 @@ export async function federationRoute(
       </>,
     );
   }
-  return providerAdministration(request, config);
+  try {
+    return await providerAdministration(request, config);
+  } catch (error) {
+    if (
+      !/^\/management\/login-providers(?:\/|$)/.test(new URL(request.url).pathname) ||
+      !(error instanceof ApiFailure) ||
+      ![401, 403, 404].includes(error.status)
+    )
+      throw error;
+    const signedOut = error.status === 401;
+    const response = documentPage(
+      signedOut ? "Sign in required" : "Management providers unavailable",
+      <>
+        <h1>{signedOut ? "Sign in to continue" : "Management sign-in providers unavailable"}</h1>
+        <p role="alert">
+          {signedOut
+            ? "Sign in with a platform administrator account to manage Auth360's login providers."
+            : "This page requires platform-administrator access. The requested provider may also be unavailable."}
+        </p>
+        <p className="text-sm text-muted-foreground">
+          These providers control sign-in to the Auth360 console. To configure Google or another
+          provider for your application, open your Realm and choose Sign-in providers.
+        </p>
+        <div className="flex flex-wrap gap-3">
+          <Button asChild>
+            <a href="/console">Return to console</a>
+          </Button>
+          {signedOut && (
+            <Button asChild variant="outline">
+              <a href="/login">Sign in</a>
+            </Button>
+          )}
+        </div>
+      </>,
+    );
+    return new Response(response.body, { status: error.status, headers: response.headers });
+  }
 }
 
 async function providerAdministration(
@@ -417,6 +453,8 @@ async function providerAdministration(
         }
         return redirect(base);
       } catch (error) {
+        if (!management && error instanceof ApiFailure && error.status === 503)
+          return redirect(`${base}/${action}?error=storage_unavailable`);
         message = error instanceof ApiFailure ? error.message : "Unable to save the provider.";
       }
     }

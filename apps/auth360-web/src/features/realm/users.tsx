@@ -1,3 +1,5 @@
+import { DeleteResourceAction } from "@/components/delete-resource-action";
+import { deleteRealmUser } from "@/server/realm-user.functions";
 import { SessionPanel } from "@/components/session-panel";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ResourceDirectory } from "@/components/resource-directory";
@@ -182,6 +184,15 @@ function RealmUserDetailContent({ data }: { data: Awaited<ReturnType<typeof getR
           </Button>
           {message && <p role="status">{message}</p>}
         </section>
+      )}
+      {data.canManage && (
+        <DeleteResourceAction
+          kind="User"
+          name={data.user.display_name}
+          description="Remove group memberships, role grants and client access first. Deleting ends sign-in and sessions; historical audit records remain. Existing access tokens expire normally."
+          onDelete={() => deleteRealmUser({ data: { scope, userId: data.user.id } })}
+          returnTo={`${realmHref(scope)}/users`}
+        />
       )}
     </ConsoleShell>
   );

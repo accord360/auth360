@@ -578,10 +578,8 @@ async fn provider_http_authority_revision_and_invited_external_signup(pool: PgPo
     let mut s = AppState::from_config(pool.clone(), SecurityConfig::for_tests("oidc"))
         .with_communication(communication.clone());
     s.federation_http = fixture.clone();
-    s.custody = Some(Arc::new(crate::secret_custody::EnvelopeStore {
-        transport: Arc::new(crate::secret_custody::tests::FakeKms::default()),
-        keys: vec!["new".into()],
-    }));
+    // Exercise the same local custody initialization used by the development API.
+    s.initialize_custody().await.unwrap();
     let app = crate::app(s.clone());
     let owner = signup(&app, &communication, "owner@example.test").await;
     let cookie = owner["session_handle"].as_str().unwrap();

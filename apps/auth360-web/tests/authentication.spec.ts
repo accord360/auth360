@@ -49,7 +49,7 @@ test("signup verification, login, SSR identity, and logout use the existing API"
     .toBe(true);
   await page.goto(`/signup?token=${encodeURIComponent(token!)}`);
   await expect(page.getByRole("heading", { name: "Tenants", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Web Migration Tenant" }).click();
+  await page.getByRole("link", { name: "Web Migration Tenant", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Web Migration Tenant", exact: true }),
   ).toBeVisible();

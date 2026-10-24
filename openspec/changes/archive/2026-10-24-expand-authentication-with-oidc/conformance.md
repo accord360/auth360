@@ -92,7 +92,7 @@ than bypassing validation.
 
 ## Supported boundary
 
-See [the operator guide](../../../docs/federated-authentication.md) for exact
+See [the operator guide](../../../../docs/federated-authentication.md) for exact
 callbacks, signup/invitation rules, custody, policy and rollout. Google and
 Microsoft are deterministic provider fixtures, not a claim of live-provider or
 OpenID Foundation certification. Production registrations/credentials are not
@@ -121,3 +121,30 @@ A fresh API process started against that database and returned HTTP 200 for both
 `/health` and `/authentication/providers`. The existing `/ready` response remains
 503 because bootstrap is uninitialized on the empty database; this is separate
 from the resolved migration startup failure.
+
+## Completion verification — 2026-10-24
+
+Follow-up fixes provide encrypted provider credential envelopes in explicit
+local_dev mode using the configured development key; production KMS remains
+fail-closed. Envelope tests cover restart, context binding, wrong keys and
+tampering. Provider HTTP tests use actual local custody initialization.
+Native save failures distinguish unavailable custody. Unauthorized management
+provider administration now renders access guidance instead of a bare error,
+without granting Tenant owners platform provider authority.
+
+Current frontend check/typecheck/build and all 64 unit tests passed. Contracts
+cover 175 managed and 125 standalone operations; all three contract-script tests
+passed. The Rust workspace passed 324 tests, followed by two added OAuth
+retirement regressions and a clean sequential retry of the fixture collision.
+Clippy with warnings denied, formatting and strict OpenSpec validation passed.
+The production build secret canary was absent from 148 published files/maps.
+The final browser results are recorded below. These remain deterministic
+provider tests, not a claim of live Google/Microsoft certification.
+
+
+Final production browser run passed: managed 20 and standalone 17 tests,
+plus one unavailable-upstream test per mode. Every applicable parity route was
+covered. Healthy-run skips: 2 managed and 5 standalone (signing-disabled fixture
+not selected, unavailable upstream tested separately, and managed-only signup/
+Tenant cases in standalone). Skips are not counted as passing coverage.
+Final deletion screenshots were inspected at 1440px and 375px in both modes.

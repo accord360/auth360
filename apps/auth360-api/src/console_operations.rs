@@ -215,7 +215,7 @@ async fn overview(
             (
                 "users",
                 Permission::UserRead,
-                "SELECT count(*) FROM realm_users WHERE realm_id=$1",
+                "SELECT count(*) FROM realm_users WHERE deleted_at IS NULL AND realm_id=$1",
             ),
             (
                 "groups",
@@ -225,7 +225,7 @@ async fn overview(
             (
                 "clients",
                 Permission::ClientRead,
-                "SELECT count(*) FROM oauth_clients WHERE realm_id=$1",
+                "SELECT count(*) FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1",
             ),
             (
                 "resources",
@@ -506,7 +506,7 @@ async fn require_realm_user(
     user: &str,
 ) -> Result<(), KernelError> {
     let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realm_users WHERE realm_id=$1 AND id=$2)")
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM realm_users WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2)")
             .bind(realm)
             .bind(user)
             .fetch_one(conn)

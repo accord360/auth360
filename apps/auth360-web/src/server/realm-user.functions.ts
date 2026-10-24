@@ -214,3 +214,28 @@ export const getRealmUserDirectory = createServerFn({ method: "GET" })
           );
     return { ...context, directory, query: data.query };
   });
+
+export const deleteRealmUser = createServerFn({ method: "POST" })
+  .validator(z.object({ scope: clientScope, userId: realmUserId }))
+  .handler(async ({ data }) => {
+    try {
+      const { config, session, path } = clientContext(data.scope);
+      const params = { path: { ...path, realm_user_id: data.userId } };
+      if (config.mode === "management")
+        unwrap(
+          await managementApi(config, session).DELETE(
+            "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+            { params },
+          ),
+        );
+      else
+        unwrap(
+          await standaloneApi(config, session).DELETE("/realm/{realm_id}/users/{realm_user_id}", {
+            params,
+          }),
+        );
+      return { error: null };
+    } catch (error) {
+      return { error: clientError(error) };
+    }
+  });

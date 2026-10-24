@@ -10,6 +10,8 @@ const preferences = z.object({
 });
 const storageKey = "auth360-console-preferences";
 type ConsoleState = {
+  sidebarScroll: Record<string, number>;
+  setSidebarScroll: (context: string, top: number) => void;
   sidebarWidth: number;
   preferencesReady: boolean;
   sidebarOpen: boolean;
@@ -27,6 +29,9 @@ type ConsoleState = {
 // Constructed by getRouter for each SSR request and browser app instance.
 export function createConsoleStore() {
   return createStore<ConsoleState>()((set) => ({
+    sidebarScroll: {},
+    setSidebarScroll: (context, top) =>
+      set((state) => ({ sidebarScroll: { ...state.sidebarScroll, [context]: top } })),
     sidebarWidth: 256,
     preferencesReady: false,
     sidebarOpen: true,

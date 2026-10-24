@@ -141,7 +141,7 @@ export function ResourceDirectory<T extends { id: string; name: string }>({
                     <TableCell key={column.label}>{column.cell(item)}</TableCell>
                   ))}
                   <TableCell className="text-right">
-                    <Button asChild variant="ghost" size="sm">
+                    <Button asChild variant="outline" size="sm" className="text-foreground">
                       <Link
                         to={String(`${base}/${encodeURIComponent(item.id)}`)}
                         aria-label={`View ${item.name}`}

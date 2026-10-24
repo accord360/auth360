@@ -126,3 +126,68 @@ it("binds starts to an HttpOnly cookie and uses the API continuation", async () 
   expect(response!.headers.get("set-cookie")).toContain("HttpOnly; SameSite=Lax");
   expect(await (fetch.mock.calls[0][0] as Request).json()).not.toHaveProperty("return_to");
 });
+
+it("reports unavailable provider custody without exposing submitted credentials", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(
+        Response.json(
+          { error: { code: "UNAVAILABLE_CAPABILITY", message: "secret custody unavailable" } },
+          { status: 503 },
+        ),
+      ),
+  );
+  const response = await federationRoute(
+    request("/tenants/tnt_test/realms/rlm_test/login-providers/new", {
+      name: "Google",
+      kind: "google",
+      issuer: "https://accounts.google.com",
+      client_id: "client",
+      client_secret: "synthetic-secret",
+    }),
+    config,
+  );
+  expect(response!.status).toBe(303);
+  expect(response!.headers.get("Location")).toBe(
+    "/tenants/tnt_test/realms/rlm_test/login-providers/new?error=storage_unavailable",
+  );
+  expect(await response!.text()).not.toContain("synthetic-secret");
+});
+
+it.each([403, 404])("renders management provider access guidance for HTTP %s", async (status) => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(
+        Response.json(
+          { error: { code: "NOT_FOUND", message: "login provider not found" } },
+          { status },
+        ),
+      ),
+  );
+  const response = await federationRoute(request("/management/login-providers"), config);
+  expect(response!.status).toBe(status);
+  expect(response!.headers.get("Content-Type")).toContain("text/html");
+  const html = await response!.text();
+  expect(html).toContain("platform-administrator access");
+  expect(html).toContain("open your Realm");
+  expect(html).toContain('href="/console"');
+  expect(html).not.toContain(session);
+  expect(html).not.toContain('name="client_secret"');
+});
+
+it("renders sign-in guidance without a management session", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const response = await federationRoute(
+    new Request("http://localhost/management/login-providers"),
+    config,
+  );
+  expect(response!.status).toBe(401);
+  expect(await response!.text()).toContain('href="/login"');
+  expect(fetch).not.toHaveBeenCalled();
+});

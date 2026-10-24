@@ -3,7 +3,10 @@ import { getRealmProviders } from "@/server/providers.functions";
 import { RealmProvidersPage } from "@/features/realm/providers";
 export const Route = createFileRoute("/realm/$realmId/login-providers/$providerId")({
   validateSearch: (search: Record<string, unknown>) => ({
-    error: search.error === "save_failed" ? "save_failed" : undefined,
+    error:
+      search.error === "save_failed" || search.error === "storage_unavailable"
+        ? search.error
+        : undefined,
   }),
   loader: ({ params }) => getRealmProviders({ data: params }),
   component: () => (

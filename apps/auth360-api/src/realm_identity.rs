@@ -63,7 +63,7 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
-            get(read_user).patch(update_user),
+            get(read_user).patch(update_user).delete(delete_user),
         )
         .route(
             "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}/identifiers",
@@ -87,7 +87,7 @@ pub(crate) fn standalone_router() -> Router<AppState> {
         .route("/realm/{realm_id}/users", get(list_users).post(create_user))
         .route(
             "/realm/{realm_id}/users/{realm_user_id}",
-            get(read_user).patch(update_user),
+            get(read_user).patch(update_user).delete(delete_user),
         )
         .route(
             "/realm/{realm_id}/users/{realm_user_id}/identifiers",
@@ -246,7 +246,7 @@ pub(crate) async fn load_realm_user(
     realm_id: &str,
     realm_user_id: &str,
 ) -> Result<RealmUserSummary, KernelError> {
-    let query = format!("{USER_SELECT} WHERE u.realm_id=$1 AND u.id=$2");
+    let query = format!("{USER_SELECT} WHERE u.deleted_at IS NULL AND u.realm_id=$1 AND u.id=$2");
     let row: Option<RealmUserRow> = sqlx::query_as(&query)
         .bind(realm_id)
         .bind(realm_user_id)
@@ -471,7 +471,7 @@ pub(crate) async fn set_realm_user_lifecycle(
         .execute(&mut **transaction)
         .await?;
     let current: Option<(i64, String)> = sqlx::query_as(
-        "SELECT revision, status FROM realm_users WHERE realm_id=$1 AND id=$2 FOR UPDATE",
+        "SELECT revision, status FROM realm_users WHERE realm_id=$1 AND id=$2 AND deleted_at IS NULL FOR UPDATE",
     )
     .bind(realm_id)
     .bind(realm_user_id)
@@ -814,7 +814,7 @@ async fn entity_directory(
         "SELECT id,display_name,status,revision,has_active_credential FROM (",
     );
     sql.push(USER_SELECT)
-        .push(" WHERE u.realm_id=")
+        .push(" WHERE u.deleted_at IS NULL AND u.realm_id=")
         .push_bind(&realm_id)
         .push(") directory WHERE true");
     page.append_columns(&mut sql, "display_name", "id");
@@ -873,7 +873,9 @@ async fn list_users(
     )
     .await?;
 
-    let query = format!("{USER_SELECT} WHERE u.realm_id=$1 ORDER BY u.display_name, u.id LIMIT $2");
+    let query = format!(
+        "{USER_SELECT} WHERE u.deleted_at IS NULL AND u.realm_id=$1 ORDER BY u.display_name, u.id LIMIT $2"
+    );
     let rows: Vec<RealmUserRow> = sqlx::query_as(&query)
         .bind(&realm_id)
         .bind(MAX_REALM_USERS)
@@ -976,7 +978,7 @@ async fn update_user(
     if let Some(display_name) = display_name {
         let updated = sqlx::query(
             "UPDATE realm_users SET display_name=$3, revision=revision+1, updated_at=NOW()
-             WHERE realm_id=$1 AND id=$2 AND revision=$4",
+             WHERE realm_id=$1 AND id=$2 AND deleted_at IS NULL AND revision=$4",
         )
         .bind(&realm_id)
         .bind(&realm_user_id)
@@ -1318,6 +1320,7 @@ mod tests {
             .with_communication(communication);
         crate::management_identity::public_router()
             .merge(public_router())
+            .merge(crate::realm_authentication::public_router())
             .merge(
                 router()
                     .merge(crate::tenant_realms::router())
@@ -1419,6 +1422,157 @@ mod tests {
             .query_pairs()
             .find_map(|(name, value)| (name == "token").then(|| value.into_owned()))
             .expect("token")
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn deletion_retires_user_preserves_history_and_releases_email(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = realm_app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(
+            &app,
+            &communication,
+            "owner-delete@example.com",
+            "delete-users",
+        )
+        .await;
+        let user =
+            create_realm_user(&app, &session, &tenant, &realm_id, "delete@example.com").await;
+        let id = user["id"].as_str().unwrap();
+
+        let token = recovery_token(&communication);
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                "/realm/recovery/complete",
+                None,
+                Some(json!({"token":token,"password":PASSWORD}))
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("/realm/{realm_id}/authenticate"),
+                None,
+                Some(json!({"email":"delete@example.com","password":PASSWORD}))
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        let (_, foreign_tenant, foreign_realm) = realm(
+            &app,
+            &communication,
+            "foreign-delete@example.com",
+            "foreign-delete",
+        )
+        .await;
+        assert_eq!(
+            send(
+                &app,
+                Method::DELETE,
+                &format!("/tenants/{foreign_tenant}/realms/{foreign_realm}/users/{id}"),
+                Some(&session),
+                None
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+        let path = format!("/tenants/{tenant}/realms/{realm_id}/users/{id}");
+        assert_eq!(
+            send(&app, Method::DELETE, &path, None, None).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+
+        sqlx::query("INSERT INTO realm_groups(id,realm_id,name,slug,status,created_by_user_id) SELECT 'rgrp_delete_blocker',$1,'Blocker','blocker','active',id FROM users LIMIT 1")
+            .bind(&realm_id).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO realm_group_user_mappings(id,realm_id,realm_group_id,realm_user_id,created_by_user_id) SELECT 'rgum_blocker',$1,'rgrp_delete_blocker',$2,id FROM users LIMIT 1")
+            .bind(&realm_id).bind(id).execute(&pool).await.unwrap();
+        assert_eq!(
+            send(&app, Method::DELETE, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        sqlx::query("DELETE FROM realm_group_user_mappings WHERE realm_id=$1")
+            .bind(&realm_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("CREATE FUNCTION fail_delete_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event_type='realm_user.deleted' THEN RAISE EXCEPTION 'test rollback'; END IF; RETURN NEW; END $$").execute(&pool).await.unwrap();
+        sqlx::query("CREATE TRIGGER fail_delete_audit BEFORE INSERT ON plane_audit_events FOR EACH ROW EXECUTE FUNCTION fail_delete_audit()").execute(&pool).await.unwrap();
+        assert_eq!(
+            send(&app, Method::DELETE, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(
+            send(&app, Method::GET, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        sqlx::query("DROP TRIGGER fail_delete_audit ON plane_audit_events")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            send(&app, Method::DELETE, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(&app, Method::GET, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(&app, Method::DELETE, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+
+        assert_eq!(
+            send(
+                &app,
+                Method::POST,
+                &format!("/realm/{realm_id}/authenticate"),
+                None,
+                Some(json!({"email":"delete@example.com","password":PASSWORD}))
+            )
+            .await
+            .status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let live: i64 = sqlx::query_scalar("SELECT count(*) FROM realm_user_sessions WHERE realm_user_id=$1 AND revoked_at IS NULL").bind(id).fetch_one(&pool).await.unwrap();
+        assert_eq!(live, 0);
+        let retired: bool = sqlx::query_scalar(
+            "SELECT deleted_at IS NOT NULL AND status='disabled' FROM realm_users WHERE id=$1",
+        )
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(retired);
+        assert!(
+            sqlx::query("UPDATE realm_users SET status='active',disabled_at=NULL WHERE id=$1")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+        let recreated =
+            create_realm_user(&app, &session, &tenant, &realm_id, "delete@example.com").await;
+        assert_ne!(recreated["id"], user["id"]);
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -1983,4 +2137,39 @@ mod tests {
         .unwrap();
         assert_eq!(live_rows, 0);
     }
+}
+
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("realm_user_id" = String, Path)),
+ responses((status = 204, description = "Deleted"), (status = 404, description = "Not found"), (status = 409, description = "Remove assignments first")), security(("managementSession" = [])))]
+async fn delete_user(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(RealmUserPath {
+        tenant_id,
+        realm_id,
+        realm_user_id,
+    }): Path<RealmUserPath>,
+) -> Result<StatusCode, KernelError> {
+    let mut tx = state.db().begin().await?;
+    require_realm_authority(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::UserManage,
+    )
+    .await?;
+    crate::realm_retirement::retire(&mut tx, &realm_id, &realm_user_id, false).await?;
+    audit(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        "realm_user.deleted",
+        &realm_user_id,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

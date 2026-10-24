@@ -457,3 +457,29 @@ export const setClientGroupAccess = createServerFn({ method: "POST" })
       return { error: clientError(error) };
     }
   });
+
+export const deleteClient = createServerFn({ method: "POST" })
+  .validator(z.object({ scope: clientScope, clientId: clientId }))
+  .handler(async ({ data }) => {
+    try {
+      const { config, session, path } = clientContext(data.scope);
+      const params = { path: { ...path, client_id: data.clientId } };
+      if (config.mode === "management")
+        unwrap(
+          await managementApi(config, session).DELETE(
+            "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
+            { params },
+          ),
+        );
+      else
+        unwrap(
+          await standaloneApi(config, session).DELETE(
+            "/realm/{realm_id}/oauth-clients/{client_id}",
+            { params },
+          ),
+        );
+      return { error: null };
+    } catch (error) {
+      return { error: clientError(error) };
+    }
+  });

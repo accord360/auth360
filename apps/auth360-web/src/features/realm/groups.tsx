@@ -1,3 +1,4 @@
+import { DeleteResourceAction } from "@/components/delete-resource-action";
 import { toast } from "sonner";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 import { FormFailure } from "@/components/form-failure";
@@ -324,21 +325,13 @@ function GroupDetailContent({ data }: { data: Awaited<ReturnType<typeof getGroup
       </section>
       {error && <p role="alert">{error}</p>}
       {data.canManage && (
-        <Button
-          variant="destructive"
-          disabled={pending}
-          onClick={() => {
-            if (!window.confirm(`Delete ${data.group.name}? Remove memberships and grants first.`))
-              return;
-            void action(async () => {
-              const result = await deleteGroup({ data: { scope, groupId: data.group.id } });
-              if (!result.error) window.location.assign(`${realmHref(scope)}/groups`);
-              return result;
-            });
-          }}
-        >
-          Delete Group
-        </Button>
+        <DeleteResourceAction
+          kind="Group"
+          name={data.group.name}
+          description="Remove memberships and role grants before deleting this group."
+          onDelete={() => deleteGroup({ data: { scope, groupId: data.group.id } })}
+          returnTo={`${realmHref(scope)}/groups`}
+        />
       )}
     </ConsoleShell>
   );

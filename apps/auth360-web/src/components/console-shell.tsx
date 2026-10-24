@@ -1,9 +1,9 @@
 import { NotificationBell } from "./notification-center";
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation, useMatches, useParams } from "@tanstack/react-router";
+import { Link, useLocation, useMatches, useParams, useRouter } from "@tanstack/react-router";
 import {
   Settings,
   ScrollText,
@@ -150,8 +150,12 @@ export function ConsoleShell({
     await performContextNavigation(href, nextTenant);
   };
   const navigation = (id: string) => (
-    <nav aria-label="Console" className="flex min-h-0 min-w-0 flex-1 flex-col p-4 text-sm">
-      <div className="shrink-0 space-y-3 border-b pb-4 mb-4">
+    <nav
+      aria-label="Console"
+      data-console-navigation
+      className="flex min-h-0 min-w-0 flex-1 flex-col p-4 text-sm"
+    >
+      <div data-console-selectors className="shrink-0 space-y-3 border-b pb-4 mb-4">
         <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
           {data.mode === "management" ? "Management" : "Standalone"}
         </p>
@@ -203,7 +207,11 @@ export function ConsoleShell({
         )}
       </div>
       <SidebarContent className="min-w-0 overflow-hidden">
-        <ScrollArea className="min-h-0 min-w-0 flex-1 pr-2 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-scrollbar]]:w-1 [&_[data-slot=scroll-area-scrollbar]]:border-0">
+        <NavigationScrollArea
+          key={`${data.identity.userId}:${selectorTenantId ?? "none"}:${realmId ?? "none"}:${id}`}
+          context={`${data.identity.userId}:${selectorTenantId ?? "none"}:${realmId ?? "none"}:${id}`}
+          className="min-h-0 min-w-0 flex-1 pr-2 [&_[data-radix-scroll-area-viewport]>div]:!block [&_[data-slot=scroll-area-scrollbar]]:w-1 [&_[data-slot=scroll-area-scrollbar]]:border-0"
+        >
           <div className="space-y-6 pb-4">
             <div className="space-y-1">
               <NavigationLink href="/console" current={pathname} icon={LayoutDashboard}>
@@ -342,7 +350,7 @@ export function ConsoleShell({
               </section>
             )}
           </div>
-        </ScrollArea>
+        </NavigationScrollArea>
       </SidebarContent>
       <SidebarFooter className="shrink-0 space-y-3 border-t px-0 pt-4" data-console-footer>
         <ThemeControls />
@@ -509,6 +517,46 @@ export function ConsoleShell({
   );
 }
 
+function NavigationScrollArea({
+  context,
+  children,
+  className,
+}: {
+  context: string;
+  children: ReactNode;
+  className: string;
+}) {
+  const router = useRouter();
+  const positions = useConsoleStore((state) => state.sidebarScroll);
+  const save = useConsoleStore((state) => state.setSidebarScroll);
+  const viewport = useRef<HTMLDivElement>(null);
+  const top = useRef(positions[context] ?? 0);
+  useLayoutEffect(() => {
+    const restore = () => {
+      if (viewport.current) viewport.current.scrollTop = top.current;
+    };
+    restore();
+    // Run after the router's per-page scroll restoration; navigation belongs to
+    // the current identity/context, not to an individual history entry.
+    return router.subscribe("onRendered", restore);
+  }, [router, context]);
+  return (
+    <ScrollArea
+      className={className}
+      viewportProps={{
+        ref: viewport,
+        style: { overflowAnchor: "none" },
+        onScroll: (event) => {
+          top.current = event.currentTarget.scrollTop;
+          save(context, top.current);
+        },
+      }}
+    >
+      {children}
+    </ScrollArea>
+  );
+}
+
 function NavigationLink({
   href,
   current,
@@ -528,8 +576,10 @@ function NavigationLink({
       to={href}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "flex items-center gap-3 rounded-lg px-3 py-2.5 text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-        active && "bg-accent font-medium text-accent-foreground",
+        "flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors",
+        active
+          ? "bg-accent font-medium text-accent-foreground hover:bg-accent hover:text-accent-foreground"
+          : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
       )}
     >
       <Icon className="size-4 shrink-0" />

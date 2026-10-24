@@ -1,3 +1,5 @@
+import { DeleteResourceAction } from "@/components/delete-resource-action";
+import { deleteClient } from "@/server/client.functions";
 import { useState } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
@@ -407,6 +409,15 @@ function ClientDetailContent({ data }: { data: Awaited<ReturnType<typeof getClie
         key={`${client.config_revision}:${client.allowed_scopes.map((scope) => scope.scope_id).join(",")}`}
         data={data}
       />
+      {data.canManage && (
+        <DeleteResourceAction
+          kind="Client"
+          name={client.name}
+          description="Remove user and group access and allowed scopes first. Deleting prevents new tokens and refreshes; historical audit records remain. Existing access tokens expire normally."
+          onDelete={() => deleteClient({ data: { scope, clientId: client.id } })}
+          returnTo={`${realmHref(scope)}/clients`}
+        />
+      )}
     </ConsoleShell>
   );
 }

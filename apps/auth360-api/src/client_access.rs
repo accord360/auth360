@@ -124,12 +124,13 @@ async fn require_client_in_realm(
     realm_id: &str,
     client_id: &str,
 ) -> Result<(), KernelError> {
-    let found: Option<String> =
-        sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2")
-            .bind(realm_id)
-            .bind(client_id)
-            .fetch_optional(&mut *executor)
-            .await?;
+    let found: Option<String> = sqlx::query_scalar(
+        "SELECT id FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2",
+    )
+    .bind(realm_id)
+    .bind(client_id)
+    .fetch_optional(&mut *executor)
+    .await?;
     found
         .map(|_| ())
         .ok_or_else(|| KernelError::not_found("client"))

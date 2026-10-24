@@ -1388,7 +1388,7 @@ export interface paths {
         get: operations["realm_oauth_read_client"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["delete_client"];
         options?: never;
         head?: never;
         patch: operations["realm_oauth_update_client"];
@@ -1910,7 +1910,7 @@ export interface paths {
         get: operations["realm_identity_read_user"];
         put?: never;
         post?: never;
-        delete?: never;
+        delete: operations["delete_user"];
         options?: never;
         head?: never;
         patch: operations["update_user"];
@@ -8571,6 +8571,42 @@ export interface operations {
             };
         };
     };
+    delete_client: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                client_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remove assignments first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     realm_oauth_update_client: {
         parameters: {
             query?: never;
@@ -10985,6 +11021,42 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ControlErrorResponse"];
                 };
+            };
+        };
+    };
+    delete_user: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                realm_id: string;
+                realm_user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Remove assignments first */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -71,8 +71,9 @@ export function RealmProvidersPage({
                 role="alert"
                 className="rounded-lg border border-destructive p-4 text-sm text-destructive"
               >
-                The provider could not be saved. Check the issuer and client details, then try
-                again. Re-enter the client secret if needed.
+                {error === "storage_unavailable"
+                  ? "Provider secret storage is unavailable. Check the API encryption configuration and restart the API before trying again."
+                  : "The provider could not be saved. Check the issuer and client details, then try again. Re-enter the client secret if needed."}
               </p>
             )}
             <input type="hidden" name="expected_revision" value={current?.revision ?? 0} />

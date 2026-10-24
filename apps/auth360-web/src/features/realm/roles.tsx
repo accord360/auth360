@@ -1,3 +1,4 @@
+import { DeleteResourceAction } from "@/components/delete-resource-action";
 import { toast } from "sonner";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 import { FormFailure } from "@/components/form-failure";
@@ -360,10 +361,7 @@ export function RoleDetail({ data }: { data: Awaited<ReturnType<typeof getRole>>
   );
 }
 function RolesContent({ data }: { data: Awaited<ReturnType<typeof getRole>> }) {
-  const router = useRouter();
   const scope = { tenantId: data.tenantId, realmId: data.summary.realm.id };
-  const [error, setError] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [authorityRevision, setAuthorityRevision] = useState(0);
   return (
     <ConsoleShell data={data.console}>
@@ -429,34 +427,16 @@ function RolesContent({ data }: { data: Awaited<ReturnType<typeof getRole>> }) {
             </div>
           )}
           {data.canManage && (
-            <Button
-              variant="destructive"
-              disabled={deleting}
-              onClick={async () => {
-                if (!window.confirm(`Delete ${role.name}? Active grants must be removed first.`))
-                  return;
-                setDeleting(true);
-                setError(null);
-                try {
-                  const result = await deleteRole({ data: { scope, roleId: role.id } });
-                  setError(result.error);
-                  if (!result.error) {
-                    await router.navigate({ to: String(`${realmHref(scope)}/roles`) });
-                    await router.invalidate();
-                  }
-                } catch {
-                  setError("Unable to delete this role. Try again.");
-                } finally {
-                  setDeleting(false);
-                }
-              }}
-            >
-              Delete {role.name}
-            </Button>
+            <DeleteResourceAction
+              kind="Role"
+              name={role.name}
+              description="Remove active user and group grants before deleting this role."
+              onDelete={() => deleteRole({ data: { scope, roleId: role.id } })}
+              returnTo={`${realmHref(scope)}/roles`}
+            />
           )}
         </section>
       ))}
-      {error && <p role="alert">{error}</p>}
     </ConsoleShell>
   );
 }

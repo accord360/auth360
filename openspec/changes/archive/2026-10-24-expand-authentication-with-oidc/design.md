@@ -1,16 +1,16 @@
 ## Context
 
-See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-production-key-and-secret-custody](../archive/2026-10-21-add-production-key-and-secret-custody/proposal.md), [add-console-operations-and-notifications](../archive/2026-10-21-add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
+See [proposal.md](proposal.md) for motivation and scope. Delivery prerequisites are [add-production-key-and-secret-custody](../2026-10-21-add-production-key-and-secret-custody/proposal.md), [add-console-operations-and-notifications](../2026-10-21-add-console-operations-and-notifications/proposal.md). This cross-cutting design extends the API, PostgreSQL and Start console while preserving the separate identity planes.
 
 ## Implementation baseline — 2026-10-21
 
 Reviewed against commit `07eccbb`; feature work below remains planned.
 
-- [Realm authentication](../../../apps/auth360-api/src/realm_authentication.rs) still creates password sessions and `resolve_session` requires a live password credential. In [OAuth](../../../apps/auth360-api/src/oauth.rs), both `require_live_session` and `access_token_is_live` repeat that requirement; the latter protects introspection and UserInfo. Generalize all three paths, preserving active User/Realm/Client checks, session expiry/revocation, security revisions and refresh-family lineage. Keep password verification on password-specific login paths.
+- [Realm authentication](../../../../apps/auth360-api/src/realm_authentication.rs) still creates password sessions and `resolve_session` requires a live password credential. In [OAuth](../../../../apps/auth360-api/src/oauth.rs), both `require_live_session` and `access_token_is_live` repeat that requirement; the latter protects introspection and UserInfo. Generalize all three paths, preserving active User/Realm/Client checks, session expiry/revocation, security revisions and refresh-family lineage. Keep password verification on password-specific login paths.
 - Both session tables already have `authenticated_at`; extend their constrained `authentication_method` values and add method/provider/assurance evidence rather than recreating timestamps. Management bootstrap restrictions and verified signup remain intact. Existing downstream OIDC issuance is not upstream OIDC login.
-- [Custody](../../../apps/auth360-api/src/secret_custody.rs) already provides `SecretStore` and `provider_client_secret` envelopes with immutable plane/Realm/purpose/version context. Provider-to-secret bindings and authorized internal consumption are new work; the current administrative custody routes are Realm-scoped, not global management-provider configuration.
-- [Console notifications](../../../apps/auth360-api/src/console_operations.rs) currently reference management `users` and reconcile Realm protocol-setup conditions. Add a distinct password-setup condition without letting that reconciliation resolve unrelated notices. Realm-user reminders need separate plane-bound persistence/projections; never insert Realm identities into management recipients.
-- Preserve the delivered [identity lifecycle](../../../docs/runbooks/identity-lifecycle.md) lock order and revocation triggers. Add bounded retention for new authentication transactions without removing replay or audit evidence.
+- [Custody](../../../../apps/auth360-api/src/secret_custody.rs) already provides `SecretStore` and `provider_client_secret` envelopes with immutable plane/Realm/purpose/version context. Provider-to-secret bindings and authorized internal consumption are new work; the current administrative custody routes are Realm-scoped, not global management-provider configuration.
+- [Console notifications](../../../../apps/auth360-api/src/console_operations.rs) currently reference management `users` and reconcile Realm protocol-setup conditions. Add a distinct password-setup condition without letting that reconciliation resolve unrelated notices. Realm-user reminders need separate plane-bound persistence/projections; never insert Realm identities into management recipients.
+- Preserve the delivered [identity lifecycle](../../../../docs/runbooks/identity-lifecycle.md) lock order and revocation triggers. Add bounded retention for new authentication transactions without removing replay or audit evidence.
 
 ## Goals / Non-Goals
 
@@ -73,3 +73,15 @@ hydration. Local-password policy is stored on Users and Realms; an enterprise
 policy-management UI/API remains outside this authentication change.
 
 See [conformance.md](conformance.md) for the delivered boundaries and evidence.
+
+### Local provider save repair (2026-10-24)
+
+Local development must support the same provider configuration flow. Initialize
+the envelope store for the existing local-only `local_dev` configuration, using
+the configured development encryption key and a domain-separated authenticated
+wrapping context. Persist wrapped data keys and ciphertext through the existing
+schema; retain plane/Realm/purpose/record/version binding. Never fall back from
+configured KMS to local wrapping, or enable local wrapping outside local mode.
+Changing the development key invalidates existing local envelopes. Migration to
+KMS requires replacement credentials rather than silently interpreting local
+ciphertext as KMS ciphertext.

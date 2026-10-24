@@ -52,7 +52,7 @@ fn routes(prefix: &'static str) -> Router<AppState> {
         )
         .route(
             &format!("{prefix}/oauth-clients/{{client_id}}"),
-            get(read_client).patch(update_client),
+            get(read_client).patch(update_client).delete(delete_client),
         )
         .route(
             &format!("{prefix}/oauth-clients/{{client_id}}/redirect-uris"),
@@ -161,7 +161,7 @@ async fn client_directory(
     realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
     let page = query.validate("clients", &realm_id, &["active", "disabled"])?;
     let mut sql = sqlx::QueryBuilder::new(
-        "SELECT id,name,application_type,status FROM oauth_clients WHERE realm_id=",
+        "SELECT id,name,application_type,status FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=",
     );
     sql.push_bind(&realm_id);
     page.append(&mut sql);
@@ -263,7 +263,7 @@ async fn read_client(
     )
     .await?;
     realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
-    let row = sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Resource"))?;
+    let row = sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?.ok_or_else(|| KernelError::not_found("Resource"))?;
     let result = client_view(&mut tx, &realm_id, row).await?;
     tx.commit().await?;
     Ok((no_store_headers(), Json(result)))
@@ -694,7 +694,7 @@ async fn list_clients(
     )
     .await?;
     realm_exists(&mut tx, tenant_id.as_deref(), &realm_id).await?;
-    let rows=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 ORDER BY name,id LIMIT 100").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let rows=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 ORDER BY name,id LIMIT 100").bind(&realm_id).fetch_all(&mut *tx).await?;
     let mut result = Vec::with_capacity(rows.len());
     for row in rows {
         result.push(client_view(&mut tx, &realm_id, row).await?);
@@ -749,7 +749,7 @@ async fn create_client(
     if let Some(uri) = input.callback_uri {
         sqlx::query("INSERT INTO client_redirect_uris(id,realm_id,client_id,redirect_uri) VALUES($1,$2,$3,$4)").bind(new_id("rdu")).bind(&realm_id).bind(&id).bind(uri).execute(&mut *tx).await?;
     }
-    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&id).fetch_one(&mut *tx).await?;
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2").bind(&realm_id).bind(&id).fetch_one(&mut *tx).await?;
     let view = client_view(&mut tx, &realm_id, row).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, no_store_headers(), Json(view)))
@@ -806,7 +806,7 @@ async fn update_client(
     // `create_credential` on the same client cannot interleave between this read and the
     // update below.
     let _locked: Option<String> =
-        sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2 FOR UPDATE")
+        sqlx::query_scalar("SELECT id FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2 FOR UPDATE")
             .bind(&realm_id)
             .bind(&client_id)
             .fetch_optional(&mut *tx)
@@ -820,14 +820,14 @@ async fn update_client(
         input.require_pkce,
         credential_exists,
     )?;
-    let changed=sqlx::query("UPDATE oauth_clients SET name=$3,status=$4,application_type=$5,client_type=$6,token_endpoint_auth_method=$7,grant_types=$8,require_pkce=$9,require_dpop=$10,config_revision=config_revision+1,updated_at=NOW() WHERE realm_id=$1 AND id=$2 AND config_revision=$11").bind(&realm_id).bind(&client_id).bind(name).bind(serde_json::to_value(input.status).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.application_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.client_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.token_endpoint_auth_method).unwrap().as_str().unwrap()).bind(&input.grant_types).bind(input.require_pkce).bind(input.require_dpop).bind(input.expected_revision).execute(&mut *tx).await?;
+    let changed=sqlx::query("UPDATE oauth_clients SET name=$3,status=$4,application_type=$5,client_type=$6,token_endpoint_auth_method=$7,grant_types=$8,require_pkce=$9,require_dpop=$10,config_revision=config_revision+1,updated_at=NOW() WHERE realm_id=$1 AND id=$2 AND deleted_at IS NULL AND config_revision=$11").bind(&realm_id).bind(&client_id).bind(name).bind(serde_json::to_value(input.status).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.application_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.client_type).unwrap().as_str().unwrap()).bind(serde_json::to_value(input.token_endpoint_auth_method).unwrap().as_str().unwrap()).bind(&input.grant_types).bind(input.require_pkce).bind(input.require_dpop).bind(input.expected_revision).execute(&mut *tx).await?;
     if changed.rows_affected() == 0 {
         return Err(KernelError::revision_conflict(
             "the client changed since it was read",
             input.expected_revision,
         ));
     }
-    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
     let view = client_view(&mut tx, &realm_id, row).await?;
     tx.commit().await?;
     Ok((no_store_headers(), Json(view)))
@@ -870,7 +870,7 @@ async fn add_redirect_uri(
         ConsolePermission::ClientManage,
     )
     .await?;
-    let found:Option<String>=sqlx::query_scalar("SELECT id FROM oauth_clients WHERE realm_id=$1 AND id=$2 AND NOT (grant_types @> ARRAY['client_credentials']::TEXT[])").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?;
+    let found:Option<String>=sqlx::query_scalar("SELECT id FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2 AND NOT (grant_types @> ARRAY['client_credentials']::TEXT[])").bind(&realm_id).bind(&client_id).fetch_optional(&mut *tx).await?;
     if found.is_none() {
         return Err(KernelError::not_found("client"));
     }
@@ -910,7 +910,7 @@ async fn remove_redirect_uri(
     )
     .await?;
     let client_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2)",
+        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2)",
     )
     .bind(&realm_id)
     .bind(&client_id)
@@ -925,7 +925,7 @@ async fn remove_redirect_uri(
         .bind(&redirect_uri_id)
         .execute(&mut *tx)
         .await?;
-    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
     let view = client_view(&mut tx, &realm_id, row).await?;
     tx.commit().await?;
     Ok((no_store_headers(), Json(view)))
@@ -996,7 +996,7 @@ async fn create_credential(
     // concurrent `update_client` downgrading this client to public cannot commit between this
     // check and the credential insert below.
     let client_type: Option<String> = sqlx::query_scalar(
-        "SELECT client_type FROM oauth_clients WHERE realm_id=$1 AND id=$2 FOR UPDATE",
+        "SELECT client_type FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(&realm_id)
     .bind(&client_id)
@@ -1071,7 +1071,7 @@ async fn list_credentials(
     )
     .await?;
     let client_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2)",
+        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2)",
     )
     .bind(&realm_id)
     .bind(&client_id)
@@ -1415,6 +1415,16 @@ async fn delete_resource(
         .bind(&resource_id)
         .execute(&mut *tx)
         .await?;
+    crate::plane_audit::append(
+        &mut tx,
+        crate::plane_audit::AuditActor::management(&context, tenant_id.as_deref()),
+        crate::plane_audit::AuditEvent::new(
+            "resource_server.deleted",
+            crate::plane_audit::AuditTarget::new("resource_server", &resource_id)
+                .in_realm(&realm_id),
+        ),
+    )
+    .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1691,7 +1701,7 @@ async fn allow_scope(
     .await?;
     let done=sqlx::query("INSERT INTO client_scope_mappings(id,realm_id,client_id,scope_id) SELECT $1,$2,c.id,s.id FROM oauth_clients c JOIN scopes s ON s.realm_id=c.realm_id WHERE c.realm_id=$2 AND c.id=$3 AND s.id=$4 ON CONFLICT DO NOTHING").bind(new_id("csm")).bind(&realm_id).bind(&client_id).bind(&scope_id).execute(&mut *tx).await?;
     if done.rows_affected() == 0 {
-        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2) AND EXISTS(SELECT 1 FROM scopes WHERE realm_id=$1 AND id=$3)").bind(&realm_id).bind(&client_id).bind(&scope_id).fetch_one(&mut *tx).await?;
+        let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2) AND EXISTS(SELECT 1 FROM scopes WHERE realm_id=$1 AND id=$3)").bind(&realm_id).bind(&client_id).bind(&scope_id).fetch_one(&mut *tx).await?;
         if !exists {
             return Err(KernelError::not_found("client or scope"));
         }
@@ -1731,7 +1741,7 @@ async fn revoke_scope(
     )
     .await?;
     let client_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE realm_id=$1 AND id=$2)",
+        "SELECT EXISTS(SELECT 1 FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2)",
     )
     .bind(&realm_id)
     .bind(&client_id)
@@ -1748,7 +1758,7 @@ async fn revoke_scope(
     .bind(&scope_id)
     .execute(&mut *tx)
     .await?;
-    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
+    let row=sqlx::query_as("SELECT id,name,application_type,client_type,token_endpoint_auth_method,grant_types,require_pkce,require_dpop,status,config_revision FROM oauth_clients WHERE deleted_at IS NULL AND realm_id=$1 AND id=$2").bind(&realm_id).bind(&client_id).fetch_one(&mut *tx).await?;
     let view = client_view(&mut tx, &realm_id, row).await?;
     tx.commit().await?;
     Ok((no_store_headers(), Json(view)))
@@ -1839,7 +1849,7 @@ async fn onboarding(
         serde_json::from_value(security_value).map_err(|_| KernelError::Internal)?;
     let key_count = crate::signing::usable_key_count(&mut *tx, &state, &realm_id).await?;
     let user_count:i64=sqlx::query_scalar("SELECT count(*) FROM realm_users u WHERE u.realm_id=$1 AND u.status='active' AND realm_user_has_login_method(u.realm_id,u.id,NOW())").bind(&realm_id).fetch_one(&mut *tx).await?;
-    let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW())) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
+    let client_rows: Vec<OnboardingClientRow> = sqlx::query_as("SELECT c.id,c.name,c.application_type,c.status,c.config_revision,(SELECT count(*) FROM client_redirect_uris u WHERE u.realm_id=c.realm_id AND u.client_id=c.id) AS callback_count,(SELECT count(*) FROM client_credentials d WHERE d.realm_id=c.realm_id AND d.client_id=c.id AND d.status='active' AND d.revoked_at IS NULL AND (d.expires_at IS NULL OR d.expires_at>NOW())) AS credential_count,(SELECT count(*) FROM client_scope_mappings m WHERE m.realm_id=c.realm_id AND m.client_id=c.id) AS allowed_scope_count FROM oauth_clients c WHERE c.deleted_at IS NULL AND c.realm_id=$1 ORDER BY c.name LIMIT 50").bind(&realm_id).fetch_all(&mut *tx).await?;
     let clients = client_rows
         .into_iter()
         .map(|row| {
@@ -2179,6 +2189,57 @@ mod tests {
         )
         .await;
         (session, tenant, created["id"].as_str().unwrap().to_owned())
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn deletion_retires_client_and_cannot_be_reversed(pool: PgPool) {
+        let communication = Arc::new(TestCommunication::default());
+        let app = app(pool.clone(), communication.clone());
+        let (session, tenant, realm_id) = realm(&app, &communication, "delete-client").await;
+        let base = format!("/tenants/{tenant}/realms/{realm_id}/oauth-clients");
+        let created: Value = decode(send(&app, Method::POST, &base, Some(&session),
+            Some(json!({"name":"Delete me","application_type":"single_page_web","callback_uri":"https://example.test/callback"}))).await).await;
+        let id = created["id"].as_str().unwrap();
+        let path = format!("{base}/{id}");
+        assert_eq!(
+            send(&app, Method::DELETE, &path, None, None).await.status(),
+            StatusCode::UNAUTHORIZED
+        );
+        assert_eq!(
+            send(&app, Method::DELETE, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(&app, Method::GET, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(&app, Method::DELETE, &path, Some(&session), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        assert!(
+            sqlx::query("UPDATE oauth_clients SET status='active' WHERE id=$1")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .is_err()
+        );
+        let retained: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM client_redirect_uris WHERE client_id=$1")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(retained, 1);
+        let listed: Value =
+            decode(send(&app, Method::GET, &base, Some(&session), None).await).await;
+        assert!(listed.as_array().unwrap().iter().all(|row| row["id"] != id));
     }
 
     #[sqlx::test(migrations = "./migrations")]
@@ -3992,4 +4053,39 @@ mod tests {
         .await;
         assert_eq!(removed.status(), StatusCode::CONFLICT);
     }
+}
+
+#[utoipa::path(delete, path = "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
+ params(("tenant_id" = String, Path), ("realm_id" = String, Path), ("client_id" = String, Path)),
+ responses((status = 204, description = "Deleted"), (status = 404, description = "Not found"), (status = 409, description = "Remove assignments first")), security(("managementSession" = [])))]
+async fn delete_client(
+    State(state): State<AppState>,
+    Extension(context): Extension<ManagementRequestContext>,
+    Path(ClientPath {
+        tenant_id,
+        realm_id,
+        client_id,
+    }): Path<ClientPath>,
+) -> Result<StatusCode, KernelError> {
+    let mut tx = state.db().begin().await?;
+    authorize(
+        &mut tx,
+        &context,
+        tenant_id.as_deref(),
+        &realm_id,
+        ConsolePermission::ClientManage,
+    )
+    .await?;
+    crate::realm_retirement::retire(&mut tx, &realm_id, &client_id, true).await?;
+    crate::plane_audit::append(
+        &mut tx,
+        crate::plane_audit::AuditActor::management(&context, tenant_id.as_deref()),
+        crate::plane_audit::AuditEvent::new(
+            "oauth_client.deleted",
+            crate::plane_audit::AuditTarget::new("oauth_client", &client_id).in_realm(&realm_id),
+        ),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }

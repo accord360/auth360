@@ -148,3 +148,12 @@ pagination; overview pages display summaries and a link instead of audit tables.
 Directory filters use a compact responsive layout, with explicit Details actions
 and resource-specific metadata columns. Tenant/Realm selectors stay above the
 scrolling sidebar navigation.
+
+### Realm resource deletion
+
+Both deployment modes expose authorized Delete actions for Realm users, clients,
+groups, roles and resource servers. Confirmation names the asset; dependency
+conflicts preserve it and guide administrators to the assignments to remove.
+
+See [deletion, retention and rollout](../../docs/runbooks/identity-lifecycle.md#console-deletion-and-retention)
+for retirement semantics, token expiry and rollback constraints.

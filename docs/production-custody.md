@@ -128,3 +128,15 @@ form tests verify non-hydration, rejection redaction and cross-origin protection
 Cloud account provisioning and a live AWS smoke test are separate deployment
 checks, requiring an explicitly supplied isolated test account. Automated local
 validation does not claim to validate customer IAM or KMS key policies.
+
+### Local provider development
+
+With `ENVIRONMENT=local` and `AUTH360_SIGNING_BACKEND=local_dev`, the API also
+initializes encrypted secret envelopes using `AUTH360_DEV_KEY_ENCRYPTION_KEY`.
+This lets local Google/OIDC providers retain their client secrets across restarts.
+Keep that key stable: replacing it makes existing local envelopes unreadable.
+Authenticated wrapping binds each secret to its plane, Realm, purpose, record,
+and version with a separate local-envelope domain. No plaintext secret is stored.
+This backend is never selected when AWS KMS is configured, and is forbidden
+outside the local environment. Local envelopes are not portable to KMS; recreate
+provider credentials when changing custody backends.

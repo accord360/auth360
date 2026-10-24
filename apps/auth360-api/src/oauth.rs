@@ -3352,6 +3352,98 @@ mod tests {
         }
     }
 
+    async fn assert_retirement_invalidates_protocol(pool: PgPool, client: bool) {
+        let fixture = create_fixture(pool.clone(), true).await;
+        let (_, refresh) = acquire_tokens(&fixture).await;
+        let (_, handle) = start_authorization(&fixture).await;
+        assert_eq!(
+            login_interaction(&fixture, &handle, "ada@example.test", PASSWORD)
+                .await
+                .status(),
+            StatusCode::OK
+        );
+        let code = approve(&fixture, &handle).await;
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query(
+            "UPDATE client_user_mappings SET status='revoked',revoked_at=NOW() WHERE realm_id=$1",
+        )
+        .bind(&fixture.realm_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        if client {
+            sqlx::query("DELETE FROM client_scope_mappings WHERE realm_id=$1")
+                .bind(&fixture.realm_id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        } else {
+            sqlx::query("UPDATE realm_user_role_mappings SET revoked_at=NOW() WHERE realm_id=$1")
+                .bind(&fixture.realm_id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+        crate::realm_retirement::retire(
+            &mut tx,
+            &fixture.realm_id,
+            if client {
+                &fixture.client_id
+            } else {
+                &fixture.realm_user_id
+            },
+            client,
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let endpoint = format!("/realms/{}/oauth/token", fixture.realm_slug);
+        let response = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "authorization_code"),
+                ("code", &code),
+                ("redirect_uri", &fixture.redirect_uri),
+                ("code_verifier", VERIFIER),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert!(response.status().is_client_error());
+        let response = send_form(
+            &fixture.app,
+            &endpoint,
+            &[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", &refresh),
+                ("client_id", &fixture.client_id),
+            ],
+            None,
+        )
+        .await;
+        assert!(response.status().is_client_error());
+        let live: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM refresh_families WHERE realm_id=$1 AND status='active'",
+        )
+        .bind(&fixture.realm_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(live, 0);
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn retired_user_rejects_outstanding_codes_and_refresh(pool: PgPool) {
+        assert_retirement_invalidates_protocol(pool, false).await;
+    }
+
+    #[sqlx::test(migrations = "./migrations")]
+    async fn retired_client_rejects_outstanding_codes_and_refresh(pool: PgPool) {
+        assert_retirement_invalidates_protocol(pool, true).await;
+    }
+
     #[sqlx::test(migrations = "./migrations")]
     async fn external_only_oidc_sessions_complete_every_online_token_stage(pool: PgPool) {
         let mut fixture = create_fixture(pool.clone(), true).await;

@@ -76,7 +76,7 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       })
       .toBe(true);
     await page.goto(`/signup?token=${encodeURIComponent(token!)}`);
-    await page.getByRole("link", { name: "Client Journey Tenant" }).click();
+    await page.getByRole("link", { name: "Client Journey Tenant", exact: true }).click();
     await page.getByRole("link", { name: "Create Realm", exact: true }).click();
     await page.getByLabel("Realm Name", { exact: true }).fill("Client Journey Realm");
     await page
@@ -94,13 +94,14 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       0,
     );
   } else {
+    await page.goto(`${realmUrl}/settings`);
     await page.getByRole("link", { name: "Keys and Credentials", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Keys and Credentials", exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText("Encrypted credential storage is unavailable.", { exact: false }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await page.getByRole("button", { name: "Rotate Signing Key", exact: true }).focus();
     await expect(
       page.getByRole("button", { name: "Rotate Signing Key", exact: true }),
@@ -155,6 +156,7 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(page.getByRole("button", { name: "Activate Signing Key", exact: true })).toHaveCount(
     0,
   );
+  await page.goto(`${realmUrl}/settings`);
   await page.getByRole("button", { name: "Copy Issuer", exact: true }).click();
   const issuer = await page.evaluate(() => navigator.clipboard.readText());
   await page.getByRole("link", { name: "Resource Servers", exact: true }).click();
@@ -565,6 +567,23 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       page.getByRole("button", { name: `Remove ${realmUserName}`, exact: true }),
     ).toBeVisible();
     const groupUrl = page.url();
+    const anonymous = await context.browser()!.newContext();
+    try {
+      for (const detail of [
+        userUrl,
+        groupUrl,
+        roleUrl,
+        resourceUrl,
+        `${realmUrl}/clients/${spaId}`,
+      ]) {
+        const response = await anonymous.request.get(detail, { maxRedirects: 0 });
+        expect(response.status()).toBe(307);
+        expect(response.headers().location).toContain("/auth/start?");
+        expect(await response.text()).not.toContain("Confirm deletion");
+      }
+    } finally {
+      await anonymous.close();
+    }
     await page.goto(`${realmUrl}/clients/${spaId}`);
     await page.getByRole("button", { name: "Grant Group Access", exact: true }).click();
     await page.getByRole("combobox", { name: "Active Realm Group", exact: true }).click();
@@ -603,6 +622,14 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       via_groups: [groupUrl.split("/").at(-1)],
     });
     await page.goto(groupUrl);
+    await page.getByRole("button", { name: "Delete Group", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm deletion", exact: true }).click();
+    await expect(page.getByRole("alertdialog").getByRole("alert")).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Resolve deletion dependencies" }),
+    ).toBeVisible();
+    expect(page.url()).toBe(groupUrl);
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.getByRole("link", { name: "Edit Realm Group", exact: true }).click();
     await expect(page.getByLabel("Group Name", { exact: true })).toBeVisible();
     await page.reload();
@@ -673,8 +700,8 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
     await page.getByRole("button", { name: "Apply Group Role Action", exact: true }).click();
     await expect(page.getByText("Role revoked.", { exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
-    page.once("dialog", (dialog) => dialog.accept());
-    await page.getByRole("button", { name: `Delete ${roleName}`, exact: true }).click();
+    await page.getByRole("button", { name: "Delete Role", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm deletion", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Realm Roles", exact: true, level: 1 }),
     ).toBeVisible();
@@ -690,8 +717,8 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
       page.getByRole("button", { name: `Revoke ${updatedGroupName} Access`, exact: true }),
     ).toHaveCount(0);
     await page.goto(groupUrl);
-    page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Delete Group", exact: true }).click();
+    await page.getByRole("button", { name: "Confirm deletion", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Realm Groups", exact: true })).toBeVisible();
     await expect(
       page.getByRole("heading", { name: updatedGroupName, exact: true, level: 1 }),
@@ -732,8 +759,8 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(page.getByRole("heading", { name: "Scopes", exact: true })).toBeVisible();
   await page.goto(resourceUrl);
   await expect(page.getByText("No scopes defined.", { exact: true })).toBeVisible();
-  page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "Delete Resource Server", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm deletion", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Resource Servers", exact: true, level: 1 }),
   ).toBeVisible();
@@ -782,5 +809,50 @@ test("Client onboarding, exact callbacks, configuration and one-time credentials
   await expect(page.getByText(username, { exact: true })).toBeVisible();
   await page.goto(`${realmUrl}/users/rusr_missing_migration_fixture`);
   await expect(page.getByRole("heading", { name: "Page Not Found", exact: true })).toBeVisible();
+
+  // New assets with no assignments exercise retirement in both deployment modes.
+  await page.goto(`${realmUrl}/users/new`);
+  const disposableName = `Delete User ${randomUUID().slice(0, 8)}`;
+  await page.getByLabel("Display Name", { exact: true }).fill(disposableName);
+  await page.getByLabel("Email", { exact: true }).fill(`delete-${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Create Realm User", exact: true }).click();
+  await expect(page.getByRole("heading", { name: disposableName, exact: true })).toBeVisible();
+  const disposableUrl = page.url();
+  await page.getByRole("button", { name: "Delete User", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toContainText(disposableName);
+  const deletionViewport = page.viewportSize();
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.screenshot({
+      path: `/tmp/deletion-${process.env.AUTH360_DEPLOYMENT_MODE ?? "fixture"}-${width}.png`,
+    });
+  }
+  if (deletionViewport) await page.setViewportSize(deletionViewport);
+  await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("heading", { name: disposableName, exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Delete User", exact: true }).click();
+  await page.getByRole("button", { name: "Confirm deletion", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Realm Users", exact: true, level: 1 }),
+  ).toBeVisible();
+  await page.goto(disposableUrl);
+  await expect(page.getByRole("heading", { name: "Page Not Found", exact: true })).toBeVisible();
+
+  await page.goto(`${realmUrl}/clients/new`);
+  await page.getByLabel("Client Name", { exact: true }).fill("Disposable Client");
+  await page
+    .getByLabel("Callback URI", { exact: true })
+    .fill("https://disposable.example.test/callback");
+  await page.getByRole("button", { name: "Create Client", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Disposable Client", exact: true, level: 1 }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Delete Client", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("Disposable Client");
+  await page.getByRole("button", { name: "Confirm deletion", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "OAuth Clients", exact: true, level: 1 }),
+  ).toBeVisible();
   expect(errors).toEqual([]);
 });

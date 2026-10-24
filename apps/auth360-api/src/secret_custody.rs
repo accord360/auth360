@@ -86,6 +86,83 @@ pub(crate) struct EnvelopeStore {
     pub transport: Arc<dyn KmsTransport>,
     pub keys: Vec<String>,
 }
+// Local-only envelope wrapping; never selected as a fallback for configured KMS.
+pub(crate) const LOCAL_WRAPPING_KEY: &str = "local-dev-provider-envelope-v1";
+pub(crate) struct LocalWrapping(pub crate::config::SecretKey);
+fn local_aad(context: crate::kms::Context) -> Result<Vec<u8>, KernelError> {
+    let sorted: BTreeMap<_, _> = context.into_iter().collect();
+    serde_json::to_vec(&(LOCAL_WRAPPING_KEY, sorted)).map_err(|_| unavailable())
+}
+#[async_trait]
+impl KmsTransport for LocalWrapping {
+    async fn public_key(&self, _: &str) -> Result<Vec<u8>, KernelError> {
+        Err(unavailable())
+    }
+    async fn sign(&self, _: &str, _: &[u8]) -> Result<Vec<u8>, KernelError> {
+        Err(unavailable())
+    }
+    async fn wrapping_ready(&self, key: &str) -> Result<(), KernelError> {
+        if key == LOCAL_WRAPPING_KEY {
+            Ok(())
+        } else {
+            Err(unavailable())
+        }
+    }
+    async fn wrap(
+        &self,
+        key: &str,
+        plain: &[u8],
+        context: crate::kms::Context,
+    ) -> Result<Vec<u8>, KernelError> {
+        self.wrapping_ready(key).await?;
+        let mut nonce = [0; 12];
+        SystemRandom::new()
+            .fill(&mut nonce)
+            .map_err(|_| unavailable())?;
+        let mut encrypted = Zeroizing::new(plain.to_vec());
+        cipher(self.0.expose_to_crypto())?
+            .seal_in_place_append_tag(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(local_aad(context)?),
+                &mut *encrypted,
+            )
+            .map_err(|_| unavailable())?;
+        Ok([nonce.as_slice(), encrypted.as_slice()].concat())
+    }
+    async fn unwrap(
+        &self,
+        key: &str,
+        encrypted: &[u8],
+        context: crate::kms::Context,
+    ) -> Result<Zeroizing<Vec<u8>>, KernelError> {
+        self.wrapping_ready(key).await?;
+        if encrypted.len() < 28 {
+            return Err(unavailable());
+        }
+        let nonce: [u8; 12] = encrypted[..12].try_into().map_err(|_| unavailable())?;
+        let mut plain = Zeroizing::new(encrypted[12..].to_vec());
+        let len = cipher(self.0.expose_to_crypto())?
+            .open_in_place(
+                Nonce::assume_unique_for_key(nonce),
+                Aad::from(local_aad(context)?),
+                &mut plain,
+            )
+            .map_err(|_| unavailable())?
+            .len();
+        plain.truncate(len);
+        Ok(plain)
+    }
+    async fn rewrap(
+        &self,
+        old: &str,
+        new: &str,
+        encrypted: &[u8],
+        context: crate::kms::Context,
+    ) -> Result<Vec<u8>, KernelError> {
+        let plain = self.unwrap(old, encrypted, context.clone()).await?;
+        self.wrap(new, &plain, context).await
+    }
+}
 fn cipher(key: &[u8]) -> Result<LessSafeKey, KernelError> {
     Ok(LessSafeKey::new(
         UnboundKey::new(&AES_256_GCM, key).map_err(|_| unavailable())?,
@@ -1101,5 +1178,44 @@ pub(crate) mod tests {
             assert!(!audit.to_string().contains("sentinel"));
             assert!(audit.get("ciphertext").is_none());
         }
+    }
+}
+
+#[cfg(test)]
+mod local_envelope_tests {
+    use super::*;
+    #[tokio::test]
+    async fn local_envelopes_survive_restart_and_reject_wrong_context_and_key() {
+        let store = || EnvelopeStore {
+            transport: Arc::new(LocalWrapping(crate::config::SecretKey::for_tests(31))),
+            keys: vec![LOCAL_WRAPPING_KEY.into()],
+        };
+        let mut context = SecretContext {
+            plane: "application".into(),
+            realm_id: Some("realm-one".into()),
+            purpose: "provider_client_secret".into(),
+            record_id: "secret-one".into(),
+            version: 1,
+        };
+        let envelope = store()
+            .seal(&context, b"synthetic-google-secret")
+            .await
+            .unwrap();
+        assert_ne!(envelope.ciphertext, b"synthetic-google-secret");
+        assert_eq!(
+            &*store().open(&context, &envelope).await.unwrap(),
+            b"synthetic-google-secret"
+        );
+        context.realm_id = Some("realm-two".into());
+        assert!(store().open(&context, &envelope).await.is_err());
+        context.realm_id = Some("realm-one".into());
+        let wrong = EnvelopeStore {
+            transport: Arc::new(LocalWrapping(crate::config::SecretKey::for_tests(32))),
+            keys: vec![LOCAL_WRAPPING_KEY.into()],
+        };
+        assert!(wrong.open(&context, &envelope).await.is_err());
+        let mut tampered = envelope;
+        tampered.ciphertext[0] ^= 1;
+        assert!(store().open(&context, &tampered).await.is_err());
     }
 }

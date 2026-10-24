@@ -66,6 +66,26 @@ test("console shell uses the viewport and preserves accessible context navigatio
     expect(Math.abs(bounds.right - bounds.viewport)).toBeLessThanOrEqual(width >= 768 ? 8 : 1);
     expect(bounds.overflow).toBe(false);
     expect(Math.abs(bounds.breadcrumbLeft - bounds.contentLeft)).toBeLessThanOrEqual(1);
+    if (width >= 768) {
+      const selected = page
+        .getByRole("navigation", { name: "Console", exact: true })
+        .getByRole("link", { name: "Overview", exact: true });
+      await expect(selected).toHaveAttribute("aria-current", "page");
+      await page.getByRole("heading", { name: "Management Console", exact: true }).hover();
+      const colors = await selected.evaluate((element) => ({
+        background: getComputedStyle(element).backgroundColor,
+        foreground: getComputedStyle(element).color,
+      }));
+      await selected.hover();
+      await expect
+        .poll(() =>
+          selected.evaluate((element) => ({
+            background: getComputedStyle(element).backgroundColor,
+            foreground: getComputedStyle(element).color,
+          })),
+        )
+        .toEqual(colors);
+    }
     if (width === 375) {
       await page.getByRole("button", { name: "Toggle Navigation", exact: true }).click();
       const navigation = page.getByRole("dialog");
@@ -115,6 +135,23 @@ test("console shell uses the viewport and preserves accessible context navigatio
         .evaluate((element) => element.scrollTop),
     )
     .toBeGreaterThan(0);
+  if (standalone) {
+    const navigation = page.getByRole("navigation", { name: "Console", exact: true });
+    const users = navigation.getByRole("link", { name: "Realm Users", exact: true });
+    // Capture after bringing the target into view, so only navigation-induced
+    // scrolling is measured, not Playwright's click preparation.
+    await users.scrollIntoViewIfNeeded();
+    const scrollViewport = sidebarScroll.locator('[data-slot="scroll-area-viewport"]');
+    const before = await scrollViewport.evaluate((element) => element.scrollTop);
+    await users.click();
+    await expect(page.getByRole("heading", { name: "Realm Users", exact: true })).toBeVisible();
+    await expect.poll(() => scrollViewport.evaluate((element) => element.scrollTop)).toBe(before);
+    await page.goBack();
+    await expect(
+      page.getByRole("heading", { name: "Management Console", exact: true }),
+    ).toBeVisible();
+    await expect.poll(() => scrollViewport.evaluate((element) => element.scrollTop)).toBe(before);
+  }
   if (!standalone)
     await expect(page.getByRole("combobox", { name: "Active Tenant", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 1920, height: 900 });

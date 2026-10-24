@@ -673,6 +673,13 @@
       "handler": "client_directory"
     },
     {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
+      "module": "realm_oauth_admin",
+      "router": "router",
+      "handler": "delete_client"
+    },
+    {
       "method": "GET",
       "path": "/tenants/{tenant_id}/realms/{realm_id}/oauth-clients/{client_id}",
       "module": "realm_oauth_admin",
@@ -993,6 +1000,13 @@
       "module": "realm_identity",
       "router": "router",
       "handler": "entity_directory"
+    },
+    {
+      "method": "DELETE",
+      "path": "/tenants/{tenant_id}/realms/{realm_id}/users/{realm_user_id}",
+      "module": "realm_identity",
+      "router": "router",
+      "handler": "delete_user"
     },
     {
       "method": "GET",
@@ -1613,6 +1627,13 @@
       "handler": "client_directory"
     },
     {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/oauth-clients/{client_id}",
+      "module": "realm_oauth_admin",
+      "router": "standalone_router",
+      "handler": "delete_client"
+    },
+    {
       "method": "GET",
       "path": "/realm/{realm_id}/oauth-clients/{client_id}",
       "module": "realm_oauth_admin",
@@ -1926,6 +1947,13 @@
       "module": "realm_identity",
       "router": "standalone_router",
       "handler": "entity_directory"
+    },
+    {
+      "method": "DELETE",
+      "path": "/realm/{realm_id}/users/{realm_user_id}",
+      "module": "realm_identity",
+      "router": "standalone_router",
+      "handler": "delete_user"
     },
     {
       "method": "GET",

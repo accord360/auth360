@@ -146,3 +146,23 @@ failures, stale success timestamps or persistent backlog. Cleanup failure never
 relaxes session, refresh or introspection checks. Set mode to `disabled` and restart
 to stop scheduled cleanup; previously deleted expired records require a reviewed
 restore procedure, never automatic reactivation.
+
+## Console deletion and retention
+
+Console Delete retires Realm users and OAuth clients irreversibly. Remove blocking
+group memberships, role grants, client access assignments and allowed scopes
+first. Intrinsic credentials and callbacks do not require manual removal.
+Group, role and resource server deletion retain their dependency restrictions.
+
+Retired users and clients disappear from active directories and cannot
+authenticate or be reactivated. Deletion preserves historical rows, consumes
+pending authorization/recovery state and revokes credentials, sessions and
+refresh families atomically with its audit event. Existing access tokens
+validated offline remain usable until normal expiry. Recreating an email or
+client name creates a distinct identity without inherited grants or credentials.
+
+This does not add physical identity erasure to the cleanup worker. Cleanup
+continues to process its existing expired authentication artifacts. Deploy the
+retirement migrations and API before the web UI. Keep a tombstone-aware API
+deployed once retirement has been used; rollback to an older binary is
+unsupported. Apply fixes forward rather than restoring retired identities.

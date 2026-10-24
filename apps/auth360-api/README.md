@@ -139,3 +139,12 @@ See [configuration, permissions and rotation](../../docs/production-custody.md).
 and transactions, and native-account APIs. External-only sessions participate in
 existing Realm OAuth issuance and revocation. See the [federation guide](../../docs/federated-authentication.md)
 for callbacks, custody, signup, policy and deterministic integration commands.
+
+### Realm resource deletion
+
+Both deployment modes expose authorized Delete actions for Realm users, clients,
+groups, roles and resource servers. Confirmation names the asset; dependency
+conflicts preserve it and guide administrators to the assignments to remove.
+
+See [deletion, retention and rollout](../../docs/runbooks/identity-lifecycle.md#console-deletion-and-retention)
+for retirement semantics, token expiry and rollback constraints.

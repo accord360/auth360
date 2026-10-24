@@ -1,5 +1,5 @@
-import { Link, useRouter } from "@tanstack/react-router";
-import { useState } from "react";
+import { DeleteResourceAction } from "@/components/delete-resource-action";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { ResourceDirectory } from "@/components/resource-directory";
 import { Badge } from "@/components/ui/badge";
@@ -58,23 +58,7 @@ export function ResourceDetail({ data }: { data: Awaited<ReturnType<typeof getRe
   return <ResourceDetailContent key={`${data.summary.realm.id}:${data.resource.id}`} data={data} />;
 }
 function ResourceDetailContent({ data }: { data: Awaited<ReturnType<typeof getResource>> }) {
-  const router = useRouter();
-  const [message, setMessage] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
   const scope = { tenantId: data.tenantId, realmId: data.summary.realm.id };
-  const remove = async (perform: () => Promise<{ error: string | null }>) => {
-    setPending(true);
-    setMessage(null);
-    try {
-      const result = await perform();
-      setMessage(result.error ?? "Removed.");
-      if (!result.error) await router.invalidate();
-    } catch {
-      setMessage("Unable to remove this item. Try again.");
-    } finally {
-      setPending(false);
-    }
-  };
   return (
     <ConsoleShell data={data.console}>
       <a href={`${realmHref(scope)}/resources`} className="text-sm text-muted-foreground">
@@ -141,24 +125,14 @@ function ResourceDetailContent({ data }: { data: Awaited<ReturnType<typeof getRe
           </Table>
         )}
       </section>
-      {message && <p role="status">{message}</p>}
       {data.canManage && (
-        <Button
-          variant="destructive"
-          disabled={pending}
-          onClick={() => {
-            if (!window.confirm(`Delete ${data.resource.name}? Remove all scopes first.`)) return;
-            void remove(async () => {
-              const result = await deleteResource({
-                data: { scope, resourceId: data.resource.id },
-              });
-              if (!result.error) window.location.assign(`${realmHref(scope)}/resources`);
-              return result;
-            });
-          }}
-        >
-          Delete Resource Server
-        </Button>
+        <DeleteResourceAction
+          kind="Resource Server"
+          name={data.resource.name}
+          description="Remove all scopes before deleting this resource server."
+          onDelete={() => deleteResource({ data: { scope, resourceId: data.resource.id } })}
+          returnTo={`${realmHref(scope)}/resources`}
+        />
       )}
     </ConsoleShell>
   );
