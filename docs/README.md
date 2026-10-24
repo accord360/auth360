@@ -18,6 +18,7 @@ component-specific commands.
 | [Federated authentication](federated-authentication.md) | Google/Microsoft/custom OIDC, linking, password policy and native account pages |
 | [Protocol standards](standards.md) | Implemented OAuth/OIDC behavior and verification coverage |
 | [Threat model](threat-model.md) | Trust boundaries and security properties |
+| [Customer observability](../infra/customer/observability/README.md) | Optional logs, traces, metrics, Grafana and end-to-end checks |
 | [Deployment](deployment.md) | Containers, managed/standalone setup, readiness and runtime limits |
 | [CI/CD](ci-cd.md) | Verification gates, image publication and deployment proposals |
 | [Identity lifecycle](runbooks/identity-lifecycle.md) | Context preflight, cleanup, retention and revocation boundaries |

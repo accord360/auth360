@@ -322,3 +322,12 @@ SMTP for email workflows and registered hosted provider callbacks. The Auth360 p
 and workforce services are not dependencies. Deploy additive API contracts before the
 UI. Roll back the UI image independently; do not downgrade database migrations or change
 the API's persisted issuer origin.
+
+The customer UI management console includes directory-scoped customer-login links and
+application setup. Its image bundles both shared presentation packages. UI assets use
+versioned CSS filenames; recreate the UI service after building to publish the matching
+HTML and assets. Existing keyrings, API issuer and database volumes must be preserved.
+
+## Customer logs, traces and metrics
+
+The optional [customer observability overlay](../infra/customer/observability/README.md) adds Collector, Jaeger, Prometheus, Loki and Grafana to the independent customer Compose deployment. Follow its startup, credentials, retention and verification instructions. Base API-only deployment stays independent; observability never gates authentication/readiness.

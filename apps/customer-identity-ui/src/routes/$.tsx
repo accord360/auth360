@@ -1,3 +1,4 @@
+import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { createFileRoute } from "@tanstack/react-router";
 import { getPage } from "../server/console.functions";
 import { AdministratorConsole } from "../features/admin/console";
@@ -11,6 +12,21 @@ export const Route = createFileRoute("/$")({
         query: Object.fromEntries(new URLSearchParams(location.searchStr)),
       },
     }),
+  head: ({ loaderData }) => {
+    const page = loaderData?.page;
+    const name = page
+      ? (page.query.action && actionNames[page.query.action]) ||
+        workflows[page.operationId]?.title ||
+        page.title
+      : "Page unavailable";
+    return {
+      meta: [
+        {
+          title: `${name}${page?.directoryName ? " · " + page.directoryName : ""} · Customer Identity`,
+        },
+      ],
+    };
+  },
   component: Page,
 });
 function Page() {

@@ -6,10 +6,14 @@ COPY apps/auth360-web/package.json apps/auth360-web/package.json
 COPY apps/customer-identity-ui/package.json apps/customer-identity-ui/package.json
 COPY packages/api-client/package.json packages/api-client/package.json
 COPY packages/customer-identity-api-client/package.json packages/customer-identity-api-client/package.json
+COPY packages/identity-console-ui/package.json packages/identity-console-ui/package.json
+COPY packages/customer-identity-console/package.json packages/customer-identity-console/package.json
 RUN vp install --frozen-lockfile
 COPY vite.config.ts tsconfig.json ./
 COPY apps/customer-identity-ui apps/customer-identity-ui
 COPY packages/customer-identity-api-client packages/customer-identity-api-client
+COPY packages/identity-console-ui packages/identity-console-ui
+COPY packages/customer-identity-console packages/customer-identity-console
 RUN vp run --filter @auth360/customer-identity-ui build
 
 FROM node:24.22.0-bookworm-slim AS runtime

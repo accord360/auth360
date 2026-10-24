@@ -16,7 +16,6 @@ use customer_identity_application::{
     administration::AdministrationError,
 };
 use identity_core_adapters::{
-    clock::SystemClock,
     password::{Argon2Config, Argon2PasswordVerifier},
     session_token::SecureSessionTokenFactory,
 };
@@ -286,6 +285,28 @@ fn profile_dto(value: customer_identity_application::account::AccountProfile) ->
         revision: value.revision,
     }
 }
+/// A database-time snapshot keeps issuance on the persistence authority's clock.
+/// The snapshot is taken before credential work, so processing only shortens validity.
+struct DatabaseClock(jiff::Timestamp);
+impl identity_core_application::ports::clock::Clock for DatabaseClock {
+    fn now(&self) -> jiff::Timestamp {
+        self.0
+    }
+}
+
+/// Samples the same clock used by persisted session validity checks.
+async fn database_clock(state: &BusinessState) -> Result<DatabaseClock, ApiError> {
+    let seconds: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&state.store.pool)
+            .await
+            .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, "unavailable"))?;
+    Ok(DatabaseClock(
+        jiff::Timestamp::from_second(seconds)
+            .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, "unavailable"))?,
+    ))
+}
+
 /// Shared login invocation with scope resolved by the route and source by socket trust.
 async fn login(
     state: &BusinessState,
@@ -303,6 +324,7 @@ async fn login(
         .transpose()
         .map_err(|_| ApiError(StatusCode::BAD_REQUEST, "invalid_forwarding"))?;
     let source = trusted_source(peer.ip(), forwarded, &state.trusted_proxies)?;
+    let clock = database_clock(state).await?;
     let operation = AuthenticatePassword::new(
         PasswordPorts {
             credentials: &state.store,
@@ -310,7 +332,7 @@ async fn login(
             attempts: &state.store,
             tokens: &SecureSessionTokenFactory,
             sessions: &state.store,
-            clock: &SystemClock,
+            clock: &clock,
         },
         SessionLifetime::from_seconds(3600)
             .map_err(|_| ApiError(StatusCode::SERVICE_UNAVAILABLE, "unavailable"))?,
@@ -458,7 +480,8 @@ async fn current_session(
 ) -> Result<Response, ApiError> {
     let token = bearer(&headers)?;
     state.store.profile(scope, &token).await?;
-    let session = ValidateSession::new(&state.store, &SystemClock)
+    let clock = database_clock(state).await?;
+    let session = ValidateSession::new(&state.store, &clock)
         .execute(scope, &token)
         .await
         .map_err(|error| match error {

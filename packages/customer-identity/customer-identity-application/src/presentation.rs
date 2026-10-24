@@ -25,8 +25,10 @@ pub struct AuthenticationOptions {
     pub name: String,
     /// Current signup policy.
     pub signup_policy: String,
-    /// Eligible provider identifiers and display labels.
-    pub providers: Vec<(identity_core_domain::identity::IdentityId, String)>,
+    /// Whether customers may create their own organizations.
+    pub allow_organization_creation: bool,
+    /// Eligible provider identifiers, display labels and public provider kinds.
+    pub providers: Vec<(identity_core_domain::identity::IdentityId, String, String)>,
 }
 /// Reads projections under the same transaction boundary as current security evidence.
 pub trait PresentationReader: Send + Sync {

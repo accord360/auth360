@@ -104,8 +104,28 @@
             ]
           },
           "permissions": {
-            "description": "Closed vocabulary of administrative permissions.",
             "items": {
+              "enum": [
+                "directory.read",
+                "directory.write",
+                "users.read",
+                "users.write",
+                "groups.read",
+                "groups.write",
+                "roles.read",
+                "roles.write",
+                "clients.read",
+                "clients.write",
+                "resources.read",
+                "resources.write",
+                "keys.read",
+                "keys.write",
+                "organizations.read",
+                "organizations.write",
+                "providers.read",
+                "providers.write",
+                "audit.read"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -278,6 +298,10 @@
       "AuthenticationOptions": {
         "description": "Public active directory options without private registration metadata.",
         "properties": {
+          "allow_organization_creation": {
+            "description": "Whether customers may create their own organizations.",
+            "type": "boolean"
+          },
           "name": {
             "description": "Display name.",
             "type": "string"
@@ -297,6 +321,7 @@
         "required": [
           "name",
           "signup_policy",
+          "allow_organization_creation",
           "providers"
         ],
         "type": "object"
@@ -395,8 +420,12 @@
             "type": "string"
           },
           "oidc_scopes": {
-            "description": "Intrinsic OIDC scopes; requires openid when nonempty.",
             "items": {
+              "enum": [
+                "openid",
+                "profile",
+                "email"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -653,8 +682,12 @@
             "type": "string"
           },
           "oidc_scopes": {
-            "description": "Intrinsic OIDC scopes; requires openid when nonempty.",
             "items": {
+              "enum": [
+                "openid",
+                "profile",
+                "email"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -817,7 +850,11 @@
             "type": "string"
           },
           "kind": {
-            "description": "Google, microsoft or oidc.",
+            "enum": [
+              "google",
+              "microsoft",
+              "oidc"
+            ],
             "type": "string"
           },
           "name": {
@@ -1603,7 +1640,11 @@
             "type": "string"
           },
           "kind": {
-            "description": "Google, Microsoft or oidc.",
+            "enum": [
+              "google",
+              "microsoft",
+              "oidc"
+            ],
             "type": "string"
           },
           "name": {
@@ -1877,7 +1918,10 @@
             "type": "string"
           },
           "role": {
-            "description": "Admin or member; ownership uses explicit transfer.",
+            "enum": [
+              "admin",
+              "member"
+            ],
             "type": "string"
           }
         },
@@ -2296,12 +2340,17 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "description": "Public provider kind used for sign-in branding.",
+            "type": "string"
+          },
           "name": {
             "description": "Display label.",
             "type": "string"
           }
         },
         "required": [
+          "kind",
           "id",
           "name"
         ],
@@ -2787,8 +2836,28 @@
             ]
           },
           "permissions": {
-            "description": "Explicit permission subset, empty for ownership.",
             "items": {
+              "enum": [
+                "directory.read",
+                "directory.write",
+                "users.read",
+                "users.write",
+                "groups.read",
+                "groups.write",
+                "roles.read",
+                "roles.write",
+                "clients.read",
+                "clients.write",
+                "resources.read",
+                "resources.write",
+                "keys.read",
+                "keys.write",
+                "organizations.read",
+                "organizations.write",
+                "providers.read",
+                "providers.write",
+                "audit.read"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -3091,8 +3160,12 @@
             "type": "string"
           },
           "oidc_scopes": {
-            "description": "Intrinsic OIDC scopes; requires openid when nonempty.",
             "items": {
+              "enum": [
+                "openid",
+                "profile",
+                "email"
+              ],
               "type": "string"
             },
             "type": "array"
@@ -3196,7 +3269,11 @@
             "type": "integer"
           },
           "signup_policy": {
-            "description": "Supported enrollment policy; unsupported policy values fail closed.",
+            "enum": [
+              "open",
+              "invite_only",
+              "closed"
+            ],
             "type": "string"
           }
         },
@@ -3247,7 +3324,11 @@
             "type": "string"
           },
           "signup_policy": {
-            "description": "New signup gate.",
+            "enum": [
+              "open",
+              "invite_only",
+              "closed"
+            ],
             "type": "string"
           }
         },
@@ -3316,7 +3397,10 @@
             "type": "integer"
           },
           "role": {
-            "description": "Admin or member, subject to current caller authority.",
+            "enum": [
+              "admin",
+              "member"
+            ],
             "type": "string"
           }
         },

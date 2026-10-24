@@ -1,6 +1,21 @@
+import { useRouter } from "@tanstack/react-router";
+import { ManagementConsole } from "@auth360/customer-identity-console";
+import { operations } from "../../lib/operations";
+import { submitAction } from "../../server/console.functions";
 import type { Page } from "../../server/console.server";
-import { Console } from "../shared/console";
-/** Administrator presentation never selects or reuses a customer session. */
+/** Host boundary: only this app knows server functions and its CSRF session. */
 export function AdministratorConsole({ page }: { page: Page }) {
-  return <Console page={page} />;
+  const router = useRouter();
+  return (
+    <ManagementConsole
+      page={page}
+      operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+      submit={(action, body) =>
+        submitAction({ data: { id: action.id, params: action.params, body, csrf: page.csrf } })
+      }
+      refresh={async () => {
+        await router.invalidate();
+      }}
+    />
+  );
 }

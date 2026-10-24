@@ -41,7 +41,9 @@ export function requireData<T>(result: { data?: T; error?: unknown; response: Re
   }
   return result.data;
 }
-export function errorMessage(status: number): string {
+export function errorMessage(status: number, code?: string): string {
+  if (status === 503 && code === "delivery_unavailable")
+    return "Email delivery is not configured for this deployment. Ask the operator to configure SMTP and the delivery encryption key before sending invitations or recovery emails.";
   return (
     (
       {

@@ -37,10 +37,14 @@ export function bodySchema(op: Operation) {
   for (const field of op.fields) {
     let schema: z.ZodType;
     const type = fieldType(field);
-    if (type === "boolean") schema = z.boolean();
+    if (type === "boolean") schema = field.name === "require_pkce" ? z.literal(true) : z.boolean();
     else if (type === "integer") schema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-    else if (type === "array") schema = z.array(z.string().max(2048)).max(100);
-    else schema = field.format === "uuid" ? uuid : z.string().max(field.secret ? 4096 : 4096);
+    else if (type === "array") {
+      const options = (field.items as { enum?: string[] } | null)?.enum;
+      schema = z
+        .array(options?.length ? z.enum(options as [string, ...string[]]) : z.string().max(2048))
+        .max(100);
+    } else schema = field.format === "uuid" ? uuid : z.string().max(field.secret ? 4096 : 4096);
     if (field.options?.length) schema = z.enum(field.options as [string, ...string[]]);
     if (!field.required)
       schema = z.preprocess((v) => (v === "" ? undefined : v), schema.optional().nullable());

@@ -67,4 +67,4 @@
 - [x] 8.2 Run native sensitive journeys without JavaScript and inspect rendered HTML, hydration, browser storage, assets, logs and traces; verify credentials/proofs are absent except intentional native one-time secret presentation.
 - [x] 8.3 Run security/context regression journeys covering CSRF, return URLs, cross-plane/directory cookies, concurrent SSR, late responses, revoked sessions and ambiguous mutation failures; record executed results.
 - [x] 8.4 Run frontend check/typecheck/tests/build, customer contract generation/drift checks, Rust formatting/clippy and focused affected API/core tests using repository validation guidance; record exact commands and resolve failures.
-- [ ] 8.5 Run container and browser smoke tests, accessibility/keyboard/responsive/theme checks and strict OpenSpec validation; deliver final coverage evidence and explicitly record any external-provider verification limits.
+- [x] 8.5 Run container and browser smoke tests, accessibility/keyboard/responsive/theme checks and strict OpenSpec validation; deliver final coverage evidence and explicitly record any external-provider verification limits.

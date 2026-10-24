@@ -63,22 +63,23 @@ impl PresentationReader for PgIdentityStore {
         directory: IdentityDirectoryId,
     ) -> Result<AuthenticationOptions, Error> {
         let mut tx = self.transaction().await.map_err(|_| Error::Unavailable)?;
-        let (name, signup_policy): (String, String) = sqlx::query_as(
-            "SELECT name,signup_policy FROM identity_directories WHERE id=$1 AND status='active'",
+        let (name, signup_policy, allow_organization_creation): (String, String, bool) = sqlx::query_as(
+            "SELECT name,signup_policy,allow_organization_creation FROM identity_directories WHERE id=$1 AND status='active'",
         )
         .bind(directory.as_uuid())
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| Error::Unavailable)?
         .ok_or(Error::NotFound)?;
-        let providers:Vec<(Uuid,String)>=sqlx::query_as("SELECT id,name FROM customer_identity_providers WHERE identity_directory_id=$1 AND enabled AND NOT retired AND encrypted_secret IS NOT NULL ORDER BY name,id LIMIT 100").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let providers:Vec<(Uuid,String,String)>=sqlx::query_as("SELECT id,name,kind FROM customer_identity_providers WHERE identity_directory_id=$1 AND enabled AND NOT retired AND encrypted_secret IS NOT NULL ORDER BY name,id LIMIT 100").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(AuthenticationOptions {
             name,
             signup_policy,
+            allow_organization_creation,
             providers: providers
                 .into_iter()
-                .map(|(id, name)| (IdentityId::from_uuid(id), name))
+                .map(|(id, name, kind)| (IdentityId::from_uuid(id), name, kind))
                 .collect(),
         })
     }

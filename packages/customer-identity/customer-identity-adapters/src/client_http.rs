@@ -59,6 +59,7 @@ pub struct CreateClient {
     /// Exact post-logout destinations, at most 20.
     pub post_logout_redirect_uris: Vec<String>,
     /// Intrinsic OIDC scopes; requires openid when nonempty.
+    #[schema(schema_with = crate::transport::oidc_scopes_schema)]
     pub oidc_scopes: Vec<String>,
     /// At most 100 unique same-directory resource scope IDs.
     pub scope_ids: Vec<Uuid>,
@@ -93,6 +94,7 @@ pub struct UpdateClient {
     /// Exact post-logout destinations, at most 20.
     pub post_logout_redirect_uris: Vec<String>,
     /// Intrinsic OIDC scopes; requires openid when nonempty.
+    #[schema(schema_with = crate::transport::oidc_scopes_schema)]
     pub oidc_scopes: Vec<String>,
     /// At most 100 unique same-directory resource scope IDs.
     pub scope_ids: Vec<Uuid>,
@@ -130,6 +132,7 @@ pub struct Client {
     /// Exact post-logout destinations, at most 20.
     pub post_logout_redirect_uris: Vec<String>,
     /// Intrinsic OIDC scopes; requires openid when nonempty.
+    #[schema(schema_with = crate::transport::oidc_scopes_schema)]
     pub oidc_scopes: Vec<String>,
     /// At most 100 unique same-directory resource scope IDs.
     pub scope_ids: Vec<Uuid>,

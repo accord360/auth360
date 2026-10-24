@@ -2102,8 +2102,7 @@ export interface components {
              * @description Exact directory; absent for deployment ownership.
              */
             identity_directory_id?: string | null;
-            /** @description Closed vocabulary of administrative permissions. */
-            permissions: string[];
+            permissions: ("directory.read" | "directory.write" | "users.read" | "users.write" | "groups.read" | "groups.write" | "roles.read" | "roles.write" | "clients.read" | "clients.write" | "resources.read" | "resources.write" | "keys.read" | "keys.write" | "organizations.read" | "organizations.write" | "providers.read" | "providers.write" | "audit.read")[];
             /**
              * Format: int64
              * @description Optimistic revision.
@@ -2185,6 +2184,8 @@ export interface components {
         Authentication: "none" | "client_secret_basic";
         /** @description Public active directory options without private registration metadata. */
         AuthenticationOptions: {
+            /** @description Whether customers may create their own organizations. */
+            allow_organization_creation: boolean;
             /** @description Display name. */
             name: string;
             /** @description Eligible external options. */
@@ -2245,8 +2246,7 @@ export interface components {
             identity_directory_id: string;
             /** @description Bounded display name. */
             name: string;
-            /** @description Intrinsic OIDC scopes; requires openid when nonempty. */
-            oidc_scopes: string[];
+            oidc_scopes: ("openid" | "profile" | "email")[];
             /** @description Exact post-logout destinations, at most 20. */
             post_logout_redirect_uris: string[];
             /** @description Exact redirect registrations, at most 20. */
@@ -2348,8 +2348,7 @@ export interface components {
             enabled: boolean;
             /** @description Bounded display name. */
             name: string;
-            /** @description Intrinsic OIDC scopes; requires openid when nonempty. */
-            oidc_scopes: string[];
+            oidc_scopes: ("openid" | "profile" | "email")[];
             /** @description Exact post-logout destinations, at most 20. */
             post_logout_redirect_uris: string[];
             /** @description Exact redirect registrations, at most 20. */
@@ -2411,8 +2410,8 @@ export interface components {
             client_id: string;
             /** @description Exact issuer; Microsoft requires an explicit tenant UUID. */
             issuer: string;
-            /** @description Google, microsoft or oidc. */
-            kind: string;
+            /** @enum {string} */
+            kind: "google" | "microsoft" | "oidc";
             /** @description Display name. */
             name: string;
         };
@@ -2739,8 +2738,8 @@ export interface components {
             id: string;
             /** @description Exact immutable issuer. */
             issuer: string;
-            /** @description Google, Microsoft or oidc. */
-            kind: string;
+            /** @enum {string} */
+            kind: "google" | "microsoft" | "oidc";
             /** @description Display label. */
             name: string;
             /**
@@ -2856,8 +2855,8 @@ export interface components {
         InviteOrganizationMember: {
             /** @description Verified email recipient who must authenticate before acceptance. */
             identifier: string;
-            /** @description Admin or member; ownership uses explicit transfer. */
-            role: string;
+            /** @enum {string} */
+            role: "admin" | "member";
         };
         /** @description Jwk contract contains no protected key material. */
         Jwk: {
@@ -3053,6 +3052,8 @@ export interface components {
              * @description Provider selector.
              */
             id: string;
+            /** @description Public provider kind used for sign-in branding. */
+            kind: string;
             /** @description Display label. */
             name: string;
         };
@@ -3282,8 +3283,7 @@ export interface components {
              * @description Exact directory, absent only for ownership.
              */
             identity_directory_id?: string | null;
-            /** @description Explicit permission subset, empty for ownership. */
-            permissions: string[];
+            permissions: ("directory.read" | "directory.write" | "users.read" | "users.write" | "groups.read" | "groups.write" | "roles.read" | "roles.write" | "clients.read" | "clients.write" | "resources.read" | "resources.write" | "keys.read" | "keys.write" | "organizations.read" | "organizations.write" | "providers.read" | "providers.write" | "audit.read")[];
         };
         /** @description SigningKey contract contains no protected key material. */
         SigningKey: {
@@ -3413,8 +3413,7 @@ export interface components {
             expected_revision: number;
             /** @description Bounded display name. */
             name: string;
-            /** @description Intrinsic OIDC scopes; requires openid when nonempty. */
-            oidc_scopes: string[];
+            oidc_scopes: ("openid" | "profile" | "email")[];
             /** @description Exact post-logout destinations, at most 20. */
             post_logout_redirect_uris: string[];
             /** @description Exact redirect registrations, at most 20. */
@@ -3451,8 +3450,8 @@ export interface components {
              * @description Current directory revision.
              */
             expected_revision: number;
-            /** @description Supported enrollment policy; unsupported policy values fail closed. */
-            signup_policy: string;
+            /** @enum {string} */
+            signup_policy: "open" | "invite_only" | "closed";
         };
         /** @description Revision-bound explicit group update. */
         UpdateGroup: {
@@ -3475,8 +3474,8 @@ export interface components {
             expected_revision: number;
             /** @description New nonblank name. */
             name: string;
-            /** @description New signup gate. */
-            signup_policy: string;
+            /** @enum {string} */
+            signup_policy: "open" | "invite_only" | "closed";
         };
         /** @description Provider identity is immutable; changing policy invalidates older external method evidence. */
         UpdateIdentityProvider: {
@@ -3507,8 +3506,8 @@ export interface components {
              * @description Last observed membership revision.
              */
             expected_revision: number;
-            /** @description Admin or member, subject to current caller authority. */
-            role: string;
+            /** @enum {string} */
+            role: "admin" | "member";
         };
         /** @description Name-only update cannot change identifiers, ownership or authority. */
         UpdateProfile: {

@@ -81,9 +81,17 @@ export async function secureRequest(
         !["emerald", "indigo", "amber", "slate"].includes(palette)
       )
         throw new ApiError(400);
-      response = redirect(
-        ctx === "admin" ? "/admin/account" : `/identity-directories/${ctx}/account`,
-      );
+      const fallback = ctx === "admin" ? "/admin/account" : `/identity-directories/${ctx}/account`;
+      const returnTo = formText(form, "return_to") || fallback;
+      const destination = new URL(returnTo, config.origin);
+      const prefix = ctx === "admin" ? "/admin/" : `/identity-directories/${ctx}/`;
+      if (
+        returnTo.length > 2048 ||
+        destination.origin !== config.origin ||
+        !destination.pathname.startsWith(prefix)
+      )
+        throw new ApiError(400);
+      response = redirect(destination.pathname + destination.search);
       response.headers.append(
         "Set-Cookie",
         setCookie(config, "customer_ui_theme", `${mode}.${palette}`, 31536000),

@@ -223,3 +223,35 @@ pub struct Completed {
     /// Always completed after the transaction acknowledges success.
     pub status: &'static str,
 }
+
+/// Builds closed string choices for schema-driven clients without changing runtime parsing.
+fn choices(values: &[&str]) -> utoipa::openapi::schema::Object {
+    utoipa::openapi::schema::ObjectBuilder::new()
+        .schema_type(utoipa::openapi::schema::Type::String)
+        .enum_values(Some(values.iter().copied()))
+        .build()
+}
+/// Enrollment gates accepted by directory policy parsing.
+pub(crate) fn signup_policy_schema() -> utoipa::openapi::schema::Object {
+    choices(&["open", "invite_only", "closed"])
+}
+/// Supported upstream identity provider kinds.
+pub(crate) fn provider_kind_schema() -> utoipa::openapi::schema::Object {
+    choices(&["google", "microsoft", "oidc"])
+}
+/// Editable membership roles; ownership uses its separate transfer operation.
+pub(crate) fn member_role_schema() -> utoipa::openapi::schema::Object {
+    choices(&["admin", "member"])
+}
+/// Intrinsic identity scopes, distinct from arbitrary resource scope IDs.
+pub(crate) fn oidc_scopes_schema() -> utoipa::openapi::schema::Array {
+    utoipa::openapi::schema::ArrayBuilder::new()
+        .items(choices(&["openid", "profile", "email"]))
+        .build()
+}
+/// Reuses the exact permission vocabulary enforced by administrator persistence.
+pub(crate) fn permissions_schema() -> utoipa::openapi::schema::Array {
+    utoipa::openapi::schema::ArrayBuilder::new()
+        .items(choices(crate::administrator_store::PERMISSIONS))
+        .build()
+}

@@ -28,6 +28,7 @@ pub struct IdentityProvider {
     /// Display label.
     pub name: String,
     /// Google, Microsoft or oidc.
+    #[schema(schema_with = crate::transport::provider_kind_schema)]
     pub kind: String,
     /// Exact immutable issuer.
     pub issuer: String,
@@ -47,6 +48,7 @@ pub struct CreateIdentityProvider {
     /// Display name.
     pub name: String,
     /// Google, microsoft or oidc.
+    #[schema(schema_with = crate::transport::provider_kind_schema)]
     pub kind: String,
     /// Exact issuer; Microsoft requires an explicit tenant UUID.
     pub issuer: String,

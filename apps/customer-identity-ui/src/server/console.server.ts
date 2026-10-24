@@ -1,3 +1,5 @@
+import { readinessEvidence } from "./readiness-guidance";
+import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { randomUUID } from "node:crypto";
 import { browser } from "./hosted.server";
 import {
@@ -7,37 +9,18 @@ import {
   fillPath,
   uiPath,
   bodySchema,
+  uuid,
   type Operation,
 } from "../lib/operations";
 import { readConfig, type Config } from "./config/config.server";
 import { dispatch } from "./api/dispatch.generated";
-import { ApiError, requireData } from "./api/client.server";
+import { api, ApiError, requireData } from "./api/client.server";
 import { allowed, context } from "./security/context.server";
-import { sameSecret } from "./security/cookies.server";
-export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
-export interface Action {
-  id: string;
-  label: string;
-  params: Record<string, string>;
-  defaults: Record<string, Json>;
-  native: boolean;
-}
-export interface Page {
-  title: string;
-  path: string;
-  directory?: string;
-  admin: boolean;
-  data: Json;
-  actions: Action[];
-  navigation: { label: string; href: string }[];
-  csrf: string;
-  identity: string;
-  browserCsrf: string;
-  providers: { id: string; name: string }[];
-  filters: string[];
-  query: Record<string, string>;
-}
+import { cookie, sameSecret } from "./security/cookies.server";
+import type { Action, Page, Json } from "@auth360/customer-identity-console/models";
+export type { Action, Page, Json } from "@auth360/customer-identity-console/models";
 export function actionLabel(op: Operation): string {
+  if (actionNames[op.id]) return actionNames[op.id];
   const labels: Record<string, string> = {
     admin_password: "Change password",
     customer_password: "Change password",
@@ -87,6 +70,10 @@ export async function loadPage(
   filters: Record<string, string> = {},
 ): Promise<Page> {
   const config = readConfig();
+  const preference = cookie(request, "customer_ui_theme") ?? "light.emerald";
+  const [mode, palette] = (
+    /^(light|dark)\.(emerald|indigo|amber|slate)$/.test(preference) ? preference : "light.emerald"
+  ).split(".");
   const found = operations
     .filter((o) => o.method === "GET" && !o.native)
     .map((o) => ({ op: o, params: matchPath(uiPath(o.path), path) }))
@@ -127,7 +114,19 @@ export async function loadPage(
         role: string;
       }
     ).role;
+  let directoryName: string | undefined;
+  let allowOrganizationCreation = false;
+  if (!admin && directory) {
+    const options = requireData(
+      await dispatch(config, undefined, "authentication_options", {
+        identity_directory_id: directory,
+      }),
+    ) as { name: string; signup_policy: string; allow_organization_creation?: boolean };
+    directoryName = options.name;
+    allowOrganizationCreation = options.allow_organization_creation === true;
+  }
   const permitted = (candidate: Operation) => {
+    if (!admin && candidate.id === "organization_customer_create") return allowOrganizationCreation;
     if (ctx.authority) return allowed(candidate, ctx.authority, params);
     if (!organizationRole) return true;
     if (candidate.id.includes("invitations") && candidate.method === "GET")
@@ -149,18 +148,14 @@ export async function loadPage(
       candidate.path.includes("/interactions/")
     )
       continue;
-    const concrete = fillAvailable(candidate.path, params);
-    const base = fillAvailable(op.path, params);
+    if (!workflows[op.id]?.actions.includes(candidate.id)) continue;
+    if (!permitted(candidate)) continue;
     if (
-      !(
-        concrete === base ||
-        (concrete.startsWith(base + "/") &&
-          !concrete.slice(base.length + 1).includes("/") &&
-          !concrete.includes("{"))
-      )
+      (obj.status === "active" && /reactivate|^enable$|_enable$/.test(candidate.id)) ||
+      (obj.status === "disabled" && candidate.id.endsWith("disable")) ||
+      (obj.status === "suspended" && candidate.id.endsWith("suspend"))
     )
       continue;
-    if (!permitted(candidate)) continue;
     const defaults: Record<string, Json> = {};
     for (const field of candidate.fields) {
       if (field.secret) continue;
@@ -173,7 +168,12 @@ export async function loadPage(
     }
     actions.push({
       id: candidate.id,
-      label: actionLabel(candidate),
+      label:
+        candidate.id === "provider_secret"
+          ? obj.has_secret
+            ? "Replace client secret"
+            : "Add client secret"
+          : actionLabel(candidate),
       params,
       defaults,
       native: candidate.native,
@@ -225,7 +225,6 @@ export async function loadPage(
       const link = detailLink(path, row);
       if (link) row.__href = link;
       const rowActions: Action[] = [];
-      const base = fillAvailable(op.path, params);
       for (const candidate of operations) {
         if (candidate.method === "GET" || candidate.path.includes("/auth/")) continue;
         const bound = { ...params };
@@ -236,12 +235,7 @@ export async function loadPage(
           }
         }
         if (candidate.params.some((key) => !bound[key])) continue;
-        const concrete = fillAvailable(candidate.path, bound);
-        if (
-          !concrete.startsWith(base + "/") ||
-          concrete.slice(base.length + 1).split("/").length > 2
-        )
-          continue;
+        if (!workflows[op.id]?.rowActions.includes(candidate.id)) continue;
         if (!permitted(candidate)) continue;
         const defaults: Record<string, Json> = {};
         for (const field of candidate.fields) {
@@ -269,6 +263,11 @@ export async function loadPage(
     add("Directories", "/admin/identity-directories");
     if (ctx.authority?.deployment_owner) add("Administrators", "/admin/administrators");
   } else add("Organizations", `/identity-directories/${directory}/organizations`);
+  if (admin && directory) {
+    const href = `/admin/identity-directories/${directory}`;
+    const entry = operations.find((o) => o.method === "GET" && matchPath(uiPath(o.path), href));
+    if (entry && ctx.authority && allowed(entry, ctx.authority, params)) add("Overview", href);
+  }
   if (admin && directory)
     for (const [part, label] of [
       ["users", "Customers"],
@@ -276,10 +275,11 @@ export async function loadPage(
       ["groups", "Groups"],
       ["resource-servers", "Resources"],
       ["roles", "Roles"],
-      ["clients", "Clients"],
-      ["identity-providers", "Providers"],
+      ["scope-catalog", "Scope catalog"],
+      ["clients", "Applications"],
+      ["identity-providers", "Identity providers"],
       ["signing-keys", "Signing keys"],
-      ["audit-events", "Audit"],
+      ["audit-events", "Audit log"],
       ["settings", "Directory settings"],
     ]) {
       const href = `/admin/identity-directories/${directory}/${part}`;
@@ -297,7 +297,126 @@ export async function loadPage(
     )
       add(concrete.split("/").at(-1)!.replaceAll("-", " "), uiPath(concrete));
   }
+  if (!admin && directory && params.organization_id) {
+    for (const [id, label] of [
+      ["organization_customer_members", "Members"],
+      ["organization_customer_invitations", "Invitations"],
+      ["organization_role", "Your role"],
+    ]) {
+      const candidate = operation(id);
+      if (permitted(candidate)) add(label, uiPath(fillAvailable(candidate.path, params)));
+    }
+  }
+  let directories: { id: string; name: string }[] = [];
+  if (admin && directory) {
+    const listing = await dispatch(config, ctx.current.token, "list", {}, undefined, {
+      limit: "25",
+    });
+    if (listing.response.ok)
+      directories = (
+        (listing.data as unknown as { items: { id: string; name: string }[] }).items ?? []
+      ).map(({ id, name }) => ({ id, name }));
+    directoryName = directories.find((d) => d.id === directory)?.name;
+    if (!directoryName && op.id === "read" && typeof obj.name === "string")
+      directoryName = obj.name;
+  }
+  let overview: Page["overview"];
+  if (admin && directory && op.id === "read") {
+    overview = await Promise.all(
+      [
+        ["admin_client_list", "Applications", "clients"],
+        ["provider_list", "Identity providers", "identity-providers"],
+        ["signing_list", "Signing keys", "signing-keys"],
+        ["audit_events", "Recent activity", "audit-events"],
+      ].map(async ([id, label, part]) => {
+        const href = `/admin/identity-directories/${directory}/${part}`;
+        if (!permitted(operation(id))) return { label, href, state: "forbidden" as const };
+        try {
+          const value = requireData(
+            await dispatch(config, ctx.current.token, id, params, undefined, { limit: "5" }),
+          );
+          return { label, href, state: "available" as const, data: safe(value) };
+        } catch {
+          return { label, href, state: "unavailable" as const };
+        }
+      }),
+    );
+  }
+  let protocol: Page["protocol"];
+  if (admin && directory && ["read", "admin_client_read"].includes(op.id)) {
+    try {
+      const result = await api(config).GET(
+        "/directories/{identity_directory_id}/.well-known/openid-configuration",
+        { params: { path: { identity_directory_id: directory } } },
+      );
+      if (result.response.ok && result.data)
+        protocol = {
+          state: "available",
+          issuer: result.data.issuer,
+          grants: result.data.grant_types_supported,
+          tokenEndpoint: result.data.token_endpoint ?? undefined,
+          authorizationEndpoint: result.data.authorization_endpoint ?? undefined,
+        };
+      else protocol = { state: "unavailable", grants: [] };
+    } catch {
+      protocol = { state: "unavailable", grants: [] };
+    }
+  }
+  if (protocol && admin && directory) {
+    protocol.checks = await Promise.all(
+      (
+        [
+          ["keys", "Signing keys", "signing_list", "signing-keys"],
+          ["applications", "Applications", "admin_client_list", "clients"],
+        ] as const
+      ).map(async ([kind, title, id, part]) => {
+        const candidate = operation(id);
+        if (!permitted(candidate))
+          return {
+            title,
+            message:
+              "You do not have permission to inspect this setup. Ask a directory administrator to review it.",
+          };
+        const href = `/admin/identity-directories/${directory}/${part}`;
+        try {
+          const value = requireData(
+            await dispatch(
+              config,
+              ctx.current.token,
+              id,
+              { identity_directory_id: directory },
+              undefined,
+              { limit: "25" },
+            ),
+          ) as { items: Record<string, unknown>[]; next_cursor?: string };
+          return {
+            title,
+            href,
+            message: readinessEvidence(kind, value.items, Boolean(value.next_cursor)),
+          };
+        } catch {
+          return {
+            title,
+            href,
+            message:
+              "This check is unavailable. Reload to retry; missing configuration has not been confirmed.",
+          };
+        }
+      }),
+    );
+  }
   return {
+    ...(protocol ? { protocol } : {}),
+    ...(op.id === "provider_read"
+      ? {
+          providerCallbackUrl: `${config.origin}/v1/identity-directories/${params.identity_directory_id}/auth/external/${params.provider_id}/callback`,
+        }
+      : {}),
+    appearance: { mode, palette } as NonNullable<Page["appearance"]>,
+    operationId: op.id,
+    directories,
+    directoryName,
+    ...(overview ? { overview } : {}),
     title: (typeof obj.name === "string"
       ? obj.name
       : typeof obj.display_name === "string"
@@ -315,7 +434,12 @@ export async function loadPage(
     browserCsrf: browser(request, config).id,
     providers,
     filters: op.query.filter((key) => !["cursor", "limit"].includes(key)),
-    query,
+    query: {
+      ...query,
+      ...(filters.action && actions.some((a) => a.id === filters.action)
+        ? { action: filters.action }
+        : {}),
+    },
   };
 }
 function fillAvailable(template: string, params: Record<string, string>) {
@@ -332,7 +456,7 @@ export function detailLink(path: string, row: Record<string, unknown>): string |
 export async function mutate(
   request: Request,
   input: { id: string; params: Record<string, string>; body: unknown; csrf: string },
-): Promise<void> {
+): Promise<{ createdProviderId?: string }> {
   const op = operation(input.id);
   if (op.method === "GET" || op.native) throw new ApiError(403);
   // UUID validation precedes any API path construction; caller cannot supply URLs.
@@ -340,7 +464,7 @@ export async function mutate(
   const config: Config = readConfig(),
     ctx = await context(request, config, op, input.params);
   if (!sameSecret(input.csrf, ctx.current.csrf)) throw new ApiError(403);
-  requireData(
+  const result = requireData(
     await dispatch(
       config,
       ctx.current.token,
@@ -349,4 +473,7 @@ export async function mutate(
       bodySchema(op).parse(input.body),
     ),
   );
+  return op.id === "provider_create"
+    ? { createdProviderId: uuid.parse((result as { id: string }).id) }
+    : {};
 }

@@ -57,6 +57,7 @@ pub struct UpdateIdentityDirectory {
     /// New nonblank name.
     pub name: String,
     /// New signup gate.
+    #[schema(schema_with = crate::transport::signup_policy_schema)]
     pub signup_policy: String,
 }
 /// Settings update uses the same entity revision as lifecycle/name changes.
@@ -66,6 +67,7 @@ pub struct UpdateDirectorySettings {
     /// Current directory revision.
     pub expected_revision: u64,
     /// Supported enrollment policy; unsupported policy values fail closed.
+    #[schema(schema_with = crate::transport::signup_policy_schema)]
     pub signup_policy: String,
     /// Optional self-service organization policy; omission preserves current behavior.
     pub allow_organization_creation: Option<bool>,

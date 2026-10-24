@@ -1,0 +1,86 @@
+import { ProviderSignInButton } from "@auth360/identity-console-ui";
+import { describe, it, expect } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CustomerWorkspace, type Page } from "@auth360/customer-identity-console";
+import { operations } from "../../lib/operations";
+import { errorMessage } from "../../server/api/client.server";
+const directory = "11111111-1111-4111-8111-111111111111";
+const page: Page = {
+  admin: false,
+  title: "Example Customer",
+  operationId: "customer_profile",
+  directory,
+  directoryName: "Example directory",
+  directories: [],
+  path: `/identity-directories/${directory}/account`,
+  data: {
+    id: "public-id",
+    display_name: "Example Customer",
+    identifier: "customer@example.test",
+    revision: 1,
+  },
+  actions: [],
+  navigation: [],
+  csrf: "csrf",
+  identity: "customer",
+  browserCsrf: "browser",
+  providers: [],
+  filters: [],
+  query: {},
+  appearance: { mode: "dark", palette: "indigo" },
+};
+describe("customer workspace", () => {
+  it("hides create and filter controls for an empty restricted organization list", () => {
+    const html = renderToStaticMarkup(
+      <CustomerWorkspace
+        page={{
+          ...page,
+          operationId: "organization_customer_list",
+          data: { items: [] },
+          actions: [],
+        }}
+        operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+        submit={async () => ({ ok: true })}
+        refresh={async () => {}}
+      />,
+    );
+    expect(html).toContain("Ask an organization owner to invite you");
+    expect(html).not.toContain('placeholder="Filter loaded results');
+    expect(html).not.toContain(">Create organization<");
+  });
+
+  it("shares the shell without administrator authority and uses customer theme context", () => {
+    const html = renderToStaticMarkup(
+      <CustomerWorkspace
+        page={page}
+        operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+        submit={async () => ({ ok: true })}
+        refresh={async () => {}}
+      />,
+    );
+    expect(html).toContain("console-shell");
+    expect(html).toContain("Personal information");
+    expect(html).toContain('name="context" value="' + directory + '"');
+    expect(html).toContain('aria-checked="true"');
+    expect(html).not.toContain('href="/admin');
+    expect(html).not.toContain("Management console");
+  });
+  it("maps the known delivery failure to fixed setup guidance", () => {
+    expect(errorMessage(503, "delivery_unavailable")).toContain("configure SMTP");
+    expect(errorMessage(503, "secret-canary")).not.toContain("secret-canary");
+    expect(errorMessage(400, "delivery_unavailable")).not.toContain("SMTP");
+  });
+});
+
+describe("provider branding", () => {
+  it("uses official Google artwork based on kind, not an administrator-defined name", () => {
+    const html = renderToStaticMarkup(<ProviderSignInButton kind="google" name="Company login" />);
+    expect(html).toContain('aria-label="Sign in with Google"');
+    expect(html).toContain("/providers/google-signin-light.png");
+    expect(html).toContain("/providers/google-signin-dark.png");
+    expect(html).toContain('type="submit"');
+    const generic = renderToStaticMarkup(<ProviderSignInButton kind="oidc" name="Google" />);
+    expect(generic).toContain("Continue with Google");
+    expect(generic).not.toContain("/providers/google");
+  });
+});

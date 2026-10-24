@@ -6500,6 +6500,7 @@ async fn administrator_invitations_grants_recovery_and_final_owner() {
         json!({"identifier":"owner@example.test","password":"new owner password"}),
     )
     .await;
+    assert_eq!(login.0, 200, "post-rotation login: {}", login.1);
     let owner_token = login.1["access_token"].as_str().unwrap();
     let owner: Uuid = sqlx::query_scalar(
         "SELECT id FROM customer_administrators WHERE normalized_identifier='owner@example.test'",

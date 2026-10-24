@@ -678,3 +678,12 @@ of `infra/customer/compose.yml`; API-only deployment remains available.
 See the [UI guide](../../apps/customer-identity-ui/README.md) for configuration,
 email/provider callback paths, observability, rollout and rollback. The Auth360
 platform UI/API and future workforce UI/API remain separate product deployables.
+
+### Reusable customer management presentation
+
+The customer UI now composes `packages/identity-console-ui` (visual primitives and themes)
+and `packages/customer-identity-console` (safe administrator view models and workflows).
+The app supplies server-only authentication, CSRF, API calls and host routes. Future
+platform customers administer deployments through explicit ownership/delegation grants;
+shared screens or matching emails do not establish those grants. The current change does
+not implement platform provisioning, billing or session exchange.

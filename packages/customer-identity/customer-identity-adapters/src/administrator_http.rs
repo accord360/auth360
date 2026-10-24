@@ -51,6 +51,7 @@ pub struct AdministratorGrant {
     /// Explicit owner authority.
     pub deployment_owner: bool,
     /// Closed vocabulary of administrative permissions.
+    #[schema(schema_with = crate::transport::permissions_schema)]
     pub permissions: Vec<String>,
     /// Optimistic revision.
     pub revision: u64,
@@ -82,6 +83,7 @@ pub struct SetAdministratorGrant {
     /// Explicit deployment-wide ownership.
     pub deployment_owner: bool,
     /// Explicit permission subset, empty for ownership.
+    #[schema(schema_with = crate::transport::permissions_schema)]
     pub permissions: Vec<String>,
 }
 /// Recipient-owned administrator invitation.

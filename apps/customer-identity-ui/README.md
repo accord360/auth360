@@ -123,3 +123,131 @@ collector outage, API outage/recovery, missing production keys, and sensitive-va
 absence from logs and browser assets. External provider interoperability is verified
 with the controlled OIDC fixture; tenant-specific vendor configuration still needs
 an operator smoke test before production rollout.
+
+## Management console
+
+Open `/admin/identity-directories` after administrator login. Use **Create directory**
+or select a row to enter its workspace. The overview shows current registration
+policy, API-reported protocol readiness, setup links and permitted recent activity.
+**Open customer login** opens the selected directory's separate end-user login.
+
+The directory sidebar groups Customers, Organizations, Applications, Authentication,
+Authorization, Security and Settings. Resource detail pages expose their related
+members, scopes or assignments. **Register application** and provider configuration
+use full-page forms; shorter edits and lifecycle confirmations use focused dialogs.
+Search is explicitly limited to the current bounded page. Use pagination to browse
+additional results. Account/security and appearance are at the bottom of navigation;
+on mobile use **Open navigation**.
+
+Presentation lives in `packages/identity-console-ui` and
+`packages/customer-identity-console`. This app owns sessions, CSRF, native sensitive
+handlers and generated API transport. The future managed platform can reuse the
+presentation with explicit authorized deployment context; platform provisioning,
+billing and platform-to-deployment login are not implemented by this UI.
+
+CSS filenames include a build fingerprint shared by server and client output, so
+immutable browser caches cannot retain stale styles at a reused asset URL. Include
+both presentation packages when building the UI Docker image.
+
+## Complete local observability
+
+Use the optional [customer observability overlay](../../infra/customer/observability/README.md) for Collector, Jaeger, Prometheus, Loki and provisioned Grafana. It collects correlated API/UI logs and traces, native API metrics and span-derived UI metrics without changing identity credentials. The guide includes startup and executable end-to-end verification.
+
+### Test customer and organization authentication
+
+Open a directory's **Overview**, then expand **Customer and organization test
+guide** under **Test your authentication experience**. The guide reflects the
+current registration policy and links to management screens your account can
+access. Copy the customer login link into a private browser window to test with
+a separate customer identity.
+
+Follow the guide through customer activation/sign-in, organization invitations
+and membership, and sign-in from your registered application. For
+organization-bound application sign-in, verify both a member's success and a
+non-member's denial. Customer login, organization membership and application
+authorization are distinct checks. The guide describes expected outcomes; it
+does not run tests or provision accounts automatically.
+
+### Connect an identity provider
+
+1. Open **Identity providers → Add identity provider**. Choose Google, Microsoft,
+   or OIDC and follow the provider-specific instructions. Obtain the upstream
+   client ID and client secret; use the exact supported issuer URL.
+2. Create the provider. The console opens its setup page; the provider starts
+   disabled.
+3. Copy the callback URL into the upstream application's web redirect URI list.
+   This is the **hosted UI** callback. The API's configured hosted UI origin must
+   match the UI's public origin. Direct API integrations use their own callback.
+4. Choose **Add client secret**, paste the upstream secret in the native secure
+   form, and save. For Microsoft use the secret value, not its identifier.
+   The UI returns to provider setup and displays only whether a secret is saved.
+5. Choose **Configure identity provider**, set **Enabled** to Yes, then test from
+   customer login in a separate browser session. Current signup policy applies.
+   Stored configuration does not certify a successful upstream connection.
+
+Official setup references: [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect)
+and [Microsoft app registration](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
+Microsoft issuers in this implementation require an explicit tenant UUID.
+
+The sidebar provides a **Dark mode** toggle and separate **Accent** selector.
+Changes persist and return to the current console page. Directory selection
+retains full-page navigation to keep identity contexts isolated. Both native
+authentication documents and console pages include the product favicon;
+console tab titles identify the screen and selected directory.
+
+Password and secret inputs include show/hide eye controls, masked by default. Credential documents remain non-hydrated and work without JavaScript. Only documents containing secret inputs include the shared, value-blind visibility script, authorized by its exact CSP hash. No React runtime or credential values are embedded in that enhancement. The eye button controls only its own field and resets to masked when the document is shown again.
+
+### External sign-in troubleshooting
+
+An enabled provider does not override directory signup policy. First-time Google/OIDC
+registration requires **Open signup** and a verified provider email. For Closed or
+Invitation only directories, customers must first access their existing account and
+link the provider from **Linked identities**. Matching emails never automatically link
+accounts. Change signup policy explicitly in Directory settings only when new registration
+is intended.
+
+Callback failures show fixed safe messages on native login for cancellation, invalid or
+expired attempts, rejected sign-in and temporary service failures. Start a fresh attempt;
+callbacks are single-use. Raw provider errors, state, tokens and account-existence details
+are never displayed. Operator logs retain only the callback failure event and HTTP status.
+
+### Customer workspace
+
+After direct customer login, **My profile** opens the self-service workspace. The sidebar
+keeps **Organizations**, **Linked identities**, **Security** and **Sessions** available
+on every customer screen. Profile editing and organization management use the shared
+console dialogs; organization tabs and actions follow the current member's API role.
+Creating an organization still requires the directory's organization-creation policy.
+Technical IDs/revisions are secondary support details. Sessions display UTC timestamps
+and explicit revocation state, without inventing device or location data.
+
+The sidebar's Appearance controls persist the actual light/dark mode and accent in the
+customer session context. Native password, linking/unlinking and sign-out flows retain
+their credential protections. Customer navigation never grants administrator access.
+
+If invitations report that email delivery is not configured, the operator must configure
+`CUSTOMER_MAIL_TRANSPORT`, SMTP settings and the delivery encryption key as described in
+[the API setup](../customer-identity-api/README.md). Restarting or retrying does not replace
+that configuration. Do not retry a potentially submitted invitation without checking its status.
+
+Eligible Google providers use the official locally hosted Google sign-in button artwork,
+selected by the API’s public provider kind. Login remains a native CSRF-protected POST
+with the existing external authorization flow; no Google browser SDK is loaded.
+Asset provenance is in `public/providers/README.md`.
+
+Hosted signup uses plain-language registration copy and offers the same eligible external
+providers as login. Closed and invitation-only directories do not expose a signup form.
+The approved Google button retains its Sign in with Google artwork on both pages; the
+existing authentication flow creates a new account only when policy permits enrollment.
+
+Customer organization creation is offered only when directory options explicitly permit it.
+Otherwise the organization list explains invitation-based access. List filters apply only
+to loaded results and are hidden on empty lists. API authorization still enforces policy.
+
+Scope catalog stays in the directory Authorization navigation on all pages for administrators
+with the required permission, including when the catalog itself is open.
+
+The admin Protocol readiness panel combines discovery with authorized key/application
+inventories. It explains missing setup, links to permitted setup screens, and distinguishes
+registered metadata from actual issuance readiness. Partial inventories and unavailable or
+forbidden checks are never treated as proof of missing configuration.

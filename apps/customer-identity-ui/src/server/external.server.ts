@@ -97,8 +97,11 @@ export async function externalRoute(
   if (request.method !== "GET") throw new ApiError(405);
   const directory = uuid.parse(callback[1]),
     provider = uuid.parse(callback[2]),
-    state = url.searchParams.get("state") ?? "",
-    selector = uuid.parse(state.split(".")[0]),
+    state = url.searchParams.get("state") ?? "";
+  const parsedSelector = uuid.safeParse(state.split(".")[0]);
+  if (!parsedSelector.success)
+    return redirect(`/identity-directories/${directory}/login?external_error=invalid`);
+  const selector = parsedSelector.data,
     name = `customer_flow_${selector}`,
     proofName = `customer_external_${selector}`;
   const flow = unseal<Flow>(config, name, cookie(request, name)),
@@ -137,7 +140,8 @@ export async function externalRoute(
     });
     if (!response.ok) throw new ApiError(response.status);
     const value = (await response.json()) as { access_token?: string; expires_in_seconds?: number };
-    if (query.has("error")) return clear(redirect(`/identity-directories/${directory}/login`));
+    if (query.has("error"))
+      return clear(redirect(`/identity-directories/${directory}/login?external_error=cancelled`));
     const next = redirect(
       `/identity-directories/${directory}/${cookie(request, `customer_interaction_${directory}`) ? "authorize" : "account"}`,
     );
@@ -173,6 +177,8 @@ export async function externalRoute(
         status: error instanceof ApiError ? error.status : 503,
       }),
     );
-    return clear(redirect(`/identity-directories/${directory}/login`));
+    const status = error instanceof ApiError ? error.status : 503;
+    const reason = status >= 500 ? "unavailable" : status === 401 ? "rejected" : "invalid";
+    return clear(redirect(`/identity-directories/${directory}/login?external_error=${reason}`));
   }
 }

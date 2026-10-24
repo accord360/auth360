@@ -479,3 +479,14 @@ image `auth360-customer-completion:local` and creates/removes only randomly name
 Compose projects/volumes; it checks fresh install, foundation upgrade, bootstrap,
 owner recovery and authentication with an unavailable collector. Neither fixture
 contacts a real external identity provider or production SMTP/KMS account.
+
+## Complete local observability
+
+Use the optional [customer observability overlay](../../infra/customer/observability/README.md) for Collector, Jaeger, Prometheus, Loki and provisioned Grafana. It collects correlated API/UI logs and traces, native API metrics and span-derived UI metrics without changing identity credentials. The guide includes startup and executable end-to-end verification.
+
+Public authentication options expose each eligible provider’s `id`, `name` and `kind`
+for hosted login branding. Private registration metadata and secrets are not included.
+
+Public directory authentication options include `allow_organization_creation` so customer
+interfaces can display current creation eligibility; organization mutations still enforce
+the current policy transactionally.

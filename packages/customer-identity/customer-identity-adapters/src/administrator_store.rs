@@ -8,7 +8,7 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 /// Accepted administrator permissions, independent of OAuth scope names.
-const PERMISSIONS: &[&str] = &[
+pub(crate) const PERMISSIONS: &[&str] = &[
     "directory.read",
     "directory.write",
     "users.read",

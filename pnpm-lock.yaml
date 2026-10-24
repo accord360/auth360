@@ -124,6 +124,12 @@ importers:
       '@auth360/customer-identity-api-client':
         specifier: workspace:*
         version: link:../../packages/customer-identity-api-client
+      '@auth360/customer-identity-console':
+        specifier: workspace:*
+        version: link:../../packages/customer-identity-console
+      '@auth360/identity-console-ui':
+        specifier: workspace:*
+        version: link:../../packages/identity-console-ui
       '@tanstack/react-form':
         specifier: 1.33.5
         version: 1.33.5(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -213,6 +219,65 @@ importers:
   packages/api-client: {}
 
   packages/customer-identity-api-client: {}
+
+  packages/customer-identity-console:
+    dependencies:
+      '@auth360/identity-console-ui':
+        specifier: workspace:*
+        version: link:../identity-console-ui
+      '@tanstack/react-form':
+        specifier: 1.33.5
+        version: 1.33.5(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      lucide-react:
+        specifier: 1.60.0
+        version: 1.60.0(@types/react@19.3.0)(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+
+  packages/identity-console-ui:
+    dependencies:
+      class-variance-authority:
+        specifier: 0.7.1
+        version: 0.7.1
+      clsx:
+        specifier: 2.1.1
+        version: 2.1.1
+      lucide-react:
+        specifier: 1.60.0
+        version: 1.60.0(@types/react@19.3.0)(react@19.3.1)
+      radix-ui:
+        specifier: 1.8.1
+        version: 1.8.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
+      tailwind-merge:
+        specifier: 3.7.0
+        version: 3.7.0
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
 
 packages:
 

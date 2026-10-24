@@ -41,6 +41,8 @@ pub struct CustomerSecurity {
 /// Public eligible provider label.
 #[derive(Serialize, ToSchema)]
 pub struct ProviderOption {
+    /// Public provider kind used for sign-in branding.
+    pub kind: String,
     /// Provider selector.
     pub id: Uuid,
     /// Display label.
@@ -53,6 +55,8 @@ pub struct AuthenticationOptions {
     pub name: String,
     /// Current signup policy.
     pub signup_policy: String,
+    /// Whether customers may create their own organizations.
+    pub allow_organization_creation: bool,
     /// Eligible external options.
     pub providers: Vec<ProviderOption>,
 }
@@ -106,10 +110,12 @@ pub(crate) async fn authentication_options(
     Ok(no_store(AuthenticationOptions {
         name: v.name,
         signup_policy: v.signup_policy,
+        allow_organization_creation: v.allow_organization_creation,
         providers: if eligible {
             v.providers
                 .into_iter()
-                .map(|(id, name)| ProviderOption {
+                .map(|(id, name, kind)| ProviderOption {
+                    kind,
                     id: *id.as_uuid(),
                     name,
                 })

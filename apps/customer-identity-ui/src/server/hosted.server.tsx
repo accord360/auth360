@@ -1,3 +1,5 @@
+import { ProviderSignInButton } from "@auth360/identity-console-ui";
+import { externalSignInError } from "../features/hosted/external-error";
 import { formText } from "../lib/operations";
 import { api, ApiError, requireData } from "./api/client.server";
 import { dispatch } from "./api/dispatch.generated";
@@ -112,7 +114,11 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         400,
       );
     let options:
-      | { name: string; signup_policy: string; providers: { id: string; name: string }[] }
+      | {
+          name: string;
+          signup_policy: string;
+          providers: { id: string; name: string; kind: string }[];
+        }
       | undefined;
     if (directory && ["login", "signup"].includes(kind))
       options = requireData(
@@ -143,18 +149,54 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
           ? admin
             ? "Administrator sign in"
             : `Sign in to ${options?.name ?? "your account"}`
-          : kind.replaceAll("_", " ").replaceAll("-", " "),
+          : kind === "signup"
+            ? `Create your ${options?.name ?? "customer"} account`
+            : kind.replaceAll("_", " ").replaceAll("-", " "),
         <>
           <p className="text-muted-foreground">
             {admin
               ? "Manage this customer identity deployment."
-              : "Your account belongs to this identity directory."}
+              : kind === "signup"
+                ? options?.providers.length
+                  ? "Create an account with your email or use a sign-in provider below."
+                  : "Create an account with your email address."
+                : "Your account belongs to this identity directory."}
           </p>
-          <NativeForm op={op} action={path} csrf={b.id} hidden={validProof ? { token: "" } : {}} />
-          {kind === "login" && (
+          {kind === "login" &&
+            !admin &&
+            externalSignInError(url.searchParams.get("external_error"), options?.signup_policy)}
+          <NativeForm
+            op={op}
+            action={path}
+            csrf={b.id}
+            hidden={validProof ? { token: "" } : {}}
+            submit={kind === "signup" ? "Create account" : "Continue"}
+            fieldCopy={
+              kind === "signup"
+                ? {
+                    display_name: {
+                      label: "Display name",
+                      description: "The name shown on your profile.",
+                    },
+                    identifier: {
+                      label: "Email address",
+                      description: "Use an email address you can access to verify your account.",
+                    },
+                    password: {
+                      label: "Password",
+                      description: "Choose a strong, unique password for this account.",
+                    },
+                  }
+                : undefined
+            }
+          />
+          {["login", "signup"].includes(kind) && (
             <nav className="grid gap-3">
-              <a href={`/${entry[1]}/recovery`}>Forgot password?</a>
-              {options?.signup_policy === "open" && (
+              {kind === "login" && <a href={`/${entry[1]}/recovery`}>Forgot password?</a>}
+              {kind === "signup" && (
+                <a href={`/${entry[1]}/login`}>Already have an account? Sign in</a>
+              )}
+              {kind === "login" && options?.signup_policy === "open" && (
                 <a href={`/${entry[1]}/signup`}>Create an account</a>
               )}
               {options?.providers.map((p) => (
@@ -164,7 +206,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                   action={`/identity-directories/${directory}/external/${p.id}/start`}
                 >
                   <input type="hidden" name="_csrf" value={b.id} />
-                  <button className="underline">Continue with {p.name}</button>
+                  <ProviderSignInButton kind={p.kind} name={p.name} />
                 </form>
               ))}
             </nav>
@@ -260,6 +302,37 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     const params: Record<string, string> = {};
     for (const key of op.params) params[key] = uuid.parse(url.searchParams.get(key));
     const ctx = await context(request, config, op, params);
+    const providerPath =
+      id === "provider_secret"
+        ? `/admin/identity-directories/${params.identity_directory_id}/identity-providers/${params.provider_id}`
+        : undefined;
+    if (request.method === "GET" && providerPath)
+      return document(
+        "Set identity provider client secret",
+        <>
+          <p>
+            Paste the client secret issued by your identity provider for this client ID. For
+            Microsoft, use the secret Value, not the secret ID.
+          </p>
+          <p className="mt-3 text-sm text-muted-foreground">
+            This replaces any existing secret. The stored value cannot be viewed. After saving,
+            return to setup to configure the callback and enable sign-in.
+          </p>
+          <NativeForm
+            op={op}
+            action={path + url.search}
+            csrf={ctx.current.csrf}
+            params={params}
+            submit="Save client secret"
+            hidden={
+              url.searchParams.has("revision")
+                ? { expected_revision: url.searchParams.get("revision")! }
+                : {}
+            }
+          />
+          <a href={providerPath}>Back to provider setup</a>
+        </>,
+      );
     if (request.method === "GET")
       return document(
         op.id.includes("secret") ? "Issue or replace credential" : "Account security",
@@ -281,6 +354,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     const result = requireData(
       await dispatch(config, ctx.current.token, id, params, parseForm(op, form)),
     ) as Record<string, unknown>;
+    if (providerPath) return redirect(providerPath);
     if (typeof result.client_secret === "string")
       return document(
         "Save your new client secret",

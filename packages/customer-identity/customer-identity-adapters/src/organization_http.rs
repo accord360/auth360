@@ -71,6 +71,7 @@ pub struct UpdateOrganizationMember {
     /// Last observed membership revision.
     pub expected_revision: u64,
     /// Admin or member, subject to current caller authority.
+    #[schema(schema_with = crate::transport::member_role_schema)]
     pub role: String,
 }
 /// Atomic transfer to an existing active eligible member.
@@ -644,6 +645,7 @@ pub struct InviteOrganizationMember {
     /// Verified email recipient who must authenticate before acceptance.
     pub identifier: String,
     /// Admin or member; ownership uses explicit transfer.
+    #[schema(schema_with = crate::transport::member_role_schema)]
     pub role: String,
 }
 /// Safe receipt without the delivered bearer proof.

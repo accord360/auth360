@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext } from "@playwright/test";
+import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 const api = process.env.CUSTOMER_UI_TEST_API!,
   ui = process.env.CUSTOMER_UI_TEST_ORIGIN!,
   control = process.env.CUSTOMER_UI_TEST_CONTROL!;
@@ -22,6 +22,30 @@ async function call(
   });
   expect(response.ok(), `${method} ${path}: ${response.status()}`).toBeTruthy();
   return response.json();
+}
+async function appearance(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) < 760)
+    if (!(await page.getByRole("dialog").isVisible()))
+      await page.getByRole("button", { name: "Open navigation" }).click();
+  const menu = page.locator(".appearance-menu:visible");
+  if (!(await menu.getAttribute("open"))) {
+    if ((await menu.getAttribute("open")) === null) await menu.locator("summary").click();
+  }
+  return menu;
+}
+async function setAppearance(page: Page, mode: string, palette?: string) {
+  const before = page.url();
+  if ((await page.locator("html").getAttribute("data-theme")) !== mode) {
+    const menu = await appearance(page);
+    await menu.getByRole("switch", { name: "Dark mode" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
+  }
+  if (palette && (await page.locator("html").getAttribute("data-palette")) !== palette) {
+    const menu = await appearance(page);
+    await menu.getByLabel("Accent", { exact: true }).selectOption(palette);
+    await expect(page.locator("html")).toHaveAttribute("data-palette", palette);
+  }
+  await expect(page).toHaveURL(before);
 }
 test.beforeAll(async ({ browser, request }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
@@ -66,18 +90,112 @@ test("administrator SSR, directory detail, editable forms and permission boundar
   await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
   await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Acme Customers View details", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Acme Customers View details", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Acme Customers", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Open customer login", exact: true }),
+  ).toHaveAttribute("href", `/identity-directories/${directory}/login`);
+  await expect(
+    page.getByText("No signing keys configured. Stage a key, then activate it.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      "No applications registered. Register and enable an application to use this directory.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Review signing keys", exact: true }),
+  ).toHaveAttribute("href", `/admin/identity-directories/${directory}/signing-keys`);
+  await expect(
+    page.getByRole("link", { name: "Review applications", exact: true }),
+  ).toHaveAttribute("href", `/admin/identity-directories/${directory}/clients`);
+  await page.screenshot({ path: "/tmp/customer-readiness-guidance.png", fullPage: true });
+  const scopeLink = page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: "Scope catalog", exact: true });
+  await scopeLink.click();
+  await expect(page).toHaveURL(new RegExp(`${directory}/scope-catalog$`));
+  await expect(scopeLink).toBeVisible();
+  await page.reload();
+  await expect(scopeLink).toBeVisible();
   await page
-    .locator("article")
-    .filter({ hasText: "Acme Customers" })
-    .getByText("View details")
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: "Overview", exact: true })
     .click();
-  await expect(page.getByRole("heading", { name: "Acme Customers", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Groups", exact: true }).click();
-  await page.locator("summary").filter({ hasText: "Create" }).click();
+  const guide = page.locator(".auth-testing-guide");
+  await guide.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(guide.getByRole("heading", { name: "Try customer sign-in" })).toBeVisible();
+  await expect(guide).toContainText("Open signup is enabled");
+  await expect(guide.getByRole("link", { name: "Open test customer login" })).toHaveAttribute(
+    "href",
+    `/identity-directories/${directory}/login`,
+  );
+  await page.screenshot({ path: "/tmp/customer-auth-guide-desktop.png", fullPage: true });
+  await setAppearance(page, "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.goto(ui + "/admin/identity-directories/" + directory);
+  await page.locator(".auth-testing-guide summary").click();
+  await page.screenshot({ path: "/tmp/customer-auth-guide-dark.png", fullPage: true });
+  await setAppearance(page, "light");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.goto(ui + "/admin/identity-directories/" + directory);
+  await page.locator(".auth-testing-guide summary").click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "/tmp/customer-auth-guide-mobile.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await guide.locator("summary").click();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.screenshot({ path: "/tmp/customer-console-overview.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "/tmp/customer-console-mobile.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await page.screenshot({ path: "/tmp/customer-console-mobile-menu.png", fullPage: true });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(ui + "/admin/identity-directories");
+  await page.getByLabel("Filter loaded results").fill("does-not-exist");
+  await expect(page.getByRole("heading", { name: "No matching results" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear search", exact: true }).click();
+  await expect(page.getByLabel("Filter loaded results")).toHaveValue("");
+  await expect(page.getByRole("link", { name: "Register application" })).toHaveCount(0);
+  await page.screenshot({ path: "/tmp/customer-console-directories.png", fullPage: true });
+  await page.getByRole("button", { name: "Create directory", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create directory", exact: true })
+    .click();
+  await expect(page.getByRole("dialog").locator('[data-invalid="true"]')).toBeVisible();
+  for (let i = 0; i < 5; i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(
+      true,
+    );
+  }
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Create directory", exact: true })).toBeFocused();
+  await page.goto(`${ui}/admin/identity-directories/${directory}/groups`);
+
+  await page.getByRole("button", { name: "Create group", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Engineering");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Engineering", exact: true })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Create group", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Engineering View details", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Changes saved.");
+  await page.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(page.getByRole("status")).toHaveCount(0);
 });
 test("native signup, activation, customer login and isolated account", async ({
   browser,
@@ -87,9 +205,9 @@ test("native signup, activation, customer login and isolated account", async ({
   const page = await context.newPage();
   await page.goto(`${ui}/identity-directories/${directory}/signup`);
   await page.getByLabel("Display name", { exact: true }).fill("Solo Founder");
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Request completed", { exact: true })).toBeVisible();
   let links: string[] = [];
   await expect
@@ -223,7 +341,7 @@ test("full administration inventory renders and customer cookies cannot enter an
   await page.goto(ui + "/admin/account");
   await expect(page.getByRole("heading", { name: "Page unavailable", exact: true })).toHaveCount(0);
   await page.goto(ui + "/admin/administrators");
-  await expect(page.locator("main h1")).toHaveText("administrators");
+  await expect(page.locator("main h1")).toHaveText("Administrators");
   await ctx.close();
   await outsider.close();
 });
@@ -320,10 +438,13 @@ test("customer organizations, invitations, membership and ownership screens", as
       0,
     );
   }
-  await page.locator("summary").filter({ hasText: "Send invitation" }).click();
-  await page.getByLabel("Identifier", { exact: true }).fill("future@example.test");
-  await page.getByLabel("Role", { exact: true }).fill("member");
-  await page.getByRole("button", { name: "Send invitation", exact: true }).click();
+  await page.getByRole("button", { name: "Invite member", exact: true }).click();
+  await page.getByLabel("Email address", { exact: true }).fill("future@example.test");
+  await page.getByLabel("Organization role", { exact: true }).selectOption("member");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Invite member", exact: true })
+    .click();
   await expect(page.getByText("future@example.test", { exact: true })).toBeVisible();
   await ctx.close();
 });
@@ -435,8 +556,8 @@ test("native administrator invitation, scoped grants and stale permission denial
   await page.getByLabel("Password", { exact: true }).fill("delegate fixture password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.goto(`${ui}/admin/identity-directories/${directory}/groups`);
-  await expect(page.locator("main h1")).toHaveText("groups");
-  await expect(page.locator("summary").filter({ hasText: "Create" })).toHaveCount(0);
+  await expect(page.locator("main h1")).toHaveText("Groups");
+  await expect(page.getByRole("button", { name: "Create group", exact: true })).toHaveCount(0);
   await call(
     request,
     `/v1/admin/administrators/${invite.administrator_id}/grants/${grant}`,
@@ -509,7 +630,7 @@ test("explicit linking, unlinking and provider denial preserve browser and ident
   await page.getByRole("button", { name: `Link ${provider.name}`, exact: true }).click();
   await expect(page.getByRole("heading", { name: "Solo Founder", exact: true })).toBeVisible();
   await page.goto(`${ui}/identity-directories/${directory}/account/linked-identities`);
-  await page.getByRole("link", { name: "Remove", exact: true }).click();
+  await page.getByRole("link", { name: "Disconnect", exact: true }).click();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Solo Founder", exact: true })).toBeVisible();
   await ctx.close();
@@ -524,9 +645,11 @@ test("explicit linking, unlinking and provider denial preserve browser and ident
   await denyPage.getByRole("button", { name: `Continue with ${provider.name}` }).click();
   await expect(denyPage.getByRole("heading", { name: "Provider declined" })).toBeVisible();
   await denyPage.goto(
-    `${ui}/v1/identity-directories/${directory}/auth/external/${provider.id}/callback?${new URLSearchParams({ state, error: "access_denied" })}`,
+    `${ui}/v1/identity-directories/${directory}/auth/external/${provider.id}/callback?${new URLSearchParams({ state, error: "access_denied", error_description: "upstream-secret-canary" })}`,
   );
-  await expect(denyPage).toHaveURL(/\/login$/);
+  await expect(denyPage).toHaveURL(/\/login\?external_error=cancelled$/);
+  await expect(denyPage.getByRole("alert")).toContainText("cancelled or declined");
+  expect(await denyPage.content()).not.toContain("upstream-secret-canary");
   expect(
     (await denied.cookies()).some(
       (c) => c.name.startsWith("customer_flow_") || c.name.startsWith("customer_external_"),
@@ -556,20 +679,14 @@ test("session revocation, one-time credentials, stale revisions and responsive t
   expect(await page.locator("script").count()).toBe(0);
   await page.goto(`${ui}/admin/identity-directories/${directory}/clients/${client.id}`);
   expect(await page.content()).not.toContain(secret!);
-  await page.getByLabel("Appearance", { exact: true }).selectOption("dark");
-  await page.getByLabel("Accent", { exact: true }).selectOption("indigo");
-  await page.getByRole("button", { name: "Apply theme" }).click();
+  await setAppearance(page, "dark", "indigo");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-palette", "indigo");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
   await page.goto(`${ui}/admin/identity-directories/${directory}/groups`);
-  await page
-    .locator("article")
-    .filter({ hasText: "Engineering" })
-    .getByText("View details")
-    .click();
+  await page.getByRole("link", { name: "Engineering View details", exact: true }).click();
   const heading = page.locator("main h1");
   await expect(heading).toHaveText("Engineering");
   const groups = await call(request, base + "/groups"),
@@ -581,9 +698,9 @@ test("session revocation, one-time credentials, stale revisions and responsive t
     admin,
     "PATCH",
   );
-  await page.locator("summary").filter({ hasText: "Save changes" }).click();
+  await page.getByRole("button", { name: "Edit group", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Stale edit");
-  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("changed");
   await ctx.close();
   const customer = await browser.newContext(),
@@ -627,9 +744,9 @@ test("organization invitation survives login, rejects wrong recipient, and owner
     accepted = await member.newPage();
   await accepted.goto(`${ui}/identity-directories/${directory}/signup`);
   await accepted.getByLabel("Display name", { exact: true }).fill("Future Member");
-  await accepted.getByLabel("Identifier", { exact: true }).fill("future@example.test");
+  await accepted.getByLabel("Email address", { exact: true }).fill("future@example.test");
   await accepted.getByLabel("Password", { exact: true }).fill("future fixture password");
-  await accepted.getByRole("button", { name: "Continue", exact: true }).click();
+  await accepted.getByRole("button", { name: "Create account", exact: true }).click();
   let activation: string | undefined;
   await expect
     .poll(
@@ -658,9 +775,9 @@ test("organization invitation survives login, rejects wrong recipient, and owner
   await accepted.getByRole("button", { name: "Continue", exact: true }).click();
   expect((await call(request, `${base}/organizations/${org.id}/members`)).items.length).toBe(2);
   await accepted.goto(`${ui}/identity-directories/${directory}/organizations/${org.id}`);
-  await expect(accepted.locator("summary").filter({ hasText: "Transfer Ownership" })).toHaveCount(
-    0,
-  );
+  await expect(
+    accepted.getByRole("button", { name: "Transfer ownership", exact: true }),
+  ).toHaveCount(0);
   await accepted.goto(invite);
   await accepted.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(accepted.getByRole("heading", { name: "Unable to complete request" })).toBeVisible();
@@ -687,12 +804,15 @@ test("organization invitation survives login, rejects wrong recipient, and owner
       (u: { identifier: string }) => u.identifier === "future@example.test",
     );
   await pageOwner.goto(`${ui}/identity-directories/${directory}/organizations/${org.id}`);
-  await pageOwner.locator("summary").filter({ hasText: "Transfer Ownership" }).click();
-  await pageOwner.getByLabel("New owner id", { exact: true }).fill(future.id);
-  await pageOwner.getByRole("button", { name: "Transfer Ownership", exact: true }).click();
-  await expect(pageOwner.locator("summary").filter({ hasText: "Transfer Ownership" })).toHaveCount(
-    0,
-  );
+  await pageOwner.getByRole("button", { name: "Transfer ownership", exact: true }).click();
+  await pageOwner.getByLabel("New owner customer ID", { exact: true }).fill(future.id);
+  await pageOwner
+    .getByRole("dialog")
+    .getByRole("button", { name: "Transfer ownership", exact: true })
+    .click();
+  await expect(
+    pageOwner.getByRole("button", { name: "Transfer ownership", exact: true }),
+  ).toHaveCount(0);
   await owner.close();
 });
 
@@ -711,11 +831,13 @@ test("all themes, keyboard navigation, concurrent SSR and restricted signup", as
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   for (const mode of ["light", "dark"])
     for (const palette of ["emerald", "indigo", "amber", "slate"]) {
-      await page.getByLabel("Appearance", { exact: true }).selectOption(mode);
-      await page.getByLabel("Accent", { exact: true }).selectOption(palette);
-      await page.getByRole("button", { name: "Apply theme" }).click();
+      await setAppearance(page, mode, palette);
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
       await expect(page.locator("html")).toHaveAttribute("data-palette", palette);
+      await page.screenshot({
+        path: `/tmp/customer-console-${mode}-${palette}.png`,
+        fullPage: true,
+      });
       const contrast = await page.locator("main").evaluate((element) => {
         const canvas = document.createElement("canvas"),
           context = canvas.getContext("2d")!;
@@ -787,16 +909,17 @@ test("external callback rejects a different browser and replay without canceling
   );
   const outsider = await otherBrowser.newPage();
   await outsider.goto(callback);
-  await expect(outsider).toHaveURL(/\/login$/);
+  await expect(outsider).toHaveURL(/\/login\?external_error=invalid$/);
+  await expect(outsider.getByRole("alert")).toContainText("invalid or has expired");
   expect((await otherBrowser.cookies()).some((c) => c.name === `customer_ui_${directory}`)).toBe(
     false,
   );
   await otherBrowser.close();
   await page.goto(callback);
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?external_error=cancelled$/);
   expect((await original.cookies()).some((c) => c.name.startsWith("customer_flow_"))).toBe(false);
   await page.goto(callback);
-  await expect(page).toHaveURL(/\/login$/);
+  await expect(page).toHaveURL(/\/login\?external_error=invalid$/);
   expect((await original.cookies()).some((c) => c.name === `customer_ui_${directory}`)).toBe(false);
   await original.close();
 });
@@ -826,7 +949,9 @@ test("native customer invitation and administrator recovery use exact email path
     page = await context.newPage();
   await page.goto(invitation!);
   await expect(page).not.toHaveURL(/token=/);
-  expect(await page.locator("script").count()).toBe(0);
+  expect(await page.locator("script").count()).toBe(1);
+  expect(await page.locator("script").textContent()).toContain("data-secret-toggle");
+  await expect(page.getByRole("button", { name: "Show password", exact: true })).not.toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill("invited fixture password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("Request completed", { exact: true })).toBeVisible();
@@ -1005,9 +1130,9 @@ test("native verification resend and purpose-bound verification activate a pendi
     page = await ctx.newPage();
   await page.goto(`${ui}/identity-directories/${directory}/signup`);
   await page.getByLabel("Display name", { exact: true }).fill("Verified Customer");
-  await page.getByLabel("Identifier", { exact: true }).fill("verify@example.test");
+  await page.getByLabel("Email address", { exact: true }).fill("verify@example.test");
   await page.getByLabel("Password", { exact: true }).fill("verification fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(page.getByText("Request completed", { exact: true })).toBeVisible();
   let activation: string | undefined;
   await expect
@@ -1051,4 +1176,374 @@ test("native verification resend and purpose-bound verification activate a pendi
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Verified Customer", exact: true })).toBeVisible();
   await ctx.close();
+});
+
+test("guided application registration, confirmation and safe integration details", async ({
+  page,
+  request,
+}) => {
+  await page.goto(ui + "/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const path = `/admin/identity-directories/${other}/clients`;
+  await page.goto(ui + path);
+  await page.getByRole("link", { name: "Register application", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Register application", exact: true }).first(),
+  ).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("Customer Portal");
+  await page.getByLabel("Application credentials", { exact: true }).selectOption("none");
+  await expect(page.getByLabel("Require PKCE", { exact: true }).locator("option")).toHaveText([
+    "Yes",
+  ]);
+  await page.getByLabel("Enabled", { exact: true }).selectOption("true");
+  await page.getByLabel("Customer sign-in", { exact: true }).selectOption("true");
+  await page
+    .getByLabel("Redirect URLs", { exact: true })
+    .fill("https://portal.example.test/callback");
+  await page.screenshot({ path: "/tmp/customer-console-application-form.png", fullPage: true });
+  await page.getByRole("button", { name: "Register application", exact: true }).click();
+  await expect(page).toHaveURL(ui + path);
+  await page.getByRole("link", { name: "Customer Portal View details", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Application configuration" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Protocol readiness" })).toBeVisible();
+  await page.getByRole("button", { name: "Retire application", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Customer Portal");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Retire application", exact: true })).toBeFocused();
+  const response = await call(request, `/v1/admin/identity-directories/${other}/clients`);
+  expect(response.items.find((v: { name: string }) => v.name === "Customer Portal").enabled).toBe(
+    true,
+  );
+});
+
+test("fixed-choice settings persist and other forms expose supported dropdowns", async ({
+  page,
+  request,
+}) => {
+  await page.goto(ui + "/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const id = (await call(request, "/v1/admin/identity-directories", { name: "Form choices" })).id;
+  const path = `/admin/identity-directories/${id}`;
+  await page.goto(ui + path + "/settings");
+  await page.getByRole("button", { name: "Edit directory settings", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const policy = dialog.getByRole("combobox", { name: "Signup policy", exact: true });
+  await expect(policy).toHaveValue("closed");
+  await expect(policy.locator("option")).toHaveText([
+    "Choose…",
+    "Open signup",
+    "Invitation only",
+    "Closed",
+  ]);
+  await policy.selectOption("invite_only");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect((await call(request, `/v1/admin/identity-directories/${id}/settings`)).signup_policy).toBe(
+    "invite_only",
+  );
+  await page.getByRole("button", { name: "Edit directory settings", exact: true }).click();
+  await expect(policy).toHaveValue("invite_only");
+  await page.screenshot({ path: "/tmp/customer-form-signup-policy.png" });
+  await page.keyboard.press("Escape");
+  await page.goto(ui + path + "/identity-providers?action=provider_create");
+  await expect(
+    page.getByRole("combobox", { name: "Provider type", exact: true }).locator("option"),
+  ).toHaveText(["Choose…", "Google", "Microsoft", "OpenID Connect (OIDC)"]);
+  await page.goto(ui + path + "/clients?action=admin_client_create");
+  await page
+    .getByRole("listbox", { name: "Identity scopes", exact: true })
+    .selectOption(["openid", "email"]);
+  await expect(page.getByRole("listbox", { name: "Identity scopes", exact: true })).toHaveValues([
+    "openid",
+    "email",
+  ]);
+});
+
+test("guided provider setup saves a native secret and completes customer sign-in", async ({
+  page,
+  browser,
+  request,
+}) => {
+  const dir = (await call(request, "/v1/admin/identity-directories", { name: "Guided provider" }))
+    .id;
+  await page.goto(ui + "/admin/login");
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute("href", "/favicon.svg");
+  expect((await request.get(ui + "/favicon.svg")).ok()).toBe(true);
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const collection = `/admin/identity-directories/${dir}/identity-providers`;
+  await page.goto(ui + collection + "?action=provider_create");
+  await expect(page).toHaveTitle("Add identity provider · Guided provider · Customer Identity");
+  await page.getByLabel("Provider type", { exact: true }).selectOption("google");
+  await expect(page.getByLabel("Provider registration instructions")).toContainText(
+    "https://accounts.google.com",
+  );
+  await page.getByLabel("Provider type", { exact: true }).selectOption("microsoft");
+  await expect(page.getByLabel("Provider registration instructions")).toContainText(
+    "specific tenant UUID",
+  );
+  await page.getByLabel("Provider type", { exact: true }).selectOption("oidc");
+  await page.getByLabel("Name", { exact: true }).fill("Guided OIDC");
+  await page.getByLabel("Client ID", { exact: true }).fill("fixture-client");
+  await page.getByLabel("Issuer URL", { exact: true }).fill(process.env.CUSTOMER_UI_TEST_PROVIDER!);
+  await page.screenshot({ path: "/tmp/customer-provider-create.png", fullPage: true });
+  await page.getByRole("button", { name: "Add identity provider", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Finish provider setup" })).toBeVisible();
+  const detail = new URL(page.url()).pathname,
+    id = detail.split("/").at(-1);
+  await expect(page.locator(".provider-callback")).toContainText(
+    `${ui}/v1/identity-directories/${dir}/auth/external/${id}/callback`,
+  );
+  await expect(page.getByText("Client secret not configured.", { exact: true })).toBeVisible();
+  const publicOptions = await request.get(`${api}/v1/identity-directories/${dir}/auth/options`);
+  expect((await publicOptions.json()).providers).toEqual([]);
+  for (const theme of ["light", "dark"]) {
+    const asset = await request.get(`${ui}/providers/google-signin-${theme}.png`);
+    expect(asset.ok()).toBe(true);
+    expect(asset.headers()["content-type"]).toContain("image/png");
+  }
+  const disabledLogin = await request.get(`${ui}/identity-directories/${dir}/login`);
+  expect(await disabledLogin.text()).not.toContain("Continue with Guided OIDC");
+  await page.getByRole("link", { name: "Add client secret", exact: true }).click();
+  await expect(page).toHaveTitle("Set identity provider client secret · Customer Identity");
+  expect(await page.locator("script").count()).toBe(1);
+  await expect(page.getByLabel("Client secret", { exact: true })).toHaveAttribute(
+    "type",
+    "password",
+  );
+  await page.screenshot({ path: "/tmp/customer-provider-secret.png" });
+  await page.getByLabel("Client secret", { exact: true }).fill("fixture-provider-secret");
+  await page.getByRole("button", { name: "Show client secret", exact: true }).click();
+  await expect(page.getByLabel("Client secret", { exact: true })).toHaveAttribute("type", "text");
+  await expect(page.getByRole("button", { name: "Hide client secret" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Hide client secret", exact: true }).click();
+  await expect(page.getByLabel("Client secret", { exact: true })).toHaveAttribute(
+    "type",
+    "password",
+  );
+  await expect(page.getByLabel("Client secret", { exact: true })).toHaveValue(
+    "fixture-provider-secret",
+  );
+  await page.getByRole("button", { name: "Save client secret", exact: true }).click();
+  await expect(page).toHaveURL(ui + detail);
+  await expect(page.getByText("Client secret saved.", { exact: true })).toBeVisible();
+  expect(await page.content()).not.toContain("fixture-provider-secret");
+  await page.getByRole("link", { name: "Configure identity provider", exact: true }).click();
+  await page.getByLabel("Enabled", { exact: true }).selectOption("true");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page).toHaveURL(ui + detail);
+  await expect(page.getByText("Provider enabled.", { exact: true })).toBeVisible();
+  const eligibleOptions = await request.get(`${api}/v1/identity-directories/${dir}/auth/options`);
+  expect((await eligibleOptions.json()).providers).toEqual([
+    { id, name: "Guided OIDC", kind: "oidc" },
+  ]);
+  await page.screenshot({ path: "/tmp/customer-provider-setup.png", fullPage: true });
+  const appearanceMenu = await appearance(page);
+  await page.screenshot({ path: "/tmp/customer-appearance-controls.png" });
+  await appearanceMenu.locator("summary").click();
+  await setAppearance(page, "dark", "indigo");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "/tmp/customer-provider-mobile-dark.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const customer = await context.newPage();
+  await customer.goto(`${ui}/identity-directories/${dir}/login`);
+  await customer.getByRole("button", { name: "Continue with Guided OIDC", exact: true }).click();
+  await expect(customer).toHaveURL(/\/login\?external_error=rejected$/);
+  await expect(customer.getByRole("alert")).toContainText("does not allow new accounts");
+  expect((await context.cookies()).some((cookie) => cookie.name === `customer_ui_${dir}`)).toBe(
+    false,
+  );
+  expect(await customer.content()).not.toContain("fixture-provider-secret");
+  await customer.screenshot({ path: "/tmp/customer-external-error.png", fullPage: true });
+  await call(
+    request,
+    `/v1/admin/identity-directories/${dir}/settings`,
+    { expected_revision: 1, signup_policy: "open" },
+    admin,
+    "PUT",
+  );
+  await customer.goto(`${ui}/identity-directories/${dir}/signup`);
+  await expect(
+    customer.getByRole("heading", { name: "Create your Guided provider account" }),
+  ).toBeVisible();
+  await expect(customer.getByLabel("Email address", { exact: true })).toBeVisible();
+  await expect(
+    customer.getByText("The name shown on your profile.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    customer.getByRole("link", { name: "Already have an account? Sign in" }),
+  ).toBeVisible();
+  expect(await customer.content()).not.toContain("Nonblank bounded");
+  await customer.screenshot({ path: "/tmp/customer-signup-polished.png", fullPage: true });
+  await customer.getByRole("button", { name: "Continue with Guided OIDC", exact: true }).click();
+  await expect(
+    customer.getByRole("heading", { name: "External Customer", exact: true }),
+  ).toBeVisible();
+  await context.close();
+
+  const csrf = await page
+    .locator('.appearance-menu input[name="_csrf"]')
+    .first()
+    .getAttribute("value");
+  const blocked = await page.request.post(ui + "/theme", {
+    headers: { Origin: ui },
+    maxRedirects: 0,
+    form: {
+      _csrf: csrf!,
+      context: "admin",
+      mode: "dark",
+      palette: "indigo",
+      return_to: "https://example.test/",
+    },
+  });
+  expect(blocked.status()).toBe(400);
+});
+
+test("polished customer workspace edits profile, creates teams and manages sessions across themes", async ({
+  page,
+  request,
+}) => {
+  const base = `${ui}/identity-directories/${directory}`;
+  await page.goto(base + "/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.locator(".topbar-label")).toHaveText("My account");
+  await expect(page.locator('a[href^="/admin"]')).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit profile", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByLabel("Display name", { exact: true })
+    .fill("Solo Founder Updated");
+  await page.getByRole("dialog").getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Solo Founder Updated", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("Changes saved");
+  await setAppearance(page, "light", "indigo");
+  await page.screenshot({ path: "/tmp/customer-workspace-light.png", fullPage: true });
+  await page
+    .getByRole("navigation", { name: "Main navigation" })
+    .getByRole("link", { name: "Organizations", exact: true })
+    .click();
+  const settings = await call(request, `/v1/admin/identity-directories/${directory}/settings`);
+  await call(
+    request,
+    `/v1/admin/identity-directories/${directory}/settings`,
+    {
+      expected_revision: settings.revision,
+      signup_policy: settings.signup_policy,
+      allow_organization_creation: false,
+    },
+    admin,
+    "PUT",
+  );
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Create organization", exact: true })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("heading", { name: "Join an organization" })).toBeVisible();
+  await expect(page.getByText(/Ask an organization owner to invite you/)).toBeVisible();
+  const login = await call(
+    request,
+    `/v1/identity-directories/${directory}/auth/login`,
+    { identifier: "solo@example.test", password: "replacement fixture password" },
+    "",
+  );
+  const denied = await request.post(`${api}/v1/identity-directories/${directory}/organizations`, {
+    headers: { Authorization: `Bearer ${login.access_token}` },
+    data: { name: "Policy denied" },
+  });
+  expect(denied.status()).toBe(403);
+  const disabled = await call(request, `/v1/admin/identity-directories/${directory}/settings`);
+  await call(
+    request,
+    `/v1/admin/identity-directories/${directory}/settings`,
+    {
+      expected_revision: disabled.revision,
+      signup_policy: disabled.signup_policy,
+      allow_organization_creation: true,
+    },
+    admin,
+    "PUT",
+  );
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Join an organization" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Create organization", exact: true }).click();
+  await expect(page.getByLabel("Owner customer ID", { exact: true })).toHaveCount(0);
+  await page
+    .getByRole("dialog")
+    .getByLabel("Name", { exact: true })
+    .fill("Customer workspace team");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create organization", exact: true })
+    .click();
+  await expect(
+    page.getByRole("link", { name: "Customer workspace team View details" }),
+  ).toBeVisible();
+  await page.getByPlaceholder("Filter loaded results…").fill("no-such-team");
+  await expect(page.getByRole("heading", { name: "No matching results" })).toBeVisible();
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await page.screenshot({ path: "/tmp/customer-organizations-light.png", fullPage: true });
+  await page.goto(base + "/account/linked-identities");
+  await expect(page.getByRole("heading", { name: "Connect a sign-in provider" })).toBeVisible();
+  await page.screenshot({ path: "/tmp/customer-linked-identities-light.png", fullPage: true });
+  await page.goto(base + "/account/security");
+  await expect(page.getByRole("heading", { name: "Password", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Change password", exact: true })).toHaveAttribute(
+    "href",
+    /\/native\/customer_password/,
+  );
+  await setAppearance(page, "dark", "indigo");
+  await page.screenshot({ path: "/tmp/customer-security-dark.png", fullPage: true });
+  const extra = await call(
+    request,
+    `/v1/identity-directories/${directory}/auth/login`,
+    { identifier: "solo@example.test", password: "replacement fixture password" },
+    "",
+  );
+  const current = await call(
+    request,
+    `/v1/identity-directories/${directory}/me/session`,
+    undefined,
+    extra.access_token,
+  );
+  await page.goto(base + "/account/sessions");
+  const row = page.getByRole("row").filter({ hasText: current.session_id });
+  await row.getByRole("button", { name: "Revoke session" }).click();
+  await expect(page.getByRole("dialog")).toContainText(current.session_id);
+  await page.getByRole("dialog").getByRole("button", { name: "Revoke session" }).click();
+  await expect(row).toContainText("revoked");
+  await expect(row.getByRole("button", { name: "Revoke session" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(
+    page.getByRole("dialog").getByRole("link", { name: "Security", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Open navigation" })).toBeFocused();
+  await page.screenshot({ path: "/tmp/customer-sessions-mobile-dark.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.goto(base + "/account/security");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.screenshot({ path: "/tmp/customer-security-mobile-dark.png", fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
 });

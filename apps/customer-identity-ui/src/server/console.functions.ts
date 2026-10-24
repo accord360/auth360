@@ -28,7 +28,7 @@ export const getPage = createServerFn({ method: "GET" })
           appendResponseHeader("Set-Cookie", setCookie(readConfig(), sessionName(dir?.[1]), "", 0));
           throw redirect({ href: dir ? `/identity-directories/${dir[1]}/login` : "/admin/login" });
         }
-        return { page: undefined, error: errorMessage(error.status) };
+        return { page: undefined, error: errorMessage(error.status, error.code) };
       }
       return { page: undefined, error: errorMessage(503) };
     }
@@ -44,9 +44,15 @@ export const submitAction = createServerFn({ method: "POST" })
   )
   .handler(async ({ data }) => {
     try {
-      await mutate(getRequest(), data);
-      return { ok: true, error: undefined };
+      const result = await mutate(getRequest(), data);
+      return { ok: true, error: undefined, ...result };
     } catch (error) {
-      return { ok: false, error: errorMessage(error instanceof ApiError ? error.status : 400) };
+      return {
+        ok: false,
+        error: errorMessage(
+          error instanceof ApiError ? error.status : 400,
+          error instanceof ApiError ? error.code : undefined,
+        ),
+      };
     }
   });

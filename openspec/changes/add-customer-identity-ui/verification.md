@@ -117,3 +117,17 @@ regression passed after the fix. No migration or policy relaxation was introduce
 ## Checkpoint before console redesign (2026-10-25)
 
 This is an implementation checkpoint, not final release acceptance. Task 8.5 remains open. The final PostgreSQL rerun recorded 34/35 passing with `administrator_invitations_grants_recovery_and_final_owner` failing at postgres.rs:6503 (`Option::unwrap()` on None); earlier full-suite success does not supersede this failure. Investigate before release. The stable `/assets/customer-ui.css` URL currently receives immutable one-year caching; resolve asset versioning/cache headers before release. The separate management-experience proposal must preserve existing security acceptance and close these known release gaps. Typecheck and strict OpenSpec validation were rerun successfully for this checkpoint.
+
+## Release acceptance closed by console redesign (2026-10-25)
+
+Task 8.5 is now complete. See the [redesign verification](../improve-customer-identity-console/verification.md)
+for executed evidence: the PostgreSQL clock-boundary failure is fixed (35/35 twice),
+the stable immutable stylesheet is replaced by verified versioned assets, 20/20
+production browser journeys pass, all palettes/keyboard/narrow layouts are checked,
+and the non-root images are deployed healthy. A separate API-only container smoke
+check also passed. Full optional logs/traces/metrics collection, Grafana links,
+collector outage and persisted logs/metrics/account recreation checks passed.
+Both changes validate strictly. SMTP/real-vendor limitations above still apply.
+The current Colima deployment created a fresh customer volume because none existed
+in that Docker context; no claim is made that previous identity data was restored.
+No change was archived or committed.
