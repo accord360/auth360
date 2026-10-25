@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getTenant } from "@/server/realm.functions";
 import { ConsoleShell } from "@/components/console-shell";
-import { CopyValue } from "@/components/copy-value";
-import { Button } from "@/components/ui/button";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import { Button } from "@auth360/identity-core-ui/components/button";
 export const Route = createFileRoute("/tenants/$tenantId/settings")({
   loader: ({ params }) => getTenant({ data: params }),
   component: TenantSettings,

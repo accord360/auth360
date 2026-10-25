@@ -120,6 +120,10 @@ pub(crate) fn context_bytes(context: EnvelopeContext) -> Vec<u8> {
         TokenPurpose::OrganizationInvitation => 14,
         TokenPurpose::AdministratorInvitation => 15,
         TokenPurpose::AdministratorRecovery => 16,
+        TokenPurpose::ConnectionAccess => 17,
+        TokenPurpose::ConnectionRefresh => 18,
+        TokenPurpose::ConnectorSecret => 19,
+        TokenPurpose::ConnectionState => 20,
     });
     bytes.extend_from_slice(context.record.as_uuid().as_bytes());
     bytes
@@ -127,7 +131,302 @@ pub(crate) fn context_bytes(context: EnvelopeContext) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    //! Integrity, substitution, bounds and entropy failure checks.
+    #[test]
+    fn existing_context_encoding_fixtures_are_unchanged() {
+        use identity_core_application::ports::opaque_token::TokenContext;
+        use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+        use uuid::Uuid;
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Session
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Activation
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Verification
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Recovery
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Invitation
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Refresh
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::AuthorizationCode
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::ClientSecret
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::SigningKey
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 9, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::ProviderSecret
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 10, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::ExternalState
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 11, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Interaction
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 12, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::InteractionCsrf
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 13, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::OrganizationInvitation
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 14, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::AdministratorInvitation
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 15, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+        assert_eq!(
+            context_bytes(EnvelopeContext {
+                token: TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::AdministratorRecovery
+                },
+                record: IdentityId::from_uuid(Uuid::from_u128(3))
+            }),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 101, 110, 118,
+                101, 108, 111, 112, 101, 45, 118, 49, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 16, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 3
+            ]
+        );
+    }
+
+    // Integrity, substitution, bounds and entropy failure checks.
     use super::*;
     use identity_core_application::ports::opaque_token::TokenContext;
     use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};

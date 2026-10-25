@@ -124,3 +124,7 @@ Authenticated secret envelopes now use a narrow asynchronous application port.
 The explicit local AES-256-GCM adapter binds plane/directory, subject, purpose and
 record identity, uses fresh OS entropy and bounds payload size. It provides no
 KMS custody or implicit production fallback; products choose their key source.
+
+`oauth_connector` provides reusable Salesforce/custom OAuth transport, public HTTPS
+destination validation, PKCE authorization construction, refresh handling and scalar
+read projections. Product adapters retain directory authorization, persistence and audit.

@@ -1,7 +1,7 @@
 import { ConsoleShell } from "@/components/console-shell";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { CopyValue } from "@/components/copy-value";
-import { Badge } from "@/components/ui/badge";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
 import { getClientDirectory } from "@/server/client.functions";
 import { realmHref, applicationType, applicationTypes } from "@/lib/client-schema";
 export function Clients({ data }: { data: Awaited<ReturnType<typeof getClientDirectory>> }) {

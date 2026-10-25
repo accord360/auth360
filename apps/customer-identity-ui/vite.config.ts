@@ -12,7 +12,7 @@ function styleVersion(): string {
   const hash = createHash("sha256");
   for (const root of [
     "src",
-    "../../packages/identity-console-ui/src",
+    "../../packages/identity-core-ui/src",
     "../../packages/customer-identity-console/src",
   ]) {
     const dir = fileURLToPath(new URL(root, import.meta.url));

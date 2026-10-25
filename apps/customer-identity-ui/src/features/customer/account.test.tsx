@@ -1,4 +1,4 @@
-import { ProviderSignInButton } from "@auth360/identity-console-ui";
+import { ProviderSignInButton } from "@auth360/identity-core-ui";
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CustomerWorkspace, type Page } from "@auth360/customer-identity-console";
@@ -82,5 +82,45 @@ describe("provider branding", () => {
     const generic = renderToStaticMarkup(<ProviderSignInButton kind="oidc" name="Google" />);
     expect(generic).toContain("Continue with Google");
     expect(generic).not.toContain("/providers/google");
+  });
+});
+
+describe("personal service connections", () => {
+  const render = (overrides: Partial<Page>) =>
+    renderToStaticMarkup(
+      <CustomerWorkspace
+        page={{ ...page, operationId: "connection_list", data: { items: [] }, ...overrides }}
+        operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+        submit={async () => ({ ok: true })}
+        refresh={async () => {}}
+      />,
+    );
+  it("renders eligible connectors as native consent forms without granting agent authority", () => {
+    const html = render({ connectionOptions: [{ id: directory, name: "Team Calendar" }] });
+    expect(html).toContain(
+      `action="/identity-directories/${directory}/connections/${directory}/start"`,
+    );
+    expect(html).toContain('method="post"');
+    expect(html).toContain('name="_csrf" value="csrf"');
+    expect(html).toContain("You decide which agents can use it in a separate approval");
+    expect(html).not.toContain("client_secret");
+    expect(html).not.toContain("refresh_token");
+  });
+  it("gives setup guidance without offering a disabled connection", () => {
+    const html = render({ connectionOptions: [] });
+    expect(html).toContain("Ask your administrator to enable a connected app");
+    expect(html).not.toContain(`/connections/${directory}/start`);
+  });
+  it("shows reconnect with owner-selected connection and a separate revocation warning", () => {
+    const html = render({
+      operationId: "connection_read",
+      data: { id: directory, connector_id: directory, status: "reconnect_required" },
+      connectionOptions: [{ id: directory, name: "Calendar" }],
+      connectionError: "This connection request expired.",
+    });
+    expect(html).toContain('name="reconnect_id"');
+    expect(html).toContain("Existing agent approvals become invalid");
+    expect(html).toContain("Requests already accepted by the service may finish");
+    expect(html).toContain('role="alert"');
   });
 });

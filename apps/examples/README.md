@@ -12,3 +12,5 @@ Realm, Client, audience and scope setup.
 
 See the [application index](../README.md) and
 [protocol coverage](../../docs/standards.md) for the surrounding system.
+
+The [customer agent demo](customer-agent-demo/README.md) demonstrates independent customer sign-in, explicit connected-service consent and one bounded Calendar availability action. Its optional Docker profile does not depend on the platform or workforce products.

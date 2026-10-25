@@ -1,3 +1,4 @@
+import { parseAppearance } from "@auth360/identity-core-ui/lib/theme";
 import { readinessEvidence } from "./readiness-guidance";
 import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { randomUUID } from "node:crypto";
@@ -70,10 +71,7 @@ export async function loadPage(
   filters: Record<string, string> = {},
 ): Promise<Page> {
   const config = readConfig();
-  const preference = cookie(request, "customer_ui_theme") ?? "light.emerald";
-  const [mode, palette] = (
-    /^(light|dark)\.(emerald|indigo|amber|slate)$/.test(preference) ? preference : "light.emerald"
-  ).split(".");
+  const { mode, palette } = parseAppearance(cookie(request, "customer_ui_theme"));
   const found = operations
     .filter((o) => o.method === "GET" && !o.native)
     .map((o) => ({ op: o, params: matchPath(uiPath(o.path), path) }))
@@ -88,6 +86,10 @@ export async function loadPage(
     roles: "role_id",
     "resource-servers": "resource_server_id",
     "identity-providers": "provider_id",
+    agents: "agent_id",
+    connectors: "connector_id",
+    connections: "connection_id",
+    "agent-grants": "grant_id",
     organizations: "organization_id",
     "signing-keys": "key_id",
     administrators: "administrator_id",
@@ -107,6 +109,13 @@ export async function loadPage(
   const admin = op.path.startsWith("/v1/admin/"),
     directory = params.identity_directory_id;
   const obj = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  if (admin && op.id === "admin_resource_read") {
+    const connectors = await dispatch(config, ctx.current.token, "connector_list", params);
+    if (connectors.response.ok) {
+      const linked = (connectors.data as unknown as {items:{id:string;resource_server_id:string}[]}).items.find(item=>item.resource_server_id===obj.id);
+      if (linked) obj.connector_id=linked.id;
+    }
+  }
   let organizationRole: string | undefined;
   if (!admin && params.organization_id)
     organizationRole = (
@@ -140,6 +149,13 @@ export async function loadPage(
       return organizationRole !== "member";
     return organizationRole === "owner";
   };
+  let deletion: Record<string, Json> | undefined;
+  if (["agent_read", "connector_read"].includes(op.id)) {
+    const preview = await dispatch(config, ctx.current.token, op.id === "agent_read" ? "agent_deletion_preview" : "connector_deletion_preview", params);
+    if (preview.response.ok) deletion = preview.data as unknown as Record<string, Json>;
+  }
+  const profile = await dispatch(config, ctx.current.token, admin ? "admin_profile" : "customer_profile", params);
+  const accountName = profile.response.ok && typeof (profile.data as unknown as {display_name?: unknown})?.display_name === "string" ? (profile.data as unknown as {display_name: string}).display_name : admin ? "Administrator" : "My account";
   const actions: Action[] = [];
   for (const candidate of operations) {
     if (
@@ -150,6 +166,9 @@ export async function loadPage(
       continue;
     if (!workflows[op.id]?.actions.includes(candidate.id)) continue;
     if (!permitted(candidate)) continue;
+    if (deletion?.retired === true) continue;
+    if (candidate.id.endsWith("_disable") && obj.enabled === false) continue;
+    if (["agent_delete", "connector_delete"].includes(candidate.id) && !deletion) continue;
     if (
       (obj.status === "active" && /reactivate|^enable$|_enable$/.test(candidate.id)) ||
       (obj.status === "disabled" && candidate.id.endsWith("disable")) ||
@@ -166,7 +185,10 @@ export async function loadPage(
             (obj.settings as Record<string, unknown> | undefined)?.[field.name]);
       if (value !== undefined) defaults[field.name] = safe(value);
     }
+    const deleting = ["agent_delete", "connector_delete"].includes(candidate.id);
+    if (deleting && deletion) { defaults.expected_revision = deletion.revision; defaults.snapshot = deletion.snapshot; }
     actions.push({
+      ...(deleting && deletion ? { impact: `Permanently delete “${deletion.name}”? This cannot be undone. Affects ${deletion.agents} service bindings, ${deletion.connections} customer connections and ${deletion.grants} active approvals. ${deletion.owns_dependency ? "Its generated client or resource scopes will also be retired." : "Its existing shared or legacy client/resource will be preserved."} Audit history is retained. ${candidate.id === "connector_delete" ? "Local access stops immediately. Provider cleanup may remain pending for up to 24 hours or require removal at the provider. Other services remain connected." : "Customer provider connections remain available to other agents."}` } : {}),
       id: candidate.id,
       label:
         candidate.id === "provider_secret"
@@ -179,6 +201,32 @@ export async function loadPage(
       native: candidate.native,
     });
   }
+  if (admin && directory && actions.some((action) => action.id.startsWith("agent_"))) {
+    const choices = requireData(
+      await dispatch(config, ctx.current.token, "agent_options", {
+        identity_directory_id: directory,
+      }),
+    ) as {
+      clients: { id: string; name: string }[];
+      connectors: { id: string; name: string }[];
+      scopes: { id: string; name: string }[];
+    };
+    for (const action of actions.filter((action) => action.id.startsWith("agent_"))) {
+      action.choices = {
+        client_id: choices.clients,
+        connector_id: choices.connectors,
+        scope_id: choices.scopes,
+      };
+      for (const [key, values] of Object.entries(action.choices)) {
+        const current = action.defaults[key];
+        if (typeof current === "string" && !values.some((value) => value.id === current))
+          action.choices[key] = [
+            ...values,
+            { id: current, name: "Current mapping (no longer eligible)" },
+          ];
+      }
+    }
+  }
   if (op.id === "administrator_grants")
     actions.push({
       id: "administrator_set_grant",
@@ -187,6 +235,30 @@ export async function loadPage(
       defaults: { expected_revision: 0, deployment_owner: false, permissions: [] },
       native: false,
     });
+  let connectionOptions: { id: string; name: string }[] | undefined;
+  if (!admin && directory && ["connection_list", "connection_read"].includes(op.id)) {
+    connectionOptions = (
+      requireData(
+        await dispatch(config, ctx.current.token, "connection_options", {
+          identity_directory_id: directory,
+        }),
+      ) as { items: { id: string; name: string }[] }
+    ).items;
+  }
+  const connectionReason = new URL(request.url).searchParams.get("connection_error");
+  const connectionError = connectionReason
+    ? (
+        {
+          cancelled: "Provider connection was cancelled. No agent access was granted.",
+          invalid:
+            "This connection request expired or belongs to another browser session. Sign in again and start a new connection.",
+          changed:
+            "The connector or directory settings changed. Reload and start a new connection.",
+          unavailable:
+            "The connection could not be completed. Check your connections before trying again; ask your administrator to verify the Google callback and credentials if this continues.",
+        } as Record<string, string>
+      )[connectionReason]
+    : undefined;
   let providers: { id: string; name: string }[] = [];
   if (!admin && directory && op.id === "external_links")
     providers = (
@@ -237,6 +309,10 @@ export async function loadPage(
         if (candidate.params.some((key) => !bound[key])) continue;
         if (!workflows[op.id]?.rowActions.includes(candidate.id)) continue;
         if (!permitted(candidate)) continue;
+    if (deletion?.retired === true) continue;
+    if (candidate.id.endsWith("_disable") && obj.enabled === false) continue;
+    if (["agent_delete", "connector_delete"].includes(candidate.id) && !deletion) continue;
+        if(candidate.id === "agent_binding_remove" && row.enabled === false) continue;
         const defaults: Record<string, Json> = {};
         for (const field of candidate.fields) {
           if (field.secret) continue;
@@ -258,6 +334,7 @@ export async function loadPage(
   const add = (label: string, href: string) => {
     if (!navigation.some((v) => v.href === href)) navigation.push({ label, href });
   };
+  if(admin && op.id==="agent_read") add("Connected services",path+"/bindings");
   add("Account", admin ? "/admin/account" : `/identity-directories/${directory}/account`);
   if (admin) {
     add("Directories", "/admin/identity-directories");
@@ -278,6 +355,8 @@ export async function loadPage(
       ["scope-catalog", "Scope catalog"],
       ["clients", "Applications"],
       ["identity-providers", "Identity providers"],
+      ["connectors", "Connected apps"],
+      ["agents", "Agents"],
       ["signing-keys", "Signing keys"],
       ["audit-events", "Audit log"],
       ["settings", "Directory settings"],
@@ -413,6 +492,7 @@ export async function loadPage(
         }
       : {}),
     appearance: { mode, palette } as NonNullable<Page["appearance"]>,
+    accountName,
     operationId: op.id,
     directories,
     directoryName,
@@ -426,12 +506,14 @@ export async function loadPage(
     path,
     directory,
     admin,
-    data: projected,
+    data: deletion?.retired === true ? { ...obj, retired: true, cleanup_pending: deletion.cleanup_pending, cleanup_unconfirmed: deletion.cleanup_unconfirmed, cleanup_unsupported: deletion.cleanup_unsupported } as Json : projected,
     actions,
     navigation,
     csrf: ctx.current.csrf,
     identity: ctx.current.csrf,
     browserCsrf: browser(request, config).id,
+    connectionOptions,
+    connectionError,
     providers,
     filters: op.query.filter((key) => !["cursor", "limit"].includes(key)),
     query: {

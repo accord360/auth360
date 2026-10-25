@@ -1,7 +1,9 @@
 //! Short-lived browser state, exact registration bindings and transactional consent.
 use crate::signing_store::PgSigningStore;
 use customer_identity_application::{
-    interaction::{BeginAuthorization, BrowserInteractions, InteractionProof, InteractionView},
+    interaction::{
+        BeginAuthorization, BrowserInteractions, ConsentDecision, InteractionProof, InteractionView,
+    },
     protocol::ProtocolError as Error,
 };
 use customer_identity_domain::authority::ScopeEntitlement;
@@ -37,6 +39,8 @@ impl ScopeSnapshot {
 /// Persisted browser state; private bearer values are never selected from storage.
 #[derive(sqlx::FromRow)]
 struct InteractionRow {
+    /// Server-frozen optional agent request.
+    agent_snapshot: Option<sqlx::types::Json<crate::agent_consent::Snapshot>>,
     /// Explicit organization chosen at authorization start.
     organization_id: Option<Uuid>,
     /// Frozen membership revision after authentication.
@@ -91,7 +95,7 @@ async fn load(
     if parts.len() != 3 || Uuid::parse_str(parts[0]).ok() != Some(*proof.id.as_uuid()) {
         return Err(Error::InvalidRequest);
     }
-    let row:InteractionRow=sqlx::query_as("SELECT organization_id,membership_revision,organization_revision,client_id,client_revision,binding_verifier,csrf_verifier,redirect_uri,state,nonce,pkce_challenge,scope_snapshot,oidc_scopes,user_id,session_id FROM customer_oauth_interactions WHERE identity_directory_id=$1 AND id=$2 AND NOT consumed AND expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint").bind(proof.directory.as_uuid()).bind(proof.id.as_uuid()).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::InvalidRequest)?;
+    let row:InteractionRow=sqlx::query_as("SELECT agent_snapshot,organization_id,membership_revision,organization_revision,client_id,client_revision,binding_verifier,csrf_verifier,redirect_uri,state,nonce,pkce_challenge,scope_snapshot,oidc_scopes,user_id,session_id FROM customer_oauth_interactions WHERE identity_directory_id=$1 AND id=$2 AND NOT consumed AND expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint").bind(proof.directory.as_uuid()).bind(proof.id.as_uuid()).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::InvalidRequest)?;
     let protector = store.identities.protector(IdentityScope::Application {
         directory_id: proof.directory,
     });
@@ -130,6 +134,9 @@ async fn load(
         || !client.settings.redirect_uris.contains(&row.redirect_uri)
     {
         return Err(Error::InvalidRequest);
+    }
+    if let Some(snapshot) = &row.agent_snapshot {
+        crate::agent_consent::validate(tx, proof.directory, row.client_id, snapshot).await?;
     }
     Ok(row)
 }
@@ -211,6 +218,29 @@ impl BrowserInteractions for PgSigningStore {
         if !oidc.is_empty() && !oidc.iter().any(|s| s == "openid") {
             return Err(Error::InvalidScope);
         }
+        let agent_snapshot = match (&request.resource, request.connector) {
+            (None, None) => None,
+            (Some(resource), Some(connector)) => {
+                let snapshot = crate::agent_consent::current(
+                    &mut tx,
+                    request.directory,
+                    *request.client.as_uuid(),
+                    *connector.as_uuid(),
+                )
+                .await?;
+                if resource != &snapshot.audience
+                    || connector.as_uuid() != &snapshot.connector_id
+                    || scopes.len() != 1
+                    || scopes[0].id != snapshot.scope_id
+                    || scopes[0].name != snapshot.scope_name
+                    || scopes[0].audience != snapshot.audience
+                {
+                    return Err(Error::InvalidScope);
+                }
+                Some(snapshot)
+            }
+            _ => return Err(Error::InvalidRequest),
+        };
         let count:i64=sqlx::query_scalar("SELECT count(*) FROM customer_oauth_interactions WHERE expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))::bigint AND NOT consumed").fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         if count >= 10000 {
             return Err(Error::Unavailable);
@@ -231,6 +261,9 @@ impl BrowserInteractions for PgSigningStore {
         );
         let ids: Vec<_> = scopes.iter().map(|s| s.id).collect();
         sqlx::query("INSERT INTO customer_oauth_interactions(identity_directory_id,id,client_id,client_revision,binding_verifier,csrf_verifier,redirect_uri,state,nonce,pkce_challenge,scope_ids,scope_snapshot,oidc_scopes,expires_at_seconds,organization_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)").bind(request.directory.as_uuid()).bind(id.as_uuid()).bind(request.client.as_uuid()).bind(client.revision as i64).bind(binding_verifier.expose_bytes().as_slice()).bind(csrf_verifier.expose_bytes().as_slice()).bind(&request.redirect_uri).bind(&request.state).bind(&request.nonce).bind(&request.challenge).bind(&ids).bind(sqlx::types::Json(&scopes)).bind(&oidc).bind(jiff::Timestamp::now().as_second()+600).bind(request.organization.map(|i|*i.as_uuid())).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        if let Some(snapshot) = &agent_snapshot {
+            sqlx::query("UPDATE customer_oauth_interactions SET agent_id=$3,connector_id=$4,agent_snapshot=$5 WHERE identity_directory_id=$1 AND id=$2").bind(request.directory.as_uuid()).bind(id.as_uuid()).bind(snapshot.id).bind(snapshot.connector_id).bind(sqlx::types::Json(snapshot)).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        }
         sqlx::query("INSERT INTO customer_protocol_audit(identity_directory_id,id,client_id,action,target_id) VALUES($1,$2,$3,'interaction.started',$4)").bind(request.directory.as_uuid()).bind(Uuid::new_v4()).bind(request.client.as_uuid()).bind(id.as_uuid()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         let mut redirect =
             url::Url::parse(&format!("{ui}/authorize")).map_err(|_| Error::Unavailable)?;
@@ -268,8 +301,17 @@ impl BrowserInteractions for PgSigningStore {
         .map_err(|_| Error::InvalidRequest)?;
         let mut scopes: Vec<_> = row.scope_snapshot.iter().map(|s| s.name.clone()).collect();
         scopes.extend(row.oidc_scopes);
+        let delegation = if let Some(snapshot) = &row.agent_snapshot {
+            if let Some(session) = row.session_id {
+                crate::session_evidence::validate(&mut tx, proof.directory, session).await?;
+            }
+            Some(crate::agent_consent::view(&mut tx, proof.directory, snapshot, row.user_id).await?)
+        } else {
+            None
+        };
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(InteractionView {
+            delegation,
             organization_id: row.organization_id.map(IdentityId::from_uuid),
             client_name: client.settings.name,
             redirect_uri: row.redirect_uri,
@@ -332,8 +374,9 @@ impl BrowserInteractions for PgSigningStore {
         &self,
         proof: InteractionProof<'_>,
         session: &SessionToken,
-        approve: bool,
+        decision: ConsentDecision,
     ) -> Result<String, Error> {
+        let approve = decision.approve;
         let mut tx = self
             .identities
             .transaction()
@@ -389,18 +432,52 @@ impl BrowserInteractions for PgSigningStore {
             {
                 return Err(Error::InvalidScope);
             }
+            if row.agent_snapshot.is_some()
+                && jiff::Timestamp::now().as_second() - actor.created > 300
+            {
+                return Err(Error::InvalidGrant);
+            }
+            if row.agent_snapshot.is_none()
+                && (decision.connection.is_some()
+                    || decision.generation.is_some()
+                    || decision.duration_seconds.is_some()
+                    || decision.call_limit.is_some())
+            {
+                return Err(Error::InvalidRequest);
+            }
             let grant = Uuid::new_v4();
             let code = IdentityId::from_uuid(Uuid::new_v4());
             let now = jiff::Timestamp::now().as_second();
+            let expires = actor.expires.min(
+                now + if row.agent_snapshot.is_some() {
+                    i64::from(crate::agent_consent::lifetime(&decision)?.0)
+                } else {
+                    2592000
+                },
+            );
             let protector = self.identities.protector(scope);
             let token = protector.generate().map_err(|_| Error::Unavailable)?;
             let verifier = protector.derive(
                 context(proof.directory, code, TokenPurpose::AuthorizationCode),
                 &token,
             );
-            sqlx::query("INSERT INTO customer_oauth_grants(identity_directory_id,id,client_id,user_id,session_id,security_revision,oidc_scopes,nonce,expires_at_seconds,organization_id,membership_revision,organization_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(proof.directory.as_uuid()).bind(grant).bind(row.client_id).bind(actor.owner).bind(actor.id).bind(actor.current_revision).bind(&row.oidc_scopes).bind(&row.nonce).bind(actor.expires.min(now+2592000)).bind(row.organization_id).bind(row.membership_revision).bind(row.organization_revision).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            sqlx::query("INSERT INTO customer_oauth_grants(identity_directory_id,id,client_id,user_id,session_id,security_revision,oidc_scopes,nonce,expires_at_seconds,organization_id,membership_revision,organization_revision) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)").bind(proof.directory.as_uuid()).bind(grant).bind(row.client_id).bind(actor.owner).bind(actor.id).bind(actor.current_revision).bind(&row.oidc_scopes).bind(&row.nonce).bind(expires).bind(row.organization_id).bind(row.membership_revision).bind(row.organization_revision).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             for item in &row.scope_snapshot.0 {
                 sqlx::query("INSERT INTO customer_oauth_grant_scopes(identity_directory_id,grant_id,scope_id,resource_id,audience,qualified_name) VALUES($1,$2,$3,$4,$5,$6)").bind(proof.directory.as_uuid()).bind(grant).bind(item.id).bind(item.resource).bind(&item.audience).bind(&item.name).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            }
+            if let Some(snapshot) = &row.agent_snapshot {
+                crate::agent_consent::finalize(
+                    &mut tx,
+                    proof.directory,
+                    row.client_id,
+                    actor.owner,
+                    actor.current_revision,
+                    grant,
+                    snapshot,
+                    &decision,
+                    expires,
+                )
+                .await?;
             }
             sqlx::query("INSERT INTO customer_oauth_codes(identity_directory_id,id,grant_id,client_id,verifier,redirect_uri,pkce_challenge,expires_at_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8)").bind(proof.directory.as_uuid()).bind(code.as_uuid()).bind(grant).bind(row.client_id).bind(verifier.expose_bytes().as_slice()).bind(&row.redirect_uri).bind(&row.pkce_challenge).bind(now+120).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             redirect.query_pairs_mut().append_pair(

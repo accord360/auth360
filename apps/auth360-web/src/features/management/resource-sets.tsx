@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { UnsavedChanges } from "@/components/unsaved-changes";
-import { FormFailure } from "@/components/form-failure";
+import { FormFailure } from "@auth360/identity-core-ui/components/form-failure";
 import { ResourceDirectory } from "@/components/resource-directory";
 import { getTenant } from "@/server/realm.functions";
 import { useState } from "react";
@@ -8,10 +8,10 @@ import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { ConsoleShell } from "@/components/console-shell";
-import { TextField, ChoiceField } from "@/components/form-fields";
-import { FieldGroup, FieldError } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
-import { CopyValue } from "@/components/copy-value";
+import { TextField, ChoiceField } from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup, FieldError } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { resourceSetInput, resourceSelector } from "@/lib/management-schema";
 import {
   getResourceSets,

@@ -1,6 +1,6 @@
 import { ConsoleShell } from "@/components/console-shell";
-import { Button } from "@/components/ui/button";
-import { CopyValue } from "@/components/copy-value";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { realmHref } from "@/lib/client-schema";
 import type { getRealm } from "@/server/realm.functions";
 import { RealmNameSettings } from "./realm-name-settings";

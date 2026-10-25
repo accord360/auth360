@@ -10,7 +10,7 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
-} from "./ui/alert-dialog";
+} from "@auth360/identity-core-ui/components/alert-dialog";
 export function UnsavedChanges({ isDirty }: { isDirty: () => boolean }) {
   const setUnsavedChanges = useConsoleStore((state) => state.setUnsavedChanges);
   useEffect(() => {

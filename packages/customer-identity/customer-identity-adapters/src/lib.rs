@@ -116,3 +116,36 @@ pub mod cleanup;
 
 mod presentation_http;
 mod presentation_store;
+
+pub mod vault_store;
+
+pub mod vault_config;
+
+mod connector_http;
+mod connector_store;
+
+mod connection_store;
+mod delegation_protocol;
+
+mod connection_http;
+
+/// Personal connection consent persistence and provider composition.
+pub mod connection_authorization;
+
+pub mod connection_revocation;
+
+mod agent_store;
+
+mod agent_http;
+mod agent_runtime;
+
+mod agent_access_store;
+mod agent_action_http;
+mod agent_consent;
+/// Delegation admission and bounded connected action execution.
+pub mod agent_execution;
+
+mod agent_access_http;
+
+mod lifecycle_http;
+mod lifecycle_store;

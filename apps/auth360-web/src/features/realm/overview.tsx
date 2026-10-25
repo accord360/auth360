@@ -3,10 +3,10 @@ import { realmHref } from "@/lib/client-schema";
 import { useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { getRealm, activateSigningKey } from "@/server/realm.functions";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { ConsoleShell } from "@/components/console-shell";
-import { CopyValue } from "@/components/copy-value";
-import { Badge } from "@/components/ui/badge";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
 
 export function RealmOverview({ data }: { data: Awaited<ReturnType<typeof getRealm>> }) {
   return (

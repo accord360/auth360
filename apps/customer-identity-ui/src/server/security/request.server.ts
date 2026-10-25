@@ -1,6 +1,8 @@
+import { modes, palettes, parseAppearance } from "@auth360/identity-core-ui/lib/theme";
 import { formText } from "../../lib/operations";
 import { readConfig } from "../config/config.server";
 import { nativeRoute, redirect, browser } from "../hosted.server";
+import { connectionRoute } from "../connections.server";
 import { externalRoute } from "../external.server";
 import { ApiError, errorMessage } from "../api/client.server";
 import { document } from "../../features/hosted/document";
@@ -76,10 +78,7 @@ export async function secureRequest(
       if (!current || !sameSecret(formText(form, "_csrf"), current.csrf)) throw new ApiError(403);
       const mode = formText(form, "mode"),
         palette = formText(form, "palette");
-      if (
-        !["light", "dark"].includes(mode) ||
-        !["emerald", "indigo", "amber", "slate"].includes(palette)
-      )
+      if (!modes.some((value) => value === mode) || !palettes.some((value) => value === palette))
         throw new ApiError(400);
       const fallback = ctx === "admin" ? "/admin/account" : `/identity-directories/${ctx}/account`;
       const returnTo = formText(form, "return_to") || fallback;
@@ -98,16 +97,14 @@ export async function secureRequest(
       );
     } else
       response =
+        (await connectionRoute(request, config)) ??
         (await externalRoute(request, config)) ??
         (await nativeRoute(request, config)) ??
         (await next(request));
     response.headers.append("Set-Cookie", browser(request, config).header);
-    const theme = cookie(request, "customer_ui_theme") ?? "light.emerald";
-    if (
-      response.headers.get("content-type")?.includes("text/html") &&
-      /^(light|dark)\.(emerald|indigo|amber|slate)$/.test(theme)
-    ) {
-      const [mode, palette] = theme.split(".");
+    const theme = parseAppearance(cookie(request, "customer_ui_theme"));
+    if (response.headers.get("content-type")?.includes("text/html")) {
+      const { mode, palette } = theme;
       const html = await response.text();
       response = new Response(
         html.replace(

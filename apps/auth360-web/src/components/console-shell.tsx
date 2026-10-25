@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import { getConsole, getConsoleRealmChoices, selectTenant } from "@/server/console.functions";
 import { consoleLocation, type ConsoleCrumb } from "@/lib/console-location";
-import { cn } from "@/lib/utils";
+import { cn } from "@auth360/identity-core-ui/lib/utils";
 import { useConsoleStore } from "@/stores/console-store";
 import {
   AlertDialog,
@@ -31,13 +31,24 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
-} from "./ui/alert-dialog";
-import { ScrollArea } from "./ui/scroll-area";
-import { ConsoleBreadcrumb } from "./console-breadcrumb";
-import { Button } from "./ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+} from "@auth360/identity-core-ui/components/alert-dialog";
+import { ScrollArea } from "@auth360/identity-core-ui/components/scroll-area";
+import { ConsoleBreadcrumb } from "@auth360/identity-core-ui/components/console-breadcrumb";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@auth360/identity-core-ui/components/select";
 import { ThemeControls } from "./theme-controls";
-import { Field, FieldLabel, FieldError, FieldDescription } from "./ui/field";
+import {
+  Field,
+  FieldLabel,
+  FieldError,
+  FieldDescription,
+} from "@auth360/identity-core-ui/components/field";
 import {
   Sidebar,
   SidebarProvider,
@@ -46,7 +57,7 @@ import {
   SidebarFooter,
   SidebarInset,
   SidebarTrigger,
-} from "./ui/sidebar";
+} from "@auth360/identity-core-ui/components/sidebar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,7 +65,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
+} from "@auth360/identity-core-ui/components/dropdown-menu";
 
 export type ConsoleData = Awaited<ReturnType<typeof getConsole>>;
 

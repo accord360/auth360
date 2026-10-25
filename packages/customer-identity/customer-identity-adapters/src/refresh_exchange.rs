@@ -145,6 +145,8 @@ impl RefreshTokenIssuer for PgSigningStore {
         let session:Option<(i64,i64,String,String)>=sqlx::query_as("SELECT s.issued_at_seconds,s.expires_at_seconds,u.display_name,i.normalized_identifier FROM customer_user_sessions s JOIN customer_users u ON (u.identity_directory_id,u.id)=(s.identity_directory_id,s.user_id) JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) WHERE s.identity_directory_id=$1 AND s.id=$2 AND s.user_id=$3 AND NOT s.revoked AND s.security_revision=u.security_revision AND u.security_revision=$4 AND u.status='active' AND i.verified AND s.issued_at_seconds<=$5 AND s.expires_at_seconds>$5").bind(request.directory.as_uuid()).bind(row.session_id).bind(row.user_id).bind(row.security_revision).bind(now).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         let (auth_time, session_expires, name, email) = session.ok_or(Error::InvalidGrant)?;
         crate::session_evidence::validate(&mut tx, request.directory, row.session_id).await?;
+        crate::delegation_protocol::validate_grant(&mut tx, request.directory, row.grant_id)
+            .await?;
         crate::organization_protocol::validate_grant(&mut tx, request.directory, row.grant_id)
             .await?;
         let mut ceilings:Vec<(Uuid,Uuid,String,String)>=sqlx::query_as("SELECT scope_id,resource_id,audience,qualified_name FROM customer_oauth_grant_scopes WHERE identity_directory_id=$1 AND grant_id=$2 AND scope_id=ANY($3) ORDER BY scope_id LIMIT 101").bind(request.directory.as_uuid()).bind(row.grant_id).bind(&row.scope_ids).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;

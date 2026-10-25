@@ -1,19 +1,23 @@
 import { DeleteResourceAction } from "@/components/delete-resource-action";
 import { toast } from "sonner";
 import { UnsavedChanges } from "@/components/unsaved-changes";
-import { FormFailure } from "@/components/form-failure";
+import { FormFailure } from "@auth360/identity-core-ui/components/form-failure";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { DetailActionDialog } from "@/components/detail-action-dialog";
+import { DetailActionDialog } from "@auth360/identity-core-ui/components/detail-action-dialog";
 import { realmHref } from "@/lib/client-schema";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { ConsoleShell } from "@/components/console-shell";
-import { CopyValue } from "@/components/copy-value";
-import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
-import { FieldGroup, FieldError } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import {
+  TextField,
+  ChoiceField,
+  BooleanField,
+} from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup, FieldError } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { type ClientScope } from "@/lib/client-schema";
 import { realmUserId } from "@/lib/resource-schema";
 import { groupId } from "@/lib/group-schema";

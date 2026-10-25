@@ -66,3 +66,20 @@ immutability still rejects audit updates/deletions. Forward migration 5 backfill
 older rows, preserving existing creation times; SQLx's internal metadata is excluded.
 Every later table migration must include these columns and the trigger. The real
 PostgreSQL timestamp test inventories all owned tables so a missing pair fails CI.
+
+## Guided agent and connector setup
+
+Agents remain first-class software actors in their own navigation section. Create a connected
+app first: its resource server and supported local action scopes are provisioned automatically.
+The connector detail links to the resource; the resource links back to the connector. Provider
+OAuth scopes are separate from local action scopes; only adapter-supported actions are offered.
+
+Choose **Agents → Create agent**, enter exact backend callbacks, and select multiple connected
+apps and actions. The API atomically creates a confidential authorization-code client with PKCE,
+a one-time secret and the selected scope allowances. Save the secret in the agent backend.
+Use the linked application to assign customers/groups and configure their role entitlements;
+registration never creates customer authority. Customers separately connect and consent to each
+service. Additional connected services derive their scope automatically. Existing explicit
+registration APIs and customer grants are preserved during upgrade. Connector creation requires
+`resources.write` in addition to `connectors.write`; guided actor creation also requires
+`clients.write` and `connectors.read` alongside `agents.write`.

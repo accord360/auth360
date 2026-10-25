@@ -136,6 +136,8 @@ impl CodeTokenIssuer for PgSigningStore {
             return Err(Error::InvalidGrant);
         }
         crate::session_evidence::validate(&mut tx, request.directory, row.session_id).await?;
+        crate::delegation_protocol::validate_grant(&mut tx, request.directory, row.grant_id)
+            .await?;
         crate::organization_protocol::validate_grant(&mut tx, request.directory, row.grant_id)
             .await?;
         let now = jiff::Timestamp::now().as_second();
@@ -196,6 +198,10 @@ impl CodeTokenIssuer for PgSigningStore {
         let grant_expires = row.grant_expires.min(session_expires);
         let thumbprint = proof.as_ref().map(|p| p.thumbprint.as_str());
         sqlx::query("INSERT INTO customer_oauth_grants(identity_directory_id,id,client_id,user_id,session_id,security_revision,oidc_scopes,nonce,dpop_jkt,expires_at_seconds,organization_id,membership_revision,organization_revision) SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,organization_id,membership_revision,organization_revision FROM customer_oauth_grants WHERE identity_directory_id=$1 AND id=$11").bind(request.directory.as_uuid()).bind(grant).bind(request.client.as_uuid()).bind(row.user_id).bind(row.session_id).bind(row.security_revision).bind(&row.oidc_scopes).bind(&row.nonce).bind(thumbprint).bind(grant_expires).bind(row.grant_id).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        // Code exchange creates a new local family; preserve its immutable delegation.
+        sqlx::query("INSERT INTO customer_agent_oauth_families(identity_directory_id,oauth_grant_id,delegation_id,client_id,user_id) SELECT identity_directory_id,$3,id,client_id,user_id FROM customer_agent_grants WHERE identity_directory_id=$1 AND oauth_grant_id=$2")
+            .bind(request.directory.as_uuid()).bind(row.grant_id).bind(grant)
+            .execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
         for item in &ceilings {
             sqlx::query("INSERT INTO customer_oauth_grant_scopes(identity_directory_id,grant_id,scope_id,resource_id,audience,qualified_name) VALUES($1,$2,$3,$4,$5,$6)").bind(request.directory.as_uuid()).bind(grant).bind(item.0).bind(item.1).bind(&item.2).bind(&item.3).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         }

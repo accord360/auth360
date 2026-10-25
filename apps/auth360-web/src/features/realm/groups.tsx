@@ -1,20 +1,20 @@
 import { DeleteResourceAction } from "@/components/delete-resource-action";
 import { toast } from "sonner";
 import { UnsavedChanges } from "@/components/unsaved-changes";
-import { FormFailure } from "@/components/form-failure";
+import { FormFailure } from "@auth360/identity-core-ui/components/form-failure";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { DetailActionDialog } from "@/components/detail-action-dialog";
+import { DetailActionDialog } from "@auth360/identity-core-ui/components/detail-action-dialog";
 import { getRealmFeatureContext } from "@/server/realm-console.functions";
 import { z } from "zod";
 import { useRef, useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
-import { TextField, ChoiceField } from "@/components/form-fields";
-import { FieldGroup, FieldSet } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
+import { TextField, ChoiceField } from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup, FieldSet } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { GroupMemberForm } from "./group-member-form";
-import { CopyValue } from "@/components/copy-value";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { realmHref } from "@/lib/client-schema";
 import { groupInput, groupSettings } from "@/lib/group-schema";
 import {

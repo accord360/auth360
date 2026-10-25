@@ -61,7 +61,7 @@ successors to the same directory, client and family. These tables provide storag
 for protocol workflows; their presence alone does not enable token issuance.
 
 
-The current schema is version 24. Organization membership/invitations, administrator
+The current schema is version 31. Organization membership/invitations, administrator
 recovery notifications, organization-bound grants, external provider/link/transaction
 and method evidence, federation audit and complete nullable-evidence constraints are
 forward migrations. `federation_store` composes scoped persistence with shared custody,
@@ -72,3 +72,18 @@ constrained provider HTTP and independent ID-token validation. `session_evidence
 operational measurements. Their spans contain no arguments or provider URLs; labels
 are finite. Required workers participate in readiness and have bounded shutdown.
 See the server guide for retention, backup, Compose and independent browser fixtures.
+
+`agent_runtime` composes the existing signature, persisted token, session and
+current entitlement validation with an explicit customer-owned delegation,
+registered invocation scope/audience, usable connection generation and DPoP.
+It does not retrieve provider credentials or dispatch actions. Final execution
+admission must repeat current checks under the security transaction gate.
+
+Schema version 31 adds permanent actor/connector retirement, explicit ownership
+of generated dependencies and immutable provider cleanup snapshots. Lifecycle
+preview/delete endpoints recheck permission, revision and dependency snapshots
+under the security transaction gate. Deletion retains audit history, retires
+only owned dependencies and prevents new execution. Connector credentials move
+to the bounded encrypted revocation queue before active custody is cleared;
+provider cleanup is best effort and never represented as confirmed prematurely.
+Disabling retains configuration but invalidates existing delegation authority.

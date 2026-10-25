@@ -91,6 +91,66 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "agent_options":
+      return client.GET("/v1/admin/identity-directories/{identity_directory_id}/agent-options", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "agent_list":
+      return client.GET("/v1/admin/identity-directories/{identity_directory_id}/agents", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "agent_create":
+      return client.POST("/v1/admin/identity-directories/{identity_directory_id}/agents", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "agent_provision":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/provision",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_delete":
+      return client.DELETE(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_read":
+      return client.GET(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_update":
+      return client.PATCH(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_binding_list":
+      return client.GET(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_binding_create":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_binding_remove":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_deletion_preview":
+      return client.GET(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/deletion-preview",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_disable":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/disable",
+        { params: { path: params, query }, body } as never,
+      );
     case "audit_events":
       return client.GET("/v1/admin/identity-directories/{identity_directory_id}/audit-events", {
         params: { path: params, query },
@@ -156,6 +216,41 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "connector_list":
+      return client.GET("/v1/admin/identity-directories/{identity_directory_id}/connectors", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "connector_create":
+      return client.POST("/v1/admin/identity-directories/{identity_directory_id}/connectors", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "connector_delete":
+      return client.DELETE(
+        "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connector_read":
+      return client.GET(
+        "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connector_update":
+      return client.PATCH(
+        "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connector_deletion_preview":
+      return client.GET(
+        "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}/deletion-preview",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connector_disable":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}/disable",
+        { params: { path: params, query }, body } as never,
+      );
     case "disable":
       return client.POST("/v1/admin/identity-directories/{identity_directory_id}/disable", {
         params: { path: params, query },
@@ -574,6 +669,16 @@ export function dispatch(
         "/v1/identity-directories/{identity_directory_id}/auth/verification/resend",
         { params: { path: params, query }, body } as never,
       );
+    case "connection_callback":
+      return client.GET(
+        "/v1/identity-directories/{identity_directory_id}/connections/{connector_id}/callback",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connection_start":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/connections/{connector_id}/start",
+        { params: { path: params, query }, body } as never,
+      );
     case "interaction_read":
       return client.GET(
         "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
@@ -599,6 +704,41 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "agent_access_list":
+      return client.GET("/v1/identity-directories/{identity_directory_id}/me/agent-grants", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "agent_access_read":
+      return client.GET(
+        "/v1/identity-directories/{identity_directory_id}/me/agent-grants/{grant_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "agent_access_revoke":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/me/agent-grants/{grant_id}/revoke",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connection_options":
+      return client.GET(
+        "/v1/identity-directories/{identity_directory_id}/me/available-connectors",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connection_list":
+      return client.GET("/v1/identity-directories/{identity_directory_id}/me/connections", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "connection_read":
+      return client.GET(
+        "/v1/identity-directories/{identity_directory_id}/me/connections/{connection_id}",
+        { params: { path: params, query }, body } as never,
+      );
+    case "connection_disconnect":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/me/connections/{connection_id}/disconnect",
+        { params: { path: params, query }, body } as never,
+      );
     case "external_links":
       return client.GET("/v1/identity-directories/{identity_directory_id}/me/linked-identities", {
         params: { path: params, query },

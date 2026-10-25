@@ -38,6 +38,33 @@ const fixture: Page = {
   directories: [],
 };
 describe("reusable customer management presentation", () => {
+  it("renders agent registration as an addressable creation page", () => {
+    const html = renderToStaticMarkup(
+      <ManagementConsole
+        page={{
+          ...fixture,
+          operationId: "agent_list",
+          query: { action: "agent_create" },
+          actions: [
+            {
+              id: "agent_create",
+              label: "Register agent",
+              params: {},
+              defaults: {},
+              native: false,
+            },
+          ],
+        }}
+        operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+        submit={async () => ({ ok: true })}
+        refresh={async () => {}}
+      />,
+    );
+    expect(html).toContain("<h1>Register agent</h1>");
+    expect(html).toContain(">Cancel</a>");
+    expect(html).not.toContain('role="dialog"');
+    expect(html).toContain('id="agent_create-name"');
+  });
   it("renders meaningful tables in an alternate host without app server functions", () => {
     const html = renderToStaticMarkup(
       <ManagementConsole
@@ -77,7 +104,8 @@ describe("reusable customer management presentation", () => {
     );
     for (const op of operations.filter((o) => o.path.startsWith("/v1/admin/"))) {
       if (op.method === "GET") expect(workflows[op.id], op.id).toBeDefined();
-      else if (!op.path.includes("/auth/") && op.id !== "admin_logout") {
+      // Existing-client registration remains an API compatibility operation; guided UI provisions the client.
+      else if (!op.path.includes("/auth/") && !["admin_logout", "agent_create"].includes(op.id)) {
         expect(mapped.has(op.id), op.id).toBe(true);
         expect(actionNames[op.id], op.id).toBeTruthy();
       }
@@ -87,7 +115,7 @@ describe("reusable customer management presentation", () => {
     expect(workflows.admin_client_list.actions).toEqual(["admin_client_create"]);
   });
   it("keeps reusable packages independent of app/runtime and transport modules", () => {
-    for (const name of ["identity-console-ui", "customer-identity-console"]) {
+    for (const name of ["identity-core-ui", "customer-identity-console"]) {
       const root = resolve(import.meta.dirname, "../../../../../packages", name, "src");
       for (const file of readdirSync(root, { recursive: true })
         .map(String)
@@ -117,7 +145,7 @@ describe("fixed-choice form contracts", () => {
     for (const op of operations)
       for (const field of op.fields) {
         if (choices[field.name])
-          expect(field.options, `${op.id}.${field.name}`).toEqual(choices[field.name]);
+          expect(field.options, `${op.id}.${field.name}`).toEqual(field.name === "kind" && op.id.startsWith("connector_") ? ["google_calendar", "oauth2", "salesforce"] : choices[field.name]);
       }
   });
 });
@@ -197,7 +225,7 @@ describe("product guidance", () => {
 });
 
 it("renders masked reusable secret inputs and value-blind visibility enhancement", async () => {
-  const { SecretInput, secretVisibilityScript } = await import("@auth360/identity-console-ui");
+  const { SecretInput, secretVisibilityScript } = await import("@auth360/identity-core-ui");
   const html = renderToStaticMarkup(
     <SecretInput id="credential" name="secret" label="Client secret" />,
   );

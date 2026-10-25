@@ -1,3 +1,3 @@
-export const palettes = ["emerald", "indigo", "amber", "slate"] as const;
-export type Palette = (typeof palettes)[number];
+import { palettes } from "@auth360/identity-core-ui/lib/theme";
+export { palettes, type Palette } from "@auth360/identity-core-ui/lib/theme";
 export const themeBootstrap = `(function(){var t,p,w;try{t=localStorage.getItem('auth360-theme');p=localStorage.getItem('auth360-palette');w=JSON.parse(localStorage.getItem('auth360-console-preferences')||'null');}catch{}document.documentElement.dataset.theme=(t==='light'||t==='dark')?t:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.palette=${JSON.stringify(palettes)}.includes(p)?p:'emerald';if(w&&Number.isInteger(w.sidebarWidth)&&w.sidebarWidth>=256&&w.sidebarWidth<=400)document.documentElement.style.setProperty('--console-sidebar-width',w.sidebarWidth+'px');})();`;

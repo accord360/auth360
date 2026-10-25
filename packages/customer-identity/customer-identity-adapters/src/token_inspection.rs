@@ -209,6 +209,8 @@ pub(crate) struct AccessSelection<'a> {
 }
 /// Current validated access with user-only evidence kept outside introspection DTOs.
 pub(crate) struct ValidatedAccess {
+    /// Persisted local grant, kept out of public introspection.
+    pub grant: Uuid,
     /// Safe online projection.
     pub metadata: ActiveToken,
     /// Present only for human grants.
@@ -264,6 +266,11 @@ pub(crate) async fn validate_access(
             return Ok(None);
         }
     }
+    match crate::delegation_protocol::validate_grant(tx, request.directory, row.grant_id).await {
+        Ok(()) => {}
+        Err(Error::Unavailable) => return Err(Error::Unavailable),
+        Err(_) => return Ok(None),
+    }
     match crate::organization_protocol::validate_grant(tx, request.directory, row.grant_id).await {
         Ok(_) => {}
         Err(Error::Unavailable) => return Err(Error::Unavailable),
@@ -291,6 +298,7 @@ pub(crate) async fn validate_access(
         scope.push_str(&row.oidc_scopes.join(" "));
     }
     Ok(Some(ValidatedAccess {
+        grant: row.grant_id,
         user: row.user_id,
         session: row.session_id,
         oidc_scopes: row.oidc_scopes,

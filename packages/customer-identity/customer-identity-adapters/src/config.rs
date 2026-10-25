@@ -10,6 +10,8 @@ pub struct ConfigError(pub &'static str);
 /// Independently configured customer service; intentionally does not implement Debug.
 pub struct Config {
     /// Optional explicit asymmetric key custody.
+    /// Independent optional connected-service custody.
+    pub vault: Option<crate::vault_config::VaultConfig>,
     pub signing: Option<crate::signing_config::SigningConfig>,
     /// Optional explicit SMTP/challenge/outbox configuration.
     pub delivery: Option<crate::delivery_config::DeliveryConfig>,
@@ -103,9 +105,11 @@ impl Config {
         let authentication = crate::auth_config::AuthenticationConfig::parse(&get)?;
         let delivery =
             crate::delivery_config::DeliveryConfig::parse(&get, authentication.as_ref())?;
+        let vault = crate::vault_config::VaultConfig::parse(&get, authentication.as_ref())?;
         let signing = crate::signing_config::SigningConfig::parse(&get, authentication.as_ref())?;
         Ok(Self {
             signing,
+            vault,
             delivery,
             bootstrap: crate::bootstrap::BootstrapConfig::parse(&get)?,
             authentication,

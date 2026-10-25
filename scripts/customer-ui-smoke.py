@@ -182,6 +182,8 @@ def main():
         CUSTOMER_SMTP_SECURITY="local_fixture",
         CUSTOMER_SMTP_FROM="identity@example.test",
         CUSTOMER_SIGNING_BACKEND="local_dev",
+        CUSTOMER_VAULT_BACKEND="local_dev",
+        CUSTOMER_VAULT_ENCRYPTION_KEY=secrets.token_urlsafe(32),
         CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER="owner@example.test",
         CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER="$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q",
         CUSTOMER_UI_ENVIRONMENT="local",
@@ -245,7 +247,22 @@ def main():
             data = json.loads(
                 self.rfile.read(int(self.headers.get("Content-Length", "0")))
             )
-            protocol.STATE.update(data)
+            if self.path == "/seed-agent-connection":
+                # UUID parsing keeps this disposable-fixture SQL independent of input text.
+                directory_id, user_id, connector_id, connection_id = [
+                    str(uuid.UUID(data[key]))
+                    for key in ["directory", "user", "connector", "connection"]
+                ]
+                assert database.startswith("customer_ui_fixture_")
+                foundation.sql(
+                    container,
+                    database,
+                    "INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,status) "
+                    f"VALUES('{directory_id}','{connection_id}','{user_id}','{connector_id}','fixture-account',"
+                    "ARRAY['https://www.googleapis.com/auth/calendar.freebusy'],'ready')",
+                )
+            else:
+                protocol.STATE.update(data)
             self.send_response(204)
             self.end_headers()
 

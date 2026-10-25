@@ -12,7 +12,7 @@
   "dependencies": {
     "@auth360/customer-identity-api-client": "workspace:*",
     "@auth360/customer-identity-console": "workspace:*",
-    "@auth360/identity-console-ui": "workspace:*",
+    "@auth360/identity-core-ui": "workspace:*",
     "@tanstack/react-form": "1.33.5",
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-router": "1.170.45",

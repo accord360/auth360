@@ -4,9 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
-import { TextField } from "./form-fields";
-import { FieldGroup } from "./ui/field";
-import { Button } from "./ui/button";
+import { TextField } from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
 
 export function PairForm({
   nameLabel,

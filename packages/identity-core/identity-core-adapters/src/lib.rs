@@ -17,3 +17,11 @@ pub mod signing;
 
 #[cfg(feature = "aws-kms")]
 pub mod kms;
+
+pub mod vault_envelope;
+
+pub mod google_calendar;
+
+pub mod provider_token;
+
+pub mod oauth_connector;

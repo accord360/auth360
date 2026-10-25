@@ -1,5 +1,5 @@
 @import "tailwindcss";
-@import "@auth360/identity-console-ui/theme.css";
-@import "@auth360/identity-console-ui/styles.css";
-@source "../../../../packages/identity-console-ui/src";
+@import "@auth360/identity-core-ui/theme.css";
+@import "@auth360/identity-core-ui/styles.css";
+@source "../../../../packages/identity-core-ui/src";
 @source "../../../../packages/customer-identity-console/src";

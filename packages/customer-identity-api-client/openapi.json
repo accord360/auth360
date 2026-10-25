@@ -47,6 +47,61 @@
         ],
         "type": "object"
       },
+      "ActionResult": {
+        "description": "No provider credentials or raw provider response is returned.",
+        "properties": {
+          "busy": {
+            "description": "Present only for the current successful read; retries return status only.",
+            "items": {
+              "$ref": "#/components/schemas/BusyInterval"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Explicitly permitted scalar response fields, never provider credentials.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "outcome": {
+            "description": "Durable outcome, including unknown/previously recorded outcomes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "busy",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "AddBinding": {
+        "additionalProperties": false,
+        "description": "References existing resources without granting customer consent.",
+        "properties": {
+          "connector_id": {
+            "description": "Connected service identifier.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "scope_id": {
+            "description": "Optional legacy scope; omit to use the connected app action scope automatically.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "type": "object"
+      },
       "Administrator": {
         "description": "Non-secret management identity metadata.",
         "properties": {
@@ -122,6 +177,10 @@
                 "keys.write",
                 "organizations.read",
                 "organizations.write",
+                "connectors.read",
+                "connectors.write",
+                "agents.read",
+                "agents.write",
                 "providers.read",
                 "providers.write",
                 "audit.read"
@@ -217,6 +276,280 @@
           "must_rotate_credential",
           "deployment_owner",
           "grants"
+        ],
+        "type": "object"
+      },
+      "AgentAccessPage": {
+        "description": "Bounded owner-scoped approvals page.",
+        "properties": {
+          "items": {
+            "description": "Safe approval summaries.",
+            "items": {
+              "$ref": "#/components/schemas/AgentAccessView"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Keyset continuation, when the page is full.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AgentAccessView": {
+        "description": "Owned metadata only; no tokens or encrypted credentials.",
+        "properties": {
+          "account_subject": {
+            "description": "Verified account subject.",
+            "type": "string"
+          },
+          "action": {
+            "description": "Approved action.",
+            "type": "string"
+          },
+          "admitted_calls": {
+            "description": "Consumed requests, including failed admitted calls.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "call_limit": {
+            "description": "Maximum admitted requests.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "expires_at": {
+            "description": "Exclusive expiry in Unix seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Delegation selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_outcome": {
+            "description": "Last safe execution outcome; calendar contents are never persisted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Registered agent name.",
+            "type": "string"
+          },
+          "service": {
+            "description": "Connected service display name.",
+            "type": "string"
+          },
+          "status": {
+            "description": "Current consent state.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "service",
+          "account_subject",
+          "action",
+          "status",
+          "expires_at",
+          "call_limit",
+          "admitted_calls"
+        ],
+        "type": "object"
+      },
+      "AgentChoiceView": {
+        "description": "Existing setup resource label and selector.",
+        "properties": {
+          "id": {
+            "description": "Resource selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Human-readable name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "AgentConsent": {
+        "description": "Credential-free hosted agent consent projection.",
+        "properties": {
+          "action": {
+            "description": "Exact approved operation.",
+            "type": "string"
+          },
+          "connections": {
+            "description": "Current eligible owned accounts.",
+            "items": {
+              "$ref": "#/components/schemas/ConsentConnection"
+            },
+            "type": "array"
+          },
+          "connector_id": {
+            "description": "Registered connector for optional separate provider consent.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Registered agent display name.",
+            "type": "string"
+          },
+          "response_fields": {
+            "description": "Explicit scalar fields disclosed to the customer before consent.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "service": {
+            "description": "Configured connected service.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "response_fields",
+          "action",
+          "name",
+          "connector_id",
+          "connections"
+        ],
+        "type": "object"
+      },
+      "AgentOptions": {
+        "description": "Setup choices never confer assignments or customer authority.",
+        "properties": {
+          "clients": {
+            "description": "Eligible confidential interactive applications.",
+            "items": {
+              "$ref": "#/components/schemas/AgentChoiceView"
+            },
+            "type": "array"
+          },
+          "connectors": {
+            "description": "Configured connected services.",
+            "items": {
+              "$ref": "#/components/schemas/AgentChoiceView"
+            },
+            "type": "array"
+          },
+          "scopes": {
+            "description": "Enabled local resource scopes.",
+            "items": {
+              "$ref": "#/components/schemas/AgentChoiceView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "clients",
+          "connectors",
+          "scopes"
+        ],
+        "type": "object"
+      },
+      "AgentPage": {
+        "description": "Bounded directory-authorized catalog.",
+        "properties": {
+          "items": {
+            "description": "Registered agents only; no customer connections or tokens.",
+            "items": {
+              "$ref": "#/components/schemas/AgentView"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Bounded setup catalog has no continuation.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "AgentView": {
+        "description": "Safe software actor registration and immutable invocation mapping.",
+        "properties": {
+          "action": {
+            "description": "The initial binding action.",
+            "type": "string"
+          },
+          "audience": {
+            "description": "Exact invocation resource audience.",
+            "type": "string"
+          },
+          "client_id": {
+            "description": "Existing confidential interactive application.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "connector_id": {
+            "description": "Initial connected service; add further services through agent bindings.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Explicit registration eligibility.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Directory-local agent selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "mapping_revision": {
+            "description": "Consent mapping generation.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Customer-visible name.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Optimistic update revision.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "scope_id": {
+            "description": "Already-allowed local action scope.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "client_id",
+          "connector_id",
+          "scope_id",
+          "audience",
+          "action",
+          "enabled",
+          "revision",
+          "mapping_revision"
         ],
         "type": "object"
       },
@@ -371,6 +704,122 @@
         },
         "required": [
           "redirect_uri"
+        ],
+        "type": "object"
+      },
+      "AvailableConnectorView": {
+        "description": "Customer-visible configured service; no client credentials or administrator controls.",
+        "properties": {
+          "id": {
+            "description": "Eligible connector selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Service display name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "AvailableConnectors": {
+        "description": "Configured services available for explicit personal consent.",
+        "properties": {
+          "items": {
+            "description": "Current directory policy may make this empty.",
+            "items": {
+              "$ref": "#/components/schemas/AvailableConnectorView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "BindingPage": {
+        "description": "Directory-local binding list.",
+        "properties": {
+          "items": {
+            "description": "Registered service bindings.",
+            "items": {
+              "$ref": "#/components/schemas/BindingView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "BindingView": {
+        "description": "Safe independent connector mapping.",
+        "properties": {
+          "action": {
+            "description": "Allowed server-side action.",
+            "type": "string"
+          },
+          "audience": {
+            "description": "Exact action audience.",
+            "type": "string"
+          },
+          "connector_id": {
+            "description": "Selected connected service.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Binding availability.",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Service display name.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Optimistic update revision.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "scope_id": {
+            "description": "Local scope already allowed by the application.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "name",
+          "scope_id",
+          "audience",
+          "action",
+          "enabled",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "BusyInterval": {
+        "description": "Projected busy interval without calendar event data.",
+        "properties": {
+          "end": {
+            "description": "Exclusive RFC 3339 end.",
+            "type": "string"
+          },
+          "start": {
+            "description": "Inclusive RFC 3339 start.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -614,6 +1063,41 @@
           "approve": {
             "description": "Approve the stored request, or deny it.",
             "type": "boolean"
+          },
+          "call_limit": {
+            "description": "Twenty admitted calls by default and at most twenty.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "connection_generation": {
+            "description": "Displayed connection generation; stale selections are rejected.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "description": "Explicit owned connection selection for agent consent.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_seconds": {
+            "description": "One hour by default, at most twenty-four hours.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -634,6 +1118,105 @@
         ],
         "type": "object"
       },
+      "ConfigureAgentBody": {
+        "additionalProperties": false,
+        "description": "References existing configuration. No entitlement is created by registration.",
+        "properties": {
+          "client_id": {
+            "description": "Confidential authorization-code application with a registered callback and secret.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "connector_id": {
+            "description": "Initial connected service; each additional binding has separate consent.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Enable only after configuring application assignments and customer roles.",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "description": "Current revision for an update; omit on creation.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A recognizable name shown at customer consent.",
+            "type": "string"
+          },
+          "scope_id": {
+            "description": "Existing scope already allowed for this application.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "client_id",
+          "connector_id",
+          "scope_id",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "ConfigureConnectorBody": {
+        "additionalProperties": false,
+        "description": "Provider credentials are configured here, not through deployment environment variables.",
+        "properties": {
+          "client_id": {
+            "description": "Copy the confidential OAuth application client ID from your provider.",
+            "type": "string"
+          },
+          "client_secret": {
+            "description": "Write-only provider client secret. Leave absent to preserve the stored secret.",
+            "format": "password",
+            "type": [
+              "string",
+              "null"
+            ],
+            "writeOnly": true
+          },
+          "configuration": {
+            "description": "Non-secret fixed endpoint and scope configuration; absent for Google Calendar.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "Enable only after registering the exact callback and permitted provider test users.",
+            "type": "boolean"
+          },
+          "expected_revision": {
+            "description": "Required on update; omit when creating.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorKind",
+            "description": "Connector type selected from the supported catalog."
+          },
+          "name": {
+            "description": "A recognizable name for this connected app.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "client_id",
+          "enabled"
+        ],
+        "type": "object"
+      },
       "Confirmation": {
         "description": "Public proof binding for resource-server enforcement.",
         "properties": {
@@ -644,6 +1227,244 @@
         },
         "required": [
           "jkt"
+        ],
+        "type": "object"
+      },
+      "ConnectionPage": {
+        "description": "Bounded owner-scoped connections page.",
+        "properties": {
+          "items": {
+            "description": "Safe connection summaries.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionView"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Keyset continuation, when the page is full.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ConnectionResult": {
+        "description": "Safe callback outcome; no credentials or local session is issued.",
+        "properties": {
+          "connection_id": {
+            "description": "Saved owned connection, absent when consent was cancelled.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ConnectionStart": {
+        "additionalProperties": false,
+        "description": "Only an owned connection selector may be supplied for reconnect; redirects are deployment-owned.",
+        "properties": {
+          "reconnect_id": {
+            "description": "Omit for a new connection; reconnect must retain the verified upstream account.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ConnectionView": {
+        "description": "Owned metadata only; no tokens or encrypted credentials.",
+        "properties": {
+          "account_subject": {
+            "description": "Verified provider account subject.",
+            "type": "string"
+          },
+          "connector_id": {
+            "description": "Configured connector selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Consent generation; reconnect invalidates earlier agent access.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Connection selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Connected service name.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Current mutation revision.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "status": {
+            "description": "Effective connection lifecycle.",
+            "type": "string"
+          },
+          "upstream_revocation": {
+            "description": "Upstream revocation outcome, independent from local disconnection.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "connector_id",
+          "account_subject",
+          "status",
+          "upstream_revocation",
+          "generation",
+          "revision"
+        ],
+        "type": "object"
+      },
+      "ConnectorKind": {
+        "description": "Supported connected-service catalog.",
+        "enum": [
+          "google_calendar",
+          "oauth2",
+          "salesforce"
+        ],
+        "type": "string"
+      },
+      "ConnectorPage": {
+        "description": "Bounded connector list.",
+        "properties": {
+          "items": {
+            "description": "Configured connected apps.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorView"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "This bounded setup catalog has no next page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ConnectorView": {
+        "description": "Safe connector view; stored secrets never leave custody.",
+        "properties": {
+          "action": {
+            "description": "Supported executable action; distinct from provider OAuth permissions.",
+            "type": "string"
+          },
+          "action_scope_id": {
+            "description": "Linked supported local action scope.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "callback_url": {
+            "description": "Register this exact URL in the provider authorized redirect URIs.",
+            "type": "string"
+          },
+          "client_id": {
+            "description": "Provider OAuth application client ID.",
+            "type": "string"
+          },
+          "configuration": {
+            "description": "Non-secret fixed endpoint and scope configuration; absent for Google Calendar.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "Whether customer connections are enabled.",
+            "type": "boolean"
+          },
+          "has_secret": {
+            "description": "Secret existence only; replacement is write-only.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Connector identifier.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorKind",
+            "description": "Connector type selected from the supported catalog."
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "resource_server_id": {
+            "description": "Linked local action resource server.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Current revision for safe updates.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "resource_server_id",
+          "action_scope_id",
+          "action",
+          "id",
+          "name",
+          "client_id",
+          "enabled",
+          "has_secret",
+          "revision",
+          "callback_url"
+        ],
+        "type": "object"
+      },
+      "ConsentConnection": {
+        "description": "Safe owned account selection with a checked generation.",
+        "properties": {
+          "generation": {
+            "description": "Generation displayed for approval.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Owned connection identifier.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "subject": {
+            "description": "Verified provider subject.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "subject",
+          "generation"
         ],
         "type": "object"
       },
@@ -1096,6 +1917,85 @@
         ],
         "type": "object"
       },
+      "DeleteBody": {
+        "additionalProperties": false,
+        "description": "Revision and dependency snapshot returned by the preview.",
+        "properties": {
+          "expected_revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "snapshot"
+        ],
+        "type": "object"
+      },
+      "DeletionView": {
+        "description": "Safe deletion impact and cleanup status.",
+        "properties": {
+          "agents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cleanup_pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cleanup_unconfirmed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "cleanup_unsupported": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "connections": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "grants": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owns_dependency": {
+            "type": "boolean"
+          },
+          "retired": {
+            "type": "boolean"
+          },
+          "revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "revision",
+          "snapshot",
+          "retired",
+          "owns_dependency",
+          "agents",
+          "connections",
+          "grants",
+          "cleanup_pending",
+          "cleanup_unconfirmed",
+          "cleanup_unsupported"
+        ],
+        "type": "object"
+      },
       "DirectoryPage": {
         "description": "Bounded page of directories the caller may read.",
         "properties": {
@@ -1122,6 +2022,10 @@
       "DirectorySettings": {
         "description": "Public registration settings without internal configuration or secrets.",
         "properties": {
+          "allow_agent_delegation": {
+            "description": "Allow customers to connect services and explicitly delegate bounded agent access.",
+            "type": "boolean"
+          },
           "allow_organization_creation": {
             "description": "Whether authenticated customers may create organizations.",
             "type": "boolean"
@@ -1140,7 +2044,23 @@
         "required": [
           "signup_policy",
           "revision",
-          "allow_organization_creation"
+          "allow_organization_creation",
+          "allow_agent_delegation"
+        ],
+        "type": "object"
+      },
+      "DisableBody": {
+        "additionalProperties": false,
+        "description": "Current revision for temporary suspension.",
+        "properties": {
+          "expected_revision": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_revision"
         ],
         "type": "object"
       },
@@ -1326,6 +2246,39 @@
         },
         "required": [
           "error"
+        ],
+        "type": "object"
+      },
+      "ExecuteAction": {
+        "additionalProperties": false,
+        "description": "Sole supported action arguments. Unknown fields are rejected.",
+        "properties": {
+          "action": {
+            "description": "Must be calendar.availability.read.",
+            "type": "string"
+          },
+          "end": {
+            "description": "RFC 3339 end, at most 24 hours later and within the next seven days.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "operation_key": {
+            "description": "Idempotency key bound to this action, consent and normalized window.",
+            "type": "string"
+          },
+          "start": {
+            "description": "RFC 3339 start, no earlier than now.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "operation_key"
         ],
         "type": "object"
       },
@@ -1572,6 +2525,10 @@
       "IdentityDirectory": {
         "description": "Published directory metadata never embeds credentials or administrator grants.",
         "properties": {
+          "allow_agent_delegation": {
+            "description": "Allow customers to connect services and explicitly delegate bounded agent access.",
+            "type": "boolean"
+          },
           "allow_organization_creation": {
             "description": "Explicit customer self-service organization creation policy.",
             "type": "boolean"
@@ -1611,6 +2568,7 @@
           "status",
           "signup_policy",
           "allow_organization_creation",
+          "allow_agent_delegation",
           "revision"
         ],
         "type": "object"
@@ -1680,6 +2638,17 @@
           "client_name": {
             "description": "Registered client display name.",
             "type": "string"
+          },
+          "delegation": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgentConsent",
+                "description": "Named agent and eligible owned connections for explicit consent."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "organization_id": {
             "description": "Frozen organization selector, never selected by consent submission.",
@@ -2379,6 +3348,54 @@
         ],
         "type": "object"
       },
+      "ProvisionAgentBody": {
+        "additionalProperties": false,
+        "description": "Guided first-class actor creation; the client and local scope allowances are automatic.",
+        "properties": {
+          "actions": {
+            "description": "Select one supported action for each connected service, up to 32 services.",
+            "items": {
+              "$ref": "#/components/schemas/SelectedActionBody"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Name customers will see when approving this agent.",
+            "type": "string"
+          },
+          "redirect_uris": {
+            "description": "Exact backend callback URLs; HTTPS or loopback HTTP for development.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "redirect_uris",
+          "actions"
+        ],
+        "type": "object"
+      },
+      "ProvisionedAgentView": {
+        "description": "One-time response; subsequent reads expose only the safe actor metadata.",
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/AgentView",
+            "description": "First-class actor and its automatically provisioned client."
+          },
+          "client_secret": {
+            "description": "Store once in the agent backend's secret manager. Never returned by reads.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "client_secret"
+        ],
+        "type": "object"
+      },
       "RecoveryComplete": {
         "additionalProperties": false,
         "description": "Recipient-controlled replacement credential after a recovery proof.",
@@ -2729,6 +3746,26 @@
         ],
         "type": "object"
       },
+      "SelectedActionBody": {
+        "additionalProperties": false,
+        "description": "Supported action selected by the administrator, never an upstream scope or URL.",
+        "properties": {
+          "action": {
+            "description": "Action from the connector catalog.",
+            "type": "string"
+          },
+          "connector_id": {
+            "description": "Connected app in this directory.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "action"
+        ],
+        "type": "object"
+      },
       "SessionIssued": {
         "description": "Explicit one-time bearer delivery after transaction commit; no-store is mandatory.",
         "properties": {
@@ -2854,6 +3891,10 @@
                 "keys.write",
                 "organizations.read",
                 "organizations.write",
+                "connectors.read",
+                "connectors.write",
+                "agents.read",
+                "agents.write",
                 "providers.read",
                 "providers.write",
                 "audit.read"
@@ -3255,6 +4296,13 @@
         "additionalProperties": false,
         "description": "Settings update uses the same entity revision as lifecycle/name changes.",
         "properties": {
+          "allow_agent_delegation": {
+            "description": "Enable personal connected apps and bounded agent consent; disabled by default.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "allow_organization_creation": {
             "description": "Optional self-service organization policy; omission preserves current behavior.",
             "type": [
@@ -3781,6 +4829,25 @@
             "description": "Explicit organization context for an organization-bound client.",
             "in": "query",
             "name": "organization_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact registered executor resource for an agent request.",
+            "in": "query",
+            "name": "resource",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Registered connected-app selector for an agent request.",
+            "in": "query",
+            "name": "connector_id",
             "required": false,
             "schema": {
               "format": "uuid",
@@ -5886,6 +6953,931 @@
         ]
       }
     },
+    "/v1/admin/identity-directories/{identity_directory_id}/agent-options": {
+      "get": {
+        "operationId": "agent_options",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentOptions"
+                }
+              }
+            },
+            "description": "Setup choices"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Loads directory-authorized setup choices; selected relationships are revalidated on save.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents": {
+      "get": {
+        "operationId": "agent_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentPage"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Application, connector or scope is ineligible"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Revision or mapping conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Directory-authorized agent list.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      },
+      "post": {
+        "operationId": "agent_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureAgentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Application, connector or scope is ineligible"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Revision or mapping conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Directory-authorized agent create.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/provision": {
+      "post": {
+        "operationId": "agent_provision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProvisionAgentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisionedAgentView"
+                }
+              }
+            },
+            "description": "Provisioned; save the secret once"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid callback or connector action"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Atomically provisions a first-class actor and its dedicated OAuth client.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}": {
+      "delete": {
+        "operationId": "agent_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            },
+            "description": "Lifecycle status"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Reload dependency preview"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Permanently retire configuration within the authorized directory.",
+        "tags": [
+          "crate::lifecycle_http"
+        ]
+      },
+      "get": {
+        "operationId": "agent_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Application, connector or scope is ineligible"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Revision or mapping conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Directory-authorized agent read.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      },
+      "patch": {
+        "operationId": "agent_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureAgentBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentView"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Application, connector or scope is ineligible"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Revision or mapping conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Directory-authorized agent update.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings": {
+      "get": {
+        "operationId": "agent_binding_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BindingPage"
+                }
+              }
+            },
+            "description": "Bindings"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Lists independent bindings for one agent.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      },
+      "post": {
+        "operationId": "agent_binding_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddBinding"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            },
+            "description": "Added"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Adds a separately consented connector binding.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove": {
+      "post": {
+        "operationId": "agent_binding_remove",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            },
+            "description": "Removed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Revokes only the selected service mapping and its grants.",
+        "tags": [
+          "crate::agent_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/deletion-preview": {
+      "get": {
+        "operationId": "agent_deletion_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            },
+            "description": "Lifecycle status"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Reload dependency preview"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Preview dependency impact within the authorized directory.",
+        "tags": [
+          "crate::lifecycle_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/disable": {
+      "post": {
+        "operationId": "agent_disable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Disabled"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Stale or retired"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Temporarily disable agent without deleting its dependencies.",
+        "tags": [
+          "crate::lifecycle_http"
+        ]
+      }
+    },
     "/v1/admin/identity-directories/{identity_directory_id}/audit-events": {
       "get": {
         "operationId": "audit_events",
@@ -7524,6 +9516,692 @@
         "summary": "Authorized update operation with current revision and permission checks.",
         "tags": [
           "crate::client_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors": {
+      "get": {
+        "operationId": "connector_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorPage"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid configuration"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Configure independent vault custody"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List connected-app configuration with directory-scoped authority.",
+        "tags": [
+          "crate::connector_http"
+        ]
+      },
+      "post": {
+        "operationId": "connector_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureConnectorBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorView"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid configuration"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Configure independent vault custody"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create connected-app configuration with directory-scoped authority.",
+        "tags": [
+          "crate::connector_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}": {
+      "delete": {
+        "operationId": "connector_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            },
+            "description": "Lifecycle status"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Reload dependency preview"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Permanently retire configuration within the authorized directory.",
+        "tags": [
+          "crate::lifecycle_http"
+        ]
+      },
+      "get": {
+        "operationId": "connector_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorView"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid configuration"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Configure independent vault custody"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read connected-app configuration with directory-scoped authority.",
+        "tags": [
+          "crate::connector_http"
+        ]
+      },
+      "patch": {
+        "operationId": "connector_update",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigureConnectorBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorView"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid configuration"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Configure independent vault custody"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update connected-app configuration with directory-scoped authority.",
+        "tags": [
+          "crate::connector_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}/deletion-preview": {
+      "get": {
+        "operationId": "connector_deletion_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionView"
+                }
+              }
+            },
+            "description": "Lifecycle status"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Reload dependency preview"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Preview dependency impact within the authorized directory.",
+        "tags": [
+          "crate::lifecycle_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}/disable": {
+      "post": {
+        "operationId": "connector_disable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DisableBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Disabled"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Stale or retired"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Temporarily disable connector without deleting its dependencies.",
+        "tags": [
+          "crate::lifecycle_http"
         ]
       }
     },
@@ -16524,6 +19202,113 @@
         ]
       }
     },
+    "/v1/identity-directories/{identity_directory_id}/agent-actions/execute": {
+      "post": {
+        "operationId": "agent_action_execute",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExecuteAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActionResult"
+                }
+              }
+            },
+            "description": "Projected result or safe outcome"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported action or arguments"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid delegated token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Delegation denied"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Operation conflict or reconnect required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Retry later"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Executes a bounded primary-calendar read under a customer-subject delegated token.",
+        "tags": [
+          "crate::agent_action_http"
+        ]
+      }
+    },
     "/v1/identity-directories/{identity_directory_id}/auth/activation": {
       "post": {
         "operationId": "customer_activation",
@@ -17809,6 +20594,233 @@
         ]
       }
     },
+    "/v1/identity-directories/{identity_directory_id}/connections/{connector_id}/callback": {
+      "get": {
+        "operationId": "connection_callback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One-use state returned by the upstream provider.",
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Upstream code for exact registered callback and PKCE verifier.",
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bounded upstream denial, mutually exclusive with code.",
+            "in": "query",
+            "name": "error",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Bounded provider diagnostic, never returned or logged.",
+            "in": "query",
+            "name": "error_description",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional provider session-state hint, ignored for identity decisions.",
+            "in": "query",
+            "name": "session_state",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionResult"
+                }
+              }
+            },
+            "description": "Connected or cancelled"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid callback"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid customer/browser proof"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Configuration changed"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Provider unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Completes one-use connection consent using the original customer session and browser proof.",
+        "tags": [
+          "crate::connection_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/connections/{connector_id}/start": {
+      "post": {
+        "operationId": "connection_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connector_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalRedirect"
+                }
+              }
+            },
+            "description": "Provider redirect and HttpOnly browser proof"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Recent customer authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Policy or origin denied"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Vault unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Starts separate Google Calendar consent for the recently authenticated customer.",
+        "tags": [
+          "crate::connection_http"
+        ]
+      }
+    },
     "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}": {
       "get": {
         "operationId": "interaction_read",
@@ -18231,6 +21243,587 @@
         "summary": "Customer update profile with trusted route scope.",
         "tags": [
           "crate::business_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/agent-grants": {
+      "get": {
+        "operationId": "agent_access_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requested maximum results (1\u2013100), default 50.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque keyset cursor, never SQL or an arbitrary offset.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccessPage"
+                }
+              }
+            },
+            "description": "Owned approval metadata"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List safe approvals belonging to the current customer.",
+        "tags": [
+          "crate::agent_access_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/agent-grants/{grant_id}": {
+      "get": {
+        "operationId": "agent_access_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentAccessView"
+                }
+              }
+            },
+            "description": "Owned approval metadata"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read safe approvals belonging to the current customer.",
+        "tags": [
+          "crate::agent_access_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/agent-grants/{grant_id}/revoke": {
+      "post": {
+        "operationId": "agent_access_revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            },
+            "description": "Revoked"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Revokes owned agent authority without disconnecting the upstream service.",
+        "tags": [
+          "crate::agent_access_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/available-connectors": {
+      "get": {
+        "operationId": "connection_options",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableConnectors"
+                }
+              }
+            },
+            "description": "Eligible services"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Lists eligible services for this authenticated customer without exposing connector settings.",
+        "tags": [
+          "crate::connection_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/connections": {
+      "get": {
+        "operationId": "connection_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Requested maximum results (1\u2013100), default 50.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Opaque keyset cursor, never SQL or an arbitrary offset.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionPage"
+                }
+              }
+            },
+            "description": "Owned connection metadata"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List safe connections belonging to the current customer.",
+        "tags": [
+          "crate::connection_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/connections/{connection_id}": {
+      "get": {
+        "operationId": "connection_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionView"
+                }
+              }
+            },
+            "description": "Owned connection metadata"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read safe connections belonging to the current customer.",
+        "tags": [
+          "crate::connection_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/connections/{connection_id}/disconnect": {
+      "post": {
+        "operationId": "connection_disconnect",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            },
+            "description": "Locally disconnected"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Revision changed"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Immediately disconnects local authority; upstream revocation is separately reported.",
+        "tags": [
+          "crate::connection_http"
         ]
       }
     },

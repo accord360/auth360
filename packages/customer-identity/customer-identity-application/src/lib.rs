@@ -79,3 +79,14 @@ pub mod audit;
 pub mod maintenance;
 
 pub mod presentation;
+
+pub mod connection;
+pub mod connector;
+
+pub mod agent;
+/// Customer-owned agent consent views and revocation.
+pub mod agent_access;
+/// Internal authentication contract for delegated agent invocations.
+pub mod agent_runtime;
+/// Permanent actor and connector lifecycle boundaries.
+pub mod lifecycle;

@@ -76,6 +76,10 @@ fn message(context: TokenContext, token: &SessionToken) -> Vec<u8> {
         TokenPurpose::OrganizationInvitation => 14,
         TokenPurpose::AdministratorInvitation => 15,
         TokenPurpose::AdministratorRecovery => 16,
+        TokenPurpose::ConnectionAccess => 17,
+        TokenPurpose::ConnectionRefresh => 18,
+        TokenPurpose::ConnectorSecret => 19,
+        TokenPurpose::ConnectionState => 20,
     });
     match context.scope {
         IdentityScope::Management => {
@@ -102,7 +106,301 @@ fn generate_with(entropy: &impl Entropy) -> Result<SessionToken, DependencyError
 
 #[cfg(test)]
 mod tests {
-    //! Substitution, randomness and redaction regressions.
+    #[test]
+    fn existing_context_encoding_fixtures_are_unchanged() {
+        use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+        use uuid::Uuid;
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Session
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Activation
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Verification
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Recovery
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Invitation
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 5, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Refresh
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 6, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::AuthorizationCode
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 7, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::ClientSecret
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::SigningKey
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 9, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::ProviderSecret
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::ExternalState
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 11, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::Interaction
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 12, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::InteractionCsrf
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 13, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::OrganizationInvitation
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 14, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::AdministratorInvitation
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 15, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+        assert_eq!(
+            message(
+                TokenContext {
+                    scope: IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(1))
+                    },
+                    subject: IdentityId::from_uuid(Uuid::from_u128(2)),
+                    purpose: TokenPurpose::AdministratorRecovery
+                },
+                &SessionToken::new("fixture-bearer".into()).unwrap()
+            ),
+            [
+                105, 100, 101, 110, 116, 105, 116, 121, 45, 99, 111, 114, 101, 45, 116, 111, 107,
+                101, 110, 45, 118, 49, 16, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0,
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 102, 105, 120, 116, 117, 114, 101, 45,
+                98, 101, 97, 114, 101, 114
+            ]
+        );
+    }
+
+    // Substitution, randomness and redaction regressions.
     use super::*;
     use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
     use uuid::Uuid;

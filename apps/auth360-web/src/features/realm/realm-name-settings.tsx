@@ -4,8 +4,8 @@ import { useRouter } from "@tanstack/react-router";
 import { realmInput } from "@/lib/realm-schema";
 import { realmHref } from "@/lib/client-schema";
 import { renameRealm, type getRealm } from "@/server/realm.functions";
-import { TextField } from "@/components/form-fields";
-import { Button } from "@/components/ui/button";
+import { TextField } from "@auth360/identity-core-ui/components/form-fields";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 export function RealmNameSettings({ data }: { data: Awaited<ReturnType<typeof getRealm>> }) {
   const router = useRouter();

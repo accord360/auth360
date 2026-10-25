@@ -9,7 +9,7 @@
     "./form": "./src/form.tsx"
   },
   "dependencies": {
-    "@auth360/identity-console-ui": "workspace:*",
+    "@auth360/identity-core-ui": "workspace:*",
     "@tanstack/react-form": "1.33.5",
     "lucide-react": "1.60.0",
     "zod": "4.6.7"

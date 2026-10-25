@@ -2,8 +2,8 @@ import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
 import { callbackInput } from "@/lib/client-schema";
-import { TextField } from "@/components/form-fields";
-import { Button } from "@/components/ui/button";
+import { TextField } from "@auth360/identity-core-ui/components/form-fields";
+import { Button } from "@auth360/identity-core-ui/components/button";
 
 export function CallbackForm({
   onSubmit,

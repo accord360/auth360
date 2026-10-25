@@ -9,7 +9,7 @@ import {
   FieldError,
   Input,
   Button,
-} from "@auth360/identity-console-ui";
+} from "@auth360/identity-core-ui";
 import type { Action } from "./models";
 export type Submit = (
   action: Action,
@@ -109,11 +109,20 @@ const fieldCopy: Record<string, [string, string]> = {
     "Signup policy",
     "Open signup allows self-registration. Invitation only requires an invitation. Closed disables new customer signup.",
   ],
+  allow_agent_delegation: [
+    "Connected apps and agent access",
+    "Allow customers to connect personal services and explicitly approve bounded agent access. Connecting a service alone grants no agent permission.",
+  ],
   allow_organization_creation: [
     "Customer organization creation",
     "Allow customers to create their own organizations.",
   ],
   issuer: ["Issuer URL", "The exact issuer URL supplied by your identity provider."],
+  connector_id: ["Connected app ID", "A connected service configured in this directory. Add more services from the agent’s Connected services page."],
+  scope_id: [
+    "Action scope ID",
+    "An existing enabled resource scope already allowed for this application.",
+  ],
   client_id: ["Client ID", "The application identifier registered with your identity provider."],
   kind: ["Provider type", "Choose the service customers will use to sign in."],
 };
@@ -150,6 +159,7 @@ export function submitLabel(action: Action): string {
   return /update|^update$/.test(action.id) ? "Save changes" : action.label;
 }
 export function actionDescription(action: Action): string {
+  if (action.id === "agent_binding_create") return "Choose a connected service. Its supported action scope is linked automatically; customers must separately approve access.";
   if (action.id === "provider_create")
     return "Step 1: register the provider. Next, add its client secret securely and configure the callback URL before enabling sign-in.";
   if (action.id === "provider_update")
@@ -238,6 +248,7 @@ export function EditForm({
   onDone: (result: { createdProviderId?: string }) => void;
   reloadHref: string;
 }) {
+  if (action.id === "agent_binding_create") op = { ...op, fields: op.fields.filter(field => field.name !== "scope_id") };
   const [error, setError] = useState<string>();
   const initial: Record<string, unknown> = {};
   for (const f of op.fields)
@@ -270,7 +281,7 @@ export function EditForm({
   ].filter((section) =>
     op.fields.some(
       (f) =>
-        f.name !== "expected_revision" && (complex ? fieldSection(f.name) : "General") === section,
+        !["expected_revision", "snapshot"].includes(f.name) && (complex ? fieldSection(f.name) : "General") === section,
     ),
   );
   return (
@@ -301,7 +312,7 @@ export function EditForm({
           {op.fields
             .filter(
               (f) =>
-                f.name !== "expected_revision" &&
+                !["expected_revision", "snapshot"].includes(f.name) &&
                 (complex ? fieldSection(f.name) : "General") === section,
             )
             .sort((a, b) => (a.name === "name" ? -1 : b.name === "name" ? 1 : 0))
@@ -317,9 +328,29 @@ export function EditForm({
                         ? op.id.includes("groups")
                           ? "Group ID"
                           : "Customer ID"
-                        : (fieldCopy[f.name]?.[0] ?? f.label)}
+                        : action.id.startsWith("agent_") && f.name === "client_id"
+                          ? "Application ID"
+                          : (fieldCopy[f.name]?.[0] ?? f.label)}
                     </FieldLabel>
-                    {fieldType(f) === "boolean" ? (
+                    {action.choices?.[f.name] ? (
+                      <select
+                        id={`${action.id}-${f.name}`}
+                        aria-describedby={`${action.id}-${f.name}-description ${action.id}-${f.name}-error`}
+                        aria-invalid={field.state.meta.errors.length > 0}
+                        onBlur={field.handleBlur}
+                        value={scalar(field.state.value)}
+                        onChange={(e) => field.handleChange(e.target.value)}
+                        className="border rounded px-3 py-2"
+                        disabled={action.id === "agent_update"}
+                      >
+                        <option value="">Choose…</option>
+                        {action.choices[f.name].map((choice) => (
+                          <option key={choice.id} value={choice.id}>
+                            {choice.name}
+                          </option>
+                        ))}
+                      </select>
+                    ) : fieldType(f) === "boolean" ? (
                       <select
                         id={`${action.id}-${f.name}`}
                         aria-describedby={`${action.id}-${f.name}-description ${action.id}-${f.name}-error`}
@@ -401,7 +432,9 @@ export function EditForm({
                         ? "Enter the ID of the assignment target in this identity directory."
                         : f.name === "name" && op.id.includes("scope")
                           ? "A short ASCII permission name within this resource namespace."
-                          : (fieldCopy[f.name]?.[1] ?? f.description)}
+                          : action.id.startsWith("agent_") && f.name === "client_id"
+                            ? "A confidential interactive application with a client secret and an exact registered callback URL."
+                            : (fieldCopy[f.name]?.[1] ?? f.description)}
                       {itemOptions(f)?.length
                         ? " Select multiple with Command/Ctrl or Shift and the arrow keys."
                         : fieldType(f) === "array"

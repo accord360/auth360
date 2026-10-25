@@ -1,10 +1,10 @@
 import { Plus, ArrowLeft, ExternalLink, ShieldCheck } from "lucide-react";
 import { ConsoleShell } from "@/components/console-shell";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
-import { CopyValue } from "@/components/copy-value";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Input } from "@auth360/identity-core-ui/components/input";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
+import { Field, FieldLabel, FieldDescription } from "@auth360/identity-core-ui/components/field";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { realmHref } from "@/lib/client-schema";
 import type { getRealmProviders } from "@/server/providers.functions";
 

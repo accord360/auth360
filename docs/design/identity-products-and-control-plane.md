@@ -681,7 +681,7 @@ platform UI/API and future workforce UI/API remain separate product deployables.
 
 ### Reusable customer management presentation
 
-The customer UI now composes `packages/identity-console-ui` (visual primitives and themes)
+The customer UI now composes `packages/identity-core-ui` (visual primitives and themes)
 and `packages/customer-identity-console` (safe administrator view models and workflows).
 The app supplies server-only authentication, CSRF, API calls and host routes. Future
 platform customers administer deployments through explicit ownership/delegation grants;

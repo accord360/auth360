@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+url.workspace = true
 identity-core-application = { path = "../identity-core-application" }
 jiff.workspace = true
 identity-core-domain = { path = "../identity-core-domain" }
@@ -14,6 +15,9 @@ base64.workspace = true
 uuid.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
 thiserror.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 # Optional remote custody keeps the reusable local mechanisms lightweight.
 [features]

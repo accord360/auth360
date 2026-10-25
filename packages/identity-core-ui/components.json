@@ -1,0 +1,21 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/theme.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@auth360/identity-core-ui/components",
+    "utils": "@auth360/identity-core-ui/lib/utils",
+    "ui": "@auth360/identity-core-ui/components",
+    "lib": "@auth360/identity-core-ui/lib",
+    "hooks": "@auth360/identity-core-ui/hooks"
+  }
+}

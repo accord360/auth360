@@ -38,6 +38,14 @@ pub enum TokenPurpose {
     AdministratorInvitation,
     /// Management-plane administrator recovery.
     AdministratorRecovery,
+    /// Recoverable connected-service access token.
+    ConnectionAccess,
+    /// Recoverable connected-service refresh token.
+    ConnectionRefresh,
+    /// Independent connected-service OAuth client secret.
+    ConnectorSecret,
+    /// Browser-bound connected-service authorization transaction.
+    ConnectionState,
 }
 /// Trusted context reconstructed by the store, never accepted as token authority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

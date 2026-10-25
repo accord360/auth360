@@ -27,7 +27,7 @@ for path, methods in spec["paths"].items():
     for method, op in methods.items():
         if method not in ["get", "post", "put", "patch", "delete"]:
             continue
-        if op["operationId"] == "external_callback":
+        if op["operationId"] in {"external_callback", "agent_action_execute"}:
             continue
         body = resolve(
             op.get("requestBody", {})
@@ -61,17 +61,21 @@ for path, methods in spec["paths"].items():
             )
         params = [p["name"] for p in op.get("parameters", []) if p["in"] == "path"]
         query = [p["name"] for p in op.get("parameters", []) if p["in"] == "query"]
-        native = any(f["secret"] for f in fields) or any(
-            x in path
-            for x in [
-                "/auth/",
-                "/interactions/",
-                "/secret",
-                "/logout",
-                "/linked-identities/",
-            ]
-        )
         operation = op["operationId"]
+        native = (
+            operation in {"connection_start", "connection_callback", "agent_provision"}
+            or any(f["secret"] for f in fields)
+            or any(
+                x in path
+                for x in [
+                    "/auth/",
+                    "/interactions/",
+                    "/secret",
+                    "/logout",
+                    "/linked-identities/",
+                ]
+            )
+        )
         entry = {
             "id": operation,
             "path": path,
@@ -122,7 +126,7 @@ for o in catalog:
     lines.append(
         f"| `{o['id']}` | `{o['method']} {o['path']}` | {family} | Allowed operation plus denied/invalid context |"
     )
-(root / "openspec/changes/add-customer-identity-ui/coverage.md").write_text(
+(root / "packages/customer-identity-console/coverage.generated.md").write_text(
     "\n".join(lines) + "\n"
 )
 

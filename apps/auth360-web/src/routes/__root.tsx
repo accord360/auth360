@@ -1,4 +1,4 @@
-import { Toaster } from "@/components/ui/sonner";
+import { Toaster } from "@auth360/identity-core-ui/components/sonner";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   HeadContent,
@@ -9,7 +9,7 @@ import {
 } from "@tanstack/react-router";
 import appCss from "../styles/app.css?url";
 import { themeBootstrap } from "../lib/theme";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({

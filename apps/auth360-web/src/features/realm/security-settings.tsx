@@ -1,9 +1,13 @@
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { useRouter } from "@tanstack/react-router";
-import { FieldGroup } from "@/components/ui/field";
-import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
-import { Button } from "@/components/ui/button";
+import { FieldGroup } from "@auth360/identity-core-ui/components/field";
+import {
+  TextField,
+  ChoiceField,
+  BooleanField,
+} from "@auth360/identity-core-ui/components/form-fields";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import type { ClientScope } from "@/lib/client-schema";
 import { realmSecurityInput } from "@/lib/realm-schema";
 import { getRealm, updateRealmSecurity } from "@/server/realm.functions";

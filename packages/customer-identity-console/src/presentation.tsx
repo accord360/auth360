@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { ArrowUpRight, ArrowRight, Search } from "lucide-react";
-import { CopyValue, Panel, StatusBadge, ActionDialog } from "@auth360/identity-console-ui";
+import { CopyValue, Panel, StatusBadge, ActionDialog } from "@auth360/identity-core-ui";
 import { EditForm, actionDescription, type Operation, type Submit } from "./form";
 import { destructive } from "./workflows";
 import type { Action, Json } from "./models";
@@ -84,6 +84,13 @@ export function Value({ value }: { value: Json | undefined }) {
     return <StatusBadge value={String(value)} />;
   return <span className="break-words">{String(value)}</span>;
 }
+/** Creation workflows have an addressable page; short edits retain their dialog. */
+export function usesActionPage(action: Action): boolean {
+  return (
+    !action.native &&
+    (/(^|_)create($|_)/.test(action.id) || /client_update|provider_update/.test(action.id))
+  );
+}
 export function ActionControl({
   action,
   target,
@@ -112,7 +119,7 @@ export function ActionControl({
         <ArrowUpRight size={14} />
       </a>
     );
-  if (/client_(create|update)|provider_(create|update)/.test(action.id))
+  if (usesActionPage(action))
     return (
       <a className="console-button" href={`${path}?action=${action.id}`}>
         {action.label}
@@ -123,7 +130,7 @@ export function ActionControl({
     <ActionDialog
       label={action.label}
       description={
-        destructive(action.id)
+        action.impact ? action.impact : destructive(action.id)
           ? `Confirm ${action.label.toLowerCase()} for “${target}”. This can remove access or interrupt active integrations.`
           : actionDescription(action)
       }

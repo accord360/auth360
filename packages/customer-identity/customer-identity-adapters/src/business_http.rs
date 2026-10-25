@@ -45,6 +45,10 @@ use uuid::Uuid;
 
 /// Composition of infrastructure behind application/core ports, without global state.
 pub struct BusinessState {
+    /// Independently configured vault custody; no implicit signing-key fallback.
+    /// Immutable namespace for connection ciphertext.
+    pub(crate) deployment_id: uuid::Uuid,
+    pub(crate) vault_custody: Option<Arc<crate::vault_config::VaultCustody>>,
     /// Provider administration and external authentication with independent capabilities.
     pub(crate) federation: Option<crate::provider_store::PgFederationStore>,
     /// Explicit configured signing custody and public-key administration.
@@ -105,6 +109,25 @@ impl BusinessState {
         signing: Option<&crate::signing_config::SigningConfig>,
         measurements: crate::telemetry::Measurements,
     ) -> Result<Arc<Self>, AdministrationError> {
+        Self::initialize_with_vault(pool, config, delivery, signing, None, measurements).await
+    }
+    /// Composes optional independently keyed connection custody.
+    pub async fn initialize_with_vault(
+        pool: PgPool,
+        config: &AuthenticationConfig,
+        delivery: Option<&crate::delivery_config::DeliveryConfig>,
+        signing: Option<&crate::signing_config::SigningConfig>,
+        vault: Option<&crate::vault_config::VaultConfig>,
+        measurements: crate::telemetry::Measurements,
+    ) -> Result<Arc<Self>, AdministrationError> {
+        let vault_custody = match vault {
+            Some(config) => Some(Arc::new(
+                crate::vault_config::VaultCustody::initialize(config)
+                    .await
+                    .map_err(|_| AdministrationError::Unavailable)?,
+            )),
+            None => None,
+        };
         let store = PgIdentityStore::new(pool, &config.admin_key, &config.user_key);
         let passwords = Argon2PasswordVerifier::new(Argon2Config::default())
             .await
@@ -114,6 +137,11 @@ impl BusinessState {
             .await
             .map_err(|_| AdministrationError::Unavailable)?;
         sqlx::query("INSERT INTO customer_deployment(singleton,public_origin) VALUES (true,$1) ON CONFLICT(singleton) DO NOTHING").bind(&config.public_origin).execute(&mut *tx).await.map_err(|_|AdministrationError::Unavailable)?;
+        let deployment_id: uuid::Uuid =
+            sqlx::query_scalar("SELECT deployment_id FROM customer_installation WHERE singleton")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| AdministrationError::Unavailable)?;
         let origin: String =
             sqlx::query_scalar("SELECT public_origin FROM customer_deployment WHERE singleton")
                 .fetch_one(&mut *tx)
@@ -163,6 +191,8 @@ impl BusinessState {
             None
         };
         Ok(Arc::new(Self {
+            deployment_id,
+            vault_custody,
             federation,
             signing,
             challenges,
@@ -417,6 +447,12 @@ pub fn router(state: Arc<BusinessState>) -> Router {
         .merge(crate::organization_http::router())
         .merge(crate::administrator_http::router())
         .merge(crate::provider_http::router())
+        .merge(crate::connector_http::router())
+        .merge(crate::agent_http::router())
+        .merge(crate::lifecycle_http::router())
+        .merge(crate::agent_access_http::router())
+        .merge(crate::agent_action_http::router())
+        .merge(crate::connection_http::router())
         .merge(crate::federation_http::router())
         .merge(crate::audit_http::router())
         .merge(crate::presentation_http::router())

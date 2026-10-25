@@ -1,4 +1,14 @@
-import { label, text, record, ActionControl, Empty, Collection, Detail } from "./presentation";
+import { SidebarAccount } from "@auth360/identity-core-ui/components/sidebar-account";
+import {
+  label,
+  text,
+  record,
+  ActionControl,
+  usesActionPage,
+  Empty,
+  Collection,
+  Detail,
+} from "./presentation";
 import { ProviderSetup } from "./provider-setup";
 import { AppearanceControls, DirectorySwitcher } from "./workspace-controls";
 import { actionDescription } from "./form";
@@ -8,6 +18,8 @@ import {
   ArrowRight,
   ArrowLeft,
   Building2,
+  Bot,
+  Plug,
   Users,
   Boxes,
   KeyRound,
@@ -21,7 +33,6 @@ import {
   ChevronDown,
   Check,
   Copy,
-  LogOut,
   CircleHelp,
   X,
 } from "lucide-react";
@@ -34,7 +45,7 @@ import {
   FieldLabel,
   Input,
   Button,
-} from "@auth360/identity-console-ui";
+} from "@auth360/identity-core-ui";
 import { EditForm, type Operation, type Submit } from "./form";
 import { workflows, destructive } from "./workflows";
 import type { Action, Page, Json } from "./models";
@@ -47,6 +58,9 @@ const navIcon = (name: string) =>
     Customers: Users,
     Organizations: Building2,
     Applications: Boxes,
+    Agents: Bot,
+    "Connected apps": Plug,
+    "Connected services": Plug,
     "Identity providers": Fingerprint,
     Groups: Users,
     Roles: ShieldCheck,
@@ -117,6 +131,8 @@ export function ManagementConsole({
             "roles",
             "clients",
             "identity-providers",
+            "connectors",
+            "agents",
             "signing-keys",
             "audit-events",
             "settings",
@@ -190,31 +206,20 @@ export function ManagementConsole({
           ) : null;
         })}
       </nav>
-      <div className="sidebar-account">
-        <a href={`${routes.admin}/account`}>
-          <span className="account-avatar">
-            <Users size={17} />
-          </span>
-          <span>
-            Administrator<small>Account & security</small>
-          </span>
-          <Settings2 size={15} />
-        </a>
-        <AppearanceControls page={page} />
-        <a className="signout-link" href={`${routes.native}/admin_logout`}>
-          <LogOut size={14} />
-          Sign out
-        </a>
-      </div>
+      <SidebarAccount
+        name={page.accountName ?? "Administrator"}
+        accountHref={`${routes.admin}/account`}
+        signOutHref={`${routes.native}/admin_logout`}
+      ></SidebarAccount>
     </>
   );
   const primary = page.actions.filter((a) => !destructive(a.id)),
     danger = page.actions.filter((a) => destructive(a.id));
-  const fullAction = primary.find(
-    (a) => a.id === page.query.action && !a.native && /client|provider/.test(a.id),
-  );
+  const fullAction = primary.find((a) => a.id === page.query.action && usesActionPage(a));
   return (
     <ConsoleShell
+      headerActions={<AppearanceControls page={page} />}
+      productName="Customer Identity"
       brandHref={`${routes.admin}/identity-directories`}
       sidebar={sidebar}
       breadcrumb={<span>{page.directoryName ?? "Workspace"}</span>}
@@ -224,7 +229,9 @@ export function ManagementConsole({
           <p className="eyebrow">{page.directory ? "Directory workspace" : "Customer identity"}</p>
           <h1>{fullAction ? fullAction.label : heading}</h1>
           <p className="page-description">
-            {workflow?.description ?? "Manage your identity configuration."}
+            {fullAction
+              ? actionDescription(fullAction)
+              : (workflow?.description ?? "Manage your identity configuration.")}
           </p>
         </div>
         <div className="heading-actions">
@@ -242,6 +249,21 @@ export function ManagementConsole({
           {!fullAction && items && items.length > 0 && primary.map((a) => actionControl(a))}
         </div>
       </div>
+      {obj.retired === true && (
+        <Panel
+          title="Permanently deleted"
+          description="New access is blocked. Audit history is retained; this configuration cannot be restored."
+        >
+          {page.operationId === "connector_read" && (
+            <p>
+              {text(obj.cleanup_pending)} provider cleanups pending; {text(obj.cleanup_unsupported)}{" "}
+              unsupported; {text(obj.cleanup_unconfirmed)} unconfirmed. Pending cleanup is retried
+              for up to 24 hours. For unsupported or unconfirmed cleanup, remove this app’s access
+              in the provider account settings.
+            </p>
+          )}
+        </Panel>
+      )}
       {notice && (
         <p role="status" className="save-notice">
           <Check size={16} />
@@ -269,7 +291,7 @@ export function ManagementConsole({
         <>
           <a className="back-link" href={page.path}>
             <ArrowLeft size={15} />
-            Back to {workflow?.title.toLowerCase()}
+            Back to {workflow?.title.toLowerCase() ?? heading.toLowerCase()}
           </a>
           <Panel title={fullAction.label} description={actionDescription(fullAction)}>
             <EditForm
@@ -284,6 +306,9 @@ export function ManagementConsole({
               }}
               reloadHref={page.path}
             />
+            <a className="console-button mt-4" href={page.path}>
+              Cancel
+            </a>
           </Panel>
         </>
       ) : (
@@ -372,6 +397,101 @@ export function ManagementConsole({
                   customerBase={routes.customer}
                 />
               )}
+              {page.operationId === "agent_read" && obj.retired !== true && (
+                <Panel
+                  title="Set up this agent"
+                  description="Registration names the software actor; a customer must still approve every connected-service delegation."
+                >
+                  <a
+                    className="console-button mb-4"
+                    href={`${page.path.split("/agents")[0]}/clients/${obj.client_id}`}
+                  >
+                    View OAuth client and customer access
+                  </a>
+                  <ol className="list-decimal pl-5 space-y-2">
+                    <li>
+                      The guided creation flow provisions a confidential OAuth client with PKCE and
+                      your backend callbacks. Keep the one-time client secret in your agent server.
+                    </li>
+                    <li>
+                      Selected connector actions are automatically allowed on the generated client.
+                      Existing access policy still applies: assign customers or groups to the linked
+                      application and grant their permitted actions through roles.
+                    </li>
+                    <li>
+                      Enable the directory's connected-app policy and configure each connected
+                      service and its exact callback.
+                    </li>
+                    <li>
+                      Start Connect from the agent application. The customer connects their own
+                      service account, then separately approves the action, account and expiry. Test
+                      execution and revocation from that same agent session.
+                    </li>
+                  </ol>
+                  <p className="mt-3">
+                    Add multiple services to this agent. Each service requires separate customer
+                    consent; adding a service does not expand an existing approval.
+                    <a className="console-button mt-3" href={`${page.path}/bindings`}>
+                      Manage connected services
+                    </a>
+                  </p>
+                </Panel>
+              )}
+              {page.operationId === "connector_read" && obj.retired !== true && (
+                <Panel
+                  title="Set up this connected service"
+                  description="This connector links an external service to its local resource and supported action permissions."
+                >
+                  <a
+                    className="console-button mb-4"
+                    href={`${page.path.split("/connectors")[0]}/resource-servers/${obj.resource_server_id}`}
+                  >
+                    View linked resource and scopes
+                  </a>
+                  <p className="mb-4">
+                    Supported action: {String(obj.action)}. Provider OAuth permissions are
+                    configured separately; these local scopes control what an agent may request.
+                  </p>
+                  <ol className="grid gap-4 list-decimal pl-5">
+                    <li>
+                      Register a confidential OAuth application with this service. Keep connection
+                      credentials separate from sign-in provider credentials.
+                    </li>
+                    <li>Register the callback URL below exactly, including its port and path.</li>
+                    <li>
+                      Configure its consent screen, PKCE S256, refresh access and the scopes
+                      declared for this connector.
+                    </li>
+                    <li>
+                      Use Configure connector to enter the client ID and client secret, then enable
+                      it. Stored secrets cannot be viewed.
+                    </li>
+                    <li>
+                      Create an agent and select this service, then test from its conversation.
+                      Saving these settings does not prove a successful provider connection.
+                    </li>
+                  </ol>
+                  {typeof obj.callback_url === "string" && <CopyValue value={obj.callback_url} />}
+                  <p>
+                    Customers approve provider permissions and agent permissions separately.
+                    Connecting never grants an agent access automatically.
+                  </p>
+                </Panel>
+              )}
+              {page.operationId === "admin_resource_read" &&
+                typeof obj.connector_id === "string" && (
+                  <Panel
+                    title="Connected app"
+                    description="This resource was created automatically for a connected service. Its scopes represent the supported agent actions."
+                  >
+                    <a
+                      className="console-button"
+                      href={`${page.path.split("/resource-servers")[0]}/connectors/${obj.connector_id}`}
+                    >
+                      View connected app
+                    </a>
+                  </Panel>
+                )}
               <Detail object={obj} kind={page.operationId} />
               {page.protocol && <ProtocolPanel page={page} />}
             </>

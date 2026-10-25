@@ -3,9 +3,9 @@ import { documentPage, redirect, sessionHandle } from "./auth.server";
 import { managementApi, standaloneApi, unwrap } from "./api.server";
 import type { WebConfig } from "./config.server";
 import { ApiFailure } from "./http.server";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Input } from "@auth360/identity-core-ui/components/input";
+import { Field, FieldLabel, FieldDescription } from "@auth360/identity-core-ui/components/field";
 
 const inputSchema = z.object({
   label: z.string().trim().min(1).max(120),

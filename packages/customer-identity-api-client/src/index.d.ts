@@ -398,6 +398,146 @@ export interface paths {
         patch: operations["update"];
         trace?: never;
     };
+    "/v1/admin/identity-directories/{identity_directory_id}/agent-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Loads directory-authorized setup choices; selected relationships are revalidated on save. */
+        get: operations["agent_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Directory-authorized agent list. */
+        get: operations["agent_list"];
+        put?: never;
+        /** Directory-authorized agent create. */
+        post: operations["agent_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/provision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically provisions a first-class actor and its dedicated OAuth client. */
+        post: operations["agent_provision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Directory-authorized agent read. */
+        get: operations["agent_read"];
+        put?: never;
+        post?: never;
+        /** Permanently retire configuration within the authorized directory. */
+        delete: operations["agent_delete"];
+        options?: never;
+        head?: never;
+        /** Directory-authorized agent update. */
+        patch: operations["agent_update"];
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists independent bindings for one agent. */
+        get: operations["agent_binding_list"];
+        put?: never;
+        /** Adds a separately consented connector binding. */
+        post: operations["agent_binding_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revokes only the selected service mapping and its grants. */
+        post: operations["agent_binding_remove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview dependency impact within the authorized directory. */
+        get: operations["agent_deletion_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Temporarily disable agent without deleting its dependencies. */
+        post: operations["agent_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/identity-directories/{identity_directory_id}/audit-events": {
         parameters: {
             query?: never;
@@ -537,6 +677,77 @@ export interface paths {
         head?: never;
         /** Authorized update operation with current revision and permission checks. */
         patch: operations["admin_client_update"];
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List connected-app configuration with directory-scoped authority. */
+        get: operations["connector_list"];
+        put?: never;
+        /** Create connected-app configuration with directory-scoped authority. */
+        post: operations["connector_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read connected-app configuration with directory-scoped authority. */
+        get: operations["connector_read"];
+        put?: never;
+        post?: never;
+        /** Permanently retire configuration within the authorized directory. */
+        delete: operations["connector_delete"];
+        options?: never;
+        head?: never;
+        /** Update connected-app configuration with directory-scoped authority. */
+        patch: operations["connector_update"];
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}/deletion-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview dependency impact within the authorized directory. */
+        get: operations["connector_deletion_preview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/connectors/{connector_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Temporarily disable connector without deleting its dependencies. */
+        post: operations["connector_disable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/admin/identity-directories/{identity_directory_id}/disable": {
@@ -1431,6 +1642,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/agent-actions/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Executes a bounded primary-calendar read under a customer-subject delegated token. */
+        post: operations["agent_action_execute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identity-directories/{identity_directory_id}/auth/activation": {
         parameters: {
             query?: never;
@@ -1618,6 +1846,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/connections/{connector_id}/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Completes one-use connection consent using the original customer session and browser proof. */
+        get: operations["connection_callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/connections/{connector_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts separate Google Calendar consent for the recently authenticated customer. */
+        post: operations["connection_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}": {
         parameters: {
             query?: never;
@@ -1685,6 +1947,125 @@ export interface paths {
         head?: never;
         /** Customer update profile with trusted route scope. */
         patch: operations["customer_update_profile"];
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/agent-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List safe approvals belonging to the current customer. */
+        get: operations["agent_access_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/agent-grants/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read safe approvals belonging to the current customer. */
+        get: operations["agent_access_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/agent-grants/{grant_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revokes owned agent authority without disconnecting the upstream service. */
+        post: operations["agent_access_revoke"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/available-connectors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists eligible services for this authenticated customer without exposing connector settings. */
+        get: operations["connection_options"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List safe connections belonging to the current customer. */
+        get: operations["connection_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read safe connections belonging to the current customer. */
+        get: operations["connection_read"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/connections/{connection_id}/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Immediately disconnects local authority; upstream revocation is separately reported. */
+        post: operations["connection_disconnect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/identity-directories/{identity_directory_id}/me/linked-identities": {
@@ -2069,6 +2450,30 @@ export interface components {
             /** @description Fixed non-disclosing response. */
             status: string;
         };
+        /** @description No provider credentials or raw provider response is returned. */
+        ActionResult: {
+            /** @description Present only for the current successful read; retries return status only. */
+            busy: components["schemas"]["BusyInterval"][];
+            /** @description Explicitly permitted scalar response fields, never provider credentials. */
+            fields: {
+                [key: string]: string;
+            };
+            /** @description Durable outcome, including unknown/previously recorded outcomes. */
+            outcome: string;
+        };
+        /** @description References existing resources without granting customer consent. */
+        AddBinding: {
+            /**
+             * Format: uuid
+             * @description Connected service identifier.
+             */
+            connector_id: string;
+            /**
+             * Format: uuid
+             * @description Optional legacy scope; omit to use the connected app action scope automatically.
+             */
+            scope_id?: string | null;
+        };
         /** @description Non-secret management identity metadata. */
         Administrator: {
             /** @description Display profile. */
@@ -2102,7 +2507,7 @@ export interface components {
              * @description Exact directory; absent for deployment ownership.
              */
             identity_directory_id?: string | null;
-            permissions: ("directory.read" | "directory.write" | "users.read" | "users.write" | "groups.read" | "groups.write" | "roles.read" | "roles.write" | "clients.read" | "clients.write" | "resources.read" | "resources.write" | "keys.read" | "keys.write" | "organizations.read" | "organizations.write" | "providers.read" | "providers.write" | "audit.read")[];
+            permissions: ("directory.read" | "directory.write" | "users.read" | "users.write" | "groups.read" | "groups.write" | "roles.read" | "roles.write" | "clients.read" | "clients.write" | "resources.read" | "resources.write" | "keys.read" | "keys.write" | "organizations.read" | "organizations.write" | "connectors.read" | "connectors.write" | "agents.read" | "agents.write" | "providers.read" | "providers.write" | "audit.read")[];
             /**
              * Format: int64
              * @description Optimistic revision.
@@ -2142,6 +2547,133 @@ export interface components {
             grants: components["schemas"]["OwnGrant"][];
             /** @description Initial password rotation gate. */
             must_rotate_credential: boolean;
+        };
+        /** @description Bounded owner-scoped approvals page. */
+        AgentAccessPage: {
+            /** @description Safe approval summaries. */
+            items: components["schemas"]["AgentAccessView"][];
+            /** @description Keyset continuation, when the page is full. */
+            next_cursor?: string | null;
+        };
+        /** @description Owned metadata only; no tokens or encrypted credentials. */
+        AgentAccessView: {
+            /** @description Verified account subject. */
+            account_subject: string;
+            /** @description Approved action. */
+            action: string;
+            /**
+             * Format: int32
+             * @description Consumed requests, including failed admitted calls.
+             */
+            admitted_calls: number;
+            /**
+             * Format: int32
+             * @description Maximum admitted requests.
+             */
+            call_limit: number;
+            /**
+             * Format: int64
+             * @description Exclusive expiry in Unix seconds.
+             */
+            expires_at: number;
+            /**
+             * Format: uuid
+             * @description Delegation selector.
+             */
+            id: string;
+            /** @description Last safe execution outcome; calendar contents are never persisted. */
+            last_outcome?: string | null;
+            /** @description Registered agent name. */
+            name: string;
+            /** @description Connected service display name. */
+            service: string;
+            /** @description Current consent state. */
+            status: string;
+        };
+        /** @description Existing setup resource label and selector. */
+        AgentChoiceView: {
+            /**
+             * Format: uuid
+             * @description Resource selector.
+             */
+            id: string;
+            /** @description Human-readable name. */
+            name: string;
+        };
+        /** @description Credential-free hosted agent consent projection. */
+        AgentConsent: {
+            /** @description Exact approved operation. */
+            action: string;
+            /** @description Current eligible owned accounts. */
+            connections: components["schemas"]["ConsentConnection"][];
+            /**
+             * Format: uuid
+             * @description Registered connector for optional separate provider consent.
+             */
+            connector_id: string;
+            /** @description Registered agent display name. */
+            name: string;
+            /** @description Explicit scalar fields disclosed to the customer before consent. */
+            response_fields: string[];
+            /** @description Configured connected service. */
+            service: string;
+        };
+        /** @description Setup choices never confer assignments or customer authority. */
+        AgentOptions: {
+            /** @description Eligible confidential interactive applications. */
+            clients: components["schemas"]["AgentChoiceView"][];
+            /** @description Configured connected services. */
+            connectors: components["schemas"]["AgentChoiceView"][];
+            /** @description Enabled local resource scopes. */
+            scopes: components["schemas"]["AgentChoiceView"][];
+        };
+        /** @description Bounded directory-authorized catalog. */
+        AgentPage: {
+            /** @description Registered agents only; no customer connections or tokens. */
+            items: components["schemas"]["AgentView"][];
+            /** @description Bounded setup catalog has no continuation. */
+            next_cursor?: string | null;
+        };
+        /** @description Safe software actor registration and immutable invocation mapping. */
+        AgentView: {
+            /** @description The initial binding action. */
+            action: string;
+            /** @description Exact invocation resource audience. */
+            audience: string;
+            /**
+             * Format: uuid
+             * @description Existing confidential interactive application.
+             */
+            client_id: string;
+            /**
+             * Format: uuid
+             * @description Initial connected service; add further services through agent bindings.
+             */
+            connector_id: string;
+            /** @description Explicit registration eligibility. */
+            enabled: boolean;
+            /**
+             * Format: uuid
+             * @description Directory-local agent selector.
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description Consent mapping generation.
+             */
+            mapping_revision: number;
+            /** @description Customer-visible name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Optimistic update revision.
+             */
+            revision: number;
+            /**
+             * Format: uuid
+             * @description Already-allowed local action scope.
+             */
+            scope_id: string;
         };
         /** @description Sanitized immutable audit event. */
         AuditEvent: {
@@ -2216,6 +2748,59 @@ export interface components {
         AuthorizationRedirect: {
             /** @description Exactly registered RP destination with server-generated code/error and state. */
             redirect_uri: string;
+        };
+        /** @description Customer-visible configured service; no client credentials or administrator controls. */
+        AvailableConnectorView: {
+            /**
+             * Format: uuid
+             * @description Eligible connector selector.
+             */
+            id: string;
+            /** @description Service display name. */
+            name: string;
+        };
+        /** @description Configured services available for explicit personal consent. */
+        AvailableConnectors: {
+            /** @description Current directory policy may make this empty. */
+            items: components["schemas"]["AvailableConnectorView"][];
+        };
+        /** @description Directory-local binding list. */
+        BindingPage: {
+            /** @description Registered service bindings. */
+            items: components["schemas"]["BindingView"][];
+        };
+        /** @description Safe independent connector mapping. */
+        BindingView: {
+            /** @description Allowed server-side action. */
+            action: string;
+            /** @description Exact action audience. */
+            audience: string;
+            /**
+             * Format: uuid
+             * @description Selected connected service.
+             */
+            connector_id: string;
+            /** @description Binding availability. */
+            enabled: boolean;
+            /** @description Service display name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Optimistic update revision.
+             */
+            revision: number;
+            /**
+             * Format: uuid
+             * @description Local scope already allowed by the application.
+             */
+            scope_id: string;
+        };
+        /** @description Projected busy interval without calendar event data. */
+        BusyInterval: {
+            /** @description Exclusive RFC 3339 end. */
+            end: string;
+            /** @description Inclusive RFC 3339 start. */
+            start: string;
         };
         /**
          * @description Closed callback selection; arbitrary redirect URLs are not accepted.
@@ -2322,16 +2907,206 @@ export interface components {
         CompleteConsent: {
             /** @description Approve the stored request, or deny it. */
             approve: boolean;
+            /**
+             * Format: int32
+             * @description Twenty admitted calls by default and at most twenty.
+             */
+            call_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Displayed connection generation; stale selections are rejected.
+             */
+            connection_generation?: number | null;
+            /**
+             * Format: uuid
+             * @description Explicit owned connection selection for agent consent.
+             */
+            connection_id?: string | null;
+            /**
+             * Format: int32
+             * @description One hour by default, at most twenty-four hours.
+             */
+            duration_seconds?: number | null;
         };
         /** @description Fixed successful mutation result without secrets or internal diagnostics. */
         Completed: {
             /** @description Always completed after the transaction acknowledges success. */
             status: string;
         };
+        /** @description References existing configuration. No entitlement is created by registration. */
+        ConfigureAgentBody: {
+            /**
+             * Format: uuid
+             * @description Confidential authorization-code application with a registered callback and secret.
+             */
+            client_id: string;
+            /**
+             * Format: uuid
+             * @description Initial connected service; each additional binding has separate consent.
+             */
+            connector_id: string;
+            /** @description Enable only after configuring application assignments and customer roles. */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Current revision for an update; omit on creation.
+             */
+            expected_revision?: number | null;
+            /** @description A recognizable name shown at customer consent. */
+            name: string;
+            /**
+             * Format: uuid
+             * @description Existing scope already allowed for this application.
+             */
+            scope_id: string;
+        };
+        /** @description Provider credentials are configured here, not through deployment environment variables. */
+        ConfigureConnectorBody: {
+            /** @description Copy the confidential OAuth application client ID from your provider. */
+            client_id: string;
+            /**
+             * Format: password
+             * @description Write-only provider client secret. Leave absent to preserve the stored secret.
+             */
+            client_secret?: string | null;
+            /** @description Non-secret fixed endpoint and scope configuration; absent for Google Calendar. */
+            configuration?: string | null;
+            /** @description Enable only after registering the exact callback and permitted provider test users. */
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Required on update; omit when creating.
+             */
+            expected_revision?: number | null;
+            /** @description Connector type selected from the supported catalog. */
+            kind?: components["schemas"]["ConnectorKind"];
+            /** @description A recognizable name for this connected app. */
+            name: string;
+        };
         /** @description Public proof binding for resource-server enforcement. */
         Confirmation: {
             /** @description Public-key thumbprint. */
             jkt: string;
+        };
+        /** @description Bounded owner-scoped connections page. */
+        ConnectionPage: {
+            /** @description Safe connection summaries. */
+            items: components["schemas"]["ConnectionView"][];
+            /** @description Keyset continuation, when the page is full. */
+            next_cursor?: string | null;
+        };
+        /** @description Safe callback outcome; no credentials or local session is issued. */
+        ConnectionResult: {
+            /**
+             * Format: uuid
+             * @description Saved owned connection, absent when consent was cancelled.
+             */
+            connection_id?: string | null;
+        };
+        /** @description Only an owned connection selector may be supplied for reconnect; redirects are deployment-owned. */
+        ConnectionStart: {
+            /**
+             * Format: uuid
+             * @description Omit for a new connection; reconnect must retain the verified upstream account.
+             */
+            reconnect_id?: string | null;
+        };
+        /** @description Owned metadata only; no tokens or encrypted credentials. */
+        ConnectionView: {
+            /** @description Verified provider account subject. */
+            account_subject: string;
+            /**
+             * Format: uuid
+             * @description Configured connector selector.
+             */
+            connector_id: string;
+            /**
+             * Format: int64
+             * @description Consent generation; reconnect invalidates earlier agent access.
+             */
+            generation: number;
+            /**
+             * Format: uuid
+             * @description Connection selector.
+             */
+            id: string;
+            /** @description Connected service name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Current mutation revision.
+             */
+            revision: number;
+            /** @description Effective connection lifecycle. */
+            status: string;
+            /** @description Upstream revocation outcome, independent from local disconnection. */
+            upstream_revocation: string;
+        };
+        /**
+         * @description Supported connected-service catalog.
+         * @enum {string}
+         */
+        ConnectorKind: "google_calendar" | "oauth2" | "salesforce";
+        /** @description Bounded connector list. */
+        ConnectorPage: {
+            /** @description Configured connected apps. */
+            items: components["schemas"]["ConnectorView"][];
+            /** @description This bounded setup catalog has no next page. */
+            next_cursor?: string | null;
+        };
+        /** @description Safe connector view; stored secrets never leave custody. */
+        ConnectorView: {
+            /** @description Supported executable action; distinct from provider OAuth permissions. */
+            action: string;
+            /**
+             * Format: uuid
+             * @description Linked supported local action scope.
+             */
+            action_scope_id: string;
+            /** @description Register this exact URL in the provider authorized redirect URIs. */
+            callback_url: string;
+            /** @description Provider OAuth application client ID. */
+            client_id: string;
+            /** @description Non-secret fixed endpoint and scope configuration; absent for Google Calendar. */
+            configuration?: string | null;
+            /** @description Whether customer connections are enabled. */
+            enabled: boolean;
+            /** @description Secret existence only; replacement is write-only. */
+            has_secret: boolean;
+            /**
+             * Format: uuid
+             * @description Connector identifier.
+             */
+            id: string;
+            /** @description Connector type selected from the supported catalog. */
+            kind?: components["schemas"]["ConnectorKind"];
+            /** @description Display name. */
+            name: string;
+            /**
+             * Format: uuid
+             * @description Linked local action resource server.
+             */
+            resource_server_id: string;
+            /**
+             * Format: int64
+             * @description Current revision for safe updates.
+             */
+            revision: number;
+        };
+        /** @description Safe owned account selection with a checked generation. */
+        ConsentConnection: {
+            /**
+             * Format: int64
+             * @description Generation displayed for approval.
+             */
+            generation: number;
+            /**
+             * Format: uuid
+             * @description Owned connection identifier.
+             */
+            id: string;
+            /** @description Verified provider subject. */
+            subject: string;
         };
         /** @description Token consumption does not infer a purpose from the bearer itself. */
         ConsumeChallenge: {
@@ -2515,6 +3290,33 @@ export interface components {
             /** @description Recent authentication must be renewed for protected changes. */
             recent_authentication_required: boolean;
         };
+        /** @description Revision and dependency snapshot returned by the preview. */
+        DeleteBody: {
+            /** Format: int64 */
+            expected_revision: number;
+            snapshot: string;
+        };
+        /** @description Safe deletion impact and cleanup status. */
+        DeletionView: {
+            /** Format: int64 */
+            agents: number;
+            /** Format: int64 */
+            cleanup_pending: number;
+            /** Format: int64 */
+            cleanup_unconfirmed: number;
+            /** Format: int64 */
+            cleanup_unsupported: number;
+            /** Format: int64 */
+            connections: number;
+            /** Format: int64 */
+            grants: number;
+            name: string;
+            owns_dependency: boolean;
+            retired: boolean;
+            /** Format: int64 */
+            revision: number;
+            snapshot: string;
+        };
         /** @description Bounded page of directories the caller may read. */
         DirectoryPage: {
             /** @description Only currently authorized directories. */
@@ -2524,6 +3326,8 @@ export interface components {
         };
         /** @description Public registration settings without internal configuration or secrets. */
         DirectorySettings: {
+            /** @description Allow customers to connect services and explicitly delegate bounded agent access. */
+            allow_agent_delegation: boolean;
             /** @description Whether authenticated customers may create organizations. */
             allow_organization_creation: boolean;
             /**
@@ -2533,6 +3337,11 @@ export interface components {
             revision: number;
             /** @description Current enrollment gate. */
             signup_policy: string;
+        };
+        /** @description Current revision for temporary suspension. */
+        DisableBody: {
+            /** Format: int64 */
+            expected_revision: number;
         };
         /** @description Discovery advertises only fully implemented, currently usable grant capabilities. */
         Discovery: {
@@ -2589,6 +3398,17 @@ export interface components {
         ErrorBody: {
             /** @description Allowlisted machine-readable error category. */
             error: string;
+        };
+        /** @description Sole supported action arguments. Unknown fields are rejected. */
+        ExecuteAction: {
+            /** @description Must be calendar.availability.read. */
+            action: string;
+            /** @description RFC 3339 end, at most 24 hours later and within the next seven days. */
+            end?: string | null;
+            /** @description Idempotency key bound to this action, consent and normalized window. */
+            operation_key: string;
+            /** @description RFC 3339 start, no earlier than now. */
+            start?: string | null;
         };
         /** @description Revision-bearing mutation DTO; entity-specific updates use the same bound. */
         ExpectedRevision: {
@@ -2702,6 +3522,8 @@ export interface components {
         };
         /** @description Published directory metadata never embeds credentials or administrator grants. */
         IdentityDirectory: {
+            /** @description Allow customers to connect services and explicitly delegate bounded agent access. */
+            allow_agent_delegation: boolean;
             /** @description Explicit customer self-service organization creation policy. */
             allow_organization_creation: boolean;
             /**
@@ -2754,6 +3576,7 @@ export interface components {
             authenticated: boolean;
             /** @description Registered client display name. */
             client_name: string;
+            delegation?: components["schemas"]["AgentConsent"] | null;
             /**
              * Format: uuid
              * @description Frozen organization selector, never selected by consent submission.
@@ -3064,6 +3887,22 @@ export interface components {
             /** @description Keyset continuation. */
             next_cursor?: string | null;
         };
+        /** @description Guided first-class actor creation; the client and local scope allowances are automatic. */
+        ProvisionAgentBody: {
+            /** @description Select one supported action for each connected service, up to 32 services. */
+            actions: components["schemas"]["SelectedActionBody"][];
+            /** @description Name customers will see when approving this agent. */
+            name: string;
+            /** @description Exact backend callback URLs; HTTPS or loopback HTTP for development. */
+            redirect_uris: string[];
+        };
+        /** @description One-time response; subsequent reads expose only the safe actor metadata. */
+        ProvisionedAgentView: {
+            /** @description First-class actor and its automatically provisioned client. */
+            agent: components["schemas"]["AgentView"];
+            /** @description Store once in the agent backend's secret manager. Never returned by reads. */
+            client_secret: string;
+        };
         /** @description Recipient-controlled replacement credential after a recovery proof. */
         RecoveryComplete: {
             /** @description New password satisfying the current enrollment policy. */
@@ -3228,6 +4067,16 @@ export interface components {
             /** @description Next UUID keyset when more may exist. */
             next_cursor?: string | null;
         };
+        /** @description Supported action selected by the administrator, never an upstream scope or URL. */
+        SelectedActionBody: {
+            /** @description Action from the connector catalog. */
+            action: string;
+            /**
+             * Format: uuid
+             * @description Connected app in this directory.
+             */
+            connector_id: string;
+        };
         /** @description Explicit one-time bearer delivery after transaction commit; no-store is mandatory. */
         SessionIssued: {
             /** @description Opaque composite handle; selector alone grants no authority. */
@@ -3283,7 +4132,7 @@ export interface components {
              * @description Exact directory, absent only for ownership.
              */
             identity_directory_id?: string | null;
-            permissions: ("directory.read" | "directory.write" | "users.read" | "users.write" | "groups.read" | "groups.write" | "roles.read" | "roles.write" | "clients.read" | "clients.write" | "resources.read" | "resources.write" | "keys.read" | "keys.write" | "organizations.read" | "organizations.write" | "providers.read" | "providers.write" | "audit.read")[];
+            permissions: ("directory.read" | "directory.write" | "users.read" | "users.write" | "groups.read" | "groups.write" | "roles.read" | "roles.write" | "clients.read" | "clients.write" | "resources.read" | "resources.write" | "keys.read" | "keys.write" | "organizations.read" | "organizations.write" | "connectors.read" | "connectors.write" | "agents.read" | "agents.write" | "providers.read" | "providers.write" | "audit.read")[];
         };
         /** @description SigningKey contract contains no protected key material. */
         SigningKey: {
@@ -3443,6 +4292,8 @@ export interface components {
         };
         /** @description Settings update uses the same entity revision as lifecycle/name changes. */
         UpdateDirectorySettings: {
+            /** @description Enable personal connected apps and bounded agent consent; disabled by default. */
+            allow_agent_delegation?: boolean | null;
             /** @description Optional self-service organization policy; omission preserves current behavior. */
             allow_organization_creation?: boolean | null;
             /**
@@ -3721,6 +4572,10 @@ export interface operations {
                 client_id: string;
                 /** @description Explicit organization context for an organization-bound client. */
                 organization_id?: string;
+                /** @description Exact registered executor resource for an agent request. */
+                resource?: string;
+                /** @description Registered connected-app selector for an agent request. */
+                connector_id?: string;
                 /** @description Exact registered destination. */
                 redirect_uri: string;
                 /** @description Requested API and intrinsic scopes. */
@@ -5326,6 +6181,613 @@ export interface operations {
             };
         };
     };
+    agent_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Setup choices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentOptions"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPage"];
+                };
+            };
+            /** @description Application, connector or scope is ineligible */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Revision or mapping conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigureAgentBody"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentView"];
+                };
+            };
+            /** @description Application, connector or scope is ineligible */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Revision or mapping conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_provision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProvisionAgentBody"];
+            };
+        };
+        responses: {
+            /** @description Provisioned; save the secret once */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvisionedAgentView"];
+                };
+            };
+            /** @description Invalid callback or connector action */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentView"];
+                };
+            };
+            /** @description Application, connector or scope is ineligible */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Revision or mapping conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteBody"];
+            };
+        };
+        responses: {
+            /** @description Lifecycle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Reload dependency preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigureAgentBody"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentView"];
+                };
+            };
+            /** @description Application, connector or scope is ineligible */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Revision or mapping conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_binding_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bindings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BindingPage"];
+                };
+            };
+        };
+    };
+    agent_binding_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddBinding"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Completed"];
+                };
+            };
+        };
+    };
+    agent_binding_remove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedRevision"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Completed"];
+                };
+            };
+        };
+    };
+    agent_deletion_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lifecycle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Reload dependency preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisableBody"];
+            };
+        };
+        responses: {
+            /** @description Disabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stale or retired */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     audit_events: {
         parameters: {
             query?: {
@@ -6468,6 +7930,496 @@ export interface operations {
             };
             /** @description Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorPage"];
+                };
+            };
+            /** @description Invalid configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Configure independent vault custody */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigureConnectorBody"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorView"];
+                };
+            };
+            /** @description Invalid configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Configure independent vault custody */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorView"];
+                };
+            };
+            /** @description Invalid configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Configure independent vault custody */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeleteBody"];
+            };
+        };
+        responses: {
+            /** @description Lifecycle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Reload dependency preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfigureConnectorBody"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectorView"];
+                };
+            };
+            /** @description Invalid configuration */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Configure independent vault custody */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_deletion_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lifecycle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionView"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Reload dependency preview */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connector_disable: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisableBody"];
+            };
+        };
+        responses: {
+            /** @description Disabled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Stale or retired */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12928,6 +14880,86 @@ export interface operations {
             };
         };
     };
+    agent_action_execute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExecuteAction"];
+            };
+        };
+        responses: {
+            /** @description Projected result or safe outcome */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Unsupported action or arguments */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid delegated token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Delegation denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Operation conflict or reconnect required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Retry later */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     customer_activation: {
         parameters: {
             query?: never;
@@ -13921,6 +15953,139 @@ export interface operations {
             };
         };
     };
+    connection_callback: {
+        parameters: {
+            query: {
+                /** @description One-use state returned by the upstream provider. */
+                state: string;
+                /** @description Upstream code for exact registered callback and PKCE verifier. */
+                code?: string;
+                /** @description Bounded upstream denial, mutually exclusive with code. */
+                error?: string;
+                /** @description Bounded provider diagnostic, never returned or logged. */
+                error_description?: string;
+                /** @description Optional provider session-state hint, ignored for identity decisions. */
+                session_state?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected or cancelled */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionResult"];
+                };
+            };
+            /** @description Invalid callback */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid customer/browser proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Configuration changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Provider unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connection_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connector_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionStart"];
+            };
+        };
+        responses: {
+            /** @description Provider redirect and HttpOnly browser proof */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalRedirect"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recent customer authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Policy or origin denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Vault unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     interaction_read: {
         parameters: {
             query?: never;
@@ -14222,6 +16387,385 @@ export interface operations {
             };
             /** @description Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_access_list: {
+        parameters: {
+            query?: {
+                /** @description Requested maximum results (1–100), default 50. */
+                limit?: number;
+                /** @description Opaque keyset cursor, never SQL or an arbitrary offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned approval metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAccessPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_access_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned approval metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAccessView"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    agent_access_revoke: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Revoked */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Completed"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connection_options: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Eligible services */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableConnectors"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connection_list: {
+        parameters: {
+            query?: {
+                /** @description Requested maximum results (1–100), default 50. */
+                limit?: number;
+                /** @description Opaque keyset cursor, never SQL or an arbitrary offset. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned connection metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionPage"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connection_read: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned connection metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionView"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    connection_disconnect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedRevision"];
+            };
+        };
+        responses: {
+            /** @description Locally disconnected */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Completed"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Revision changed */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

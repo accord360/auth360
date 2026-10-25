@@ -4,9 +4,11 @@ RUN npm install --global vite-plus@1.3.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version ./
 COPY apps/auth360-web/package.json apps/auth360-web/package.json
 COPY packages/api-client/package.json packages/api-client/package.json
+COPY packages/identity-core-ui/package.json packages/identity-core-ui/package.json
 RUN vp install --frozen-lockfile
 COPY vite.config.ts tsconfig.json ./
 COPY apps/auth360-web apps/auth360-web
+COPY packages/identity-core-ui packages/identity-core-ui
 COPY packages/api-client packages/api-client
 RUN vp run --filter @auth360/web build
 

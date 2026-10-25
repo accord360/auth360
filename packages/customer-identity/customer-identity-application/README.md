@@ -18,3 +18,8 @@ keeps secret material in the shared redacted token wrapper until the HTTP respon
 `role` separates role lifecycle and subject mappings into narrow ports. Every mutation requires current authority, revision checks and atomic audit.
 
 `authority` separates client assignment administration and authorized preview. The resolver result is current state, not a reusable grant or token ceiling.
+
+`agent_runtime` defines the internal delegated-token authentication port. Its result
+is a current customer/client/delegation snapshot, not permission to dispatch an
+upstream request. The execution store must recheck authority in the transaction
+that reserves budget and records intent. Public OAuth introspection is unchanged.

@@ -11,6 +11,10 @@ pub struct BeginAuthorization {
     pub client: IdentityId,
     /// Explicit organization context; never inferred or switched after start.
     pub organization: Option<IdentityId>,
+    /// Exact executor resource for a delegated request; absent for ordinary login.
+    pub resource: Option<String>,
+    /// Registered connector selector, never an arbitrary provider URL.
+    pub connector: Option<IdentityId>,
     /// Exact registered redirect.
     pub redirect_uri: String,
     /// Requested space-separated scope values.
@@ -41,8 +45,48 @@ pub struct InteractionView {
     pub redirect_uri: String,
     /// Requested scopes, fixed when the authorization request was accepted.
     pub scopes: Vec<String>,
+    /// Optional safe agent consent projection.
+    pub delegation: Option<AgentConsentView>,
     /// Whether a current customer session has been attached.
     pub authenticated: bool,
+}
+/// Owned connection offered for explicit selection in native consent.
+pub struct ConsentConnection {
+    /// Scoped connection selector.
+    pub id: IdentityId,
+    /// Verified upstream subject.
+    pub subject: String,
+    /// Current generation shown to the customer and checked on submission.
+    pub generation: u64,
+}
+/// Safe agent consent information; never includes credentials.
+pub struct AgentConsentView {
+    /// Configured service name.
+    pub service: String,
+    /// Explicit scalar fields disclosed to the customer before consent.
+    pub response_fields: Vec<String>,
+    /// Exact consented operation.
+    pub action: String,
+    /// Registered agent name.
+    pub name: String,
+    /// Configured connector selector for an independent connection flow.
+    pub connector: IdentityId,
+    /// Eligible owned connections.
+    pub connections: Vec<ConsentConnection>,
+}
+/// Explicit native-form decision; no principal, action, audience or redirect override.
+#[derive(Default)]
+pub struct ConsentDecision {
+    /// Whether the customer approved.
+    pub approve: bool,
+    /// Owned connection selected from the consent page.
+    pub connection: Option<IdentityId>,
+    /// Generation displayed before approval.
+    pub generation: Option<u64>,
+    /// Requested bounded lifetime; defaults to one hour.
+    pub duration_seconds: Option<u32>,
+    /// Requested bounded use budget; defaults to twenty calls.
+    pub call_limit: Option<u32>,
 }
 /// Creates and completes bound interactions with current-state checks and atomic audit.
 pub trait BrowserInteractions: Send + Sync {
@@ -67,6 +111,6 @@ pub trait BrowserInteractions: Send + Sync {
         &self,
         proof: InteractionProof<'_>,
         session: &SessionToken,
-        approve: bool,
+        decision: ConsentDecision,
     ) -> impl Future<Output = Result<String, ProtocolError>> + Send;
 }

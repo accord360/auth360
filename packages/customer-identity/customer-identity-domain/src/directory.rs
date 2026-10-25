@@ -46,6 +46,8 @@ pub struct IdentityDirectory {
     signup_policy: SignupPolicy,
     /// Explicit customer self-service organization creation policy.
     allow_organization_creation: bool,
+    /// Explicit opt-in to personal connections and agent delegation.
+    allow_agent_delegation: bool,
     /// Monotonic concurrency revision.
     revision: u64,
 }
@@ -77,6 +79,7 @@ impl IdentityDirectory {
             signup_policy,
             revision,
             allow_organization_creation,
+            allow_agent_delegation: false,
         })
     }
     /// Creates an active directory at its initial revision.
@@ -141,12 +144,25 @@ impl IdentityDirectory {
         expected: u64,
         signup: SignupPolicy,
         organizations: Option<bool>,
+        delegation: Option<bool>,
     ) -> Result<(), DirectoryError> {
         self.update(expected, self.name.clone(), signup)?;
         if let Some(allowed) = organizations {
             self.allow_organization_creation = allowed;
         }
+        if let Some(allowed) = delegation {
+            self.allow_agent_delegation = allowed;
+        }
         Ok(())
+    }
+    /// Restores the separately persisted opt-in without changing revision.
+    pub fn with_agent_delegation(mut self, allowed: bool) -> Self {
+        self.allow_agent_delegation = allowed;
+        self
+    }
+    /// Whether customers may connect services and delegate bounded access.
+    pub fn allow_agent_delegation(&self) -> bool {
+        self.allow_agent_delegation
     }
     /// Whether authenticated customers may create their own organizations.
     pub fn allow_organization_creation(&self) -> bool {

@@ -1,4 +1,11 @@
-import { ProviderSignInButton } from "@auth360/identity-console-ui";
+import { AgentSetupForm, type AgentServiceChoice } from "../features/hosted/agent-setup";
+import { connectorFields, connectorConfiguration } from "../features/hosted/connector-config";
+import {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  ProviderSignInButton,
+} from "@auth360/identity-core-ui";
 import { externalSignInError } from "../features/hosted/external-error";
 import { formText } from "../lib/operations";
 import { api, ApiError, requireData } from "./api/client.server";
@@ -296,7 +303,9 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       op.method === "GET" ||
       op.path.includes("/interactions/") ||
       op.id === "external_start" ||
-      op.id === "external_link_start"
+      op.id === "external_link_start" ||
+      op.id === "connection_start" ||
+      op.id === "connection_callback"
     )
       throw new ApiError(404);
     const params: Record<string, string> = {};
@@ -306,6 +315,42 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       id === "provider_secret"
         ? `/admin/identity-directories/${params.identity_directory_id}/identity-providers/${params.provider_id}`
         : undefined;
+    const connectorPath = `/admin/identity-directories/${params.identity_directory_id}/connectors`;
+    if (id === "agent_provision" && request.method === "GET") {
+      const catalog = requireData(await dispatch(config, ctx.current.token, "connector_list", params)) as { items: AgentServiceChoice[] };
+      return document("Create agent", <AgentSetupForm services={catalog.items} csrf={ctx.current.csrf} action={path+url.search} cancel={`/admin/identity-directories/${params.identity_directory_id}/agents`} />);
+    }
+    if (request.method === "GET" && ["connector_create", "connector_update"].includes(id)) {
+      if (id === "connector_create")
+        requireData(await dispatch(config, ctx.current.token, "connector_list", params));
+      const current =
+        id === "connector_update"
+          ? (requireData(
+              await dispatch(config, ctx.current.token, "connector_read", params),
+            ) as Record<string, unknown>)
+          : undefined;
+      const kind=String(current?.kind ?? url.searchParams.get("kind") ?? "");
+      if (!kind) return document("Add connected app", <>
+        <p>Choose a service. Customers connect their own accounts and separately authorize each agent.</p>
+        <nav className="my-6 grid gap-4" aria-label="Connector catalog">
+          {[ ["google_calendar","Google Calendar"],["salesforce","Salesforce"],["oauth2","Custom OAuth 2.0 service"] ].map(([value,label])=><a className="rounded border p-4" key={value} href={path+url.search+"&kind="+value}>{label}</a>)}
+        </nav><a href={connectorPath}>Cancel</a>
+      </>);
+      if (!["google_calendar","salesforce","oauth2"].includes(kind)) throw new ApiError(400);
+      const providerName=kind==="google_calendar"?"Google Calendar":kind==="salesforce"?"Salesforce":"Custom OAuth 2.0 service";
+      return document((current?"Configure ":"Add ")+providerName,<>
+        <p>{kind==="google_calendar"?"Create a Web application OAuth client in Google Cloud and configure its consent screen and test users.":kind==="salesforce"?"Create an OAuth-enabled external client app in Salesforce. Enable the authorization-code flow with PKCE, require a client secret, and allow openid, profile and refresh_token scopes.":"Register a confidential OAuth application with your service. It must support authorization code with PKCE S256, refresh tokens and a bearer-protected account identity endpoint."}</p>
+        <p className="my-4">Save this configuration, copy the exact callback from its detail page into the provider settings, then enable connections. Provider endpoints and the client ID are fixed after creation; create a new connector to change them.</p>
+        <NativeForm op={{...op,fields:[...op.fields.filter(field=>!["expected_revision","kind","configuration"].includes(field.name)),...(current?[]:connectorFields(kind))]}}
+          action={path+url.search} csrf={ctx.current.csrf} params={params}
+          hidden={{kind,...(current?{expected_revision:String(current.revision),client_id:String(current.client_id)}:{})}}
+          defaults={current?{name:String(current.name),enabled:String(current.enabled)}:{subject_pointer:"/sub",authentication:"client_secret_post"}}
+          fieldCopy={{client_secret:{label:"Client secret",description:current?"Leave blank to keep the saved secret. Stored secrets cannot be viewed.":"Paste the secret from your provider. It is encrypted and never returned."},enabled:{label:"Allow customer connections",description:"Enable after registering the exact callback shown on the connector detail page."}}}
+          submit={current?"Save connector":"Create connector"}/>
+        <a href={connectorPath}>Cancel</a>
+      </>);
+    }
+
     if (request.method === "GET" && providerPath)
       return document(
         "Set identity provider client secret",
@@ -351,9 +396,45 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     if (request.method !== "POST") throw new ApiError(405);
     const form = await request.formData();
     if (!sameSecret(formText(form, "_csrf"), ctx.current.csrf)) throw new ApiError(403);
+    if (["connector_create","connector_update"].includes(id)) {
+      if(id==="connector_update") {
+        const stored=requireData(await dispatch(config,ctx.current.token,"connector_read",params)) as Record<string,unknown>;
+        form.set("kind",String(stored.kind));
+        if(stored.configuration) form.set("configuration",String(stored.configuration)); else form.delete("configuration");
+      } else {
+        try {const configuration=connectorConfiguration(formText(form,"kind"),form);if(configuration)form.set("configuration",configuration);} catch {throw new ApiError(400);}
+      }
+    }
+    let input: Record<string, unknown>;
+    if (id === "agent_provision") {
+      const selections = form.getAll("actions");
+      if (!selections.length || selections.length > 32) throw new ApiError(400);
+      input = {
+        name: formText(form, "name"),
+        redirect_uris: formText(form,"redirect_uris").split(/\r?\n/).map(v=>v.trim()).filter(Boolean),
+        actions: selections.map(value => {
+          if (typeof value !== "string") throw new ApiError(400);
+          const [connector_id, action, extra] = value.split("|");
+          if (extra || !["calendar.availability.read","service.read"].includes(action)) throw new ApiError(400);
+          return {connector_id:uuid.parse(connector_id), action};
+        }),
+      };
+    } else input = parseForm(op, form);
     const result = requireData(
-      await dispatch(config, ctx.current.token, id, params, parseForm(op, form)),
+      await dispatch(config, ctx.current.token, id, params, input),
     ) as Record<string, unknown>;
+    if (id === "agent_provision") {
+      const agent = result.agent as {id:string;client_id:string};
+      return document("Agent created", <>
+        <p>Your agent and OAuth client are ready. Save this secret now in your agent backend; it cannot be retrieved later.</p>
+        <p className="mt-4">Client ID: {agent.client_id}</p>
+        <pre className="my-4 whitespace-pre-wrap break-all rounded border p-4">{String(result.client_secret)}</pre>
+        <p>Customer assignments and roles still control who can approve this agent. Configure them from the linked application, then test customer consent.</p>
+        <a href={`/admin/identity-directories/${params.identity_directory_id}/agents/${uuid.parse(agent.id)}`}>Continue to agent setup</a>
+      </>);
+    }
+    if (["connector_create", "connector_update"].includes(id))
+      return redirect(`${connectorPath}/${uuid.parse(result.id)}`);
     if (providerPath) return redirect(providerPath);
     if (typeof result.client_secret === "string")
       return document(
@@ -427,19 +508,47 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     const result = requireData(
       await client.POST(
         "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",
-        { params, headers, body: { approve: form.get("approve") === "true" } },
+        {
+          params,
+          headers,
+          body: {
+            approve: form.get("approve") === "true",
+            ...(() => {
+              const selected = formText(form, "connection");
+              if (!selected) return {};
+              const [id, generation] = selected.split(":");
+              return {
+                connection_id: uuid.parse(id),
+                connection_generation: Number(generation),
+                duration_seconds: Number(formText(form, "duration_seconds") || 3600),
+                call_limit: 20,
+              };
+            })(),
+          },
+        },
       ),
     );
     const response = externalNavigation(result.redirect_uri);
     response.headers.append("Set-Cookie", setCookie(config, name, "", 0));
     return response;
   }
-  const view = requireData(
-    await client.GET(
-      "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
-      { params, headers },
-    ),
-  );
+  const readView = async () =>
+    requireData(
+      await client.GET(
+        "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
+        { params, headers },
+      ),
+    );
+  let view = await readView();
+  if (view.delegation) {
+    requireData(
+      await client.POST(
+        "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",
+        { params, headers },
+      ),
+    );
+    view = await readView();
+  }
   return document(
     `Continue to ${view.client_name}`,
     <>
@@ -451,16 +560,85 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
       </ul>
       {view.organization_id && <p>Organization: {view.organization_id}</p>}
       <p className="break-all my-4">Return address: {view.redirect_uri}</p>
-      <form method="post">
+      {view.delegation && (
+        <section className="my-6 space-y-3 rounded-lg border p-4">
+          <h2 className="font-semibold">
+            Allow {view.delegation.name} to use {view.delegation.service}?
+          </h2>
+          <p>
+            {view.delegation.action === "calendar.availability.read" ? "Only busy time intervals from your primary Calendar are returned. Event contents are excluded." : `This agent may read these service fields: ${view.delegation.response_fields.join(", ")}.`} These results may be shared with the agent's model.
+          </p>
+          <p>
+            This approval permits at most
+            20 calls. Failed admitted calls count toward that limit.
+          </p>
+          <p>
+            You can revoke access at any time in Agent access. An already admitted request may
+            finish. Connecting a service alone does not approve this agent.
+          </p>
+          {view.delegation.connections.length === 0 && (
+            <p>
+              Connect your service account first, then return here to decide whether to allow this
+              agent.
+            </p>
+          )}
+          <form
+            method="post"
+            action={`/identity-directories/${directory}/connections/${view.delegation.connector_id}/start`}
+          >
+            <input type="hidden" name="_csrf" value={current.csrf} />
+            <input type="hidden" name="return_to_consent" value="true" />
+            <button className="rounded border px-4 py-2">Connect {view.delegation.service}</button>
+          </form>
+        </section>
+      )}
+      <form method="post" className="space-y-4">
         <input type="hidden" name="_csrf" value={b.id} />
+        {view.delegation && (
+          <>
+            <Field>
+              <FieldLabel htmlFor="consent-connection">Connected account</FieldLabel>
+              <select
+                id="consent-connection"
+                name="connection"
+                required
+                className="mt-2 block w-full rounded border bg-background p-2"
+                defaultValue=""
+              >
+                <option value="" disabled>
+                  Choose your connected account
+                </option>
+                {view.delegation.connections.map((c) => (
+                  <option key={c.id} value={`${c.id}:${c.generation}`}>
+                    {c.subject}
+                  </option>
+                ))}
+              </select>
+              <FieldDescription>Only this connected account can be used.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="consent-duration">Access expires after</FieldLabel>
+              <select
+                id="consent-duration"
+                name="duration_seconds"
+                className="mt-2 block w-full rounded border bg-background p-2"
+                defaultValue="3600"
+              >
+                <option value="3600">1 hour (recommended)</option>
+                <option value="86400">24 hours</option>
+              </select>
+            </Field>
+          </>
+        )}
         <button
+          disabled={!!view.delegation && view.delegation.connections.length === 0}
           className="rounded bg-primary text-primary-foreground px-4 py-2 mr-4"
           name="approve"
           value="true"
         >
           Allow access
         </button>
-        <button className="underline" name="approve" value="false">
+        <button className="underline" name="approve" value="false" formNoValidate>
           Deny
         </button>
       </form>

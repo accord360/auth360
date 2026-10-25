@@ -24,13 +24,9 @@ async function call(
   return response.json();
 }
 async function appearance(page: Page) {
-  if ((page.viewportSize()?.width ?? 1280) < 760)
-    if (!(await page.getByRole("dialog").isVisible()))
-      await page.getByRole("button", { name: "Open navigation" }).click();
-  const menu = page.locator(".appearance-menu:visible");
-  if (!(await menu.getAttribute("open"))) {
-    if ((await menu.getAttribute("open")) === null) await menu.locator("summary").click();
-  }
+  const menu = page.locator(".appearance-popover");
+  if (!(await menu.isVisible()))
+    await page.getByRole("button", { name: "Appearance and theme" }).click();
   return menu;
 }
 async function setAppearance(page: Page, mode: string, palette?: string) {
@@ -170,32 +166,22 @@ test("administrator SSR, directory detail, editable forms and permission boundar
   await expect(page.getByLabel("Filter loaded results")).toHaveValue("");
   await expect(page.getByRole("link", { name: "Register application" })).toHaveCount(0);
   await page.screenshot({ path: "/tmp/customer-console-directories.png", fullPage: true });
+  await page.getByRole("link", { name: "Create directory", exact: true }).click();
+  await expect(page).toHaveURL(/action=create/);
+  await page.reload();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Create directory", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Create directory", exact: true })
-    .click();
-  await expect(page.getByRole("dialog").locator('[data-invalid="true"]')).toBeVisible();
-  for (let i = 0; i < 5; i++) {
-    await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]'))).toBe(
-      true,
-    );
-  }
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Create directory", exact: true })).toBeFocused();
+  await expect(page.locator('[data-invalid="true"]').first()).toBeVisible();
+  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await expect(page).not.toHaveURL(/action=/);
   await page.goto(`${ui}/admin/identity-directories/${directory}/groups`);
 
-  await page.getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByRole("link", { name: "Create group", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Engineering");
-  await page.getByRole("dialog").getByRole("button", { name: "Create group", exact: true }).click();
+  await page.getByRole("button", { name: "Create group", exact: true }).click();
   await expect(
     page.getByRole("link", { name: "Engineering View details", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("status")).toContainText("Changes saved.");
-  await page.getByRole("button", { name: "Dismiss notification" }).click();
-  await expect(page.getByRole("status")).toHaveCount(0);
 });
 test("native signup, activation, customer login and isolated account", async ({
   browser,
@@ -1348,7 +1334,7 @@ test("guided provider setup saves a native secret and completes customer sign-in
   await page.screenshot({ path: "/tmp/customer-provider-setup.png", fullPage: true });
   const appearanceMenu = await appearance(page);
   await page.screenshot({ path: "/tmp/customer-appearance-controls.png" });
-  await appearanceMenu.locator("summary").click();
+  await page.keyboard.press("Escape");
   await setAppearance(page, "dark", "indigo");
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: "/tmp/customer-provider-mobile-dark.png", fullPage: true });
@@ -1393,8 +1379,9 @@ test("guided provider setup saves a native secret and completes customer sign-in
   ).toBeVisible();
   await context.close();
 
+  await appearance(page);
   const csrf = await page
-    .locator('.appearance-menu input[name="_csrf"]')
+    .locator('.appearance-popover input[name="_csrf"]')
     .first()
     .getAttribute("value");
   const blocked = await page.request.post(ui + "/theme", {
@@ -1481,16 +1468,11 @@ test("polished customer workspace edits profile, creates teams and manages sessi
   );
   await page.reload();
   await expect(page.getByRole("heading", { name: "Join an organization" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Create organization", exact: true }).click();
+  await page.getByRole("link", { name: "Create organization", exact: true }).click();
   await expect(page.getByLabel("Owner customer ID", { exact: true })).toHaveCount(0);
-  await page
-    .getByRole("dialog")
-    .getByLabel("Name", { exact: true })
-    .fill("Customer workspace team");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Create organization", exact: true })
-    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByLabel("Name", { exact: true }).fill("Customer workspace team");
+  await page.getByRole("button", { name: "Create organization", exact: true }).click();
   await expect(
     page.getByRole("link", { name: "Customer workspace team View details" }),
   ).toBeVisible();
@@ -1546,4 +1528,313 @@ test("polished customer workspace edits profile, creates teams and manages sessi
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+});
+
+test("native agent consent requires an owned connection and customer can revoke approval", async ({
+  browser,
+  request,
+}) => {
+  const base = `/v1/admin/identity-directories/${directory}`;
+  const settings = await call(request, base + "/settings");
+  await call(
+    request,
+    base + "/settings",
+    {
+      expected_revision: settings.revision,
+      signup_policy: settings.signup_policy,
+      allow_organization_creation: settings.allow_organization_creation,
+      allow_agent_delegation: true,
+    },
+    admin,
+    "PUT",
+  );
+  const connector = await call(request, base + "/connectors", {
+    name: "Calendar test",
+    client_id: "fixture",
+    client_secret: "connector-secret-canary",
+    enabled: true,
+  });
+  const resource = await call(request, base + "/resource-servers", {
+    slug: "agentcalendar",
+    name: "Agent Calendar",
+    audience: api + "/directories/" + directory + "/agent-actions",
+    enabled: true,
+  });
+  const scope = await call(request, base + "/resource-servers/" + resource.id + "/scopes", {
+    name: "availability",
+    description: "Read primary Calendar busy times",
+  });
+  const client = await call(request, base + "/clients", {
+    name: "Calendar agent",
+    enabled: true,
+    token_endpoint_auth_method: "client_secret_basic",
+    authorization_code: true,
+    refresh_token: false,
+    client_credentials: false,
+    require_pkce: true,
+    require_dpop: false,
+    redirect_uris: [process.env.CUSTOMER_UI_TEST_RP + "/callback"],
+    post_logout_redirect_uris: [],
+    oidc_scopes: ["openid"],
+    scope_ids: [scope.id],
+  });
+  await call(request, base + "/clients/" + client.id + "/secret", {
+    expected_revision: client.revision,
+  });
+  const users = await call(request, base + "/users");
+  const user = users.items.find(
+    (u: { identifier: string }) => u.identifier === "solo@example.test",
+  );
+  await call(request, base + "/clients/" + client.id + "/users", { subject_id: user.id });
+  const role = await call(request, base + "/roles", {
+    name: "Calendar operator",
+    enabled: true,
+    scope_ids: [scope.id],
+  });
+  await call(request, base + "/users/" + user.id + "/roles", { role_id: role.id });
+  await call(request, base + "/agents", {
+    name: "Calendar assistant",
+    client_id: client.id,
+    connector_id: connector.id,
+    scope_id: scope.id,
+    enabled: true,
+  });
+  const { createHash, randomUUID } = await import("node:crypto");
+  const connection = randomUUID();
+  const ctx = await browser.newContext({ javaScriptEnabled: false });
+  const page = await ctx.newPage();
+  const authorization = new URL(api + "/directories/" + directory + "/oauth/authorize");
+  authorization.search = new URLSearchParams({
+    client_id: client.id,
+    redirect_uri: process.env.CUSTOMER_UI_TEST_RP + "/callback",
+    response_type: "code",
+    scope: "openid " + scope.qualified_name,
+    state: "agent-fixture",
+    nonce: "agent-nonce",
+    code_challenge: createHash("sha256").update("V".repeat(43)).digest("base64url"),
+    code_challenge_method: "S256",
+    resource: resource.audience,
+    connector_id: connector.id,
+  }).toString();
+  await page.goto(authorization.href);
+  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Allow access", exact: true })).toBeDisabled();
+  await expect(page.getByText(/Connect your service account first/)).toBeVisible();
+  await request.post(control + "/seed-agent-connection", {
+    data: { directory, user: user.id, connector: connector.id, connection },
+  });
+  await page.reload();
+  await page.getByLabel("Connected account", { exact: true }).selectOption(connection + ":1");
+  await page.getByLabel("Access expires after", { exact: true }).selectOption("3600");
+  await page.route(process.env.CUSTOMER_UI_TEST_RP + "/callback**", (r) =>
+    r.fulfill({ contentType: "text/html", body: "<h1>Returned to agent</h1>" }),
+  );
+  await page.getByRole("button", { name: "Allow access", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Returned to agent" })).toBeVisible();
+  await page.goto(ui + "/identity-directories/" + directory + "/account/agent-grants");
+  await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Calendar assistant View details" }).click();
+  await expect(page.getByText("fixture-account", { exact: true })).toBeVisible();
+  expect(await page.content()).not.toContain("connector-secret-canary");
+  const detail = page.url();
+  const cookies = await ctx.cookies();
+  await ctx.close();
+  // Mutation dialogs hydrate only safe grant metadata, never protocol tokens.
+  const hydrated = await browser.newContext();
+  await hydrated.addCookies(cookies);
+  const account = await hydrated.newPage();
+  await account.goto(detail);
+  await account.getByRole("button", { name: "Revoke agent access", exact: true }).click();
+  await account
+    .getByRole("dialog")
+    .getByRole("button", { name: "Revoke agent access", exact: true })
+    .click();
+  await expect(account.getByText("revoked", { exact: true })).toBeVisible();
+  await expect(
+    account.getByRole("button", { name: "Revoke agent access", exact: true }),
+  ).toHaveCount(0);
+  await expect(account.locator("main")).toContainText(/\d{4}-\d{2}-\d{2}T/);
+  await account.setViewportSize({ width: 390, height: 844 });
+  for (const mode of ["light", "dark"]) {
+    for (const palette of ["emerald", "indigo", "amber", "slate"]) {
+      await setAppearance(account, mode, palette);
+      if (await account.getByRole("dialog").isVisible()) {
+        await account.keyboard.press("Escape");
+        await expect(account.getByRole("button", { name: "Open navigation" })).toBeFocused();
+      }
+      expect(
+        await account.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+    }
+    await account.screenshot({ path: "/tmp/agent-access-mobile-" + mode + ".png", fullPage: true });
+    await account.goto(ui + "/identity-directories/" + directory + "/account/connections");
+    await expect(account.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+    expect(
+      await account.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    ).toBe(true);
+    await account.screenshot({
+      path: "/tmp/agent-connections-mobile-" + mode + ".png",
+      fullPage: true,
+    });
+    await account.goto(detail);
+  }
+  await hydrated.close();
+});
+
+test("connector catalog offers Salesforce and custom OAuth setup as native pages", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto(ui + "/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const path = ui + "/native/connector_create?identity_directory_id=" + directory;
+  await page.goto(path);
+  await expect(page.getByRole("navigation", { name: "Connector catalog" })).toBeVisible();
+  await page.getByRole("link", { name: "Salesforce", exact: true }).click();
+  await expect(page.getByLabel("Salesforce My Domain URL", { exact: true })).toBeVisible();
+  await expect(page.getByText(/authorization-code flow with PKCE/)).toBeVisible();
+  await expect(page.locator('input[name="client_secret"]')).toHaveAttribute("type", "password");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto(path);
+  await page.getByRole("link", { name: "Custom OAuth 2.0 service", exact: true }).click();
+  await expect(page.getByLabel("Read action URL", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Fields the agent may receive", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Token endpoint authentication", { exact: true })).toHaveValue(
+    "client_secret_post",
+  );
+  await context.close();
+});
+
+test("guided agent creation provisions multiple services without manual scopes or hydrated secrets", async ({
+  browser,
+  request,
+}) => {
+  const first = await call(request, `/v1/admin/identity-directories/${directory}/connectors`, {
+    name: "Setup Calendar",
+    client_id: "setup-calendar",
+    client_secret: "setup-calendar-secret",
+    enabled: true,
+  });
+  const second = await call(request, `/v1/admin/identity-directories/${directory}/connectors`, {
+    name: "Setup Calendar Two",
+    client_id: "setup-calendar-two",
+    client_secret: "setup-calendar-secret-two",
+    enabled: true,
+  });
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto(ui + "/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.goto(ui + `/admin/identity-directories/${directory}/agents`);
+  await page.getByRole("link", { name: "Create agent", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Create agent", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel("Application ID", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("Action scope ID", { exact: true })).toHaveCount(0);
+  await page.getByLabel("Agent name", { exact: true }).fill("Guided actor");
+  await page
+    .getByLabel("Backend callback URLs", { exact: true })
+    .fill("https://agent.example.test/callback");
+  await page.locator(`[id="service-${first.id}"]`).check();
+  await page.locator(`[id="service-${second.id}"]`).check();
+  const response = await Promise.all([
+    page.waitForNavigation(),
+    page.getByRole("button", { name: "Create agent", exact: true }).click(),
+  ]);
+  expect(response[0]?.headers()["cache-control"]).toContain("no-store");
+  await expect(page.getByRole("heading", { name: "Agent created", exact: true })).toBeVisible();
+  const secret = await page.locator("pre").innerText();
+  expect(secret.length).toBeGreaterThan(31);
+  await expect(page.locator('script[type="module"]')).toHaveCount(0);
+  await page.getByRole("link", { name: "Continue to agent setup" }).click();
+  expect(await page.content()).not.toContain(secret);
+  await expect(
+    page.getByRole("link", { name: "View OAuth client and customer access" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Manage connected services" }).click();
+  await expect(page.getByText("Setup Calendar", { exact: true })).toBeVisible();
+  await expect(page.getByText("Setup Calendar Two", { exact: true })).toBeVisible();
+  await page.goto(ui + `/admin/identity-directories/${directory}/connectors/${first.id}`);
+  await page.getByRole("link", { name: "View linked resource and scopes" }).click();
+  await expect(page.getByRole("link", { name: "View connected app", exact: true })).toBeVisible();
+  await context.close();
+});
+
+test("shared account footer, real disclosure state and permanent connector deletion", async ({
+  page,
+  request,
+}) => {
+  await page.goto(ui + "/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  const base = `/v1/admin/identity-directories/${directory}`;
+  const connector = await call(request, base + "/connectors", {
+    name: "Delete rehearsal",
+    client_id: "delete-client",
+    client_secret: "delete-secret-canary",
+    enabled: true,
+  });
+  await page.goto(`${ui}/admin/identity-directories/${directory}/connectors/${connector.id}`);
+  await expect(
+    page.locator(".sidebar-account-row").getByRole("link", { name: "Sign out" }),
+  ).toBeVisible();
+  const divider = page.getByRole("separator", { name: "Resize sidebar" });
+  await expect(divider).toBeVisible();
+  const sidebarPanel = page.locator(".console-sidebar-panel");
+  await expect.poll(async () => Math.round((await sidebarPanel.boundingBox())!.width)).toBe(240);
+  await divider.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(async () => (await sidebarPanel.boundingBox())!.width).toBeGreaterThan(240);
+  const handle = (await divider.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 800, handle.y + 200);
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await sidebarPanel.boundingBox())!.width)).toBe(360);
+  const enlarged = (await divider.boundingBox())!;
+  await page.mouse.move(enlarged.x, enlarged.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(0, enlarged.y + 200);
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await sidebarPanel.boundingBox())!.width)).toBe(220);
+  const selector = page.getByRole("combobox", { name: "Switch directory", includeHidden: true });
+  const footer = await page.locator(".console-footer").boundingBox();
+  const account = await page.locator(".console-sidebar > .sidebar-account").boundingBox();
+  expect(Math.abs(footer!.y - account!.y)).toBeLessThanOrEqual(1);
+  const theme = page.getByRole("button", { name: "Appearance and theme" });
+  await theme.click();
+  await expect(theme).toHaveAttribute("data-state", "open");
+  await page.keyboard.press("Escape");
+  await expect(theme).toHaveAttribute("data-state", "closed");
+  await selector.click();
+  await expect(selector).toHaveAttribute("data-state", "open");
+  await expect(selector).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Escape");
+  await expect(selector).toHaveAttribute("data-state", "closed");
+  await expect(selector).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", { name: "Delete connected app", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("This cannot be undone");
+  await expect(dialog).toContainText("Audit history is retained");
+  await expect(dialog.getByLabel("Snapshot")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Delete connected app", exact: true }).click();
+  await expect(page.getByText("Permanently deleted", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Delete connected app", exact: true })).toHaveCount(
+    0,
+  );
+  await page.goto(`${ui}/admin/identity-directories/${directory}/connectors`);
+  await expect(page.getByText("Delete rehearsal", { exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(divider).toBeHidden();
+  await page.getByRole("button", { name: "Open navigation" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Close navigation" }).click();
 });

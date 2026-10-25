@@ -2,7 +2,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import {
   AlertDialog,
   AlertDialogTrigger,
@@ -12,7 +12,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogCancel,
-} from "@/components/ui/alert-dialog";
+} from "@auth360/identity-core-ui/components/alert-dialog";
 
 export function DeleteResourceAction({
   kind,

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vite-plus/test";
-import { CopyValue } from "./copy-value";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 
 it("copies the exact displayed integration value and makes clipboard denial retryable", async () => {
   const user = userEvent.setup();

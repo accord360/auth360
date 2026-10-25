@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { SecretInput, secretVisibilityScript } from "@auth360/identity-console-ui";
+import { SecretInput, secretVisibilityScript } from "@auth360/identity-core-ui";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Field, FieldLabel, FieldDescription } from "../../components/ui/field";
@@ -54,6 +54,7 @@ export function NativeForm({
   hidden = {},
   submit = "Continue",
   fieldCopy = {},
+  defaults = {},
 }: {
   op: Operation;
   action: string;
@@ -62,6 +63,7 @@ export function NativeForm({
   hidden?: Record<string, string>;
   submit?: string;
   fieldCopy?: Record<string, { label: string; description: string }>;
+  defaults?: Record<string, string>;
 }) {
   return (
     <form method="post" action={action} className="my-6 grid gap-5">
@@ -83,9 +85,19 @@ export function NativeForm({
                   : field.label)}
             </FieldLabel>
             {fieldType(field) === "boolean" ? (
-              <select id={field.name} name={field.name} className="rounded border p-2">
+              <select
+                id={field.name}
+                name={field.name}
+                defaultValue={defaults[field.name] ?? "false"}
+                aria-describedby={`${field.name}-help`}
+                className="rounded border p-2"
+              >
                 <option value="false">No</option>
                 <option value="true">Yes</option>
+              </select>
+            ) : field.options?.length ? (
+              <select id={field.name} name={field.name} defaultValue={defaults[field.name] ?? field.options[0]} aria-describedby={`${field.name}-help`} className="rounded border p-2">
+                {field.options.map(option=><option key={option} value={option}>{option.replaceAll("_"," ")}</option>)}
               </select>
             ) : field.secret ? (
               <SecretInput
@@ -106,6 +118,7 @@ export function NativeForm({
               <Input
                 id={field.name}
                 name={field.name}
+                defaultValue={defaults[field.name]}
                 type={
                   field.secret
                     ? "password"

@@ -12,11 +12,20 @@ import {
   type ClientScope,
 } from "@/lib/client-schema";
 import { z } from "zod";
-import { FormFailure } from "@/components/form-failure";
+import { FormFailure } from "@auth360/identity-core-ui/components/form-failure";
 import { UnsavedChanges } from "@/components/unsaved-changes";
-import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
-import { FieldGroup, FieldSet, FieldLegend, FieldError } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
+import {
+  TextField,
+  ChoiceField,
+  BooleanField,
+} from "@auth360/identity-core-ui/components/form-fields";
+import {
+  FieldGroup,
+  FieldSet,
+  FieldLegend,
+  FieldError,
+} from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
 
 export function ClientForm({
   client,

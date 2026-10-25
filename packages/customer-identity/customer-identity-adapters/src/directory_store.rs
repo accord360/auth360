@@ -91,6 +91,7 @@ struct DirectoryRow {
     signup_policy: String,
     /// Explicit customer organization creation policy.
     allow_organization_creation: bool,
+    allow_agent_delegation: bool,
     /// Current revision.
     revision: i64,
 }
@@ -119,6 +120,7 @@ impl DirectoryRow {
             self.revision as u64,
             self.allow_organization_creation,
         )
+        .map(|d| d.with_agent_delegation(self.allow_agent_delegation))
         .map_err(|_| Error::Unavailable)
     }
 }
@@ -192,7 +194,7 @@ impl DirectoryAdministration for PgDirectoryStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         authorize_directory(&mut tx, actor, *id.as_uuid(), "directory.write").await?;
-        let row=sqlx::query_as::<_,DirectoryRow>("SELECT id,name,issuer,status,signup_policy,revision,allow_organization_creation FROM identity_directories WHERE id=$1").bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
+        let row=sqlx::query_as::<_,DirectoryRow>("SELECT id,name,issuer,status,signup_policy,revision,allow_organization_creation,allow_agent_delegation FROM identity_directories WHERE id=$1").bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
         let mut directory = row.domain()?;
         let action = match &mutation {
             DirectoryMutation::Update { .. } | DirectoryMutation::Settings { .. } => {
@@ -210,14 +212,20 @@ impl DirectoryAdministration for PgDirectoryStore {
             DirectoryMutation::Settings {
                 signup_policy,
                 allow_organization_creation,
-            } => directory.update_settings(revision, signup_policy, allow_organization_creation),
+                allow_agent_delegation,
+            } => directory.update_settings(
+                revision,
+                signup_policy,
+                allow_organization_creation,
+                allow_agent_delegation,
+            ),
             DirectoryMutation::Transition(state) => directory.transition(revision, state),
         };
         result.map_err(|error| match error {
             DirectoryError::Conflict | DirectoryError::Retired => Error::Conflict,
             DirectoryError::Invalid => Error::Invalid,
         })?;
-        sqlx::query("UPDATE identity_directories SET name=$2,status=$3,signup_policy=$4,revision=$5,allow_organization_creation=$6 WHERE id=$1").bind(id.as_uuid()).bind(directory.name()).bind(status(directory.status())).bind(signup(directory.signup_policy())).bind(directory.revision() as i64).bind(directory.allow_organization_creation()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        sqlx::query("UPDATE identity_directories SET name=$2,status=$3,signup_policy=$4,revision=$5,allow_organization_creation=$6,allow_agent_delegation=$7 WHERE id=$1").bind(id.as_uuid()).bind(directory.name()).bind(status(directory.status())).bind(signup(directory.signup_policy())).bind(directory.revision() as i64).bind(directory.allow_organization_creation()).bind(directory.allow_agent_delegation()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         directory_audit(
             &mut tx,
             actor,
@@ -245,7 +253,7 @@ impl DirectoryReader for PgDirectoryStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         authorize_directory(&mut tx, actor, *id.as_uuid(), "directory.read").await?;
-        let row=sqlx::query_as::<_,DirectoryRow>("SELECT id,name,issuer,status,signup_policy,revision,allow_organization_creation FROM identity_directories WHERE id=$1").bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
+        let row=sqlx::query_as::<_,DirectoryRow>("SELECT id,name,issuer,status,signup_policy,revision,allow_organization_creation,allow_agent_delegation FROM identity_directories WHERE id=$1").bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         row.domain()
     }
@@ -265,7 +273,7 @@ impl DirectoryReader for PgDirectoryStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         let owner = validate_administrator(&mut tx, actor).await?;
-        let rows=sqlx::query_as::<_,DirectoryRow>("SELECT d.id,d.name,d.issuer,d.status,d.signup_policy,d.revision,d.allow_organization_creation FROM identity_directories d WHERE ($1 OR EXISTS(SELECT 1 FROM customer_administrator_grants g WHERE g.administrator_id=$2 AND g.identity_directory_id=d.id AND 'directory.read'=ANY(g.permissions))) AND ($3::uuid IS NULL OR d.id>$3) ORDER BY d.id LIMIT $4").bind(owner).bind(actor.actor.id().as_uuid()).bind(after.map(|id|*id.as_uuid())).bind(limit as i64).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let rows=sqlx::query_as::<_,DirectoryRow>("SELECT d.id,d.name,d.issuer,d.status,d.signup_policy,d.revision,d.allow_organization_creation,d.allow_agent_delegation FROM identity_directories d WHERE ($1 OR EXISTS(SELECT 1 FROM customer_administrator_grants g WHERE g.administrator_id=$2 AND g.identity_directory_id=d.id AND 'directory.read'=ANY(g.permissions))) AND ($3::uuid IS NULL OR d.id>$3) ORDER BY d.id LIMIT $4").bind(owner).bind(actor.actor.id().as_uuid()).bind(after.map(|id|*id.as_uuid())).bind(limit as i64).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         rows.into_iter().map(DirectoryRow::domain).collect()
     }

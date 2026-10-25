@@ -210,4 +210,109 @@ mod remote {
         );
         assert!(custody.seal(ctx, b"secret").await.is_err());
     }
+    #[tokio::test]
+    async fn vault_envelope_kms_rejects_every_namespace_dimension() {
+        use identity_core_adapters::vault_envelope::{ConnectionSecretKind, VaultEnvelope};
+        use identity_core_application::vault::VaultContext;
+        use identity_core_domain::{
+            delegation::{ConnectionId, DelegationContext},
+            identity::IdentityRef,
+        };
+        let rng = SystemRandom::new();
+        let document = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+        let failed = Arc::new(AtomicBool::new(false));
+        let custody = KmsCustody::envelope_only(
+            Mock {
+                pair: EcdsaKeyPair::from_pkcs8(
+                    &ECDSA_P256_SHA256_ASN1_SIGNING,
+                    document.as_ref(),
+                    &rng,
+                )
+                .unwrap(),
+                records: Mutex::new(HashMap::new()),
+                failed: failed.clone(),
+            },
+            WRAP.into(),
+        )
+        .unwrap();
+        assert!(custody.provision(context(), Some(SIGN)).await.is_err());
+        let vault = VaultEnvelope::new(custody);
+        let ctx = VaultContext {
+            owner: DelegationContext {
+                product: Uuid::from_u128(1),
+                deployment: Uuid::from_u128(2),
+                owner: IdentityRef::new(
+                    IdentityId::from_uuid(Uuid::from_u128(3)),
+                    IdentityScope::Application {
+                        directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(4)),
+                    },
+                ),
+            },
+            connection: ConnectionId::from_uuid(Uuid::from_u128(5)),
+            generation: 1,
+        };
+        let cipher = vault
+            .seal(ctx, ConnectionSecretKind::Refresh, b"vault-canary")
+            .await
+            .unwrap();
+        assert_eq!(
+            vault
+                .open(ctx, ConnectionSecretKind::Refresh, &cipher)
+                .await
+                .unwrap(),
+            b"vault-canary"
+        );
+        let mut alternatives = vec![];
+        let mut c = ctx;
+        c.owner.product = Uuid::from_u128(9);
+        alternatives.push(c);
+        c = ctx;
+        c.owner.deployment = Uuid::from_u128(9);
+        alternatives.push(c);
+        c = ctx;
+        c.generation = 2;
+        alternatives.push(c);
+        c = ctx;
+        c.connection = ConnectionId::from_uuid(Uuid::from_u128(9));
+        alternatives.push(c);
+        c = ctx;
+        c.owner.owner = IdentityRef::new(
+            IdentityId::from_uuid(Uuid::from_u128(9)),
+            ctx.owner.owner.scope(),
+        );
+        alternatives.push(c);
+        c = ctx;
+        c.owner.owner = IdentityRef::new(ctx.owner.owner.id(), IdentityScope::Management);
+        alternatives.push(c);
+        for other in alternatives {
+            assert!(
+                vault
+                    .open(other, ConnectionSecretKind::Refresh, &cipher)
+                    .await
+                    .is_err()
+            );
+        }
+        for purpose in [
+            ConnectionSecretKind::Access,
+            ConnectionSecretKind::Connector,
+            ConnectionSecretKind::State,
+        ] {
+            assert!(vault.open(ctx, purpose, &cipher).await.is_err());
+        }
+        let mut damaged = cipher.clone();
+        damaged[0] ^= 1;
+        assert!(
+            vault
+                .open(ctx, ConnectionSecretKind::Refresh, &damaged)
+                .await
+                .is_err()
+        );
+        failed.store(true, Ordering::SeqCst);
+        assert!(
+            vault
+                .open(ctx, ConnectionSecretKind::Refresh, &cipher)
+                .await
+                .is_err()
+        );
+    }
 }

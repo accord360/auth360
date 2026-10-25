@@ -1,11 +1,8 @@
-import { useId } from "react";
-import { Palette, ChevronDown, Boxes } from "lucide-react";
-import { Field, FieldLabel, Button } from "@auth360/identity-console-ui";
+import { AppearanceControls as SharedAppearanceControls } from "@auth360/identity-core-ui/components/appearance-controls";
+import { ContextSwitcher } from "@auth360/identity-core-ui/components/context-switcher";
 import type { Page } from "./models";
-const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 
 export function AppearanceControls({ page }: { page: Page }) {
-  const id = useId();
   const { mode, palette } = page.appearance ?? { mode: "light", palette: "emerald" };
   const returnTo =
     page.path + (page.query.action ? `?action=${encodeURIComponent(page.query.action)}` : "");
@@ -17,82 +14,25 @@ export function AppearanceControls({ page }: { page: Page }) {
     </>
   );
   return (
-    <details className="appearance-menu">
-      <summary>
-        <Palette size={15} />
-        Appearance
-        <ChevronDown size={13} />
-      </summary>
-      <form action="/theme" method="post" className="appearance-toggle">
-        {hidden}
-        <input type="hidden" name="palette" value={palette} />
-        <span id={id + "-mode"}>Dark mode</span>
-        <button
-          className="theme-switch"
-          type="submit"
-          role="switch"
-          aria-labelledby={id + "-mode"}
-          aria-checked={mode === "dark"}
-          name="mode"
-          value={mode === "dark" ? "light" : "dark"}
-        >
-          <span />
-        </button>
-      </form>
-      <form action="/theme" method="post">
-        {hidden}
-        <input type="hidden" name="mode" value={mode} />
-        <Field>
-          <FieldLabel htmlFor={id + "-palette"}>Accent</FieldLabel>
-          <select
-            id={id + "-palette"}
-            name="palette"
-            defaultValue={palette}
-            onChange={(event) => event.currentTarget.form?.requestSubmit()}
-          >
-            {["emerald", "indigo", "amber", "slate"].map((value) => (
-              <option key={value} value={value}>
-                {label(value)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <noscript>
-          <Button variant="outline">Apply accent</Button>
-        </noscript>
-      </form>
-    </details>
+    <SharedAppearanceControls appearance={{ mode, palette }} action="/theme" hidden={hidden} />
   );
 }
 
 export function DirectorySwitcher({ page, adminBase }: { page: Page; adminBase: string }) {
-  const id = useId();
+  const options = page.directories.some((d) => d.id === page.directory)
+    ? page.directories
+    : [
+        { id: page.directory ?? "", name: page.directoryName ?? "Current directory" },
+        ...page.directories,
+      ];
   return (
-    <Field>
-      <FieldLabel className="sr-only" htmlFor={id}>
-        Switch directory
-      </FieldLabel>
-      <div className="directory-select">
-        <Boxes size={16} aria-hidden="true" />
-        <select
-          id={id}
-          title={page.directoryName ?? "Switch directory"}
-          value={page.directory}
-          onChange={(e) => {
-            window.location.href = `${adminBase}/identity-directories/${e.target.value}`;
-          }}
-        >
-          {!page.directories.some((d) => d.id === page.directory) && (
-            <option value={page.directory}>{page.directoryName ?? "Current directory"}</option>
-          )}
-          {page.directories.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </select>
-        <ChevronDown size={14} aria-hidden="true" />
-      </div>
-    </Field>
+    <ContextSwitcher
+      label="Switch directory"
+      value={page.directory ?? ""}
+      options={options}
+      onChange={(id) => {
+        window.location.href = `${adminBase}/identity-directories/${id}`;
+      }}
+    />
   );
 }

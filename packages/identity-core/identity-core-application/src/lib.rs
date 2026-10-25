@@ -10,3 +10,8 @@ pub mod guide {}
 pub mod authentication;
 pub mod ports;
 pub mod session;
+
+/// Constrained external action contracts and safe result projections.
+pub mod connected_action;
+pub mod delegation;
+pub mod vault;

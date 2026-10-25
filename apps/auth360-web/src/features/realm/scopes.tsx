@@ -1,11 +1,11 @@
 import { useRef, useState } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
-import { CopyValue } from "@/components/copy-value";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { PairForm } from "@/components/pair-form";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { DetailActionDialog } from "@/components/detail-action-dialog";
-import { Button } from "@/components/ui/button";
+import { DetailActionDialog } from "@auth360/identity-core-ui/components/detail-action-dialog";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { realmHref } from "@/lib/client-schema";
 import { scopeInput } from "@/lib/resource-schema";
 import {

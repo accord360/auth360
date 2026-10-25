@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import {
   Table,
   TableBody,
@@ -9,8 +9,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table";
-import { CopyValue } from "@/components/copy-value";
+} from "@auth360/identity-core-ui/components/table";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { realmHref } from "@/lib/client-schema";
 import { getCustody, getSecretMetadata, changeSecretLifecycle } from "@/server/custody.functions";
 import { activateSigningKey } from "@/server/realm.functions";

@@ -5,18 +5,18 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table";
+} from "@auth360/identity-core-ui/components/table";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { DetailActionDialog } from "@/components/detail-action-dialog";
+import { DetailActionDialog } from "@auth360/identity-core-ui/components/detail-action-dialog";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
-import { TextField, ChoiceField } from "@/components/form-fields";
-import { FieldGroup } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
-import { CopyValue } from "@/components/copy-value";
+import { TextField, ChoiceField } from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { invitationInput } from "@/lib/management-schema";
 import {
   getManagementUserDirectory,

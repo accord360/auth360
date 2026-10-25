@@ -157,3 +157,8 @@ conflicts preserve it and guide administrators to the assignments to remove.
 
 See [deletion, retention and rollout](../../docs/runbooks/identity-lifecycle.md#console-deletion-and-retention)
 for retirement semantics, token expiry and rollback constraints.
+
+Shared shadcn primitives and theme tokens live in
+[identity-core-ui](../../packages/identity-core-ui/README.md).
+This app's `components.json` routes shared additions there. Local components retain
+product workflows, router integration and preference/session persistence.

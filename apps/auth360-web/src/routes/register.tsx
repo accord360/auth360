@@ -7,9 +7,14 @@ import {
   signupInput,
   signupEnvironment,
 } from "@/server/signup.functions";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel, FieldError, FieldGroup } from "@/components/ui/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Input } from "@auth360/identity-core-ui/components/input";
+import {
+  Field,
+  FieldLabel,
+  FieldError,
+  FieldGroup,
+} from "@auth360/identity-core-ui/components/field";
 
 export const Route = createFileRoute("/register")({
   loader: async () => {

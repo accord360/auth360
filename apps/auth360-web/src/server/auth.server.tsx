@@ -6,9 +6,9 @@ import { ApiFailure } from "./http.server";
 import { managementApi, unwrap } from "./api.server";
 import appCss from "../styles/app.css?url";
 import { themeBootstrap } from "../lib/theme";
-import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
-import { Field, FieldLabel, FieldGroup } from "../components/ui/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Input } from "@auth360/identity-core-ui/components/input";
+import { Field, FieldLabel, FieldGroup } from "@auth360/identity-core-ui/components/field";
 
 export const SESSION_COOKIE = "auth360_management_session";
 export const CSRF_COOKIE = "auth360_management_csrf";

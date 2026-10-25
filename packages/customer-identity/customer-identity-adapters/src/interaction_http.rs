@@ -11,7 +11,7 @@ use axum::{
     routing::{get, post},
 };
 use customer_identity_application::{
-    interaction::{BeginAuthorization, BrowserInteractions, InteractionProof},
+    interaction::{BeginAuthorization, BrowserInteractions, ConsentDecision, InteractionProof},
     protocol::ProtocolError,
 };
 use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
@@ -30,6 +30,10 @@ pub struct AuthorizeQuery {
     pub client_id: Uuid,
     /// Explicit organization context for an organization-bound client.
     pub organization_id: Option<Uuid>,
+    /// Exact registered executor resource for an agent request.
+    pub resource: Option<String>,
+    /// Registered connected-app selector for an agent request.
+    pub connector_id: Option<Uuid>,
     /// Exact registered destination.
     pub redirect_uri: String,
     /// Requested API and intrinsic scopes.
@@ -54,8 +58,36 @@ pub struct Interaction {
     pub redirect_uri: String,
     /// Frozen requested permissions.
     pub scopes: Vec<String>,
+    /// Named agent and eligible owned connections for explicit consent.
+    pub delegation: Option<AgentConsent>,
     /// Whether login completed for this interaction.
     pub authenticated: bool,
+}
+/// Credential-free hosted agent consent projection.
+#[derive(Serialize, ToSchema)]
+pub struct AgentConsent {
+    /// Configured connected service.
+    pub service: String,
+    /// Explicit scalar fields disclosed to the customer before consent.
+    pub response_fields: Vec<String>,
+    /// Exact approved operation.
+    pub action: String,
+    /// Registered agent display name.
+    pub name: String,
+    /// Registered connector for optional separate provider consent.
+    pub connector_id: Uuid,
+    /// Current eligible owned accounts.
+    pub connections: Vec<ConsentConnection>,
+}
+/// Safe owned account selection with a checked generation.
+#[derive(Serialize, ToSchema)]
+pub struct ConsentConnection {
+    /// Owned connection identifier.
+    pub id: Uuid,
+    /// Verified provider subject.
+    pub subject: String,
+    /// Generation displayed for approval.
+    pub generation: u64,
 }
 /// Consent decision does not accept a redirect, principal or scope override.
 #[derive(Deserialize, ToSchema)]
@@ -63,6 +95,14 @@ pub struct Interaction {
 pub struct CompleteConsent {
     /// Approve the stored request, or deny it.
     pub approve: bool,
+    /// Explicit owned connection selection for agent consent.
+    pub connection_id: Option<Uuid>,
+    /// Displayed connection generation; stale selections are rejected.
+    pub connection_generation: Option<u64>,
+    /// One hour by default, at most twenty-four hours.
+    pub duration_seconds: Option<u32>,
+    /// Twenty admitted calls by default and at most twenty.
+    pub call_limit: Option<u32>,
 }
 /// Safe return target, consumed only by the hosted UI server's native redirect.
 #[derive(Serialize, ToSchema)]
@@ -132,6 +172,8 @@ pub(crate) async fn authorize(
             directory: IdentityDirectoryId::from_uuid(directory),
             client: IdentityId::from_uuid(input.client_id),
             organization: input.organization_id.map(IdentityId::from_uuid),
+            resource: input.resource,
+            connector: input.connector_id.map(IdentityId::from_uuid),
             redirect_uri: input.redirect_uri,
             scope: input.scope,
             state: input.state,
@@ -174,6 +216,22 @@ pub(crate) async fn read(
         redirect_uri: result.redirect_uri,
         scopes: result.scopes,
         authenticated: result.authenticated,
+        delegation: result.delegation.map(|d| AgentConsent {
+            name: d.name,
+            service: d.service,
+            response_fields: d.response_fields,
+            action: d.action,
+            connector_id: *d.connector.as_uuid(),
+            connections: d
+                .connections
+                .into_iter()
+                .map(|c| ConsentConnection {
+                    id: *c.id.as_uuid(),
+                    subject: c.subject,
+                    generation: c.generation,
+                })
+                .collect(),
+        }),
     }))
 }
 /// Binds the customer session supplied by the native-form UI server.
@@ -216,7 +274,17 @@ pub(crate) async fn consent(
             StatusCode::SERVICE_UNAVAILABLE,
             "signing_unavailable",
         ))?
-        .consent(proof, &session, input.approve)
+        .consent(
+            proof,
+            &session,
+            ConsentDecision {
+                approve: input.approve,
+                connection: input.connection_id.map(IdentityId::from_uuid),
+                generation: input.connection_generation,
+                duration_seconds: input.duration_seconds,
+                call_limit: input.call_limit,
+            },
+        )
         .await
         .map_err(error)?;
     Ok(no_store(AuthorizationRedirect {

@@ -5,9 +5,14 @@ import { managementApi, standaloneApi, unwrap } from "./api.server";
 import { cookie, documentPage, establishSession, redirect, sessionHandle } from "./auth.server";
 import { ApiFailure } from "./http.server";
 import type { WebConfig } from "./config.server";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel, FieldDescription, FieldError } from "@/components/ui/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Input } from "@auth360/identity-core-ui/components/input";
+import {
+  Field,
+  FieldLabel,
+  FieldDescription,
+  FieldError,
+} from "@auth360/identity-core-ui/components/field";
 
 const BINDING = "auth360_federation_binding";
 const REALM_SESSION = "auth360_realm_session";

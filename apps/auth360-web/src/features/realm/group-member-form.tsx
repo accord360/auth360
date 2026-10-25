@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { SelectionForm } from "@/components/selection-form";
-import { Button } from "@/components/ui/button";
+import { SelectionForm } from "@auth360/identity-core-ui/components/selection-form";
+import { Button } from "@auth360/identity-core-ui/components/button";
 
 type User = { id: string; display_name: string; status: string };
 export function GroupMemberForm({

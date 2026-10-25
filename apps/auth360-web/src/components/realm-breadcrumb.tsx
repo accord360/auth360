@@ -8,7 +8,7 @@ import {
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
-} from "./ui/breadcrumb";
+} from "@auth360/identity-core-ui/components/breadcrumb";
 
 export function RealmBreadcrumb({
   console: data,

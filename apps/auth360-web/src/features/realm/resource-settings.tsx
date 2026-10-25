@@ -3,10 +3,14 @@ import { toast } from "sonner";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
-import { TextField, ChoiceField, BooleanField } from "@/components/form-fields";
-import { FieldGroup } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
-import { FormFailure } from "@/components/form-failure";
+import {
+  TextField,
+  ChoiceField,
+  BooleanField,
+} from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { FormFailure } from "@auth360/identity-core-ui/components/form-failure";
 import { UnsavedChanges } from "@/components/unsaved-changes";
 import { resourceSettings, resourceSlug } from "@/lib/resource-schema";
 import { realmHref, type ClientScope } from "@/lib/client-schema";

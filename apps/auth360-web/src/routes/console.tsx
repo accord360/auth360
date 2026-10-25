@@ -2,7 +2,7 @@ import { OperationsPanel } from "@/components/operations-panel";
 import { createFileRoute } from "@tanstack/react-router";
 import { ShieldCheck } from "lucide-react";
 import { getConsole } from "@/server/console.functions";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { ConsoleShell } from "@/components/console-shell";
 
 export const Route = createFileRoute("/console")({

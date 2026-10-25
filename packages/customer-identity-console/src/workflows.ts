@@ -14,6 +14,48 @@ const screen = (
   rowActions: string[] = [],
 ): Workflow => ({ title, description, columns, actions, rowActions });
 export const workflows: Record<string, Workflow> = {
+  agent_binding_list: screen("Connected services", "Each binding has its own action scope and customer consent. Removing a binding revokes only that service's grants.", ["name","action","enabled"],["agent_binding_create"],["agent_binding_remove"]),
+  agent_options: screen(
+    "Agent setup choices",
+    "Existing eligible resources. Configuring an agent does not grant customer permissions.",
+    [],
+  ),
+  agent_list: screen(
+    "Agents",
+    "Register software actors that request explicit customer consent. Registration never grants access to customer accounts.",
+    ["name", "audience", "enabled"],
+    ["agent_provision"],
+  ),
+  agent_deletion_preview: screen("Delete agent", "Review affected access before permanent deletion.", [], []),
+  connector_deletion_preview: screen("Delete connected app", "Review affected connections and provider cleanup before permanent deletion.", [], []),
+  agent_read: screen(
+    "Agent",
+    "Manage this software actor, its OAuth client and connected services. Customers authorize each service separately.",
+    [],
+    ["agent_update", "agent_disable", "agent_delete"],
+  ),
+  agent_access_list: screen(
+    "Agent access",
+    "Approvals you gave to agents. Connecting a service alone does not grant access.",
+    ["name", "service", "status", "expires_at"],
+  ),
+  agent_access_read: screen(
+    "Agent access",
+    "Review the approved action, connected account, expiry and call budget. Revoke access at any time.",
+    [],
+    ["agent_access_revoke"],
+  ),
+  connection_list: screen(
+    "Connections",
+    "Services you have connected. Connecting a service does not grant an agent access.",
+    ["name", "account_subject", "status"],
+  ),
+  connection_read: screen(
+    "Connection",
+    "Review this connected account. Agent access requires separate consent and is limited by its approved actions, expiry and call budget.",
+    [],
+    ["connection_disconnect"],
+  ),
   customer_profile: screen(
     "My profile",
     "Your personal details and account preferences.",
@@ -278,6 +320,18 @@ export const workflows: Record<string, Workflow> = {
     "Preview the same access decisions used when issuing tokens.",
     [],
   ),
+  connector_list: screen(
+    "Connected apps",
+    "Connect external services that customers can authorize agents to use.",
+    ["name", "client_id", "enabled"],
+    ["connector_create"],
+  ),
+  connector_read: screen(
+    "Google Calendar connector",
+    "Configure application credentials and guide customers through consent.",
+    [],
+    ["connector_update", "connector_disable", "connector_delete"],
+  ),
   provider_list: screen(
     "Identity providers",
     "Let customers sign in with an external identity provider.",
@@ -377,12 +431,26 @@ export const actionNames: Record<string, string> = {
   admin_assignment_groups_add: "Assign group",
   admin_assignment_users_remove: "Remove customer assignment",
   admin_assignment_groups_remove: "Remove group assignment",
+  agent_create: "Register existing agent",
+  agent_provision: "Create agent",
+  agent_binding_create: "Add connected service",
+  agent_binding_remove: "Remove connected service",
+  agent_update: "Configure agent",
+  connection_disconnect: "Disconnect service",
+  agent_access_revoke: "Revoke agent access",
+  connector_create: "Add connected app",
+  connector_update: "Configure connector",
   provider_create: "Add identity provider",
   provider_update: "Configure identity provider",
   provider_secret: "Replace provider secret",
   provider_retire: "Retire identity provider",
+  agent_disable: "Disable agent",
+  connector_disable: "Disable connected app",
+  agent_delete: "Delete agent",
+  connector_delete: "Delete connected app",
   signing_stage: "Stage signing key",
   signing_activate: "Activate signing key",
   signing_retire: "Retire signing key",
 };
-export const destructive = (id: string) => /retire|remove|revoke|suspend|disable|transfer/.test(id);
+export const destructive = (id: string) =>
+  /delete|retire|remove|revoke|suspend|disable|transfer|disconnect/.test(id);

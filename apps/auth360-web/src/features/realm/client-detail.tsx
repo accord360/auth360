@@ -3,10 +3,10 @@ import { deleteClient } from "@/server/client.functions";
 import { useState } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
-import { DetailActionDialog } from "@/components/detail-action-dialog";
-import { CopyValue } from "@/components/copy-value";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { DetailActionDialog } from "@auth360/identity-core-ui/components/detail-action-dialog";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
 import { ClientQuickstart } from "./client-quickstart";
 import {
   getClient,
@@ -20,7 +20,7 @@ import {
 } from "@/server/client.functions";
 import { realmHref, applicationTypes } from "@/lib/client-schema";
 import { CallbackForm } from "./callback-form";
-import { SelectionForm } from "@/components/selection-form";
+import { SelectionForm } from "@auth360/identity-core-ui/components/selection-form";
 
 export function ClientDetail({ data }: { data: Awaited<ReturnType<typeof getClient>> }) {
   return <ClientDetailContent key={data.client.id} data={data} />;

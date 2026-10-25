@@ -4,8 +4,8 @@ import { useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
 import { ResourceDirectory } from "@/components/resource-directory";
 import { RealmForm } from "@/features/realm/realm-form";
-import { Badge } from "@/components/ui/badge";
-import { CopyValue } from "@/components/copy-value";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { createRealm } from "@/server/realm.functions";
 import {
   getTenantDirectory,

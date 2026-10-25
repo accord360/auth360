@@ -13,7 +13,7 @@ included in a Page or mutation result. The host authenticates and validates CSRF
 while the API authorizes every operation. Reusing presentation grants no access.
 
 The package imports only pure models, React/Form/Zod, icons and
-`@auth360/identity-console-ui`. It cannot import app server modules, runtime
+`@auth360/identity-core-ui`. It cannot import app server modules, runtime
 configuration, generated API transports or database clients. The independent app
 is the current host; managed Auth360 provisioning and SSO are separate future work.
 
@@ -50,3 +50,17 @@ linked identities and security/session views. The host supplies safe data, opera
 submission and refresh callbacks. `presentation.tsx` contains shared record tables and
 action dialogs used by both customer and administrator screens. Customer workflow maps
 explicitly own mutations; the API remains authoritative for organization roles and policy.
+
+Connected apps configuration uses host-owned native forms for the write-only Google
+client secret. Existing names and enabled state are prefilled from safe metadata;
+stored secrets are never returned. The connector detail explains the exact callback
+and Google Cloud prerequisites. Customer Connections views are owner-scoped and
+separate from sign-in links and agent consent.
+
+Regenerate operation metadata with `uv run scripts/customer-ui-catalog.py` after
+customer API contract generation. The operation inventory is maintained in
+`coverage.generated.md`; generation never modifies archived OpenSpec artifacts.
+
+Customer Agent access presents owner-filtered approvals, limits and safe execution outcomes. The host supplies current API data; revocation and execution authorization remain in the backend. Native agent consent composes shared Field controls without hydrating session or provider credentials.
+
+Creation actions use addressable full console pages (`?action=…`) with Back and Cancel links. Native sensitive forms remain server pages; destructive confirmations remain dialogs.

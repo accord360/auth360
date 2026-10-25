@@ -38,6 +38,8 @@ pub struct IdentityDirectory {
     pub signup_policy: &'static str,
     /// Explicit customer self-service organization creation policy.
     pub allow_organization_creation: bool,
+    /// Allow customers to connect services and explicitly delegate bounded agent access.
+    pub allow_agent_delegation: bool,
     /// Current optimistic revision.
     pub revision: u64,
 }
@@ -71,6 +73,8 @@ pub struct UpdateDirectorySettings {
     pub signup_policy: String,
     /// Optional self-service organization policy; omission preserves current behavior.
     pub allow_organization_creation: Option<bool>,
+    /// Enable personal connected apps and bounded agent consent; disabled by default.
+    pub allow_agent_delegation: Option<bool>,
 }
 /// Public registration settings without internal configuration or secrets.
 #[derive(Serialize, ToSchema)]
@@ -81,6 +85,8 @@ pub struct DirectorySettings {
     pub revision: u64,
     /// Whether authenticated customers may create organizations.
     pub allow_organization_creation: bool,
+    /// Allow customers to connect services and explicitly delegate bounded agent access.
+    pub allow_agent_delegation: bool,
 }
 /// Bounded page of directories the caller may read.
 #[derive(Serialize, ToSchema)]
@@ -117,6 +123,7 @@ fn dto(value: DomainDirectory) -> IdentityDirectory {
         },
         revision: value.revision(),
         allow_organization_creation: value.allow_organization_creation(),
+        allow_agent_delegation: value.allow_agent_delegation(),
     }
 }
 /// Constructs the focused adapter from already validated process state.
@@ -227,6 +234,7 @@ pub(crate) async fn settings(
         signup_policy: directory.signup_policy,
         revision: directory.revision,
         allow_organization_creation: directory.allow_organization_creation,
+        allow_agent_delegation: directory.allow_agent_delegation,
     }))
 }
 /// Changes settings without requiring an unrelated display-name update.
@@ -249,6 +257,7 @@ pub(crate) async fn update_settings(
             DirectoryMutation::Settings {
                 signup_policy: policy(&input.signup_policy)?,
                 allow_organization_creation: input.allow_organization_creation,
+                allow_agent_delegation: input.allow_agent_delegation,
             },
         )
         .await?);
@@ -256,6 +265,7 @@ pub(crate) async fn update_settings(
         signup_policy: directory.signup_policy,
         revision: directory.revision,
         allow_organization_creation: directory.allow_organization_creation,
+        allow_agent_delegation: directory.allow_agent_delegation,
     }))
 }
 /// Applies an explicit lifecycle action; terminal retirement cannot be reversed.

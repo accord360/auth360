@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { CopyValue } from "@/components/copy-value";
-import { Field, FieldLabel, FieldDescription } from "@/components/ui/field";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import { Field, FieldLabel, FieldDescription } from "@auth360/identity-core-ui/components/field";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@auth360/identity-core-ui/components/select";
 import { integrationExample } from "@/lib/integration-example";
 import type { getClient } from "@/server/client.functions";
 

@@ -1,0 +1,29 @@
+# Optional independent relying-party demo. Supply a local env file explicitly.
+services:
+  customer-agent-demo:
+    profiles: [customer-demo]
+    build:
+      context: ../..
+      dockerfile: apps/examples/customer-agent-demo/Dockerfile
+    environment:
+      DEMO_PUBLIC_ORIGIN: ${DEMO_PUBLIC_ORIGIN:-http://localhost:3022}
+      DEMO_ISSUER: ${DEMO_ISSUER:?Set the directory issuer}
+      DEMO_API_URL: http://customer-api:3002
+      DEMO_CLIENT_ID: ${DEMO_CLIENT_ID:?Set the confidential application ID}
+      DEMO_CLIENT_SECRET_FILE: /run/secrets/demo_client_secret
+      DEMO_CONNECTOR_ID: ${DEMO_CONNECTOR_ID:?Set the configured connector ID}
+      DEMO_SCOPE: ${DEMO_SCOPE:?Set the allowed qualified resource scope}
+    secrets: [demo_client_secret]
+    ports: ["127.0.0.1:3022:3022"]
+    depends_on:
+      customer-api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3022/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+secrets:
+  demo_client_secret:
+    file: ${DEMO_CLIENT_SECRET_FILE:?Set a local client-secret file}

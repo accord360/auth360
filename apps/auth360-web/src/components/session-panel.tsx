@@ -1,8 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { getSessions, revokeSession } from "@/server/operations.functions";
-import { Button } from "./ui/button";
-import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "./ui/table";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import {
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from "@auth360/identity-core-ui/components/table";
 import {
   AlertDialog,
   AlertDialogContent,
@@ -12,7 +19,7 @@ import {
   AlertDialogFooter,
   AlertDialogAction,
   AlertDialogCancel,
-} from "./ui/alert-dialog";
+} from "@auth360/identity-core-ui/components/alert-dialog";
 
 type Scope = { tenantId?: string; realmId: string; realmUserId: string };
 export function SessionPanel({

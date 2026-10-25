@@ -4,15 +4,15 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 import { getNotifications, markNotification } from "@/server/operations.functions";
 import type { ConsoleData } from "./console-shell";
-import { Button } from "./ui/button";
-import { Badge } from "./ui/badge";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from "./ui/dropdown-menu";
+} from "@auth360/identity-core-ui/components/dropdown-menu";
 
 export function NotificationBell({ data }: { data: ConsoleData }) {
   const query = useQuery({

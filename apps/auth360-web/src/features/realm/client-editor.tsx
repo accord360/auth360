@@ -1,4 +1,4 @@
-import { CopyValue } from "@/components/copy-value";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { ConsoleShell } from "@/components/console-shell";
 import { ClientForm } from "./client-form";
 import type { getClient, getClientContext } from "@/server/client.functions";

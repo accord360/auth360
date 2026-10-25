@@ -3,7 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { getTenant } from "@/server/realm.functions";
 import { ConsoleShell } from "@/components/console-shell";
 import { Link } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import {
   Table,
   TableHeader,
@@ -11,8 +11,8 @@ import {
   TableRow,
   TableBody,
   TableCell,
-} from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
+} from "@auth360/identity-core-ui/components/table";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
 
 export const Route = createFileRoute("/tenants/$tenantId/")({
   loader: ({ params }) => getTenant({ data: { tenantId: params.tenantId } }),

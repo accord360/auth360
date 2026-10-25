@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ArrowRight, KeyRound, ShieldCheck, Users } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { ThemeControls } from "@/components/theme-controls";
 import { signupEnvironment } from "@/server/signup.functions";
 

@@ -38,6 +38,8 @@ pub enum DirectoryMutation {
         signup_policy: SignupPolicy,
         /// Optional explicit customer organization-creation policy; absence preserves it.
         allow_organization_creation: Option<bool>,
+        /// Optional opt-in; omission preserves current behavior.
+        allow_agent_delegation: Option<bool>,
     },
     /// Explicit lifecycle transition.
     Transition(DirectoryStatus),

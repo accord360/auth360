@@ -2,7 +2,7 @@
 
 | Package | Purpose |
 | --- | --- |
-| [Identity console UI](identity-console-ui/README.md) | Shared visual primitives, accessible dialogs and semantic themes |
+| [Identity core UI](identity-core-ui/README.md) | Shared visual primitives, accessible dialogs and semantic themes |
 | [Customer identity console](customer-identity-console/README.md) | Host-independent administrator views and explicit workflows |
 | [API client contracts](api-client/README.md) | API-owned managed/standalone OpenAPI and generated TypeScript declarations |
 | [Customer API client](customer-identity-api-client/README.md) | Independently generated customer OpenAPI and TypeScript contracts |

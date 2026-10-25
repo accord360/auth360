@@ -175,6 +175,17 @@ pub struct KmsCustody<T> {
     signing_keys: Vec<String>,
 }
 impl<T: KmsTransport> KmsCustody<T> {
+    /// Creates envelope-only custody with no permitted signing key references.
+    pub fn envelope_only(transport: T, wrapping_key: String) -> Result<Self, DependencyError> {
+        if !key_arn(&wrapping_key) {
+            return Err(DependencyError::Unavailable);
+        }
+        Ok(Self {
+            transport,
+            wrapping_key,
+            signing_keys: Vec::new(),
+        })
+    }
     /// Requires immutable key ARNs, never mutable aliases or arbitrary per-request references.
     pub fn new(
         transport: T,

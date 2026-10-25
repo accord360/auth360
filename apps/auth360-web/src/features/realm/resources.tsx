@@ -1,10 +1,10 @@
 import { DeleteResourceAction } from "@/components/delete-resource-action";
 import { Link } from "@tanstack/react-router";
-import { Button } from "@/components/ui/button";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@auth360/identity-core-ui/components/badge";
 import { ConsoleShell } from "@/components/console-shell";
-import { CopyValue } from "@/components/copy-value";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import {
   Table,
   TableBody,
@@ -12,7 +12,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-} from "@/components/ui/table";
+} from "@auth360/identity-core-ui/components/table";
 import { realmHref } from "@/lib/client-schema";
 import { getResourceDirectory, getResource, deleteResource } from "@/server/resource.functions";
 

@@ -4,9 +4,14 @@ import { UnsavedChanges } from "@/components/unsaved-changes";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Field, FieldLabel, FieldError, FieldGroup } from "@/components/ui/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import { Input } from "@auth360/identity-core-ui/components/input";
+import {
+  Field,
+  FieldLabel,
+  FieldError,
+  FieldGroup,
+} from "@auth360/identity-core-ui/components/field";
 import { realmInput } from "@/lib/realm-schema";
 
 export function RealmForm({

@@ -1,13 +1,13 @@
 import { toast } from "sonner";
 import { UnsavedChanges } from "@/components/unsaved-changes";
-import { FormFailure } from "@/components/form-failure";
+import { FormFailure } from "@auth360/identity-core-ui/components/form-failure";
 import { realmHref } from "@/lib/client-schema";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { Link, useRouter } from "@tanstack/react-router";
-import { TextField, ChoiceField } from "@/components/form-fields";
-import { FieldGroup } from "@/components/ui/field";
-import { Button } from "@/components/ui/button";
+import { TextField, ChoiceField } from "@auth360/identity-core-ui/components/form-fields";
+import { FieldGroup } from "@auth360/identity-core-ui/components/field";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import type { ClientScope } from "@/lib/client-schema";
 import { realmUserSettings, realmIdentifierInput } from "@/lib/resource-schema";
 import { updateRealmUser, addRealmIdentifier } from "@/server/realm-user.functions";

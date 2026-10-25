@@ -2,8 +2,8 @@ import { useState } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { ConsoleShell } from "@/components/console-shell";
 import { ResourceDirectory } from "@/components/resource-directory";
-import { CopyValue } from "@/components/copy-value";
-import { Button } from "@/components/ui/button";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
+import { Button } from "@auth360/identity-core-ui/components/button";
 import { CustomRoleForm } from "./custom-role";
 import {
   getManagementRoles,

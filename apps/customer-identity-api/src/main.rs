@@ -54,11 +54,12 @@ async fn run(
     let probe = PostgresProbe::initialize(&config, measurements.clone())
         .await
         .map_err(|_| ())?;
-    let business = customer_identity_adapters::business_http::BusinessState::initialize_observed(
+    let business = customer_identity_adapters::business_http::BusinessState::initialize_with_vault(
         probe.pool(),
         authentication,
         config.delivery.as_ref(),
         config.signing.as_ref(),
+        config.vault.as_ref(),
         measurements.clone(),
     )
     .await
@@ -75,6 +76,11 @@ async fn run(
         })
         .transpose()
         .map_err(|_| ())?;
+    let revocations =
+        customer_identity_adapters::connection_revocation::ConnectionRevocationRuntime::start(
+            business.clone(),
+            probe.pool(),
+        );
     let cleanup = customer_identity_adapters::cleanup::CleanupRuntime::start_observed(
         customer_identity_adapters::identity_store::PgIdentityStore::new(
             probe.pool(),
@@ -115,6 +121,9 @@ async fn run(
         }
     };
     if let Some(worker) = delivery {
+        worker.shutdown().await;
+    }
+    if let Some(worker) = revocations {
         worker.shutdown().await;
     }
     cleanup.shutdown().await;

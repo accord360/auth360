@@ -3,10 +3,21 @@ import type { ReactNode } from "react";
 import { Link, useRouter } from "@tanstack/react-router";
 import { useForm } from "@tanstack/react-form";
 import { directorySearch, type DirectorySearch } from "@/lib/directory-schema";
-import { TextField, ChoiceField } from "./form-fields";
-import { Button } from "./ui/button";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
-import { Pagination, PaginationContent, PaginationItem } from "./ui/pagination";
+import { TextField, ChoiceField } from "@auth360/identity-core-ui/components/form-fields";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@auth360/identity-core-ui/components/table";
+import {
+  Pagination,
+  PaginationContent,
+  PaginationItem,
+} from "@auth360/identity-core-ui/components/pagination";
 
 export function ResourceDirectory<T extends { id: string; name: string }>({
   title,

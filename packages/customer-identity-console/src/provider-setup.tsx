@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
-import { Panel, CopyValue } from "@auth360/identity-console-ui";
+import { Panel, CopyValue } from "@auth360/identity-core-ui";
 import type { Page, Json, Action } from "./models";
 
 /** Provider-specific registration prerequisites; no credentials enter this component. */

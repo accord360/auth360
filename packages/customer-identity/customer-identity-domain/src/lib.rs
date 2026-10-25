@@ -21,4 +21,5 @@ pub mod grant;
 
 pub mod organization;
 
+pub mod connector;
 pub mod provider;

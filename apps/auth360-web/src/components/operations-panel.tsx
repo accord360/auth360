@@ -1,10 +1,17 @@
-import { CopyValue } from "./copy-value";
+import { CopyValue } from "@auth360/identity-core-ui/components/copy-value";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { getOperations } from "@/server/operations.functions";
-import { Button } from "./ui/button";
-import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "./ui/table";
+import { Button } from "@auth360/identity-core-ui/components/button";
+import {
+  Table,
+  TableHeader,
+  TableHead,
+  TableBody,
+  TableRow,
+  TableCell,
+} from "@auth360/identity-core-ui/components/table";
 
 type Scope = { tenantId?: string; realmId?: string };
 export function OperationsPanel({
