@@ -34,7 +34,7 @@ See [the infrastructure guide](infra/platform/README.md) before resetting.
 
 Explicit host commands are `vp run dev:platform:web`, `vp run dev:platform:api`,
 and `vp run build:platform`. Existing root defaults remain on the legacy console
-until the [acceptance checklist](openspec/changes/rebuild-auth360-platform/tasks.md)
+until the [acceptance checklist](openspec/changes/archive/2026-10-26-rebuild-auth360-platform/tasks.md)
 is complete. Legacy commands remain available through `dev:legacy:web`,
 `dev:legacy:api`, `build:legacy` and `legacy:contracts:check`.
 

@@ -20,7 +20,7 @@ Production origins require HTTPS. Never place BFF keys in client-exposed variabl
 Checks: `vp run --filter @auth360/platform-ui typecheck`, `vp run --filter
 @auth360/platform-ui build`, and `vp run platform:contracts:check`.
 See [infrastructure](../../infra/platform/README.md) and the
-[acceptance record](../../openspec/changes/rebuild-auth360-platform/verification.md).
+[acceptance record](../../openspec/changes/archive/2026-10-26-rebuild-auth360-platform/verification.md).
 
 `/` is the public landing page. It exposes only validated session status for Sign in/Open console links, without returning workspace data. `/workspaces`
 is the signed-in workspace overview and the normal post-login destination.

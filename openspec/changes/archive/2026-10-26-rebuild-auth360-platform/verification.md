@@ -296,3 +296,12 @@ Sign in. The browser showed Identifier/Password and Sign in with Google rather
 than consent. Screenshot: `/tmp/auth360-login-after-logout.png`. No managed test
 containers were started. The earlier pending image-verification note above is now
 superseded for tasks 17.4/17.5; the broader password-rotation acceptance remains open.
+
+### Archive disposition — 2026-10-26
+
+Archived at the user's explicit request with 65 of 71 tasks checked. Tasks 7.4,
+8.2, 9.5, 10.4, 10.5 and 10.6 remain unchecked in the archived checklist. Archiving
+records the accepted design and implemented state; it does not assert that the
+remaining administrator rotation, end-to-end acceptance, fault coverage, default
+command cutover or final release verification have passed. Consult this record
+and the retained checklist before claiming release acceptance.

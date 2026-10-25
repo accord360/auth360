@@ -27,8 +27,8 @@ PLATFORM_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres 
 ```
 
 Legacy API: `cargo run -p auth360-api-old`, using its original configuration.
-Acceptance progress: [implementation tasks](../../openspec/changes/rebuild-auth360-platform/tasks.md)
-and [recorded evidence](../../openspec/changes/rebuild-auth360-platform/verification.md).
+Acceptance progress: [implementation tasks](../../openspec/changes/archive/2026-10-26-rebuild-auth360-platform/tasks.md)
+and [recorded evidence](../../openspec/changes/archive/2026-10-26-rebuild-auth360-platform/verification.md).
 
 Optional telemetry is disabled by default. Set `AUTH360_PLATFORM_TELEMETRY_ENABLED=true`
 and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://collector:4318/v1/traces` for API/worker
