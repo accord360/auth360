@@ -1,9 +1,17 @@
 # Architecture
 
+The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
+Its [runtime guide](../infra/platform/README.md) documents the shared PostgreSQL
+schemas, dedicated Customer Identity issuer, five workspace roles, trusted worker
+and unified root Compose reset. Its [API inventory](platform-api.md) is independent
+of both product and legacy contracts. The detailed Realm-based material below
+continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
+explicitly marked as a platform section.
+
 The existing Auth360 platform has two deployables: a Rust/Axum domain API and a TanStack Start
 React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
-The [API README](../apps/auth360-api/README.md),
-[web README](../apps/auth360-web/README.md) and
+The [API README](../apps/auth360-api-old/README.md),
+[web README](../apps/auth360-web-old/README.md) and
 [contract package README](../packages/api-client/README.md) contain focused
 setup, ownership and verification instructions.
 
@@ -11,7 +19,7 @@ See [API entity relationships](entity-relationships.md) for diagrams of the
 objects, their mapping tables and cardinalities.
 
 ```text
-browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL
+browser -> apps/auth360-web-old (Node SSR/BFF) -> apps/auth360-api-old -> PostgreSQL
 API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start functions
 ```
 
@@ -89,7 +97,7 @@ cannot drift into two Realm implementations. See
 [`standalone-idp-deployment`](../openspec/specs/standalone-idp-deployment/spec.md)
 for the capability's full requirements.
 
-The Start UI shares `apps/auth360-web/src/features/realm/*` across thin routes
+The Start UI shares `apps/auth360-web-old/src/features/realm/*` across thin routes
 under `/realm/:realm_id` and `/tenants/:tenant_id/realms/:realm_id`. Server loaders
 resolve trusted context and permission evidence. The console shell keeps
 Management navigation separate from Realm resources, Clients, Users, Groups and

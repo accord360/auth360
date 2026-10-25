@@ -70,6 +70,16 @@ jobs:
       - name: Test API and shared crate
         run: cargo test --locked --workspace
 
+      - name: Test platform PostgreSQL boundaries
+        env:
+          PLATFORM_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+        run: cargo test --locked -p auth360-platform-adapters --test postgres --test session_lifecycle -- --ignored
+
+      - name: Test Customer Identity PostgreSQL boundaries
+        env:
+          CUSTOMER_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+        run: cargo test --locked -p customer-identity-adapters --test postgres -- --ignored
+
 
   web:
     name: Start SSR, contracts and browser journeys
@@ -125,10 +135,18 @@ jobs:
         run: vp test run
       - name: Verify complete contracts and drift
         run: vp run contracts:check
+      - name: Verify platform contract inventory
+        run: vp run platform:contracts:check
+      - name: Verify Customer Identity contract inventory
+        run: vp run customer-contracts:coverage
       - name: Test contract guard failures
         run: uv run scripts/test-api-contracts.py
       - name: Build production SSR
         run: vp build
+      - name: Build platform SSR
+        run: vp run build:platform
+      - name: Verify platform production stylesheet URLs
+        run: uv run scripts/test-platform-ui-assets.py --built
       - name: Install Chromium
         run: vp exec playwright install --with-deps chromium
       - name: Verify production browser journeys in both deployment modes
@@ -143,11 +161,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: API
+          - name: Platform API
             dockerfile: apps/auth360-api/Dockerfile
+            cache_scope: platform-api
+          - name: Platform worker
+            dockerfile: apps/auth360-api/Dockerfile
+            target: worker
+            cache_scope: platform-worker
+          - name: Platform Start SSR
+            dockerfile: apps/auth360-ui/Dockerfile
+            cache_scope: platform-ui
+          - name: API
+            dockerfile: apps/auth360-api-old/Dockerfile
             cache_scope: api
           - name: Start SSR
-            dockerfile: apps/auth360-web/Dockerfile
+            dockerfile: apps/auth360-web-old/Dockerfile
             cache_scope: web
 
     steps:
@@ -164,6 +192,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           push: false
           load: ${{ matrix.cache_scope == 'web' }}
           tags: auth360-${{ matrix.cache_scope }}-check:latest

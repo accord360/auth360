@@ -1,3 +1,5 @@
+import { ShieldCheck } from "lucide-react";
+import { publicPath } from "../../lib/base-path";
 import { createHash } from "node:crypto";
 import { SecretInput, secretVisibilityScript } from "@auth360/identity-core-ui";
 import type { ReactNode } from "react";
@@ -7,7 +9,15 @@ import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
 import { fieldType, type Operation } from "../../lib/operations";
 import css from "../../styles/app.css?url";
-export function Document({ title, children }: { title: string; children: ReactNode }) {
+export function Document({
+  title,
+  children,
+  consent = false,
+}: {
+  title: string;
+  children: ReactNode;
+  consent?: boolean;
+}) {
   return (
     <html lang="en" data-theme="light" data-palette="emerald">
       <head>
@@ -15,23 +25,74 @@ export function Document({ title, children }: { title: string; children: ReactNo
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{`${title} · Customer Identity`}</title>
         <link rel="stylesheet" href={css} />
-        <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+        <link rel="icon" type="image/svg+xml" href={publicPath("/favicon.svg")} />
       </head>
       <body>
-        <main className="mx-auto max-w-xl px-6 py-14">
-          <a className="font-semibold text-primary" href="/">
-            Customer Identity
-          </a>
-          <h1 className="mt-8 mb-3 text-3xl font-semibold">{title}</h1>
-          {children}
+        <main
+          className={
+            consent
+              ? "min-h-svh flex flex-col items-center justify-center px-4 py-8 sm:px-6"
+              : "mx-auto max-w-xl px-6 py-14"
+          }
+        >
+          {consent ? (
+            <section
+              aria-labelledby="consent-title"
+              className="w-full max-w-lg overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm"
+            >
+              <div className="border-b px-5 py-3 sm:px-6">
+                <a
+                  href={publicPath("/")}
+                  className="inline-flex items-center gap-3 rounded-md font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                >
+                  <span className="rounded-xl bg-primary/10 p-2 text-primary">
+                    <ShieldCheck aria-hidden="true" className="size-6" />
+                  </span>
+                  <span>
+                    Auth360
+                    <span className="block text-xs font-normal text-muted-foreground">
+                      Customer Identity
+                    </span>
+                  </span>
+                </a>
+              </div>
+              <div className="px-5 py-5 sm:p-6">
+                <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                  Access request
+                </p>
+                <h1 id="consent-title" className="break-words text-xl font-semibold tracking-tight">
+                  {title}
+                </h1>
+                {children}
+              </div>
+            </section>
+          ) : (
+            <>
+              <a className="font-semibold text-primary" href={publicPath("/")}>
+                Customer Identity
+              </a>
+              <h1 className="mt-8 mb-3 text-3xl font-semibold">{title}</h1>
+              {children}
+            </>
+          )}
         </main>
       </body>
     </html>
   );
 }
-export function document(title: string, children: ReactNode, status = 200): Response {
+export function document(
+  title: string,
+  children: ReactNode,
+  status = 200,
+  consent = false,
+): Response {
   let html =
-    "<!doctype html>" + renderToStaticMarkup(<Document title={title}>{children}</Document>);
+    "<!doctype html>" +
+    renderToStaticMarkup(
+      <Document title={title} consent={consent}>
+        {children}
+      </Document>,
+    );
   const hasSecrets = html.includes("data-secret-field");
   const scriptPolicy = hasSecrets
     ? `'sha256-${createHash("sha256").update(secretVisibilityScript).digest("base64")}'`
@@ -96,8 +157,18 @@ export function NativeForm({
                 <option value="true">Yes</option>
               </select>
             ) : field.options?.length ? (
-              <select id={field.name} name={field.name} defaultValue={defaults[field.name] ?? field.options[0]} aria-describedby={`${field.name}-help`} className="rounded border p-2">
-                {field.options.map(option=><option key={option} value={option}>{option.replaceAll("_"," ")}</option>)}
+              <select
+                id={field.name}
+                name={field.name}
+                defaultValue={defaults[field.name] ?? field.options[0]}
+                aria-describedby={`${field.name}-help`}
+                className="rounded border p-2"
+              >
+                {field.options.map((option) => (
+                  <option key={option} value={option}>
+                    {option.replaceAll("_", " ")}
+                  </option>
+                ))}
               </select>
             ) : field.secret ? (
               <SecretInput

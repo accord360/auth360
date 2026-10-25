@@ -7,10 +7,13 @@ export function CopyValue({
   value,
   label,
   multiline = false,
+  native = false,
 }: {
   value: string;
   label?: string;
   multiline?: boolean;
+  /** Selectable server-only presentation for sensitive pages without hydration. */
+  native?: boolean;
 }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copy = async () => {
@@ -21,6 +24,15 @@ export function CopyValue({
       setStatus("failed");
     }
   };
+  if (native)
+    return (
+      <input
+        aria-label={label ?? "Value to copy"}
+        readOnly
+        value={value}
+        className="w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
+      />
+    );
   if (!label)
     return (
       <button type="button" className="copy-value" aria-label="Copy value" onClick={copy}>

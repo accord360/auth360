@@ -125,7 +125,8 @@ impl SmtpMailTransport {
         if ui_origin.host_str().is_none()
             || !ui_origin.username().is_empty()
             || ui_origin.password().is_some()
-            || ui_origin.path() != "/"
+            || !(ui_origin.path() == "/"
+                || crate::signing_config::valid_ui_base_path(ui_origin.path()))
             || ui_origin.query().is_some()
             || ui_origin.fragment().is_some()
             || !(ui_origin.scheme() == "https"
@@ -206,7 +207,11 @@ impl SmtpMailTransport {
         if !message.purpose.accepts_scope(message.scope) {
             return Err(DeliveryUnavailable);
         }
-        link.set_path(&path);
+        link.set_path(&format!(
+            "{}{}",
+            self.ui_origin.path().trim_end_matches('/'),
+            path
+        ));
         link.query_pairs_mut()
             .append_pair("token", message.token.expose_secret());
         Message::builder().from(self.from.clone()).to(recipient)

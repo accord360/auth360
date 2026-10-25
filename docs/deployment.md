@@ -1,7 +1,15 @@
 # Containers and deployment
 
-The [API](../apps/auth360-api/README.md) and
-[web](../apps/auth360-web/README.md) READMEs describe each deployable. This guide
+The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
+Its [runtime guide](../infra/platform/README.md) documents the shared PostgreSQL
+schemas, dedicated Customer Identity issuer, five workspace roles, trusted worker
+and unified root Compose reset. Its [API inventory](platform-api.md) is independent
+of both product and legacy contracts. The detailed Realm-based material below
+continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
+explicitly marked as a platform section.
+
+The [API](../apps/auth360-api-old/README.md) and
+[web](../apps/auth360-web-old/README.md) READMEs describe each deployable. This guide
 owns environment, bootstrap, readiness and deployment procedures; see the
 [docs index](README.md) for other operational references.
 
@@ -12,8 +20,8 @@ of Rust/WASM frontend tooling; the Dioxus image remains a rollback artifact
 during the migration window.
 
 ```sh
-docker build -f apps/auth360-api/Dockerfile -t auth360-api .
-docker build -f apps/auth360-web/Dockerfile -t auth360-web .
+docker build -f apps/auth360-api-old/Dockerfile -t auth360-api-old .
+docker build -f apps/auth360-web-old/Dockerfile -t auth360-web .
 ```
 
 The current Compose profiles are described under Local stack below. Standalone
@@ -95,7 +103,7 @@ standalone deployment today:
    scripts use instead:
    ```sh
    AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
-     DATABASE_URL=<url> cargo run -p auth360-api --bin seed_signing_key -- rlm_standalone
+     DATABASE_URL=<url> cargo run -p auth360-api-old --bin seed_signing_key -- rlm_standalone
    ```
    This binary is explicitly not for production use (see its module doc);
    deploy a KMS/Vault-backed `KeyBackend` before a real standalone key exists
@@ -331,3 +339,12 @@ HTML and assets. Existing keyrings, API issuer and database volumes must be pres
 ## Customer logs, traces and metrics
 
 The optional [customer observability overlay](../infra/customer/observability/README.md) adds Collector, Jaeger, Prometheus, Loki and Grafana to the independent customer Compose deployment. Follow its startup, credentials, retention and verification instructions. Base API-only deployment stays independent; observability never gates authentication/readiness.
+
+## Same-host managed product routing
+
+Managed UIs use `/customer-identity/<deployment-id>` on the platform origin.
+Set UI `CUSTOMER_UI_BASE_PATH` and API `CUSTOMER_AUTH_UI_BASE_PATH` to the same
+validated mount, keeping both public-origin settings origin-only. Standalone
+deployments leave those paths empty. See the [gateway and migration procedure](../infra/platform/README.md#same-host-managed-product-routing)
+for cookie isolation, runtime asset materialization, existing provider callbacks
+and data-preserving image-pin updates.

@@ -3,6 +3,7 @@ use customer_identity_domain::client::{ClientAuthentication, ClientSettings, val
 /// Valid interactive public registration.
 fn public() -> ClientSettings {
     ClientSettings {
+        admission: customer_identity_domain::client::ClientAdmission::AssignedOnly,
         name: "App".into(),
         enabled: true,
         authentication: ClientAuthentication::None,
@@ -62,4 +63,32 @@ fn machine_grants_require_confidential_authentication() {
     assert!(value.validate().is_err());
     value.authentication = ClientAuthentication::ClientSecretBasic;
     assert!(value.validate().is_ok());
+}
+
+#[test]
+fn verified_directory_admission_is_oidc_only_and_explicit() {
+    use customer_identity_domain::client::ClientAdmission;
+    let mut value = public();
+    assert_eq!(value.admission, ClientAdmission::AssignedOnly);
+    value.admission = ClientAdmission::VerifiedDirectoryMembers;
+    assert!(value.validate().is_ok());
+    value.oidc_scopes.clear();
+    assert!(value.validate().is_err());
+    value.oidc_scopes.push("openid".into());
+    value
+        .scope_ids
+        .push(identity_core_domain::identity::IdentityId::from_uuid(
+            uuid::Uuid::new_v4(),
+        ));
+    assert!(value.validate().is_err());
+    value.scope_ids.clear();
+    value.client_credentials = true;
+    assert!(value.validate().is_err());
+    assert!(ClientAdmission::parse("everyone").is_err());
+    for policy in [
+        ClientAdmission::AssignedOnly,
+        ClientAdmission::VerifiedDirectoryMembers,
+    ] {
+        assert_eq!(ClientAdmission::parse(policy.as_str()), Ok(policy));
+    }
 }

@@ -1,10 +1,14 @@
 [workspace]
 members = [
+    "apps/auth360-api",
+    "packages/auth360-platform/auth360-platform-domain",
+    "packages/auth360-platform/auth360-platform-application",
+    "packages/auth360-platform/auth360-platform-adapters",
     "apps/customer-identity-api",
     "packages/customer-identity/customer-identity-domain",
     "packages/customer-identity/customer-identity-application",
     "packages/customer-identity/customer-identity-adapters",
-    "apps/auth360-api",
+    "apps/auth360-api-old",
     "apps/examples/basic-example",
     "packages/identity-core/identity-core-adapters",
     "packages/identity-core/identity-core-application",

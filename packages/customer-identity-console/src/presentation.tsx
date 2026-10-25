@@ -130,9 +130,11 @@ export function ActionControl({
     <ActionDialog
       label={action.label}
       description={
-        action.impact ? action.impact : destructive(action.id)
-          ? `Confirm ${action.label.toLowerCase()} for “${target}”. This can remove access or interrupt active integrations.`
-          : actionDescription(action)
+        action.impact
+          ? action.impact
+          : destructive(action.id)
+            ? `Confirm ${action.label.toLowerCase()} for “${target}”. This can remove access or interrupt active integrations.`
+            : actionDescription(action)
       }
       open={open}
       onOpenChange={setOpen}

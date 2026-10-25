@@ -25,5 +25,5 @@ datasources:
         - name: TraceID
           matcherRegex: '"trace_id"\s*:\s*"([a-f0-9]{32})"'
           datasourceUid: customer-jaeger
-          url: '$${__value.raw}'
+          url: "$${__value.raw}"
           urlDisplayLabel: Open trace

@@ -12,7 +12,7 @@ scope; the Python machine-token runner requires it to be configured.
 ## Configure Finsnap
 
 Commands below run from the repository root. Start the
-[API](../../auth360-api/README.md) and [web console](../../auth360-web/README.md),
+[API](../../auth360-api-old/README.md) and [web console](../../auth360-web-old/README.md),
 then configure the **Finsnap** Realm:
 
 1. Ensure the Realm is active and has a usable signing key.
@@ -116,7 +116,7 @@ configuration, writes a `hello-e2e` Realm and one-time authorization-code fixtur
 and prints development exchange inputs. It is separate from the Finsnap setup
 above and must not run against shared or production data. Its seeded audience
 is the opaque `hello-api`, rather than the console-created `https://hello-api.local`.
-Read its [source](../../auth360-api/src/bin/seed_hello_oauth.rs) before use.
+Read its [source](../../auth360-api-old/src/bin/seed_hello_oauth.rs) before use.
 
 The verifier requires access-token claim `authz_model: "resource_scopes_v1"`,
 including when optional scope enforcement is disabled. It never treats Role or

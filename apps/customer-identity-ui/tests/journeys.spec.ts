@@ -1028,7 +1028,7 @@ test("organization-bound hosted consent preserves context, denies consent and re
     await page.getByRole("button", { name: "Continue", exact: true }).click();
     await expect(page.getByText(`Organization: ${org.id}`, { exact: true })).toBeVisible();
     await page
-      .getByRole("button", { name: mode === "deny" ? "Deny" : "Allow access", exact: true })
+      .getByRole("button", { name: mode === "deny" ? "Cancel" : "Allow access", exact: true })
       .click();
     if (mode === "approve")
       await expect(page.getByRole("heading", { name: "Signed in", exact: true })).toBeVisible();

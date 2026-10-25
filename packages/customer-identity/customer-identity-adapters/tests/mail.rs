@@ -122,7 +122,8 @@ async fn smtp_local_delivery_and_tls_downgrade_refusal() {
         security: SmtpSecurity::LocalFixture(address),
         credentials: None,
         from: "identity@example.test".into(),
-        ui_origin: "http://127.0.0.1:3000".into(),
+        ui_origin: "http://127.0.0.1:3000/customer-identity/11111111-1111-4111-8111-111111111111"
+            .into(),
     })
     .unwrap();
     smtp.send(message()).await.unwrap();
@@ -133,7 +134,11 @@ async fn smtp_local_delivery_and_tls_downgrade_refusal() {
         .unwrap();
     assert!(transcript.contains("RCPT TO:<recipient@example.test>"));
     assert!(transcript.contains("Message-ID:"));
-    assert!(transcript.contains("/identity-directories/"));
+    assert!(
+        transcript.replace("=\r\n", "").contains(
+            "/customer-identity/11111111-1111-4111-8111-111111111111/identity-directories/"
+        )
+    );
     let (address, server) = smtp_fixture().await;
     let smtp = SmtpMailTransport::new(SmtpSettings {
         host: address.ip().to_string(),

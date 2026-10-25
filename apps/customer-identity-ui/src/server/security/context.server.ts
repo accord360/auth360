@@ -54,8 +54,22 @@ export function allowed(
     )
   )
     return authority.grants.length > 0;
-  const additional = op.id === "agent_provision" ? ["clients.write", "connectors.read"] : op.id === "connector_create" ? ["resources.write"] : [];
-  if (!additional.every(permission => authority.grants.some(grant => grant.identity_directory_id === params.identity_directory_id && grant.permissions.includes(permission)))) return false;
+  const additional =
+    op.id === "agent_provision"
+      ? ["clients.write", "connectors.read"]
+      : op.id === "connector_create"
+        ? ["resources.write"]
+        : [];
+  if (
+    !additional.every((permission) =>
+      authority.grants.some(
+        (grant) =>
+          grant.identity_directory_id === params.identity_directory_id &&
+          grant.permissions.includes(permission),
+      ),
+    )
+  )
+    return false;
   const needed = permission(op);
   return (
     !!needed &&

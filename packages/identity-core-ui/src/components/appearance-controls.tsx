@@ -40,18 +40,21 @@ export function AppearanceControls({
         <input type="hidden" name="mode" value={mode} />
         <Field>
           <FieldLabel htmlFor={id + "-palette"}>Accent</FieldLabel>
-          <select
-            id={id + "-palette"}
-            name="palette"
-            defaultValue={palette}
-            onChange={(event) => event.currentTarget.form?.requestSubmit()}
-          >
-            {palettes.map((value) => (
-              <option key={value} value={value}>
-                {label(value)}
-              </option>
-            ))}
-          </select>
+          <div className="appearance-select">
+            <select
+              id={id + "-palette"}
+              name="palette"
+              defaultValue={palette}
+              onChange={(event) => event.currentTarget.form?.requestSubmit()}
+            >
+              {palettes.map((value) => (
+                <option key={value} value={value}>
+                  {label(value)}
+                </option>
+              ))}
+            </select>
+            <ChevronDown aria-hidden="true" size={16} />
+          </div>
         </Field>
         {nativeFallback && <Button variant="outline">Apply accent</Button>}
       </form>

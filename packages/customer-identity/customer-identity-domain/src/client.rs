@@ -32,9 +32,37 @@ impl ClientAuthentication {
         }
     }
 }
+/// Explicit admission policy; public directory admission never grants API scopes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum ClientAdmission {
+    /// Require direct or group assignment (the compatible default).
+    #[default]
+    AssignedOnly,
+    /// Admit verified active members of this directory to OIDC-only clients.
+    VerifiedDirectoryMembers,
+}
+impl ClientAdmission {
+    /// Stable storage label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AssignedOnly => "assigned_only",
+            Self::VerifiedDirectoryMembers => "verified_directory_members",
+        }
+    }
+    /// Parse an explicitly supported policy without fallback.
+    pub fn parse(value: &str) -> Result<Self, InvalidClient> {
+        match value {
+            "assigned_only" => Ok(Self::AssignedOnly),
+            "verified_directory_members" => Ok(Self::VerifiedDirectoryMembers),
+            _ => Err(InvalidClient),
+        }
+    }
+}
 /// Editable client configuration; grants contain stable scope identities.
 #[derive(Clone)]
 pub struct ClientSettings {
+    /// Explicit application admission, separate from resource entitlements.
+    pub admission: ClientAdmission,
     /// Bounded display name.
     pub name: String,
     /// Whether online protocol operations may use this registration.
@@ -65,6 +93,14 @@ pub struct ClientSettings {
 impl ClientSettings {
     /// Validates supported combinations without granting authority or issuing tokens.
     pub fn validate(&self) -> Result<(), InvalidClient> {
+        if self.admission == ClientAdmission::VerifiedDirectoryMembers
+            && (!self.authorization_code
+                || self.client_credentials
+                || !self.scope_ids.is_empty()
+                || !self.oidc_scopes.iter().any(|scope| scope == "openid"))
+        {
+            return Err(InvalidClient);
+        }
         validate_display_name(&self.name).map_err(|_| InvalidClient)?;
         if (self.require_organization && !self.authorization_code)
             || !self.require_pkce

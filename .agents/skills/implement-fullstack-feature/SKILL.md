@@ -19,7 +19,8 @@ commands; all documented commands run from the repository root unless stated.
 2. Define the behavior, affected clients, failure cases, and acceptance checks.
 3. Search for the closest existing slice and identify every affected boundary.
 4. Keep request and response DTOs beside their API handlers. Place genuinely
-   cross-cutting definitions in `apps/auth360-api/src/contracts`. Keep database
+   cross-cutting definitions in the owning platform/product package (or
+   `apps/auth360-api-old/src/contracts` for legacy work). Keep database
    rows and internal state in their owning API features.
 5. If persistence changes, read
    `../evolve-database-schema/SKILL.md` before editing migrations or queries.
@@ -27,7 +28,7 @@ commands; all documented commands run from the repository root unless stated.
    the domain boundary and avoid exposing internal database errors.
 7. Add or update `#[sqlx::test]` coverage for success and meaningful failure
    paths. Exercise the Axum router when HTTP status or serialization matters.
-8. Annotate/export API-owned OpenAPI and regenerate TypeScript with `vp run contracts:generate`. Add a typed Start server function under `apps/auth360-web/src/server`; keep credential-bearing execution server-only.
+8. Annotate/export API-owned OpenAPI and regenerate TypeScript with `vp run contracts:generate`. Add a typed Start server function under the owning UI’s `src/server`; keep credential-bearing execution server-only.
 9. Use shared React features, shadcn Field, TanStack Form + Zod and Tailwind. Update UI state for success and failure without assuming a request succeeds.
    Preserve SSR and hydration behavior for initial data.
 10. Remove superseded example code only after references are gone. Use `rg` to

@@ -13,7 +13,7 @@ use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
 /// Products must explicitly select this backend; it does not provide KMS protection.
 pub struct LocalSecretEnvelope {
     /// Non-exportable-in-API AEAD handle; deliberately no Debug/Serialize implementation.
-    key: LessSafeKey,
+    keys: Vec<LessSafeKey>,
 }
 /// Version byte, nonce and authentication tag framing.
 const OVERHEAD: usize = 1 + 12 + 16;
@@ -22,11 +22,29 @@ const MAX_PAYLOAD: usize = 16 * 1024;
 impl LocalSecretEnvelope {
     /// Uses exactly one operator-provided local wrapping key.
     pub fn new(key: &[u8; 32]) -> Result<Self, DependencyError> {
+        Self::with_keys(&[*key])
+    }
+    /// Bounded operator-controlled rotation: first key writes, all keys read.
+    /// Existing one-key envelope framing and context binding remain unchanged.
+    pub fn with_keys(keys: &[[u8; 32]]) -> Result<Self, DependencyError> {
+        if keys.is_empty()
+            || keys.len() > 3
+            || keys
+                .iter()
+                .enumerate()
+                .any(|(index, key)| keys[..index].contains(key))
+        {
+            return Err(DependencyError::Unavailable);
+        }
         Ok(Self {
-            key: LessSafeKey::new(
-                UnboundKey::new(&aead::AES_256_GCM, key)
-                    .map_err(|_| DependencyError::Unavailable)?,
-            ),
+            keys: keys
+                .iter()
+                .map(|key| {
+                    UnboundKey::new(&aead::AES_256_GCM, key)
+                        .map(LessSafeKey::new)
+                        .map_err(|_| DependencyError::Unavailable)
+                })
+                .collect::<Result<_, _>>()?,
         })
     }
     /// Internal entropy seam allows proving no ciphertext is returned after RNG failure.
@@ -42,7 +60,7 @@ impl LocalSecretEnvelope {
         let mut nonce = [0u8; 12];
         entropy.fill(&mut nonce)?;
         let mut encrypted = plaintext.to_vec();
-        self.key
+        self.keys[0]
             .seal_in_place_append_tag(
                 Nonce::assume_unique_for_key(nonce),
                 Aad::from(context_bytes(context)),
@@ -77,16 +95,17 @@ impl SecretEnvelope for LocalSecretEnvelope {
         let nonce: [u8; 12] = ciphertext[1..13]
             .try_into()
             .map_err(|_| DependencyError::Unavailable)?;
-        let mut buffer = ciphertext[13..].to_vec();
-        let plaintext = self
-            .key
-            .open_in_place(
+        for key in &self.keys {
+            let mut buffer = ciphertext[13..].to_vec();
+            if let Ok(plaintext) = key.open_in_place(
                 Nonce::assume_unique_for_key(nonce),
                 Aad::from(context_bytes(context)),
                 &mut buffer,
-            )
-            .map_err(|_| DependencyError::Unavailable)?;
-        Ok(plaintext.to_vec())
+            ) {
+                return Ok(plaintext.to_vec());
+            }
+        }
+        Err(DependencyError::Unavailable)
     }
 }
 /// Fixed-width fields and a versioned domain separator avoid ambiguous context encodings.
@@ -131,6 +150,42 @@ pub(crate) fn context_bytes(context: EnvelopeContext) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn rotation_reads_prior_keys_but_writes_only_current_key() {
+        use identity_core_application::ports::opaque_token::TokenContext;
+        use identity_core_domain::identity::{IdentityId, IdentityScope};
+        let context = EnvelopeContext {
+            token: TokenContext {
+                scope: IdentityScope::Management,
+                subject: IdentityId::from_uuid(uuid::Uuid::from_u128(1)),
+                purpose: TokenPurpose::ProviderSecret,
+            },
+            record: IdentityId::from_uuid(uuid::Uuid::from_u128(2)),
+        };
+        let old = LocalSecretEnvelope::new(&[1; 32]).unwrap();
+        let new = LocalSecretEnvelope::new(&[2; 32]).unwrap();
+        let ring = LocalSecretEnvelope::with_keys(&[[2; 32], [1; 32]]).unwrap();
+        let ciphertext = old.seal(context, b"rotation-canary").await.unwrap();
+        assert_eq!(
+            ring.open(context, &ciphertext).await.unwrap(),
+            b"rotation-canary"
+        );
+        let current = ring.seal(context, b"current-canary").await.unwrap();
+        assert!(old.open(context, &current).await.is_err());
+        assert_eq!(
+            new.open(context, &current).await.unwrap(),
+            b"current-canary"
+        );
+        let foreign = EnvelopeContext {
+            record: IdentityId::from_uuid(uuid::Uuid::from_u128(3)),
+            ..context
+        };
+        assert!(ring.open(foreign, &ciphertext).await.is_err());
+        assert!(LocalSecretEnvelope::with_keys(&[]).is_err());
+        assert!(LocalSecretEnvelope::with_keys(&[[1; 32], [1; 32]]).is_err());
+        assert!(LocalSecretEnvelope::with_keys(&[[1; 32], [2; 32], [3; 32], [4; 32]]).is_err());
+    }
+
     #[test]
     fn existing_context_encoding_fixtures_are_unchanged() {
         use identity_core_application::ports::opaque_token::TokenContext;

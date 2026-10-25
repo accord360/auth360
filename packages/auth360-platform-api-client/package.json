@@ -1,0 +1,8 @@
+{
+  "name": "@auth360/platform-api-client",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.d.ts"
+  }
+}

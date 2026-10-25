@@ -145,7 +145,11 @@ describe("fixed-choice form contracts", () => {
     for (const op of operations)
       for (const field of op.fields) {
         if (choices[field.name])
-          expect(field.options, `${op.id}.${field.name}`).toEqual(field.name === "kind" && op.id.startsWith("connector_") ? ["google_calendar", "oauth2", "salesforce"] : choices[field.name]);
+          expect(field.options, `${op.id}.${field.name}`).toEqual(
+            field.name === "kind" && op.id.startsWith("connector_")
+              ? ["google_calendar", "oauth2", "salesforce"]
+              : choices[field.name],
+          );
       }
   });
 });

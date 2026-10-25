@@ -97,7 +97,7 @@ existing credential — the row already reads `completed`. See
 ## SSR / hydration leakage
 
 The Start server holds the compatible management session in an HttpOnly cookie
-(`apps/auth360-web/src/server/auth.server.tsx`). API calls and private runtime
+(`apps/auth360-web-old/src/server/auth.server.tsx`). API calls and private runtime
 configuration remain server-only. Loaders/functions project safe display data;
 one-time Client credentials appear only in the explicit transient creation
 response, never a loader, persisted browser cache or subsequent SSR response.

@@ -1,0 +1,180 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { secureRequest, appearance, api, landingSession } from "./platform.server";
+vi.mock("../styles/app.css?url", () => ({ default: "/assets/platform.css" }));
+beforeEach(() => {
+  vi.stubEnv("AUTH360_PLATFORM_UI_ENVIRONMENT", "local");
+  vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", "http://localhost:3000");
+  vi.stubEnv("AUTH360_PLATFORM_API_URL", "http://localhost:3001");
+  vi.stubEnv("AUTH360_PLATFORM_BFF_KEYS", "fixture-bff-key-canary-".repeat(3));
+  vi.stubEnv("AUTH360_PLATFORM_BFF_KEYS_FILE", "");
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+describe("platform BFF boundary", () => {
+  it("returns signed-out landing state without a session or after revocation", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(null, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    expect(await landingSession(new Request("http://localhost:3000/"))).toEqual({
+      signedIn: false,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      await landingSession(
+        new Request("http://localhost:3000/", {
+          headers: { cookie: "auth360_platform_session=expired" },
+        }),
+      ),
+    ).toEqual({ signedIn: false });
+  });
+  it("projects only validated session status onto the public landing", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json({ workspaces: [{ name: "Private workspace" }] })),
+    );
+    expect(
+      await landingSession(
+        new Request("http://localhost:3000/", {
+          headers: { cookie: "auth360_platform_session=valid" },
+        }),
+      ),
+    ).toEqual({ signedIn: true });
+  });
+
+  it("keeps delayed workspace reads bound to their original request", async () => {
+    let finishOld!: (value: Response) => void;
+    const oldResponse = new Promise<Response>((resolve) => {
+      finishOld = resolve;
+    });
+    const calls: Array<{ url: string; session: string | null }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init: RequestInit) => {
+        calls.push({ url, session: new Headers(init.headers).get("x-auth360-session") });
+        return url.endsWith("/old/reports")
+          ? oldResponse
+          : Promise.resolve(Response.json({ workspace: "new", items: [] }));
+      }),
+    );
+    const request = (session: string) =>
+      new Request("http://localhost:3000/workspaces", {
+        headers: { cookie: `auth360_platform_session=${session}` },
+      });
+    const old = api(request("old-session"), "/v1/workspaces/old/reports");
+    const current = await api(request("new-session"), "/v1/workspaces/new/reports");
+    expect(current.value.workspace).toBe("new");
+    finishOld(Response.json({ workspace: "old", items: [{ action: "old-only" }] }));
+    expect((await old).value.workspace).toBe("old");
+    expect(current.value).toEqual({ workspace: "new", items: [] });
+    expect(calls.map((call) => call.session)).toEqual(["old-session", "new-session"]);
+  });
+
+  it("preserves native same-origin forms without leaking callback queries", async () => {
+    const page = await secureRequest(
+      new Request("http://localhost:3000/"),
+      () => new Response("page"),
+    );
+    expect(page.headers.get("referrer-policy")).toBe("same-origin");
+    const link = await secureRequest(
+      new Request("http://localhost:3000/?token=canary"),
+      () => new Response("page"),
+    );
+    expect(link.headers.get("referrer-policy")).toBe("no-referrer");
+  });
+  it("writes the shared presentation cookie and reads product selections", async () => {
+    const response = await secureRequest(
+      new Request("http://localhost:3000/appearance", {
+        method: "POST",
+        headers: {
+          origin: "http://localhost:3000",
+          "content-type": "application/x-www-form-urlencoded",
+        },
+        body: "mode=dark&palette=amber",
+      }),
+      () => new Response("unexpected"),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("set-cookie")).toContain("auth360_appearance=dark.amber; Path=/");
+    expect(response.headers.get("set-cookie")).not.toContain("session");
+    expect(
+      appearance(
+        new Request("http://localhost:3000/", {
+          headers: { cookie: "auth360_appearance=dark.slate" },
+        }),
+      ),
+    ).toEqual({ mode: "dark", palette: "slate" });
+  });
+  it("rejects cross-origin mutations before contacting the API", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await secureRequest(
+      new Request("http://localhost:3000/auth/logout", {
+        method: "POST",
+        headers: { origin: "https://foreign.test" },
+      }),
+      () => new Response("unexpected"),
+    );
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("rejects duplicate callback state before exchanging a code", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await secureRequest(
+      new Request("http://localhost:3000/auth/callback?code=test&state=one&state=two", {
+        headers: { cookie: "auth360_platform_login=binding" },
+      }),
+      () => new Response("unexpected"),
+    );
+    expect(response.status).toBe(503);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+  it("uses HttpOnly local session cookies without returning upstream credentials", async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ session: "session.fixture", return_path: "/" }), {
+        status: 200,
+      }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const response = await secureRequest(
+      new Request("http://localhost:3000/auth/callback?code=fixture-code&state=fixture-state", {
+        headers: { cookie: "auth360_platform_login=fixture-binding" },
+      }),
+      () => new Response("unexpected"),
+    );
+    expect(response.status).toBe(303);
+    expect(response.headers.get("set-cookie")).toContain("HttpOnly; SameSite=Lax");
+    expect(response.headers.get("set-cookie")).toContain(
+      "auth360_platform_login=; Path=/auth; Max-Age=0",
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.text()).toBe("");
+    const options = fetch.mock.calls[0][1];
+    expect(options.headers.get("x-auth360-bff-key")).toContain("fixture-bff-key-canary");
+    expect(response.headers.get("location")).toBe("/workspaces");
+  });
+});
+
+it.each(["light", "dark"])("themes cancelled and failed callbacks in %s mode without reflecting callback data", async (mode) => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  for (const palette of ["emerald", "indigo", "amber", "slate"]) {
+    for (const cancelled of [true, false]) {
+      const response = await secureRequest(new Request(
+        `http://localhost:3000/auth/callback?${cancelled ? "error=access_denied&" : ""}state=private-state-canary`,
+        { headers: { cookie: `auth360_appearance=${mode}.${palette}` } },
+      ), () => new Response("unexpected"));
+      const html = await response.text();
+      expect(response.status).toBe(cancelled ? 200 : 503);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(html).toContain(`data-theme="${mode}"`);
+      expect(html).toContain(`data-palette="${palette}"`);
+      expect(html).toContain('href="/assets/platform.css"');
+      expect(html).toContain(cancelled ? "Sign-in cancelled" : "Unable to complete this request");
+      expect(html).not.toMatch(/private-state-canary|<script|__TSR/);
+    }
+  }
+  expect(fetch).not.toHaveBeenCalled();
+});

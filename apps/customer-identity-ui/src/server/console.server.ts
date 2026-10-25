@@ -1,4 +1,4 @@
-import { parseAppearance } from "@auth360/identity-core-ui/lib/theme";
+import { readAppearance } from "@auth360/identity-core-ui/lib/theme";
 import { readinessEvidence } from "./readiness-guidance";
 import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { randomUUID } from "node:crypto";
@@ -71,7 +71,7 @@ export async function loadPage(
   filters: Record<string, string> = {},
 ): Promise<Page> {
   const config = readConfig();
-  const { mode, palette } = parseAppearance(cookie(request, "customer_ui_theme"));
+  const { mode, palette } = readAppearance((name) => cookie(request, name));
   const found = operations
     .filter((o) => o.method === "GET" && !o.native)
     .map((o) => ({ op: o, params: matchPath(uiPath(o.path), path) }))
@@ -112,8 +112,10 @@ export async function loadPage(
   if (admin && op.id === "admin_resource_read") {
     const connectors = await dispatch(config, ctx.current.token, "connector_list", params);
     if (connectors.response.ok) {
-      const linked = (connectors.data as unknown as {items:{id:string;resource_server_id:string}[]}).items.find(item=>item.resource_server_id===obj.id);
-      if (linked) obj.connector_id=linked.id;
+      const linked = (
+        connectors.data as unknown as { items: { id: string; resource_server_id: string }[] }
+      ).items.find((item) => item.resource_server_id === obj.id);
+      if (linked) obj.connector_id = linked.id;
     }
   }
   let organizationRole: string | undefined;
@@ -151,11 +153,27 @@ export async function loadPage(
   };
   let deletion: Record<string, Json> | undefined;
   if (["agent_read", "connector_read"].includes(op.id)) {
-    const preview = await dispatch(config, ctx.current.token, op.id === "agent_read" ? "agent_deletion_preview" : "connector_deletion_preview", params);
+    const preview = await dispatch(
+      config,
+      ctx.current.token,
+      op.id === "agent_read" ? "agent_deletion_preview" : "connector_deletion_preview",
+      params,
+    );
     if (preview.response.ok) deletion = preview.data as unknown as Record<string, Json>;
   }
-  const profile = await dispatch(config, ctx.current.token, admin ? "admin_profile" : "customer_profile", params);
-  const accountName = profile.response.ok && typeof (profile.data as unknown as {display_name?: unknown})?.display_name === "string" ? (profile.data as unknown as {display_name: string}).display_name : admin ? "Administrator" : "My account";
+  const profile = await dispatch(
+    config,
+    ctx.current.token,
+    admin ? "admin_profile" : "customer_profile",
+    params,
+  );
+  const accountName =
+    profile.response.ok &&
+    typeof (profile.data as unknown as { display_name?: unknown })?.display_name === "string"
+      ? (profile.data as unknown as { display_name: string }).display_name
+      : admin
+        ? "Administrator"
+        : "My account";
   const actions: Action[] = [];
   for (const candidate of operations) {
     if (
@@ -186,9 +204,16 @@ export async function loadPage(
       if (value !== undefined) defaults[field.name] = safe(value);
     }
     const deleting = ["agent_delete", "connector_delete"].includes(candidate.id);
-    if (deleting && deletion) { defaults.expected_revision = deletion.revision; defaults.snapshot = deletion.snapshot; }
+    if (deleting && deletion) {
+      defaults.expected_revision = deletion.revision;
+      defaults.snapshot = deletion.snapshot;
+    }
     actions.push({
-      ...(deleting && deletion ? { impact: `Permanently delete “${deletion.name}”? This cannot be undone. Affects ${deletion.agents} service bindings, ${deletion.connections} customer connections and ${deletion.grants} active approvals. ${deletion.owns_dependency ? "Its generated client or resource scopes will also be retired." : "Its existing shared or legacy client/resource will be preserved."} Audit history is retained. ${candidate.id === "connector_delete" ? "Local access stops immediately. Provider cleanup may remain pending for up to 24 hours or require removal at the provider. Other services remain connected." : "Customer provider connections remain available to other agents."}` } : {}),
+      ...(deleting && deletion
+        ? {
+            impact: `Permanently delete “${deletion.name}”? This cannot be undone. Affects ${deletion.agents} service bindings, ${deletion.connections} customer connections and ${deletion.grants} active approvals. ${deletion.owns_dependency ? "Its generated client or resource scopes will also be retired." : "Its existing shared or legacy client/resource will be preserved."} Audit history is retained. ${candidate.id === "connector_delete" ? "Local access stops immediately. Provider cleanup may remain pending for up to 24 hours or require removal at the provider. Other services remain connected." : "Customer provider connections remain available to other agents."}`,
+          }
+        : {}),
       id: candidate.id,
       label:
         candidate.id === "provider_secret"
@@ -309,10 +334,10 @@ export async function loadPage(
         if (candidate.params.some((key) => !bound[key])) continue;
         if (!workflows[op.id]?.rowActions.includes(candidate.id)) continue;
         if (!permitted(candidate)) continue;
-    if (deletion?.retired === true) continue;
-    if (candidate.id.endsWith("_disable") && obj.enabled === false) continue;
-    if (["agent_delete", "connector_delete"].includes(candidate.id) && !deletion) continue;
-        if(candidate.id === "agent_binding_remove" && row.enabled === false) continue;
+        if (deletion?.retired === true) continue;
+        if (candidate.id.endsWith("_disable") && obj.enabled === false) continue;
+        if (["agent_delete", "connector_delete"].includes(candidate.id) && !deletion) continue;
+        if (candidate.id === "agent_binding_remove" && row.enabled === false) continue;
         const defaults: Record<string, Json> = {};
         for (const field of candidate.fields) {
           if (field.secret) continue;
@@ -334,7 +359,7 @@ export async function loadPage(
   const add = (label: string, href: string) => {
     if (!navigation.some((v) => v.href === href)) navigation.push({ label, href });
   };
-  if(admin && op.id==="agent_read") add("Connected services",path+"/bindings");
+  if (admin && op.id === "agent_read") add("Connected services", path + "/bindings");
   add("Account", admin ? "/admin/account" : `/identity-directories/${directory}/account`);
   if (admin) {
     add("Directories", "/admin/identity-directories");
@@ -488,7 +513,7 @@ export async function loadPage(
     ...(protocol ? { protocol } : {}),
     ...(op.id === "provider_read"
       ? {
-          providerCallbackUrl: `${config.origin}/v1/identity-directories/${params.identity_directory_id}/auth/external/${params.provider_id}/callback`,
+          providerCallbackUrl: `${config.origin}${config.basePath ?? ""}/v1/identity-directories/${params.identity_directory_id}/auth/external/${params.provider_id}/callback`,
         }
       : {}),
     appearance: { mode, palette } as NonNullable<Page["appearance"]>,
@@ -506,7 +531,16 @@ export async function loadPage(
     path,
     directory,
     admin,
-    data: deletion?.retired === true ? { ...obj, retired: true, cleanup_pending: deletion.cleanup_pending, cleanup_unconfirmed: deletion.cleanup_unconfirmed, cleanup_unsupported: deletion.cleanup_unsupported } as Json : projected,
+    data:
+      deletion?.retired === true
+        ? ({
+            ...obj,
+            retired: true,
+            cleanup_pending: deletion.cleanup_pending,
+            cleanup_unconfirmed: deletion.cleanup_unconfirmed,
+            cleanup_unsupported: deletion.cleanup_unsupported,
+          } as Json)
+        : projected,
     actions,
     navigation,
     csrf: ctx.current.csrf,

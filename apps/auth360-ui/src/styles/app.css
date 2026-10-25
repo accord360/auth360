@@ -1,0 +1,93 @@
+@import "tailwindcss";
+@import "@auth360/identity-core-ui/theme.css";
+@import "@auth360/identity-core-ui/styles.css";
+@source "../../../../packages/identity-core-ui/src";
+
+/* One viewport-sized shell; long pages scroll inside it, never beneath a second header. */
+html.platform-document,
+html.platform-document body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+.platform-viewport {
+  height: 100vh;
+  height: 100dvh;
+  overflow: auto;
+}
+.platform-viewport .console-shell,
+.platform-viewport .console-panels,
+.platform-viewport .console-sidebar,
+.platform-viewport .console-workspace {
+  height: 100%;
+  min-height: 0;
+  max-height: 100%;
+  overflow: hidden;
+}
+.platform-viewport .console-main {
+  min-height: 0;
+  overflow-y: auto;
+}
+.platform-viewport .console-topbar,
+.platform-viewport .console-footer {
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .platform-viewport .console-panels,
+  .platform-viewport .console-workspace-panel {
+    height: 100%;
+    overflow: hidden !important;
+  }
+  /* The resizable panel adds an auto-height wrapper on mobile. Give the
+     content panel a definite height so its flex child can actually scroll. */
+  .platform-viewport .console-workspace-panel {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .platform-viewport .console-topbar {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+  .platform-viewport .topbar-product {
+    display: none;
+  }
+}
+
+.native-platform-shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  height: 100dvh;
+  overflow: hidden;
+}
+.native-platform-sidebar {
+  border-right: 1px solid var(--border);
+  background: var(--card);
+}
+.native-platform-workspace {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+}
+.native-platform-menu {
+  display: none;
+}
+@media (max-width: 760px) {
+  .native-platform-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .native-platform-sidebar {
+    display: none;
+  }
+  .native-platform-menu {
+    display: block;
+  }
+  .native-platform-menu[open] nav {
+    position: absolute;
+    z-index: 10;
+    left: 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+}

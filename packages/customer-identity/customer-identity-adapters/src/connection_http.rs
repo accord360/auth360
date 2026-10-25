@@ -178,7 +178,13 @@ fn origin(state: &BusinessState, headers: &HeaderMap) -> Result<(), ApiError> {
             "hosted_ui_unavailable",
         ))?;
     let values: Vec<_> = headers.get_all("origin").iter().collect();
-    if values.len() != 1 || values[0].to_str().ok() != Some(expected) {
+    if values.len() != 1
+        || values[0].to_str().ok()
+            != url::Url::parse(expected)
+                .ok()
+                .map(|u| u.origin().ascii_serialization())
+                .as_deref()
+    {
         return Err(ApiError(StatusCode::FORBIDDEN, "invalid_origin"));
     }
     Ok(())

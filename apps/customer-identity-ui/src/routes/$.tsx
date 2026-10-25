@@ -1,3 +1,4 @@
+import { publicPath } from "../lib/base-path";
 import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { createFileRoute } from "@tanstack/react-router";
 import { getPage } from "../server/console.functions";
@@ -40,7 +41,7 @@ function Page() {
       <p role="alert" className="my-5">
         {result.error}
       </p>
-      <a href="/">Return home</a>
+      <a href={publicPath("/")}>Return home</a>
     </main>
   );
 }

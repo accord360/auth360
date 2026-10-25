@@ -33,6 +33,7 @@ export interface Page {
     state: "available" | "unavailable" | "forbidden";
     data?: Json;
   }[];
+  themePath?: string;
   path: string;
   directory?: string;
   admin: boolean;

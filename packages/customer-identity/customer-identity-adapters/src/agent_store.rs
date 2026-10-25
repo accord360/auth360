@@ -324,6 +324,7 @@ impl AgentProvisioning for PgIdentityStore {
         };
         use identity_core_domain::identity::IdentityScope;
         let settings = ClientSettings {
+            admission: customer_identity_domain::client::ClientAdmission::AssignedOnly,
             name: input.name.clone(),
             enabled: true,
             authentication: ClientAuthentication::ClientSecretBasic,

@@ -1,3 +1,4 @@
+import { ConsentPermissions } from "../features/hosted/consent";
 import { AgentSetupForm, type AgentServiceChoice } from "../features/hosted/agent-setup";
 import { connectorFields, connectorConfiguration } from "../features/hosted/connector-config";
 import {
@@ -280,6 +281,22 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
           The request was processed. If email delivery is required and the account is eligible,
           check your inbox.
         </p>
+        {config.localMailboxUrl &&
+          [
+            "customer_signup",
+            "customer_recovery_start",
+            "administrator_recovery",
+            "customer_verification_resend",
+          ].includes(id) && (
+            <p>
+              This local deployment captures email in its development inbox.{" "}
+              <a href={config.localMailboxUrl} target="_blank" rel="noreferrer">
+                Open local email inbox
+              </a>{" "}
+              and follow the verification or recovery link. Messages are not sent to your external
+              mailbox.
+            </p>
+          )}
         <a href={`/${entry[1]}/login`}>Return to sign in</a>
       </>,
     );
@@ -317,8 +334,18 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         : undefined;
     const connectorPath = `/admin/identity-directories/${params.identity_directory_id}/connectors`;
     if (id === "agent_provision" && request.method === "GET") {
-      const catalog = requireData(await dispatch(config, ctx.current.token, "connector_list", params)) as { items: AgentServiceChoice[] };
-      return document("Create agent", <AgentSetupForm services={catalog.items} csrf={ctx.current.csrf} action={path+url.search} cancel={`/admin/identity-directories/${params.identity_directory_id}/agents`} />);
+      const catalog = requireData(
+        await dispatch(config, ctx.current.token, "connector_list", params),
+      ) as { items: AgentServiceChoice[] };
+      return document(
+        "Create agent",
+        <AgentSetupForm
+          services={catalog.items}
+          csrf={ctx.current.csrf}
+          action={path + url.search}
+          cancel={`/admin/identity-directories/${params.identity_directory_id}/agents`}
+        />,
+      );
     }
     if (request.method === "GET" && ["connector_create", "connector_update"].includes(id)) {
       if (id === "connector_create")
@@ -329,26 +356,100 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
               await dispatch(config, ctx.current.token, "connector_read", params),
             ) as Record<string, unknown>)
           : undefined;
-      const kind=String(current?.kind ?? url.searchParams.get("kind") ?? "");
-      if (!kind) return document("Add connected app", <>
-        <p>Choose a service. Customers connect their own accounts and separately authorize each agent.</p>
-        <nav className="my-6 grid gap-4" aria-label="Connector catalog">
-          {[ ["google_calendar","Google Calendar"],["salesforce","Salesforce"],["oauth2","Custom OAuth 2.0 service"] ].map(([value,label])=><a className="rounded border p-4" key={value} href={path+url.search+"&kind="+value}>{label}</a>)}
-        </nav><a href={connectorPath}>Cancel</a>
-      </>);
-      if (!["google_calendar","salesforce","oauth2"].includes(kind)) throw new ApiError(400);
-      const providerName=kind==="google_calendar"?"Google Calendar":kind==="salesforce"?"Salesforce":"Custom OAuth 2.0 service";
-      return document((current?"Configure ":"Add ")+providerName,<>
-        <p>{kind==="google_calendar"?"Create a Web application OAuth client in Google Cloud and configure its consent screen and test users.":kind==="salesforce"?"Create an OAuth-enabled external client app in Salesforce. Enable the authorization-code flow with PKCE, require a client secret, and allow openid, profile and refresh_token scopes.":"Register a confidential OAuth application with your service. It must support authorization code with PKCE S256, refresh tokens and a bearer-protected account identity endpoint."}</p>
-        <p className="my-4">Save this configuration, copy the exact callback from its detail page into the provider settings, then enable connections. Provider endpoints and the client ID are fixed after creation; create a new connector to change them.</p>
-        <NativeForm op={{...op,fields:[...op.fields.filter(field=>!["expected_revision","kind","configuration"].includes(field.name)),...(current?[]:connectorFields(kind))]}}
-          action={path+url.search} csrf={ctx.current.csrf} params={params}
-          hidden={{kind,...(current?{expected_revision:String(current.revision),client_id:String(current.client_id)}:{})}}
-          defaults={current?{name:String(current.name),enabled:String(current.enabled)}:{subject_pointer:"/sub",authentication:"client_secret_post"}}
-          fieldCopy={{client_secret:{label:"Client secret",description:current?"Leave blank to keep the saved secret. Stored secrets cannot be viewed.":"Paste the secret from your provider. It is encrypted and never returned."},enabled:{label:"Allow customer connections",description:"Enable after registering the exact callback shown on the connector detail page."}}}
-          submit={current?"Save connector":"Create connector"}/>
-        <a href={connectorPath}>Cancel</a>
-      </>);
+      const kind = String(current?.kind ?? url.searchParams.get("kind") ?? "");
+      if (!kind)
+        return document(
+          "Add connected app",
+          <>
+            <p>
+              Choose a service. Customers connect their own accounts and separately authorize each
+              agent.
+            </p>
+            <nav className="my-6 grid gap-4" aria-label="Connector catalog">
+              {[
+                ["google_calendar", "Google Calendar"],
+                ["salesforce", "Salesforce"],
+                ["oauth2", "Custom OAuth 2.0 service"],
+              ].map(([value, label]) => (
+                <a
+                  className="rounded border p-4"
+                  key={value}
+                  href={path + url.search + "&kind=" + value}
+                >
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <a href={connectorPath}>Cancel</a>
+          </>,
+        );
+      if (!["google_calendar", "salesforce", "oauth2"].includes(kind)) throw new ApiError(400);
+      const providerName =
+        kind === "google_calendar"
+          ? "Google Calendar"
+          : kind === "salesforce"
+            ? "Salesforce"
+            : "Custom OAuth 2.0 service";
+      return document(
+        (current ? "Configure " : "Add ") + providerName,
+        <>
+          <p>
+            {kind === "google_calendar"
+              ? "Create a Web application OAuth client in Google Cloud and configure its consent screen and test users."
+              : kind === "salesforce"
+                ? "Create an OAuth-enabled external client app in Salesforce. Enable the authorization-code flow with PKCE, require a client secret, and allow openid, profile and refresh_token scopes."
+                : "Register a confidential OAuth application with your service. It must support authorization code with PKCE S256, refresh tokens and a bearer-protected account identity endpoint."}
+          </p>
+          <p className="my-4">
+            Save this configuration, copy the exact callback from its detail page into the provider
+            settings, then enable connections. Provider endpoints and the client ID are fixed after
+            creation; create a new connector to change them.
+          </p>
+          <NativeForm
+            op={{
+              ...op,
+              fields: [
+                ...op.fields.filter(
+                  (field) => !["expected_revision", "kind", "configuration"].includes(field.name),
+                ),
+                ...(current ? [] : connectorFields(kind)),
+              ],
+            }}
+            action={path + url.search}
+            csrf={ctx.current.csrf}
+            params={params}
+            hidden={{
+              kind,
+              ...(current
+                ? {
+                    expected_revision: String(current.revision),
+                    client_id: String(current.client_id),
+                  }
+                : {}),
+            }}
+            defaults={
+              current
+                ? { name: String(current.name), enabled: String(current.enabled) }
+                : { subject_pointer: "/sub", authentication: "client_secret_post" }
+            }
+            fieldCopy={{
+              client_secret: {
+                label: "Client secret",
+                description: current
+                  ? "Leave blank to keep the saved secret. Stored secrets cannot be viewed."
+                  : "Paste the secret from your provider. It is encrypted and never returned.",
+              },
+              enabled: {
+                label: "Allow customer connections",
+                description:
+                  "Enable after registering the exact callback shown on the connector detail page.",
+              },
+            }}
+            submit={current ? "Save connector" : "Create connector"}
+          />
+          <a href={connectorPath}>Cancel</a>
+        </>,
+      );
     }
 
     if (request.method === "GET" && providerPath)
@@ -396,13 +497,21 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     if (request.method !== "POST") throw new ApiError(405);
     const form = await request.formData();
     if (!sameSecret(formText(form, "_csrf"), ctx.current.csrf)) throw new ApiError(403);
-    if (["connector_create","connector_update"].includes(id)) {
-      if(id==="connector_update") {
-        const stored=requireData(await dispatch(config,ctx.current.token,"connector_read",params)) as Record<string,unknown>;
-        form.set("kind",String(stored.kind));
-        if(stored.configuration) form.set("configuration",String(stored.configuration)); else form.delete("configuration");
+    if (["connector_create", "connector_update"].includes(id)) {
+      if (id === "connector_update") {
+        const stored = requireData(
+          await dispatch(config, ctx.current.token, "connector_read", params),
+        ) as Record<string, unknown>;
+        form.set("kind", String(stored.kind));
+        if (stored.configuration) form.set("configuration", String(stored.configuration));
+        else form.delete("configuration");
       } else {
-        try {const configuration=connectorConfiguration(formText(form,"kind"),form);if(configuration)form.set("configuration",configuration);} catch {throw new ApiError(400);}
+        try {
+          const configuration = connectorConfiguration(formText(form, "kind"), form);
+          if (configuration) form.set("configuration", configuration);
+        } catch {
+          throw new ApiError(400);
+        }
       }
     }
     let input: Record<string, unknown>;
@@ -411,12 +520,16 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       if (!selections.length || selections.length > 32) throw new ApiError(400);
       input = {
         name: formText(form, "name"),
-        redirect_uris: formText(form,"redirect_uris").split(/\r?\n/).map(v=>v.trim()).filter(Boolean),
-        actions: selections.map(value => {
+        redirect_uris: formText(form, "redirect_uris")
+          .split(/\r?\n/)
+          .map((v) => v.trim())
+          .filter(Boolean),
+        actions: selections.map((value) => {
           if (typeof value !== "string") throw new ApiError(400);
           const [connector_id, action, extra] = value.split("|");
-          if (extra || !["calendar.availability.read","service.read"].includes(action)) throw new ApiError(400);
-          return {connector_id:uuid.parse(connector_id), action};
+          if (extra || !["calendar.availability.read", "service.read"].includes(action))
+            throw new ApiError(400);
+          return { connector_id: uuid.parse(connector_id), action };
         }),
       };
     } else input = parseForm(op, form);
@@ -424,14 +537,29 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       await dispatch(config, ctx.current.token, id, params, input),
     ) as Record<string, unknown>;
     if (id === "agent_provision") {
-      const agent = result.agent as {id:string;client_id:string};
-      return document("Agent created", <>
-        <p>Your agent and OAuth client are ready. Save this secret now in your agent backend; it cannot be retrieved later.</p>
-        <p className="mt-4">Client ID: {agent.client_id}</p>
-        <pre className="my-4 whitespace-pre-wrap break-all rounded border p-4">{String(result.client_secret)}</pre>
-        <p>Customer assignments and roles still control who can approve this agent. Configure them from the linked application, then test customer consent.</p>
-        <a href={`/admin/identity-directories/${params.identity_directory_id}/agents/${uuid.parse(agent.id)}`}>Continue to agent setup</a>
-      </>);
+      const agent = result.agent as { id: string; client_id: string };
+      return document(
+        "Agent created",
+        <>
+          <p>
+            Your agent and OAuth client are ready. Save this secret now in your agent backend; it
+            cannot be retrieved later.
+          </p>
+          <p className="mt-4">Client ID: {agent.client_id}</p>
+          <pre className="my-4 whitespace-pre-wrap break-all rounded border p-4">
+            {String(result.client_secret)}
+          </pre>
+          <p>
+            Customer assignments and roles still control who can approve this agent. Configure them
+            from the linked application, then test customer consent.
+          </p>
+          <a
+            href={`/admin/identity-directories/${params.identity_directory_id}/agents/${uuid.parse(agent.id)}`}
+          >
+            Continue to agent setup
+          </a>
+        </>,
+      );
     }
     if (["connector_create", "connector_update"].includes(id))
       return redirect(`${connectorPath}/${uuid.parse(result.id)}`);
@@ -471,7 +599,9 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     if (handle.length > 1024 || handle.split(".").length !== 3) throw new ApiError(400);
     const b = browser(request, config),
       name = `customer_interaction_${directory}`;
-    const response = redirect(`/identity-directories/${directory}/authorize`);
+    const freshLogin = url.searchParams.get("prompt") === "login";
+    const response = redirect(`/identity-directories/${directory}/${freshLogin ? "login" : "authorize"}`);
+    if (freshLogin) response.headers.append("Set-Cookie", setCookie(config, sessionName(directory), "", 0));
     response.headers.append("Set-Cookie", b.header);
     response.headers.append(
       "Set-Cookie",
@@ -550,27 +680,39 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     view = await readView();
   }
   return document(
-    `Continue to ${view.client_name}`,
+    `${view.client_name} wants access to your account`,
     <>
-      <p>This application requests:</p>
-      <ul className="list-disc pl-6">
-        {view.scopes.map((s) => (
-          <li key={s}>{s}</li>
-        ))}
-      </ul>
-      {view.organization_id && <p>Organization: {view.organization_id}</p>}
-      <p className="break-all my-4">Return address: {view.redirect_uri}</p>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">
+        Review what this application is requesting before you continue.
+      </p>
+      <ConsentPermissions scopes={view.scopes} />
+      {view.organization_id && (
+        <p className="my-4 break-all text-sm">Organization: {view.organization_id}</p>
+      )}
+      <details className="my-4 rounded-lg border bg-muted/30 p-3 text-sm">
+        <summary className="cursor-pointer rounded font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
+          Request details
+        </summary>
+        <dl className="mt-4 space-y-2">
+          <dt className="text-muted-foreground">Requested scopes</dt>
+          <dd className="break-words font-mono text-xs">{view.scopes.join(" ")}</dd>
+          <dt className="pt-2 text-muted-foreground">Return address</dt>
+          <dd className="break-all">{view.redirect_uri}</dd>
+        </dl>
+      </details>
       {view.delegation && (
         <section className="my-6 space-y-3 rounded-lg border p-4">
           <h2 className="font-semibold">
             Allow {view.delegation.name} to use {view.delegation.service}?
           </h2>
           <p>
-            {view.delegation.action === "calendar.availability.read" ? "Only busy time intervals from your primary Calendar are returned. Event contents are excluded." : `This agent may read these service fields: ${view.delegation.response_fields.join(", ")}.`} These results may be shared with the agent's model.
+            {view.delegation.action === "calendar.availability.read"
+              ? "Only busy time intervals from your primary Calendar are returned. Event contents are excluded."
+              : `This agent may read these service fields: ${view.delegation.response_fields.join(", ")}.`}{" "}
+            These results may be shared with the agent's model.
           </p>
           <p>
-            This approval permits at most
-            20 calls. Failed admitted calls count toward that limit.
+            This approval permits at most 20 calls. Failed admitted calls count toward that limit.
           </p>
           <p>
             You can revoke access at any time in Agent access. An already admitted request may
@@ -630,18 +772,30 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
             </Field>
           </>
         )}
-        <button
-          disabled={!!view.delegation && view.delegation.connections.length === 0}
-          className="rounded bg-primary text-primary-foreground px-4 py-2 mr-4"
-          name="approve"
-          value="true"
-        >
-          Allow access
-        </button>
-        <button className="underline" name="approve" value="false" formNoValidate>
-          Deny
-        </button>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <button
+            className="w-full rounded-lg border bg-background px-4 py-2.5 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            name="approve"
+            value="false"
+            formNoValidate
+          >
+            Cancel
+          </button>
+          <button
+            disabled={!!view.delegation && view.delegation.connections.length === 0}
+            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring disabled:opacity-50"
+            name="approve"
+            value="true"
+          >
+            Allow access
+          </button>
+        </div>
       </form>
+      <p className="mt-5 text-center text-xs leading-5 text-muted-foreground">
+        Only continue if you trust this application with the access listed above.
+      </p>
     </>,
+    200,
+    true,
   );
 }

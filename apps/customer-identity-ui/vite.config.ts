@@ -26,6 +26,10 @@ function styleVersion(): string {
 }
 const cssAsset = `assets/customer-ui-${styleVersion()}.css`;
 export default defineConfig({
+  base:
+    process.env.NODE_ENV === "production"
+      ? "/__AUTH360_CUSTOMER_BASE__/"
+      : (process.env.CUSTOMER_UI_BASE_PATH || "") + "/",
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: {
     rollupOptions: {
@@ -40,7 +44,12 @@ export default defineConfig({
   server: { host: "127.0.0.1", port: 3012, strictPort: true },
   plugins: process.env.VITEST
     ? [react()]
-    : [tailwindcss(), tanstackStart(), nitro({ preset: "node-server" }), react()],
+    : [
+        tailwindcss(),
+        tanstackStart(),
+        nitro({ preset: "node-server", serveStatic: false }),
+        react(),
+      ],
   test: {
     name: "customer-ui",
     environment: "node",

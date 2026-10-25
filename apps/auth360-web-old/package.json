@@ -1,5 +1,5 @@
 {
-  "name": "@auth360/web",
+  "name": "@auth360/web-old",
   "private": true,
   "type": "module",
   "scripts": {

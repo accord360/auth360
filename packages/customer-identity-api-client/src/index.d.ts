@@ -2548,6 +2548,11 @@ export interface components {
             /** @description Initial password rotation gate. */
             must_rotate_credential: boolean;
         };
+        /**
+         * @description Application admission independent from resource scope authority.
+         * @enum {string}
+         */
+        Admission: "assigned_only" | "verified_directory_members";
         /** @description Bounded owner-scoped approvals page. */
         AgentAccessPage: {
             /** @description Safe approval summaries. */
@@ -2809,6 +2814,8 @@ export interface components {
         CallbackMode: "api" | "hosted_ui";
         /** @description Client API contract. */
         Client: {
+            /** @description Admission policy; omitted requests retain assigned-only compatibility. */
+            admission?: components["schemas"]["Admission"];
             /** @description Interactive grant enabled. */
             authorization_code: boolean;
             /** @description Machine grant enabled. */
@@ -3115,6 +3122,8 @@ export interface components {
         };
         /** @description CreateClient API contract. */
         CreateClient: {
+            /** @description Admission policy; omitted requests retain assigned-only compatibility. */
+            admission?: components["schemas"]["Admission"];
             /** @description Interactive grant enabled. */
             authorization_code: boolean;
             /** @description Machine grant enabled. */
@@ -4249,6 +4258,8 @@ export interface components {
         };
         /** @description UpdateClient API contract. */
         UpdateClient: {
+            /** @description Admission policy; omitted requests retain assigned-only compatibility. */
+            admission?: components["schemas"]["Admission"];
             /** @description Interactive grant enabled. */
             authorization_code: boolean;
             /** @description Machine grant enabled. */
@@ -4580,6 +4591,8 @@ export interface operations {
                 redirect_uri: string;
                 /** @description Requested API and intrinsic scopes. */
                 scope: string;
+                /** @description Optional hosted login prompt. Only login is supported. */
+                prompt?: string;
                 /** @description RP correlation state. */
                 state?: string;
                 /** @description OIDC nonce. */

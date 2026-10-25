@@ -114,12 +114,12 @@ The reproducible, offline upstream fixture signs real RS256 ID tokens and drives
 the complete downstream flow against a disposable PostgreSQL database:
 
 ```sh
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo test --locked -p auth360-api external_only_oidc_sessions_complete_every_online_token_stage
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo test --locked -p auth360-api federation
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo test --locked -p auth360-api-old external_only_oidc_sessions_complete_every_online_token_stage
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo test --locked -p auth360-api-old federation
 DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres uv run scripts/web-browser-journey.py --verify-build-secrets
 ```
 
-The PEM in `apps/auth360-api/tests/fixtures/oidc-test-only.pem` is deliberately a
+The PEM in `apps/auth360-api-old/tests/fixtures/oidc-test-only.pem` is deliberately a
 public test key. It never signs production tokens. Browser fixtures establish
 external session evidence in disposable databases to test native account pages;
 Rust fixtures separately verify the signed upstream protocol. These checks are

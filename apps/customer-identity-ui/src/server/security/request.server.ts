@@ -1,4 +1,10 @@
-import { modes, palettes, parseAppearance } from "@auth360/identity-core-ui/lib/theme";
+import { assetResponse } from "../assets.server";
+import {
+  modes,
+  palettes,
+  readAppearance,
+  appearanceCookieName,
+} from "@auth360/identity-core-ui/lib/theme";
 import { formText } from "../../lib/operations";
 import { readConfig } from "../config/config.server";
 import { nativeRoute, redirect, browser } from "../hosted.server";
@@ -6,22 +12,41 @@ import { connectionRoute } from "../connections.server";
 import { externalRoute } from "../external.server";
 import { ApiError, errorMessage } from "../api/client.server";
 import { document } from "../../features/hosted/document";
-import { cookie, session, sameSecret, setCookie } from "./cookies.server";
+import { cookie, session, sameSecret, setCookie, mountedCookies } from "./cookies.server";
 export async function secureRequest(
   request: Request,
   next: (request: Request) => Response | Promise<Response>,
 ): Promise<Response> {
   let response: Response;
+  let mount = "";
   try {
     const config = readConfig(),
       url = new URL(request.url);
+    mount = config.basePath ?? "";
+    const publicUrl = request.url;
+    if (mount && url.pathname !== "/health/live" && url.pathname !== "/health/ready") {
+      if (url.pathname !== mount && !url.pathname.startsWith(mount + "/"))
+        return new Response("Not found", { status: 404 });
+      url.pathname = url.pathname.slice(mount.length) || "/";
+      request = new Request(url, request);
+    }
+    const asset = await assetResponse(url.pathname, request.method);
+    if (asset) return asset;
+    if (mount) {
+      const incoming = new Headers(request.headers);
+      incoming.set("cookie", mountedCookies(incoming.get("cookie") ?? "", config));
+      request = new Request(request.url, {
+        method: request.method, headers: incoming, body: request.body,
+        signal: request.signal, duplex: "half",
+      } as RequestInit);
+    }
     const binding = browser(request, config),
       headers = new Headers(request.headers);
     const prior = (headers.get("cookie") ?? "")
       .split(";")
       .map((v) => v.trim())
       .filter((v) => v && !v.startsWith("customer_ui_browser="));
-    headers.set("cookie", [...prior, binding.header.split(";")[0]].join("; "));
+    headers.set("cookie", [...prior, "customer_ui_browser=" + binding.header.split(";")[0].split("=").slice(1).join("=")].join("; "));
     const init: RequestInit & { duplex?: "half" } = {
       method: request.method,
       headers,
@@ -81,7 +106,11 @@ export async function secureRequest(
       if (!modes.some((value) => value === mode) || !palettes.some((value) => value === palette))
         throw new ApiError(400);
       const fallback = ctx === "admin" ? "/admin/account" : `/identity-directories/${ctx}/account`;
-      const returnTo = formText(form, "return_to") || fallback;
+      const submittedReturn = formText(form, "return_to") || fallback;
+      const returnTo =
+        mount && submittedReturn.startsWith(mount + "/")
+          ? submittedReturn.slice(mount.length)
+          : submittedReturn;
       const destination = new URL(returnTo, config.origin);
       const prefix = ctx === "admin" ? "/admin/" : `/identity-directories/${ctx}/`;
       if (
@@ -93,19 +122,36 @@ export async function secureRequest(
       response = redirect(destination.pathname + destination.search);
       response.headers.append(
         "Set-Cookie",
-        setCookie(config, "customer_ui_theme", `${mode}.${palette}`, 31536000),
+        setCookie(config, appearanceCookieName, `${mode}.${palette}`, 31536000),
       );
     } else
       response =
         (await connectionRoute(request, config)) ??
         (await externalRoute(request, config)) ??
         (await nativeRoute(request, config)) ??
-        (await next(request));
+        (await next(new Request(publicUrl, request)));
+    const location = response.headers.get("location");
+    if (
+      mount &&
+      location?.startsWith("/") &&
+      !location.startsWith("//") &&
+      location !== mount &&
+      !location.startsWith(mount + "/")
+    )
+      response.headers.set("location", mount + location);
     response.headers.append("Set-Cookie", browser(request, config).header);
-    const theme = parseAppearance(cookie(request, "customer_ui_theme"));
+  } catch (error) {
+    const status = error instanceof ApiError ? error.status : 503;
+    response = document("Unable to complete request", errorMessage(status), status);
+  }
+    const theme = readAppearance((name) => cookie(request, name));
     if (response.headers.get("content-type")?.includes("text/html")) {
       const { mode, palette } = theme;
-      const html = await response.text();
+      const html = (await response.text()).replace(
+        /\b(href|src|action)="(\/(?!\/)[^"]*)"/g,
+        (attribute, name, path) =>
+          mount && !path.startsWith(mount + "/") ? `${name}="${mount}${path}"` : attribute,
+      );
       response = new Response(
         html.replace(
           /<html\b[^>]*>/,
@@ -114,10 +160,6 @@ export async function secureRequest(
         { status: response.status, headers: response.headers },
       );
     }
-  } catch (error) {
-    const status = error instanceof ApiError ? error.status : 503;
-    response = document("Unable to complete request", errorMessage(status), status);
-  }
   response = new Response(response.body, { status: response.status, headers: response.headers });
   for (const [k, v] of Object.entries({
     "Cache-Control": "no-store",

@@ -1315,12 +1315,25 @@
   display: grid;
   gap: 12px;
 }
-.appearance-popover select {
+.appearance-select {
+  position: relative;
+}
+.appearance-select > svg {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--text-muted);
+}
+.appearance-select select {
+  appearance: none;
   width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px;
+  padding-inline-end: 36px;
   color: var(--text);
 }
 
@@ -1368,15 +1381,41 @@
 }
 
 /* Shared shadcn panel layout keeps the desktop divider keyboard accessible. */
-.console-panels { width: 100%; min-height: 100vh; }
-.console-resize-handle { width: 1px; flex-shrink: 0; background: var(--border); z-index: 10; }
-.console-resize-handle:hover, .console-resize-handle:focus-visible { background: var(--accent); outline: 2px solid var(--accent); outline-offset: 0; }
-.console-sidebar { border-right: 0; }
+.console-panels {
+  width: 100%;
+  min-height: 100vh;
+}
+.console-resize-handle {
+  width: 1px;
+  flex-shrink: 0;
+  background: var(--border);
+  z-index: 10;
+}
+.console-resize-handle:hover,
+.console-resize-handle:focus-visible {
+  background: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+.console-sidebar {
+  border-right: 0;
+}
 @media (min-width: 761px) {
-  .console-panels { height: 100dvh; }
+  .console-panels {
+    height: 100dvh;
+  }
 }
 @media (max-width: 760px) {
-  .console-panels { display: block !important; overflow: visible !important; }
-  .console-sidebar-panel, .console-resize-handle { display: none !important; }
-  .console-workspace-panel { width: 100% !important; overflow: visible !important; }
+  .console-panels {
+    display: block !important;
+    overflow: visible !important;
+  }
+  .console-sidebar-panel,
+  .console-resize-handle {
+    display: none !important;
+  }
+  .console-workspace-panel {
+    width: 100% !important;
+    overflow: visible !important;
+  }
 }

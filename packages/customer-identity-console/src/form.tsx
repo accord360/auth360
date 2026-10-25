@@ -27,6 +27,10 @@ function fieldSection(name: string): string {
   return "General";
 }
 const fieldCopy: Record<string, [string, string]> = {
+  admission: [
+    "Application admission",
+    "Assigned only requires explicit user or group assignment. Verified directory members allows verified active customers to sign in to an OIDC-only application; it grants no API scopes or management permissions.",
+  ],
   display_name: ["Display name", "The name shown on this person's account."],
   identifier: ["Email address", "The email address used for sign-in and account invitations."],
   role: [
@@ -118,7 +122,10 @@ const fieldCopy: Record<string, [string, string]> = {
     "Allow customers to create their own organizations.",
   ],
   issuer: ["Issuer URL", "The exact issuer URL supplied by your identity provider."],
-  connector_id: ["Connected app ID", "A connected service configured in this directory. Add more services from the agent’s Connected services page."],
+  connector_id: [
+    "Connected app ID",
+    "A connected service configured in this directory. Add more services from the agent’s Connected services page.",
+  ],
   scope_id: [
     "Action scope ID",
     "An existing enabled resource scope already allowed for this application.",
@@ -159,7 +166,8 @@ export function submitLabel(action: Action): string {
   return /update|^update$/.test(action.id) ? "Save changes" : action.label;
 }
 export function actionDescription(action: Action): string {
-  if (action.id === "agent_binding_create") return "Choose a connected service. Its supported action scope is linked automatically; customers must separately approve access.";
+  if (action.id === "agent_binding_create")
+    return "Choose a connected service. Its supported action scope is linked automatically; customers must separately approve access.";
   if (action.id === "provider_create")
     return "Step 1: register the provider. Next, add its client secret securely and configure the callback URL before enabling sign-in.";
   if (action.id === "provider_update")
@@ -248,7 +256,8 @@ export function EditForm({
   onDone: (result: { createdProviderId?: string }) => void;
   reloadHref: string;
 }) {
-  if (action.id === "agent_binding_create") op = { ...op, fields: op.fields.filter(field => field.name !== "scope_id") };
+  if (action.id === "agent_binding_create")
+    op = { ...op, fields: op.fields.filter((field) => field.name !== "scope_id") };
   const [error, setError] = useState<string>();
   const initial: Record<string, unknown> = {};
   for (const f of op.fields)
@@ -281,7 +290,8 @@ export function EditForm({
   ].filter((section) =>
     op.fields.some(
       (f) =>
-        !["expected_revision", "snapshot"].includes(f.name) && (complex ? fieldSection(f.name) : "General") === section,
+        !["expected_revision", "snapshot"].includes(f.name) &&
+        (complex ? fieldSection(f.name) : "General") === section,
     ),
   );
   return (

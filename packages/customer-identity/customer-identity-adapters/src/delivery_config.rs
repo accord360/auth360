@@ -111,8 +111,13 @@ impl DeliveryConfig {
             security,
             credentials,
             from: get("CUSTOMER_SMTP_FROM").ok_or(ConfigError("CUSTOMER_SMTP_FROM"))?,
-            ui_origin: get("CUSTOMER_AUTH_UI_ORIGIN")
-                .ok_or(ConfigError("CUSTOMER_AUTH_UI_ORIGIN"))?,
+            ui_origin: format!(
+                "{}{}",
+                get("CUSTOMER_AUTH_UI_ORIGIN")
+                    .ok_or(ConfigError("CUSTOMER_AUTH_UI_ORIGIN"))?
+                    .trim_end_matches('/'),
+                get("CUSTOMER_AUTH_UI_BASE_PATH").unwrap_or_default()
+            ),
         };
         SmtpMailTransport::new(smtp.clone())
             .map_err(|_| ConfigError("CUSTOMER_SMTP/CUSTOMER_AUTH_UI_ORIGIN"))?;

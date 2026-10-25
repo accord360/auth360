@@ -17,6 +17,8 @@ use uuid::Uuid;
 /// Safe raw registration projection; never selects verifier bytes.
 #[derive(sqlx::FromRow)]
 struct ClientRow {
+    /// Explicit admission policy.
+    admission: String,
     /// Client identifier.
     id: Uuid,
     /// Owning directory.
@@ -56,9 +58,11 @@ pub(crate) async fn client(
     directory: IdentityDirectoryId,
     id: IdentityId,
 ) -> Result<Client, Error> {
-    let row=sqlx::query_as::<_,ClientRow>("SELECT id,identity_directory_id,name,enabled,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,require_organization,redirect_uris,post_logout_redirect_uris,oidc_scopes,(secret_verifier IS NOT NULL) AS has_secret,revision FROM customer_clients WHERE identity_directory_id=$1 AND id=$2 AND NOT retired").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
+    let row=sqlx::query_as::<_,ClientRow>("SELECT admission,id,identity_directory_id,name,enabled,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,require_organization,redirect_uris,post_logout_redirect_uris,oidc_scopes,(secret_verifier IS NOT NULL) AS has_secret,revision FROM customer_clients WHERE identity_directory_id=$1 AND id=$2 AND NOT retired").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
     let ids:Vec<Uuid>=sqlx::query_scalar("SELECT scope_id FROM customer_client_scopes WHERE identity_directory_id=$1 AND client_id=$2 ORDER BY scope_id LIMIT 101").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_all(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     let settings = ClientSettings {
+        admission: customer_identity_domain::client::ClientAdmission::parse(&row.admission)
+            .map_err(|_| Error::Unavailable)?,
         name: row.name,
         enabled: row.enabled,
         authentication: ClientAuthentication::parse(&row.authentication)
@@ -160,7 +164,7 @@ impl ClientAdministration for PgIdentityStore {
         let mut tx = self.transaction().await.map_err(|_| Error::Unavailable)?;
         authorize(&mut tx, actor, directory, true).await?;
         let id = IdentityId::from_uuid(Uuid::new_v4());
-        sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,enabled,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes,require_organization) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)").bind(directory.as_uuid()).bind(id.as_uuid()).bind(&value.name).bind(value.enabled).bind(value.authentication.as_str()).bind(value.authorization_code).bind(value.refresh_token).bind(value.client_credentials).bind(value.require_pkce).bind(value.require_dpop).bind(&value.redirect_uris).bind(&value.post_logout_redirect_uris).bind(&value.oidc_scopes).bind(value.require_organization).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,enabled,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes,require_organization,admission) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)").bind(directory.as_uuid()).bind(id.as_uuid()).bind(&value.name).bind(value.enabled).bind(value.authentication.as_str()).bind(value.authorization_code).bind(value.refresh_token).bind(value.client_credentials).bind(value.require_pkce).bind(value.require_dpop).bind(&value.redirect_uris).bind(&value.post_logout_redirect_uris).bind(&value.oidc_scopes).bind(value.require_organization).bind(value.admission.as_str()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         allowances(&mut tx, directory, id, &value.scope_ids).await?;
         directory_audit(
             &mut tx,
@@ -225,7 +229,7 @@ impl ClientAdministration for PgIdentityStore {
         {
             return Err(Error::Conflict);
         }
-        sqlx::query("UPDATE customer_clients SET name=$3,enabled=$4,authentication=$5,authorization_code=$6,refresh_token=$7,client_credentials=$8,require_pkce=$9,require_dpop=$10,redirect_uris=$11,post_logout_redirect_uris=$12,oidc_scopes=$13,require_organization=$14,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(id.as_uuid()).bind(&value.name).bind(value.enabled).bind(value.authentication.as_str()).bind(value.authorization_code).bind(value.refresh_token).bind(value.client_credentials).bind(value.require_pkce).bind(value.require_dpop).bind(&value.redirect_uris).bind(&value.post_logout_redirect_uris).bind(&value.oidc_scopes).bind(value.require_organization).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        sqlx::query("UPDATE customer_clients SET name=$3,enabled=$4,authentication=$5,authorization_code=$6,refresh_token=$7,client_credentials=$8,require_pkce=$9,require_dpop=$10,redirect_uris=$11,post_logout_redirect_uris=$12,oidc_scopes=$13,require_organization=$14,admission=$15,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(id.as_uuid()).bind(&value.name).bind(value.enabled).bind(value.authentication.as_str()).bind(value.authorization_code).bind(value.refresh_token).bind(value.client_credentials).bind(value.require_pkce).bind(value.require_dpop).bind(&value.redirect_uris).bind(&value.post_logout_redirect_uris).bind(&value.oidc_scopes).bind(value.require_organization).bind(value.admission.as_str()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         allowances(&mut tx, directory, id, &value.scope_ids).await?;
         directory_audit(
             &mut tx,

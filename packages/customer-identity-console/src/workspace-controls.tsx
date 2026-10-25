@@ -14,7 +14,11 @@ export function AppearanceControls({ page }: { page: Page }) {
     </>
   );
   return (
-    <SharedAppearanceControls appearance={{ mode, palette }} action="/theme" hidden={hidden} />
+    <SharedAppearanceControls
+      appearance={{ mode, palette }}
+      action={page.themePath ?? "/theme"}
+      hidden={hidden}
+    />
   );
 }
 

@@ -83,6 +83,15 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 name = "auth360-api"
 version = "0.1.0"
 dependencies = [
+ "auth360-platform-adapters",
+ "axum",
+ "tokio",
+]
+
+[[package]]
+name = "auth360-api-old"
+version = "0.1.0"
+dependencies = [
  "argon2",
  "async-trait",
  "aws-config",
@@ -125,6 +134,42 @@ dependencies = [
  "serde_json",
  "tokio",
 ]
+
+[[package]]
+name = "auth360-platform-adapters"
+version = "0.1.0"
+dependencies = [
+ "auth360-platform-application",
+ "auth360-platform-domain",
+ "axum",
+ "base64 0.22.1",
+ "chrono",
+ "identity-core-adapters",
+ "identity-core-application",
+ "identity-core-domain",
+ "lettre",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "subtle",
+ "tokio",
+ "url",
+ "utoipa",
+ "uuid",
+]
+
+[[package]]
+name = "auth360-platform-application"
+version = "0.1.0"
+dependencies = [
+ "auth360-platform-domain",
+]
+
+[[package]]
+name = "auth360-platform-domain"
+version = "0.1.0"
 
 [[package]]
 name = "autocfg"

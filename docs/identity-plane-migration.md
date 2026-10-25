@@ -222,14 +222,14 @@ counts, booleans, and opaque historical identifiers.
 
 ## Fixtures and tests
 
-`apps/auth360-api/tests/identity_plane_schema.rs` (15 tests) proves
+`apps/auth360-api-old/tests/identity_plane_schema.rs` (15 tests) proves
 uniqueness, mapping-pair validity, and cross-Tenant/cross-Realm/cross-plane
 constraint violations are rejected at the database. A migration-history
 fixture applies all 16 previously-published migrations unchanged before this
 change's own, asserting no two migrations share a checksum, so an edit to a
 published file is detectable.
 
-`apps/auth360-api/tests/identity_plane_backfill.rs` seeds a populated fixture
+`apps/auth360-api-old/tests/identity_plane_backfill.rs` seeds a populated fixture
 — Users, credentials, sessions, pending signups, invitations, Groups, role
 assignments, direct grants, and Client access — then runs the real backfill
 migration and asserts every required parity metric passes. A separate

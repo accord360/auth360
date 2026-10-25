@@ -50,7 +50,13 @@ services:
   customer-prometheus:
     image: prom/prometheus:v3.15.1
     profiles: [customer-observability]
-    command: [--config.file=/etc/prometheus/prometheus.yml, --storage.tsdb.path=/prometheus, --storage.tsdb.retention.time=7d, --storage.tsdb.retention.size=1GB]
+    command:
+      [
+        --config.file=/etc/prometheus/prometheus.yml,
+        --storage.tsdb.path=/prometheus,
+        --storage.tsdb.retention.time=7d,
+        --storage.tsdb.retention.size=1GB,
+      ]
     volumes:
       - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
       - customer-prometheus-data:/prometheus

@@ -22,7 +22,7 @@ CREATE TABLE management_permission_definitions (
 
 A code is `noun:verb` — `realm:read`, `client:write`, `group:read`. The set is
 fixed and seeded by migration; it is not customer-extensible.
-`ConsolePermission` in `apps/auth360-api/src/contracts/permissions.rs` mirrors
+`ConsolePermission` in `apps/auth360-api-old/src/contracts/permissions.rs` mirrors
 it. The API owns permission resolution and exposes its results through generated
 HTTP contracts; every database comparison uses `canonical_code()`.
 
@@ -49,7 +49,7 @@ the two kinds of role:
 
 Seeded directly by
 `20260817000001_expand_management_identity.sql` (`rol_builtin_*` IDs) and
-mirrored by `BuiltInRole` in `apps/auth360-api/src/contracts/permissions.rs`, whose
+mirrored by `BuiltInRole` in `apps/auth360-api-old/src/contracts/permissions.rs`, whose
 `permissions()` the seed migration must stay identical to — a test asserts
 each role's permission count against the migration's seeded rows.
 

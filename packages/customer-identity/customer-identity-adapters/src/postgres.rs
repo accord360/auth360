@@ -31,7 +31,7 @@ impl PostgresProbe {
         let pool = PgPoolOptions::new()
             .max_connections(config.max_connections)
             .acquire_timeout(config.database_timeout)
-            .connect_with(config.database.clone().options([("search_path", "public")]))
+            .connect_with(config.database.clone())
             .await
             .map_err(|_| Unavailable)?;
         let result: Result<(), Unavailable> = tokio::time::timeout(
@@ -39,11 +39,9 @@ impl PostgresProbe {
             async {
                 // A dedicated connection is dropped (not returned to the pool) on cancellation,
                 // releasing the session advisory lock even after a migration failure.
-                let mut connection = sqlx::PgConnection::connect_with(
-                    &config.database.clone().options([("search_path", "public")]),
-                )
-                .await
-                .map_err(|_| Unavailable)?;
+                let mut connection = sqlx::PgConnection::connect_with(&config.database.clone())
+                    .await
+                    .map_err(|_| Unavailable)?;
                 sqlx::query("SELECT pg_advisory_lock($1)")
                     .bind(INITIALIZATION_LOCK)
                     .execute(&mut connection)
@@ -105,7 +103,7 @@ impl ReadinessProbe for PostgresProbe {
     async fn check(&self) -> Result<(), Unavailable> {
         let started = Instant::now();
         let result: Result<(), Unavailable> = tokio::time::timeout(self.timeout, async {
-            let valid: bool = sqlx::query_scalar("SELECT count(*) = 1 AND bool_and(singleton AND product = 'customer' AND schema_version = 31) FROM customer_installation")
+            let valid: bool = sqlx::query_scalar("SELECT count(*) = 1 AND bool_and(singleton AND product = 'customer' AND schema_version = 32) FROM customer_installation")
                 .fetch_one(&self.pool).await.map_err(|_| Unavailable)?;
             if valid { Ok(()) } else { Err(Unavailable) }
         }.instrument(tracing::info_span!("customer.database.readiness"))).await.unwrap_or(Err(Unavailable));
@@ -117,7 +115,7 @@ impl ReadinessProbe for PostgresProbe {
 
 /// Checks exact known schema/history before allowing a forward upgrade.
 async fn preflight(connection: &mut sqlx::PgConnection) -> Result<(), Unavailable> {
-    let relations: Vec<String> = sqlx::query_scalar("SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')")
+    let relations: Vec<String> = sqlx::query_scalar("SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')")
         .fetch_all(&mut *connection).await.map_err(|_| Unavailable)?;
     if relations.is_empty() {
         return Ok(());
@@ -134,7 +132,7 @@ async fn preflight(connection: &mut sqlx::PgConnection) -> Result<(), Unavailabl
     .await
     .map_err(|_| Unavailable)?;
     let version = match versions.as_slice() {
-        [version @ (1..=31)] => *version,
+        [version @ (1..=32)] => *version,
         _ => return Err(Unavailable),
     };
     let mut expected = vec!["customer_installation", "_sqlx_migrations"];

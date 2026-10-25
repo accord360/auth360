@@ -66,7 +66,7 @@ inside one shared console.
 | --- | --- | --- | --- |
 | Customer identity | `apps/customer-backend` | `apps/customer-web` | Customer identity administration and customer-facing authentication experiences |
 | Workforce identity | `apps/workforce-backend` | `apps/workforce-web` | Employee identity administration and workforce authentication experiences |
-| Auth360 platform | `apps/auth360-api` | `apps/auth360-web` | Platform signup/login integration, workspace ownership, provisioning, and deployment lifecycle management |
+| Auth360 platform | `apps/auth360-api-old` | `apps/auth360-web-old` | Platform signup/login integration, workspace ownership, provisioning, and deployment lifecycle management |
 
 The Auth360 platform retains its own API and UI as distinct applications. Its UI
 uses the platform API for workspace and deployment operations; authentication
@@ -172,7 +172,7 @@ apps/
     adapters/
     server/
   workforce-web/             # Separate workforce identity UI / server-only BFF
-  auth360-api/               # Auth360 platform API
+  auth360-api-old/               # Auth360 platform API
   auth360-web/               # Auth360 platform UI / server-only BFF
 ```
 
@@ -314,7 +314,7 @@ and domain code. Workforce migrations are owned by this backend. Workforce
 credentials and sessions remain separate from customer credentials and sessions,
 including when the products use identical shared-library implementations.
 
-### Platform API: `apps/auth360-api/`
+### Platform API: `apps/auth360-api-old/`
 
 The following is a proposed future internal structure for the existing API path;
 this document does not move or modify its current modules.
@@ -374,7 +374,7 @@ Each UI uses this proposed structure:
 ```text
 apps/customer-web/           # Customer identity console and hosted pages
 apps/workforce-web/          # Workforce identity console and hosted pages
-apps/auth360-web/            # Platform workspace and deployment console
+apps/auth360-web-old/            # Platform workspace and deployment console
   src/
     routes/                 # Thin page routes and navigation entry points
     features/               # Product screens, forms, and UI workflows

@@ -1,3 +1,4 @@
+import { publicPath } from "../lib/base-path";
 import { createFileRoute } from "@tanstack/react-router";
 import { ShieldCheck, ArrowRight } from "lucide-react";
 export const Route = createFileRoute("/")({
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/")({
           identity service.
         </p>
         <a
-          href="/admin/login"
+          href={publicPath("/admin/login")}
           className="mt-10 inline-flex items-center gap-3 rounded-lg bg-primary text-primary-foreground px-6 py-3"
         >
           Administrator sign in <ArrowRight size={18} />

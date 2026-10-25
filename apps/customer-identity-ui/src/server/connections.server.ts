@@ -57,9 +57,20 @@ export async function connectionRoute(
     const form = await request.formData();
     if (!sameSecret(formText(form, "_csrf"), current.csrf)) throw new ApiError(403);
     const reconnect = formText(form, "reconnect_id");
-    const interactionCookie=cookie(request,`customer_interaction_${directory}`);
-    const interaction=formText(form,"return_to_consent")==="true" ? unseal<{handle:string;browser:string}>(config,`customer_interaction_${directory}`,interactionCookie) : undefined;
-    if(formText(form,"return_to_consent")==="true" && (!interaction || interaction.browser!==b.id)) throw new ApiError(400);
+    const interactionCookie = cookie(request, `customer_interaction_${directory}`);
+    const interaction =
+      formText(form, "return_to_consent") === "true"
+        ? unseal<{ handle: string; browser: string }>(
+            config,
+            `customer_interaction_${directory}`,
+            interactionCookie,
+          )
+        : undefined;
+    if (
+      formText(form, "return_to_consent") === "true" &&
+      (!interaction || interaction.browser !== b.id)
+    )
+      throw new ApiError(400);
     const response = await send(
       `/v1/identity-directories/${directory}/connections/${connector}/start`,
       {
@@ -98,7 +109,8 @@ export async function connectionRoute(
       connector,
       proof,
       sessionHash: fingerprint(current.token),
-      interactionHash: interaction && interactionCookie ? fingerprint(interactionCookie):undefined,
+      interactionHash:
+        interaction && interactionCookie ? fingerprint(interactionCookie) : undefined,
     };
     const next = externalNavigation(upstream.href);
     next.headers.append("Set-Cookie", setCookie(config, proofName, proof, 300, callbackPath));
@@ -142,9 +154,9 @@ export async function connectionRoute(
     const result = (await response.json()) as { connection_id: string | null };
     if (result.connection_id === null) return clear(redirect(`${home}?connection_error=cancelled`));
     uuid.parse(result.connection_id);
-    if(flow.interactionHash) {
-      const original=cookie(request,`customer_interaction_${directory}`);
-      if(!original || fingerprint(original)!==flow.interactionHash) throw new ApiError(400);
+    if (flow.interactionHash) {
+      const original = cookie(request, `customer_interaction_${directory}`);
+      if (!original || fingerprint(original) !== flow.interactionHash) throw new ApiError(400);
       return clear(redirect(`/identity-directories/${directory}/authorize`));
     }
     return clear(redirect(`${home}/${uuid.parse(result.connection_id)}`));

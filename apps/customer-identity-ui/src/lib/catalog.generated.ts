@@ -796,6 +796,17 @@ export const catalog = [
     query: [],
     fields: [
       {
+        name: "admission",
+        label: "Admission",
+        description: "Admission policy; omitted requests retain assigned-only compatibility.",
+        type: "string",
+        format: null,
+        options: ["assigned_only", "verified_directory_members"],
+        required: false,
+        items: {},
+        secret: false,
+      },
+      {
         name: "authorization_code",
         label: "Authorization code",
         description: "Interactive grant enabled.",
@@ -1112,6 +1123,17 @@ export const catalog = [
     params: ["identity_directory_id", "id"],
     query: [],
     fields: [
+      {
+        name: "admission",
+        label: "Admission",
+        description: "Admission policy; omitted requests retain assigned-only compatibility.",
+        type: "string",
+        format: null,
+        options: ["assigned_only", "verified_directory_members"],
+        required: false,
+        items: {},
+        secret: false,
+      },
       {
         name: "authorization_code",
         label: "Authorization code",

@@ -31,10 +31,34 @@ pub enum Authentication {
     /// Confidential client using HTTP Basic authentication.
     ClientSecretBasic,
 }
+/// Application admission independent from resource scope authority.
+#[derive(Default, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Admission {
+    /// Direct or group assignment is required.
+    #[default]
+    AssignedOnly,
+    /// Active verified directory members may use an OIDC-only client.
+    VerifiedDirectoryMembers,
+}
+impl Admission {
+    /// Maps explicit wire policy to framework-independent domain policy.
+    fn domain(self) -> customer_identity_domain::client::ClientAdmission {
+        match self {
+            Self::AssignedOnly => customer_identity_domain::client::ClientAdmission::AssignedOnly,
+            Self::VerifiedDirectoryMembers => {
+                customer_identity_domain::client::ClientAdmission::VerifiedDirectoryMembers
+            }
+        }
+    }
+}
 /// CreateClient API contract.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CreateClient {
+    /// Admission policy; omitted requests retain assigned-only compatibility.
+    #[serde(default)]
+    pub admission: Admission,
     /// Bounded display name.
     pub name: String,
     /// Online eligibility.
@@ -68,6 +92,9 @@ pub struct CreateClient {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateClient {
+    /// Admission policy; omitted requests retain assigned-only compatibility.
+    #[serde(default)]
+    pub admission: Admission,
     /// Last observed revision.
     pub expected_revision: u64,
     /// Bounded display name.
@@ -102,6 +129,9 @@ pub struct UpdateClient {
 /// Client API contract.
 #[derive(Serialize, ToSchema)]
 pub struct Client {
+    /// Admission policy; omitted requests retain assigned-only compatibility.
+    #[serde(default)]
+    pub admission: Admission,
     /// Stable protocol client identifier.
     pub id: Uuid,
     /// Immutable directory owner.
@@ -161,6 +191,7 @@ impl CreateClient {
     /// Converts transport values without introducing infrastructure into the domain.
     fn settings(self) -> ClientSettings {
         ClientSettings {
+            admission: self.admission.domain(),
             name: self.name,
             enabled: self.enabled,
             authentication: match self.token_endpoint_auth_method {
@@ -188,6 +219,7 @@ impl UpdateClient {
     /// Converts transport values without introducing infrastructure into the domain.
     fn settings(self) -> ClientSettings {
         ClientSettings {
+            admission: self.admission.domain(),
             name: self.name,
             enabled: self.enabled,
             authentication: match self.token_endpoint_auth_method {
@@ -215,6 +247,14 @@ impl UpdateClient {
 fn dto(value: DomainClient) -> Client {
     let v = value.settings;
     Client {
+        admission: match v.admission {
+            customer_identity_domain::client::ClientAdmission::AssignedOnly => {
+                Admission::AssignedOnly
+            }
+            customer_identity_domain::client::ClientAdmission::VerifiedDirectoryMembers => {
+                Admission::VerifiedDirectoryMembers
+            }
+        },
         id: *value.id.as_uuid(),
         identity_directory_id: *value.directory.as_uuid(),
         client_type: if v.authentication == ClientAuthentication::None {

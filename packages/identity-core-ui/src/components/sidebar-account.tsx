@@ -7,12 +7,16 @@ export function SidebarAccount({
   name,
   accountHref,
   signOutHref,
+  signOutControl,
   children,
+  subtitle = "Account & security",
 }: {
   name: string;
   accountHref: string;
   signOutHref: string;
+  signOutControl?: ReactNode;
   children?: ReactNode;
+  subtitle?: string;
 }) {
   const initials =
     name
@@ -31,14 +35,16 @@ export function SidebarAccount({
           </AvatarPrimitive.Root>
           <span className="min-w-0 truncate">
             {name}
-            <small>Account &amp; security</small>
+            <small>{subtitle}</small>
           </span>
         </a>
-        <Button asChild variant="ghost" size="icon" className="sidebar-signout">
-          <a href={signOutHref} aria-label="Sign out" title="Sign out">
-            <LogOut size={17} aria-hidden="true" />
-          </a>
-        </Button>
+        {signOutControl ?? (
+          <Button asChild variant="ghost" size="icon" className="sidebar-signout">
+            <a href={signOutHref} aria-label="Sign out" title="Sign out">
+              <LogOut size={17} aria-hidden="true" />
+            </a>
+          </Button>
+        )}
       </div>
       {children}
     </div>

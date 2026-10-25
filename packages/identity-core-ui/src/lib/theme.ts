@@ -18,3 +18,14 @@ export function parseAppearance(value: string | undefined | null): Appearance {
     ? { mode: mode as ThemeMode, palette: palette as Palette }
     : { mode: "light", palette: "emerald" };
 }
+
+/** Public presentation preference shared by platform and product UIs on one host. */
+export const appearanceCookieName = "auth360_appearance";
+/** Read the shared preference first, preserving settings from previous UI versions.
+ * The callback keeps HTTP/browser storage outside this presentation package.
+ */
+export function readAppearance(read: (name: string) => string | undefined | null): Appearance {
+  return parseAppearance(
+    read(appearanceCookieName) ?? read("auth360_platform_appearance") ?? read("customer_ui_theme"),
+  );
+}

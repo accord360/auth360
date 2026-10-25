@@ -105,7 +105,11 @@ fn origin(state: &BusinessState, headers: &HeaderMap) -> Result<(), ApiError> {
         .and_then(|s| s.ui_origin.as_deref())
         .ok_or(ApiError(StatusCode::SERVICE_UNAVAILABLE, "ui_unavailable"))?;
     if headers.get_all("origin").iter().count() != 1
-        || headers.get("origin").and_then(|v| v.to_str().ok()) != Some(expected)
+        || headers.get("origin").and_then(|v| v.to_str().ok())
+            != url::Url::parse(expected)
+                .ok()
+                .map(|u| u.origin().ascii_serialization())
+                .as_deref()
     {
         return Err(ApiError(StatusCode::FORBIDDEN, "invalid_origin"));
     }

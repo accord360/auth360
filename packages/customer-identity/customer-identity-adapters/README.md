@@ -61,7 +61,7 @@ successors to the same directory, client and family. These tables provide storag
 for protocol workflows; their presence alone does not enable token issuance.
 
 
-The current schema is version 31. Organization membership/invitations, administrator
+The current schema is version 32. Organization membership/invitations, administrator
 recovery notifications, organization-bound grants, external provider/link/transaction
 and method evidence, federation audit and complete nullable-evidence constraints are
 forward migrations. `federation_store` composes scoped persistence with shared custody,
@@ -87,3 +87,16 @@ only owned dependencies and prevents new execution. Connector credentials move
 to the bounded encrypted revocation queue before active custody is cleared;
 provider cleanup is best effort and never represented as confirmed prematurely.
 Disabling retains configuration but invalidates existing delegation authority.
+
+Schema version 32 adds explicit OIDC client admission. Existing clients remain
+`assigned_only`. `verified_directory_members` admits only active, verified users
+in the client's directory and requires authorization-code/OIDC without machine
+grants or API scopes. Current policy is rechecked on exchange, refresh and online
+token validation. Configure it through the revision-checked client admin API;
+changing it does not grant product administrator authority.
+
+PostgreSQL initialization and migrations use the connection role’s selected schema
+(`current_schema()`), including its own migration history. Root platform setup
+uses separate restricted schema owners in one database; see
+[shared PostgreSQL setup](../../../infra/platform/README.md#shared-postgresql).
+Standalone default-schema deployments remain supported.

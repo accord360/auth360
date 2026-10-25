@@ -1,18 +1,48 @@
 # Auth360
 
-Auth360 provides a management console and Realm-local OAuth 2.1 identity services.
-The web console uses TanStack Start, React, TypeScript and SSR. The Rust
-API owns authentication, authorization, protocol issuance and persistence.
+Auth360 is a platform for Customer Identity and, later, Workforce Identity.
+The new platform uses its own Customer Identity deployment for authentication,
+then manages separate personal/team workspaces and local customer servers.
+Workforce Identity is currently a catalog entry only.
 
 | Path | Purpose |
 | --- | --- |
-| [`apps/auth360-web`](apps/auth360-web/README.md) | Start SSR web console and server-only BFF |
-| [`apps/auth360-api`](apps/auth360-api/README.md) | Axum API, Rust contracts, domain services and SQLx migrations |
-| [`packages/api-client`](packages/api-client/README.md) | Mode-specific OpenAPI documents and generated TypeScript |
-| [`apps/examples/basic-example`](apps/examples/basic-example/README.md) | Independent JWT-verifying resource server |
-| `scripts` | Python contract, journey, security and runtime verification |
+| [`apps/auth360-api`](apps/auth360-api/README.md) | Platform API and trusted local deployment worker |
+| [`apps/auth360-ui`](apps/auth360-ui/README.md) | Platform SSR console and server-only BFF |
+| [`packages/auth360-platform`](packages/auth360-platform/README.md) | Workspace policy, persistence, authentication and lifecycle |
+| [`packages/auth360-platform-api-client`](packages/auth360-platform-api-client/README.md) | Independent generated platform contract |
+| [`apps/customer-identity-api`](apps/customer-identity-api/README.md) | Reusable Customer Identity product API |
+| [`apps/customer-identity-ui`](apps/customer-identity-ui/README.md) | Independent product console and hosted authentication |
+| [`apps/auth360-api-old`](apps/auth360-api-old/README.md) | Preserved legacy API |
+| [`apps/auth360-web-old`](apps/auth360-web-old/README.md) | Preserved legacy console |
 
-## Develop locally
+## Run the new platform locally
+
+Preserve `COMPOSE_PROFILES=*` from `.env.example` in local configuration. Run:
+
+```sh
+docker compose --profile app_deps up -d --build
+docker compose --profile apps up -d --build
+```
+
+The first command starts the shared PostgreSQL dependency, dedicated authentication
+product and containerized bootstrap. The second starts the platform UI at
+`http://localhost:3000`, API and trusted worker. Managed servers join the same root
+Compose project. Plain `docker compose down -v` is the destructive full reset,
+including retained managed data; it does not remove images or source files.
+See [the infrastructure guide](infra/platform/README.md) before resetting.
+
+Explicit host commands are `vp run dev:platform:web`, `vp run dev:platform:api`,
+and `vp run build:platform`. Existing root defaults remain on the legacy console
+until the [acceptance checklist](openspec/changes/rebuild-auth360-platform/tasks.md)
+is complete. Legacy commands remain available through `dev:legacy:web`,
+`dev:legacy:api`, `build:legacy` and `legacy:contracts:check`.
+
+## Legacy development reference
+
+The following instructions describe the preserved Realm-based legacy application.
+
+### Develop locally
 
 Install the Rust toolchain from `rust-toolchain.toml`, the Vite+ `vp` CLI, Python
 3.11+, `uv`, and Docker. Node and pnpm are repository-pinned and managed through
@@ -21,8 +51,8 @@ Install the Rust toolchain from `rust-toolchain.toml`, the Vite+ `vp` CLI, Pytho
 ```sh
 vp install --frozen-lockfile
 docker compose --profile app_deps up -d postgres
-cp apps/auth360-api/.env.example apps/auth360-api/.env
-cp apps/auth360-web/.env.example apps/auth360-web/.env
+cp apps/auth360-api-old/.env.example apps/auth360-api-old/.env
+cp apps/auth360-web-old/.env.example apps/auth360-web-old/.env
 ```
 
 Configure the copied API environment file with distinct random keys/peppers and
@@ -30,7 +60,7 @@ matching UI/protocol origins before starting; see
 [development](docs/development.md#local-deployment-mode-configuration). Then run:
 
 ```sh
-cargo run --locked -p auth360-api
+cargo run --locked -p auth360-api-old
 ```
 
 In another terminal from the repository root:
@@ -80,7 +110,7 @@ The runner creates and removes only its own randomly named databases. Container
 runtime checks cover TLS, origins, cookies, readiness and graceful shutdown:
 
 ```sh
-docker build -f apps/auth360-web/Dockerfile -t auth360-web-migration-check .
+docker build -f apps/auth360-web-old/Dockerfile -t auth360-web-migration-check .
 python3 scripts/web-runtime-checks.py
 ```
 

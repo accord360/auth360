@@ -181,7 +181,7 @@ async fn readiness_timeout_incompatibility_and_recovery() {
             .await
             .is_err()
     );
-    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',31)")
+    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',32)")
         .execute(&controller)
         .await
         .unwrap();
@@ -3309,6 +3309,63 @@ async fn clients_and_live_scope_grants_are_atomic_and_isolated() {
     assert_eq!(created.1["has_secret"], false);
     assert!(created.1.get("client_secret").is_none());
     assert_eq!(created.1["redirect_uris"], config["redirect_uris"]);
+    assert_eq!(created.1["admission"], "assigned_only");
+    let mut admission_config = config.clone();
+    admission_config["name"] = json!("Self service");
+    admission_config["scope_ids"] = json!([]);
+    let self_service = business_request(
+        &router,
+        "POST",
+        &base,
+        Some(admin),
+        admission_config.clone(),
+    )
+    .await;
+    assert_eq!(self_service.0, 200);
+    assert_eq!(self_service.1["admission"], "assigned_only");
+    let admission_path = format!("{base}/{}", self_service.1["id"].as_str().unwrap());
+    admission_config["expected_revision"] = json!(1);
+    admission_config["admission"] = json!("verified_directory_members");
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &admission_path,
+            Some(admin),
+            admission_config.clone()
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &admission_path,
+            Some(admin),
+            admission_config.clone()
+        )
+        .await
+        .0,
+        409
+    );
+    admission_config["expected_revision"] = json!(2);
+    let mut invalid_admission = admission_config.clone();
+    invalid_admission["scope_ids"] = json!([sid]);
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &admission_path,
+            Some(admin),
+            invalid_admission
+        )
+        .await
+        .0,
+        400
+    );
+
     assert_eq!(
         business_request(
             &router,
@@ -3485,6 +3542,23 @@ async fn clients_and_live_scope_grants_are_atomic_and_isolated() {
         .0,
         503
     );
+    admission_config["admission"] = json!("assigned_only");
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &admission_path,
+            Some(admin),
+            admission_config.clone()
+        )
+        .await
+        .0,
+        503
+    );
+    let unchanged =
+        business_request(&router, "GET", &admission_path, Some(admin), json!(null)).await;
+    assert_eq!(unchanged.1["admission"], "verified_directory_members");
+    assert_eq!(unchanged.1["revision"], 2);
     config["expected_revision"] = json!(3);
     config["scope_ids"] = json!([]);
     assert_eq!(
@@ -3618,6 +3692,18 @@ async fn clients_and_live_scope_grants_are_atomic_and_isolated() {
             &secret_path,
             Some(admin),
             json!({"expected_revision":6})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &admission_path,
+            Some(admin),
+            admission_config.clone()
         )
         .await
         .0,
@@ -5243,37 +5329,38 @@ async fn interaction_request(
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL fixture role"]
 async fn browser_interactions_bind_current_sessions_and_consume_once() {
-    browser_protocol_journey(false, false, false).await;
+    browser_protocol_journey(false, false, false, false).await;
 }
 /// Explicit organization bindings survive exchange and fail on current membership/lifecycle changes.
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL fixture role"]
 async fn organization_bound_protocol_preserves_membership_ceiling() {
-    browser_protocol_journey(true, false, false).await;
+    browser_protocol_journey(true, false, false, false).await;
 }
 /// Shared independent protocol journey exercises solo and explicitly organization-bound clients.
 /// Proof-bound interactive grants rotate with the original key and protect UserInfo.
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL fixture role"]
 async fn interactive_dpop_code_refresh_and_userinfo() {
-    browser_protocol_journey(false, true, false).await;
+    browser_protocol_journey(false, true, false, false).await;
 }
 /// Persisted refresh ceilings reject new entitlements, name reuse and changed audiences.
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL fixture role"]
 async fn refresh_scope_identity_and_audience_ceilings() {
-    browser_protocol_journey(false, false, true).await;
+    browser_protocol_journey(false, false, true, false).await;
 }
 /// Proof-bound delegated invocation shares code/refresh/session validation.
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL fixture role"]
 async fn runtime_delegation_dpop_and_scope_ceiling() {
-    browser_protocol_journey(false, true, true).await;
+    browser_protocol_journey(false, true, true, false).await;
 }
 async fn browser_protocol_journey(
     organization_bound: bool,
     proof_bound: bool,
     resource_ceiling: bool,
+    directory_admission: bool,
 ) {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
     use identity_core_application::{
@@ -5327,7 +5414,11 @@ async fn browser_protocol_journey(
     let now = jiff::Timestamp::now().as_second();
     sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,$4,1,$5,$6)").bind(directory).bind(session).bind(user).bind(verifier.expose_bytes().as_slice()).bind(now-1).bind(now+3600).execute(&pool).await.unwrap();
     let bearer = format!("{session}.session-secret");
-    sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+    if directory_admission {
+        sqlx::query("UPDATE customer_clients SET admission='verified_directory_members' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
+    } else {
+        sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+    }
     let resource = Uuid::new_v4();
     let resource_scope = Uuid::new_v4();
     let role = Uuid::new_v4();
@@ -5563,13 +5654,20 @@ async fn browser_protocol_journey(
             );
             fields[4].1 = &verifier;
             sqlx::query("DELETE FROM customer_client_assignments WHERE identity_directory_id=$1 AND client_id=$2 AND user_id=$3").bind(directory).bind(client).bind(user).execute(&pool).await.unwrap();
+            if directory_admission {
+                sqlx::query("UPDATE customer_clients SET admission='assigned_only' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
+            }
             assert_eq!(
                 proof_protocol_request(&router, directory, &fields, proof)
                     .await
                     .0,
                 400
             );
-            sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+            if directory_admission {
+                sqlx::query("UPDATE customer_clients SET admission='verified_directory_members' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
+            } else {
+                sqlx::query("INSERT INTO customer_client_assignments(identity_directory_id,id,client_id,user_id) VALUES($1,$2,$3,$4)").bind(directory).bind(Uuid::new_v4()).bind(client).bind(user).execute(&pool).await.unwrap();
+            }
             sqlx::query("UPDATE customer_clients SET require_dpop=true WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).bind(proof_bound).execute(&pool).await.unwrap();
             assert_eq!(
                 public_protocol_request(&router, directory, &fields).await.0,
@@ -5822,6 +5920,65 @@ async fn browser_protocol_journey(
                         .0,
                     400
                 );
+            }
+            if directory_admission {
+                // Current verification and account/client eligibility invalidate
+                // already-issued access without waiting for token expiry.
+                for (deny, restore) in [
+                    (
+                        "UPDATE customer_user_identifiers SET verified=false WHERE identity_directory_id=$1",
+                        "UPDATE customer_user_identifiers SET verified=true WHERE identity_directory_id=$1",
+                    ),
+                    (
+                        "UPDATE customer_clients SET enabled=false WHERE identity_directory_id=$1",
+                        "UPDATE customer_clients SET enabled=true WHERE identity_directory_id=$1",
+                    ),
+                ] {
+                    sqlx::query(deny)
+                        .bind(directory)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    assert_eq!(
+                        business_request(
+                            &router,
+                            "GET",
+                            &format!("/directories/{directory}/oidc/userinfo"),
+                            Some(access),
+                            json!(null)
+                        )
+                        .await
+                        .0,
+                        401
+                    );
+                    sqlx::query(restore)
+                        .bind(directory)
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                }
+            }
+            if directory_admission {
+                sqlx::query("UPDATE customer_clients SET admission='assigned_only' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
+                assert_eq!(
+                    proof_protocol_request(&router, directory, &refresh_fields, proof)
+                        .await
+                        .0,
+                    400
+                );
+                assert_eq!(
+                    business_request(
+                        &router,
+                        "GET",
+                        &format!("/directories/{directory}/oidc/userinfo"),
+                        Some(access),
+                        json!(null)
+                    )
+                    .await
+                    .0,
+                    401
+                );
+                sqlx::query("UPDATE customer_clients SET admission='verified_directory_members' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).execute(&pool).await.unwrap();
             }
             let rotated = proof_protocol_request(&router, directory, &refresh_fields, proof).await;
             assert_eq!(rotated.0, 200, "{}", rotated.1);
@@ -9898,6 +10055,49 @@ async fn connector_resource_upgrade_preserves_existing_mapping() {
     let preserved:(Uuid,String)=sqlx::query_as("SELECT scope_id,audience FROM customer_agent_bindings WHERE identity_directory_id=$1 AND agent_id=$2").bind(dir).bind(agent).fetch_one(&pool).await.unwrap();
     assert_eq!(preserved, (scope, "https://legacy.example.test".into()));
     probe.close().await;
+    pool.close().await;
+    fixture.cleanup().await;
+}
+
+/// Self-service OIDC admission shares code, refresh and online revocation semantics.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn verified_directory_admission_protocol_and_revocation() {
+    browser_protocol_journey(false, false, false, true).await;
+}
+
+#[tokio::test]
+#[ignore = "requires CUSTOMER_TEST_DATABASE_URL and CREATEDB"]
+async fn admission_upgrade_preserves_existing_clients() {
+    let fixture = Fixture::new().await;
+    let pool = fixture.control().await;
+    let mut old = sqlx::migrate!("./migrations");
+    old.migrations = std::borrow::Cow::Owned(
+        old.iter()
+            .filter(|migration| migration.version < 20261025000700)
+            .cloned()
+            .collect(),
+    );
+    old.run(&pool).await.unwrap();
+    let directory = Uuid::new_v4();
+    let client = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Existing','https://existing.example.test','active','closed')").bind(directory).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes) VALUES($1,$2,'Existing client','none',true,true,false,true,false,ARRAY['https://rp.example.test/callback'],ARRAY[]::text[],ARRAY['openid'])").bind(directory).bind(client).execute(&pool).await.unwrap();
+    let checksums: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let row:(String,i64,String)=sqlx::query_as("SELECT admission,revision,name FROM customer_clients WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(client).fetch_one(&pool).await.unwrap();
+    assert_eq!(row, ("assigned_only".into(), 1, "Existing client".into()));
+    let after: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT checksum FROM _sqlx_migrations WHERE version<20261025000700 ORDER BY version",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(checksums, after);
     pool.close().await;
     fixture.cleanup().await;
 }

@@ -49,3 +49,10 @@ lcov.info
 *.log
 *.tmp
 *.bak
+
+# Platform-owned dynamic Compose inventory (contains no secret values).
+docker-compose.override.yml
+.auth360-compose.lock
+docker-compose.override.yml.before-ui-upgrade
+# Local route-upgrade rollback snapshots
+/docker-compose.override.yml.before-routes-*

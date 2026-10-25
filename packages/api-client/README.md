@@ -14,7 +14,7 @@ credentials.
 
 ## Generate and verify
 
-The source of truth is the [API](../../apps/auth360-api/README.md): handler/DTO
+The source of truth is the [API](../../apps/auth360-api-old/README.md): handler/DTO
 Utoipa annotations and `src/openapi.rs`. Handler-local DTOs stay beside their
 handlers; cross-cutting Rust definitions live in the API's `src/contracts`.
 Edit those definitions rather than these generated files.
@@ -46,7 +46,7 @@ The web app supplies these declarations to `openapi-fetch` in its server-only
 API adapter. Runtime configuration, management-session forwarding and safe
 response projections belong to that adapter, outside this package. See
 [architecture](../../docs/architecture.md) and
-[the web README](../../apps/auth360-web/README.md).
+[the web README](../../apps/auth360-web-old/README.md).
 
 Realm Role contracts use `scope_ids` and owned scope summaries; Resource Server
 creation requires `slug`, and API scopes expose `qualified_name`. The two

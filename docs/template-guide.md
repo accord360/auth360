@@ -5,11 +5,11 @@
 The template's generic identifiers have already been renamed for Auth360. The
 current names are:
 
-- Cargo packages: `auth360-api` and `auth360-hello-resource-server`; frontend packages are `@auth360/web` and `@auth360/api-client`
+- Cargo packages: `auth360-api-old` and `auth360-hello-resource-server`; frontend packages are `@auth360/web-old` and `@auth360/api-client`
 - Database and Compose names: `auth360` and `auth360_test`
-- Container images: `auth360-api` and `auth360-web`
+- Container images: `auth360-api-old` and `auth360-web`
 
-The API owns Rust contracts under `apps/auth360-api/src/contracts`, while
+The API owns Rust contracts under `apps/auth360-api-old/src/contracts`, while
 handler-specific DTOs stay beside their handlers. The independent example
 communicates over HTTP and verifies JWTs without importing API implementation
 code. The web app consumes generated TypeScript from `packages/api-client`.
@@ -19,9 +19,9 @@ code. The web app consumes generated TypeScript from `packages/api-client`.
 A feature is a vertical slice. The order that keeps each boundary compiling:
 
 1. Define handler-local API DTOs; use API-owned `src/contracts` modules for cross-cutting definitions.
-2. Add a forward-only migration in `apps/auth360-api/migrations`.
+2. Add a forward-only migration in `apps/auth360-api-old/migrations`.
 3. Implement the Axum route and SQLx query.
-4. Annotate/export OpenAPI, regenerate `packages/api-client` using `vp run contracts:generate`, and add the server-only operation under `apps/auth360-web/src/server`.
+4. Annotate/export OpenAPI, regenerate `packages/api-client` using `vp run contracts:generate`, and add the server-only operation under `apps/auth360-web-old/src/server`.
 5. Add the shared React feature and thin Start route, using shadcn Field, TanStack Form, Zod and Tailwind.
 
 The Todo example the template shipped with has been removed; see

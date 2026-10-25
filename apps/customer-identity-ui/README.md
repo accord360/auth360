@@ -52,6 +52,7 @@ address. Keep session keys and API secrets out of build arguments and frontend v
 | --- | --- |
 | `API_URL` | Required HTTP(S) origin, server-only internal API address |
 | `CUSTOMER_UI_PUBLIC_ORIGIN` | Required canonical HTTPS origin; explicit local mode permits loopback HTTP |
+| `CUSTOMER_UI_LOCAL_MAILBOX_URL` | Optional loopback HTTP origin in local mode only; links signup/recovery acknowledgments to the development inbox |
 | `CUSTOMER_UI_ENVIRONMENT` | `local` enables loopback HTTP; other values retain production security |
 | `CUSTOMER_UI_SESSION_KEYS` | Required comma-separated unpadded base64url 32-byte keys, current first, at most three |
 | `CUSTOMER_UI_SESSION_KEYS_FILE` | Alternative file source; cannot coexist with direct key setting |
@@ -282,3 +283,20 @@ service. Additional connected services derive their scope automatically. Existin
 registration APIs and customer grants are preserved during upgrade. Connector creation requires
 `resources.write` in addition to `connectors.write`; guided actor creation also requires
 `clients.write` and `connectors.read` alongside `agents.write`.
+
+## Same-host managed product routing
+
+Managed UIs use `/customer-identity/<deployment-id>` on the platform origin.
+Set UI `CUSTOMER_UI_BASE_PATH` and API `CUSTOMER_AUTH_UI_BASE_PATH` to the same
+validated mount, keeping both public-origin settings origin-only. Standalone
+deployments leave those paths empty. See the [gateway and migration procedure](../../infra/platform/README.md#same-host-managed-product-routing)
+for cookie isolation, runtime asset materialization, existing provider callbacks
+and data-preserving image-pin updates.
+
+Hosted consent uses a responsive Auth360 card with readable standard permissions and native expandable request details. Unknown scopes remain visible. Allow access and Cancel preserve native POST/CSRF semantics; agent disclosures stay visible and consent requires no JavaScript.
+
+Hosted authorization accepts `prompt=login` to show login options even when a
+Customer Identity browser session exists. It clears only that directory's browser
+cookie; administrator and other directory sessions are unaffected. This does not
+log the user out of an external provider. Native error pages apply the same
+appearance and route-prefix handling as successful hosted pages.

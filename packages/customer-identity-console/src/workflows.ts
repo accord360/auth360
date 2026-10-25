@@ -14,7 +14,13 @@ const screen = (
   rowActions: string[] = [],
 ): Workflow => ({ title, description, columns, actions, rowActions });
 export const workflows: Record<string, Workflow> = {
-  agent_binding_list: screen("Connected services", "Each binding has its own action scope and customer consent. Removing a binding revokes only that service's grants.", ["name","action","enabled"],["agent_binding_create"],["agent_binding_remove"]),
+  agent_binding_list: screen(
+    "Connected services",
+    "Each binding has its own action scope and customer consent. Removing a binding revokes only that service's grants.",
+    ["name", "action", "enabled"],
+    ["agent_binding_create"],
+    ["agent_binding_remove"],
+  ),
   agent_options: screen(
     "Agent setup choices",
     "Existing eligible resources. Configuring an agent does not grant customer permissions.",
@@ -26,8 +32,18 @@ export const workflows: Record<string, Workflow> = {
     ["name", "audience", "enabled"],
     ["agent_provision"],
   ),
-  agent_deletion_preview: screen("Delete agent", "Review affected access before permanent deletion.", [], []),
-  connector_deletion_preview: screen("Delete connected app", "Review affected connections and provider cleanup before permanent deletion.", [], []),
+  agent_deletion_preview: screen(
+    "Delete agent",
+    "Review affected access before permanent deletion.",
+    [],
+    [],
+  ),
+  connector_deletion_preview: screen(
+    "Delete connected app",
+    "Review affected connections and provider cleanup before permanent deletion.",
+    [],
+    [],
+  ),
   agent_read: screen(
     "Agent",
     "Manage this software actor, its OAuth client and connected services. Customers authorize each service separately.",

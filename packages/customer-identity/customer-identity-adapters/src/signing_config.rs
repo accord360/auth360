@@ -76,7 +76,11 @@ impl SigningConfig {
                 {
                     return Err(ConfigError("CUSTOMER_AUTH_UI_ORIGIN"));
                 }
-                Ok(parsed.origin().ascii_serialization())
+                let base = get("CUSTOMER_AUTH_UI_BASE_PATH").unwrap_or_default();
+                if !valid_ui_base_path(&base) {
+                    return Err(ConfigError("CUSTOMER_AUTH_UI_BASE_PATH"));
+                }
+                Ok(format!("{}{}", parsed.origin().ascii_serialization(), base))
             })
             .transpose()?;
         match backend.as_deref() {
@@ -157,4 +161,13 @@ impl SigningConfig {
             _ => crate::provider_network::ProviderNetwork::production(),
         }
     }
+}
+
+/// Only operator-selected managed UI mounts are accepted; never arbitrary URL paths.
+pub(crate) fn valid_ui_base_path(path: &str) -> bool {
+    path.is_empty()
+        || path.strip_prefix("/customer-identity/").is_some_and(|id| {
+            id == "platform-auth"
+                || uuid::Uuid::parse_str(id).is_ok_and(|value| value.to_string() == id)
+        })
 }

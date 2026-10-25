@@ -1,3 +1,4 @@
+import { basePath, publicPath } from "../lib/base-path";
 import { createServerFn } from "@tanstack/react-start";
 import { getRequest, appendResponseHeader } from "@tanstack/react-start/server";
 import { redirect } from "@tanstack/react-router";
@@ -15,6 +16,8 @@ export const getPage = createServerFn({ method: "GET" })
     }),
   )
   .handler(async ({ data }) => {
+    if (basePath && data.path.startsWith(basePath + "/"))
+      data.path = data.path.slice(basePath.length);
     try {
       return {
         page: await loadPage(getRequest(), data.path, data.cursor, data.query),
@@ -22,11 +25,14 @@ export const getPage = createServerFn({ method: "GET" })
       };
     } catch (error) {
       if (error instanceof ApiError) {
-        if (error.code === "rotation_required") throw redirect({ href: "/admin/rotate-password" });
+        if (error.code === "rotation_required")
+          throw redirect({ href: publicPath("/admin/rotate-password") });
         if (error.status === 401) {
           const dir = data.path.match(/^\/identity-directories\/([0-9a-f-]{36})/);
           appendResponseHeader("Set-Cookie", setCookie(readConfig(), sessionName(dir?.[1]), "", 0));
-          throw redirect({ href: dir ? `/identity-directories/${dir[1]}/login` : "/admin/login" });
+          throw redirect({
+            href: publicPath(dir ? `/identity-directories/${dir[1]}/login` : "/admin/login"),
+          });
         }
         return { page: undefined, error: errorMessage(error.status, error.code) };
       }

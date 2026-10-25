@@ -25,15 +25,17 @@ export function CustomerWorkspace({
   operations,
   submit,
   refresh,
+  routes = { customer: "/identity-directories", native: "/native" },
 }: {
   page: Page;
+  routes?: { customer: string; native: string };
   operations: Record<string, Operation>;
   submit: Submit;
   refresh: () => Promise<void>;
 }) {
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
-  const base = `/identity-directories/${page.directory}`;
+  const base = `${routes.customer}/${page.directory}`;
   const profile = page.operationId === "customer_profile";
   const security = page.operationId === "customer_security";
   const linked = page.operationId === "external_links";
@@ -95,7 +97,7 @@ export function CustomerWorkspace({
       submit={submit}
       afterSave={afterSave}
       path={page.path}
-      nativeBase="/native"
+      nativeBase={routes.native}
     />
   );
   const links = [
@@ -139,7 +141,7 @@ export function CustomerWorkspace({
       <SidebarAccount
         name={page.accountName ?? "My account"}
         accountHref={base + "/account"}
-        signOutHref={`/native/customer_logout?identity_directory_id=${page.directory}`}
+        signOutHref={`${routes.native}/customer_logout?identity_directory_id=${page.directory}`}
       ></SidebarAccount>
     </>
   );

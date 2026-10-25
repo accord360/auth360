@@ -1,9 +1,11 @@
+> Legacy console preserved during the Auth360 platform rebuild. Run `vp run dev:legacy:web`.
+
 # Auth360 web console
 
 TanStack Start with React, TypeScript and SSR, built with Vite+. The Node server
 renders the console and provides a server-only backend-for-frontend (BFF).
 Authentication, authorization, OAuth and persistence remain in the
-[Rust API](../auth360-api/README.md).
+[Rust API](../auth360-api-old/README.md).
 
 ## Run locally
 
@@ -12,7 +14,7 @@ configure the app, and start the API using its README:
 
 ```sh
 vp install --frozen-lockfile
-cp apps/auth360-web/.env.example apps/auth360-web/.env
+cp apps/auth360-web-old/.env.example apps/auth360-web-old/.env
 vp dev
 ```
 
@@ -96,10 +98,10 @@ for recorded coverage. Existing evidence is separate from checks run for a new c
 
 The production build produces `.output/server/index.mjs` and browser assets.
 With production runtime configuration supplied, start it from the root with
-`vp run --filter @auth360/web start`, or build its container:
+`vp run --filter @auth360/web-old start`, or build its container:
 
 ```sh
-docker build -f apps/auth360-web/Dockerfile -t auth360-web .
+docker build -f apps/auth360-web-old/Dockerfile -t auth360-web .
 ```
 
 See [deployment](../../docs/deployment.md) for TLS, origins, secure cookies,

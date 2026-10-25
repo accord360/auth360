@@ -6,6 +6,8 @@ component-specific commands.
 
 | Guide | Use it for |
 | --- | --- |
+| [Platform infrastructure](../infra/platform/README.md) | Root Compose, platform authentication dependency, managed servers and reset |
+| [Platform API](platform-api.md) | Independent BFF-only API inventory |
 | [Customer identity UI](../apps/customer-identity-ui/README.md) | Independent admin/customer screens, configuration, Docker and browser verification |
 | [Customer identity API](customer-identity-api.md) | Implemented endpoint, DTO and permission inventory for the independent customer API |
 | [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |

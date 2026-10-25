@@ -1,5 +1,13 @@
 # Development
 
+The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
+Its [runtime guide](../infra/platform/README.md) documents the shared PostgreSQL
+schemas, dedicated Customer Identity issuer, five workspace roles, trusted worker
+and unified root Compose reset. Its [API inventory](platform-api.md) is independent
+of both product and legacy contracts. The detailed Realm-based material below
+continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
+explicitly marked as a platform section.
+
 Rust transport values and permission definitions belong to the API's
 `src/contracts` modules; handler-specific DTOs stay beside their handlers.
 Exported OpenAPI and generated TypeScript in `packages/api-client` are the web
@@ -17,7 +25,7 @@ Start PostgreSQL and create the API environment file:
 
 ```sh
 docker compose up -d postgres
-cp apps/auth360-api/.env.example apps/auth360-api/.env
+cp apps/auth360-api-old/.env.example apps/auth360-api-old/.env
 ```
 
 The API embeds SQL migrations and applies them during startup. You do not need
@@ -87,7 +95,7 @@ authority.
 Run the API from the repository root:
 
 ```sh
-cargo run -p auth360-api
+cargo run -p auth360-api-old
 ```
 
 For automatic rebuilds and restarts, install [Watchexec](https://github.com/watchexec/watchexec)
@@ -107,7 +115,7 @@ recompiles and restarts the process; connections and in-memory state reset.
 Run Start SSR and React with hot reload in another terminal:
 
 ```sh
-cp apps/auth360-web/.env.example apps/auth360-web/.env
+cp apps/auth360-web-old/.env.example apps/auth360-web-old/.env
 vp dev
 ```
 
@@ -175,7 +183,7 @@ kind=... recipient=... action_url=...`; the token is a query parameter on
 `action_url`).
 
 ```sh
-cargo run -p auth360-api > api.log 2>&1 &
+cargo run -p auth360-api-old > api.log 2>&1 &
 vp dev
 
 python3 scripts/identity-plane-journeys.py api.log
@@ -204,7 +212,7 @@ the provisioned Realm User Client access, provisioning/activating that Realm
 User, exercising both the authorization-code + S256 PKCE grant and the
 client-credentials grant, and calling `apps/examples/basic-example` with the
 issued token. It needs the API started with `AUTH360_SIGNING_BACKEND=local_dev`
-(see `apps/auth360-api/.env.example`) so it can activate a real signing key
+(see `apps/auth360-api-old/.env.example`) so it can activate a real signing key
 through the same console endpoint an administrator uses.
 
 `scripts/principal-identity-browser-e2e.py` preserves the historical operator-role
@@ -243,7 +251,7 @@ cross-version rollback evidence. Native app delivery is outside this web UI.
 
 ## Adding a migration
 
-Create a monotonically named SQL file under `apps/auth360-api/migrations`:
+Create a monotonically named SQL file under `apps/auth360-api-old/migrations`:
 
 ```text
 YYYYMMDDHHMMSS_short_description.sql

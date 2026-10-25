@@ -1,0 +1,26 @@
+[package]
+name = "auth360-platform-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+auth360-platform-domain = { path = "../auth360-platform-domain" }
+auth360-platform-application = { path = "../auth360-platform-application" }
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+tokio = { workspace = true, features = ["process", "io-util", "time", "sync"] }
+uuid.workspace = true
+base64.workspace = true
+chrono.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+url.workspace = true
+identity-core-adapters = { path = "../../identity-core/identity-core-adapters" }
+identity-core-application = { path = "../../identity-core/identity-core-application" }
+identity-core-domain = { path = "../../identity-core/identity-core-domain" }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+utoipa = { version = "6.0.0", features = ["axum_extras", "uuid", "chrono"] }

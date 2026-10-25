@@ -113,7 +113,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: apps/auth360-api/Dockerfile
+          file: apps/auth360-api-old/Dockerfile
           platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
           push: true
           tags: ${{ steps.api-meta.outputs.tags }}
@@ -128,7 +128,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: apps/auth360-web/Dockerfile
+          file: apps/auth360-web-old/Dockerfile
           platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
           push: true
           tags: ${{ steps.web-meta.outputs.tags }}

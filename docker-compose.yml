@@ -1,4 +1,252 @@
+name: ${COMPOSE_PROJECT_NAME:-auth360}
 services:
+  platform-gateway:
+    profiles: [app_deps, apps, full]
+    build:
+      context: infra/platform/gateway
+    environment:
+      AUTH360_PUBLIC_ORIGIN: http://localhost:3000
+    ports:
+      - "127.0.0.1:3000:3000"
+    networks: [default, platform-product-edge]
+    volumes:
+      - platform-routes:/routes:ro
+    depends_on:
+      platform-material:
+        condition: service_completed_successfully
+    stop_grace_period: 15s
+
+  platform-retained-inventory:
+    profiles: [app_deps, apps, full]
+    image: postgres:17-alpine
+    entrypoint: [/bin/true]
+    command: []
+    deploy:
+      replicas: 0
+    user: "65532:65532"
+    read_only: true
+    volumes:
+      - platform-data:/retained/platform:ro
+      - platform-auth-data:/retained/authentication:ro
+
+  platform-material:
+    profiles: [app_deps, apps, full]
+    build:
+      context: infra/platform/bootstrap
+    entrypoint: [python, /opt/auth360/platform_initialize.py]
+    volumes:
+      - platform-config:/platform-config
+      - managed-material:/managed-material:ro
+      - platform-routes:/platform-routes
+      - .:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    restart: "no"
+
+  platform-postgres:
+    image: postgres:17-alpine
+    profiles: [app_deps, apps, full]
+    entrypoint: [/bin/sh, /opt/auth360-postgres/entrypoint.sh]
+    command: [postgres]
+    environment:
+      POSTGRES_DB: auth360
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /postgres-secrets/admin-password
+    volumes:
+      - platform-config:/platform-config:ro
+      - platform-auth-secrets:/secrets:ro
+      - platform-postgres-secrets:/postgres-secrets
+      - platform-postgres-data:/var/lib/postgresql/data
+      - ./infra/platform/postgres/entrypoint.sh:/opt/auth360-postgres/entrypoint.sh:ro
+      - ./infra/platform/postgres/initialize.sh:/docker-entrypoint-initdb.d/10-auth360.sh:ro
+    depends_on:
+      platform-material:
+        condition: service_completed_successfully
+      platform-auth-material:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d auth360 -h 127.0.0.1"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  platform-api:
+    profiles: [apps, full]
+    build:
+      context: .
+      dockerfile: apps/auth360-api/Dockerfile
+    environment:
+      AUTH360_PLATFORM_BIND_ADDRESS: 0.0.0.0:3001
+      AUTH360_PLATFORM_TELEMETRY_ENABLED: ${AUTH360_PLATFORM_TELEMETRY_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      AUTH360_PLATFORM_DATABASE_URL_FILE: /platform-config/database-url
+      AUTH360_PLATFORM_INSTALLATION_ID_FILE: /platform-config/installation-id
+      AUTH360_PLATFORM_OIDC_FILE: /platform-config/oidc.json
+      AUTH360_PLATFORM_SESSION_KEY_FILE: /platform-config/session-key
+      AUTH360_PLATFORM_ENCRYPTION_KEY_FILE: /platform-config/encryption-key
+      AUTH360_PLATFORM_BFF_KEYS_FILE: /platform-config/bff-key
+      AUTH360_ISSUER_INTERNAL_ORIGIN: http://platform-auth-api:3002
+    volumes:
+      - platform-config:/platform-config:ro
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+      platform-auth-bootstrap:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:3001/health/ready]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 15s
+
+  platform-worker:
+    profiles: [apps, full]
+    build:
+      context: .
+      dockerfile: apps/auth360-api/Dockerfile
+      target: worker
+    environment:
+      AUTH360_PLATFORM_TELEMETRY_ENABLED: ${AUTH360_PLATFORM_TELEMETRY_ENABLED:-false}
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}
+      AUTH360_PLATFORM_DATABASE_URL_FILE: /platform-config/database-url
+      AUTH360_PLATFORM_INSTALLATION_ID_FILE: /platform-config/installation-id
+      AUTH360_PLATFORM_ENCRYPTION_KEY_FILE: /platform-config/encryption-key
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-auth360}
+      AUTH360_COMPOSE_ROOT: /workspace
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - platform-config:/platform-config
+      - managed-material:/managed-material
+      - platform-routes:/platform-routes
+      - .:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+    stop_grace_period: 15s
+    cpus: 1
+    mem_limit: 512m
+
+  platform-ui:
+    profiles: [apps, full]
+    build:
+      context: .
+      dockerfile: apps/auth360-ui/Dockerfile
+    environment:
+      AUTH360_PLATFORM_UI_ENVIRONMENT: local
+      AUTH360_PLATFORM_UI_ORIGIN: http://localhost:3000
+      AUTH360_PLATFORM_API_URL: http://platform-api:3001
+      AUTH360_PLATFORM_BFF_KEYS_FILE: /platform-config/bff-key
+      HOST: 0.0.0.0
+      PORT: "3000"
+    volumes:
+      - platform-config:/platform-config:ro
+    depends_on:
+      platform-api:
+        condition: service_healthy
+    stop_grace_period: 15s
+
+  platform-auth-material:
+    profiles: [app_deps, apps, full]
+    build:
+      context: infra/platform/bootstrap
+    volumes:
+      - platform-auth-secrets:/secrets
+    restart: "no"
+
+  platform-auth-bootstrap:
+    profiles: [app_deps, apps, full]
+    build:
+      context: infra/platform/bootstrap
+    entrypoint: [python, /opt/auth360/configure.py]
+    volumes:
+      - platform-auth-secrets:/secrets
+      - platform-config:/platform-config
+    depends_on:
+      platform-material:
+        condition: service_completed_successfully
+      platform-auth-api:
+        condition: service_healthy
+      platform-auth-mail:
+        condition: service_started
+    restart: "no"
+
+  platform-auth-api:
+    image: auth360-customer-api:local
+    profiles: [app_deps, apps, full]
+    build:
+      context: .
+      dockerfile: apps/customer-identity-api/Dockerfile
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - 'export CUSTOMER_DATABASE_URL="postgres://platform_auth:$$(cat /secrets/database-password)@platform-postgres:5432/auth360"; exec customer-identity-api'
+    environment:
+      CUSTOMER_BIND_ADDRESS: 0.0.0.0:3002
+      CUSTOMER_ENVIRONMENT: local
+      CUSTOMER_PUBLIC_ORIGIN: http://localhost:3102
+      CUSTOMER_ADMIN_SESSION_KEY_FILE: /secrets/admin-session-key
+      CUSTOMER_USER_SESSION_KEY_FILE: /secrets/user-session-key
+      CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER: operator@auth360.local
+      CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER_FILE: /secrets/bootstrap-verifier
+      CUSTOMER_SIGNING_BACKEND: local_dev
+      CUSTOMER_SIGNING_ENCRYPTION_KEY_FILE: /secrets/signing-key
+      CUSTOMER_MAIL_TRANSPORT: smtp
+      CUSTOMER_CHALLENGE_KEY_FILE: /secrets/challenge-key
+      CUSTOMER_DELIVERY_ENCRYPTION_KEY_FILE: /secrets/delivery-key
+      CUSTOMER_SMTP_HOST: 127.0.0.1
+      CUSTOMER_SMTP_PORT: "1025"
+      CUSTOMER_SMTP_SECURITY: local_fixture
+      CUSTOMER_SMTP_FROM: identity@auth360.local
+      CUSTOMER_AUTH_UI_ORIGIN: http://localhost:3112
+    volumes:
+      - platform-auth-secrets:/secrets:ro
+    ports:
+      - "127.0.0.1:3102:3002"
+      - "127.0.0.1:3180:8025"
+    depends_on:
+      platform-postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, http://localhost:3002/health/ready]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 15s
+
+  platform-auth-mail:
+    image: axllent/mailpit:v1.27.8
+    profiles: [app_deps, apps, full]
+    network_mode: service:platform-auth-api
+    depends_on:
+      platform-auth-api:
+        condition: service_started
+
+  platform-auth-ui:
+    image: auth360-customer-ui:local
+    profiles: [app_deps, apps, full]
+    build:
+      context: .
+      dockerfile: apps/customer-identity-ui/Dockerfile
+    environment:
+      API_URL: http://platform-auth-api:3002
+      CUSTOMER_UI_ENVIRONMENT: local
+      CUSTOMER_UI_PUBLIC_ORIGIN: http://localhost:3112
+      CUSTOMER_UI_LOCAL_MAILBOX_URL: http://localhost:3180
+      CUSTOMER_UI_SESSION_KEYS_FILE: /secrets/ui-session-key
+      HOST: 0.0.0.0
+      PORT: "3012"
+    volumes:
+      - platform-auth-secrets:/secrets:ro
+    ports:
+      - "127.0.0.1:3112:3012"
+    depends_on:
+      platform-auth-api:
+        condition: service_healthy
+    stop_grace_period: 15s
+
   jaeger:
     image: cr.jaegertracing.io/jaegertracing/jaeger:2.22.0
     profiles: ["observability", "app_deps", "full"]
@@ -12,7 +260,7 @@ services:
 
   postgres:
     image: postgres:17-alpine
-    profiles: ["persistence", "app_deps", "api", "web", "apps", "full"]
+    profiles: ["legacy", "persistence"]
     environment:
       POSTGRES_DB: auth360
       POSTGRES_USER: postgres
@@ -31,7 +279,7 @@ services:
   #   profiles: ["api", "web", "apps", "full"]
   #   build:
   #     context: .
-  #     dockerfile: apps/auth360-api/Dockerfile
+  #     dockerfile: apps/auth360-api-old/Dockerfile
   #   environment:
   #     DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360
   #     RUST_LOG: auth360_api=info,tower_http=info
@@ -73,7 +321,7 @@ services:
   #   profiles: ["web", "apps", "full"]
   #   build:
   #     context: .
-  #     dockerfile: apps/auth360-web/Dockerfile
+  #     dockerfile: apps/auth360-web-old/Dockerfile
   #   environment:
   #     API_URL: http://api:3001
   #     ENVIRONMENT: local
@@ -89,5 +337,17 @@ services:
   #     api:
   #       condition: service_healthy
 
+networks:
+  platform-product-edge:
+    internal: true
+
 volumes:
+  platform-routes:
+  managed-material:
+  platform-config:
+  platform-data: # Retained legacy volume; migrate explicitly before removing.
+  platform-postgres-data:
+  platform-postgres-secrets:
+  platform-auth-secrets:
+  platform-auth-data: # Retained legacy volume; migrate explicitly before removing.
   postgres-data:

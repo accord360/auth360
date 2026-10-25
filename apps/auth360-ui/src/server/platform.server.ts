@@ -1,0 +1,300 @@
+import { statusPage } from "./status.server";
+import { logoutPage } from "./logout.server";
+import type { components } from "@auth360/platform-api-client";
+import { readFileSync } from "node:fs";
+import { handoffPage } from "./handoff.server";
+import { invitationPage } from "./invitation.server";
+import {
+  parseAppearance,
+  readAppearance,
+  appearanceCookieName,
+} from "@auth360/identity-core-ui/lib/theme";
+const sessionCookie = "auth360_platform_session";
+const bindingCookie = "auth360_platform_login";
+const invitationCookie = "auth360_platform_invitation";
+function setting(name: string): string {
+  if (process.env[name] && process.env[`${name}_FILE`])
+    throw new Error("Conflicting platform configuration");
+  return process.env[`${name}_FILE`]
+    ? readFileSync(process.env[`${name}_FILE`]!, "utf8").trim()
+    : (process.env[name] ?? "");
+}
+function config() {
+  const origin = new URL(process.env.AUTH360_PLATFORM_UI_ORIGIN ?? "http://localhost:3000");
+  const api = new URL(process.env.AUTH360_PLATFORM_API_URL ?? "http://localhost:3001");
+  const local = process.env.AUTH360_PLATFORM_UI_ENVIRONMENT === "local";
+  for (const value of [origin, api]) {
+    if (
+      !["http:", "https:"].includes(value.protocol) ||
+      value.username ||
+      value.password ||
+      value.search ||
+      value.hash ||
+      value.pathname !== "/"
+    )
+      throw new Error("Invalid platform origin");
+  }
+  if (
+    origin.protocol !== "https:" &&
+    !(local && ["localhost", "127.0.0.1"].includes(origin.hostname))
+  )
+    throw new Error("Secure platform origin required");
+  const key = setting("AUTH360_PLATFORM_BFF_KEYS").split(",")[0];
+  if (key.length < 43 || key.length > 256) throw new Error("Platform BFF key required");
+  return { origin: origin.origin, api: api.origin, key, secure: origin.protocol === "https:" };
+}
+function cookie(request: Request, name: string): string | undefined {
+  const found = (request.headers.get("cookie") ?? "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter((s) => s.startsWith(name + "="));
+  if (found.length !== 1) return undefined;
+  const value = found[0].slice(name.length + 1);
+  return /^[A-Za-z0-9_.-]{1,4096}$/.test(value) ? value : undefined;
+}
+export function appearance(request: Request) {
+  return readAppearance((name) => cookie(request, name));
+}
+function setCookie(name: string, value: string, age: number, path = "/") {
+  return `${name}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; SameSite=Lax${config().secure ? "; Secure" : ""}`;
+}
+export async function api(request: Request, path: string, body?: unknown) {
+  const c = config();
+  const headers = new Headers({ "x-auth360-bff-key": c.key, "content-type": "application/json" });
+  const session = cookie(request, sessionCookie);
+  if (session) headers.set("x-auth360-session", session);
+  const response = await fetch(c.api + path, {
+    method: body === undefined ? "GET" : "POST",
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    redirect: "error",
+    signal: AbortSignal.timeout(15000),
+    cache: "no-store",
+  });
+  const reader = response.body?.getReader();
+  let text = "",
+    size = 0;
+  const decoder = new TextDecoder();
+  if (reader)
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      if (size > 131072) {
+        await reader.cancel();
+        throw new Error("Platform response too large");
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  text += decoder.decode();
+  return { status: response.status, value: text ? JSON.parse(text) : null };
+}
+export type Workspace = components["schemas"]["Workspace"];
+export async function loadMe(
+  request: Request,
+  after?: string,
+): Promise<{
+  workspaces: Workspace[];
+  signedIn: boolean;
+  unavailable: boolean;
+  nextCursor?: string | null;
+}> {
+  if (!cookie(request, sessionCookie))
+    return { workspaces: [], signedIn: false, unavailable: false };
+  try {
+    const result = await api(
+      request,
+      `/v1/me${after ? `?after=${encodeURIComponent(after)}` : ""}`,
+    );
+    if (result.status === 401) return { workspaces: [], signedIn: false, unavailable: false };
+    if (result.status !== 200) throw new Error("Unavailable");
+    return {
+      workspaces: result.value.workspaces,
+      signedIn: true,
+      unavailable: false,
+      nextCursor: result.value.next_cursor,
+    };
+  } catch {
+    return { workspaces: [], signedIn: false, unavailable: true };
+  }
+}
+/** Public landing exposes only current session status, never workspace data. */
+export async function landingSession(request: Request): Promise<{ signedIn: boolean }> {
+  const me = await loadMe(request);
+  return { signedIn: me.signedIn && !me.unavailable };
+}
+function redirect(path: string, cookies: string[] = []) {
+  const headers = new Headers({ location: path });
+  for (const value of cookies) headers.append("set-cookie", value);
+  return new Response(null, { status: 303, headers });
+}
+export async function secureRequest(
+  request: Request,
+  next: (request: Request) => Response | Promise<Response>,
+) {
+  let response: Response;
+  try {
+    const c = config(),
+      url = new URL(request.url);
+    if (url.origin !== c.origin) return statusResponse(request, 400);
+    if (
+      !["GET", "HEAD"].includes(request.method) &&
+      (request.headers.get("origin") !== c.origin ||
+        (request.headers.get("sec-fetch-site") &&
+          request.headers.get("sec-fetch-site") !== "same-origin"))
+    )
+      return statusResponse(request, 403);
+    const handoff = url.pathname.match(
+      /^\/workspaces\/([0-9a-f-]{36})\/deployments\/([0-9a-f-]{36})\/handoff$/,
+    );
+    if (url.pathname === "/appearance" && request.method === "POST") {
+      const reader = request.body?.getReader();
+      let bytes = 0,
+        text = "";
+      const decoder = new TextDecoder();
+      if (reader)
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.length;
+          if (bytes > 1024) {
+            await reader.cancel();
+            throw new Error("Body too large");
+          }
+          text += decoder.decode(value, { stream: true });
+        }
+      text += decoder.decode();
+      const form = new URLSearchParams(text);
+      const raw = `${form.get("mode")}.${form.get("palette")}`;
+      const value = parseAppearance(raw);
+      if (`${value.mode}.${value.palette}` !== raw) throw new Error("Invalid appearance");
+      const referer = request.headers.get("referer");
+      const back = referer ? new URL(referer) : null;
+      response = redirect(back?.origin === c.origin ? back.pathname : "/", [
+        setCookie(appearanceCookieName, raw, 31536000),
+      ]);
+    } else if (url.pathname === "/auth/logout" && request.method === "GET") {
+      response = new Response(logoutPage(appearance(request)), {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    } else if (url.pathname === "/invitations/accept" && ["GET", "POST"].includes(request.method)) {
+      const incoming = url.searchParams.get("token");
+      if (incoming && request.method === "GET") {
+        if (!/^[A-Za-z0-9_.-]{1,4096}$/.test(incoming)) throw new Error("Invalid invitation");
+        response = redirect("/invitations/accept", [setCookie(invitationCookie, incoming, 600)]);
+      } else {
+        const token = cookie(request, invitationCookie);
+        if (!token)
+          response = new Response(invitationPage(undefined, appearance(request)), {
+            status: 400,
+            headers: { "content-type": "text/html; charset=utf-8" },
+          });
+        else if (!cookie(request, sessionCookie)) response = redirect("/auth/start");
+        else {
+          const result = await api(
+            request,
+            request.method === "POST"
+              ? "/internal/invitations/accept"
+              : "/internal/invitations/preview",
+            { token },
+          );
+          if (result.status === 401) response = redirect("/auth/start");
+          else if (result.status === 200 && request.method === "POST")
+            response = redirect(`/workspaces/${result.value.workspace_id}`, [
+              setCookie(invitationCookie, "", 0),
+            ]);
+          else if ([200, 403, 409].includes(result.status))
+            response = new Response(
+              invitationPage(result.status === 200 ? result.value : undefined, appearance(request)),
+              { status: result.status, headers: { "content-type": "text/html; charset=utf-8" } },
+            );
+          else throw new Error("Invitation unavailable");
+        }
+      }
+    } else if (handoff && request.method === "POST") {
+      const result = await api(
+        request,
+        `/v1/workspaces/${handoff[1]}/deployments/${handoff[2]}/handoff`,
+        {},
+      );
+      if (![200, 409].includes(result.status)) throw new Error("Handoff unavailable");
+      response = new Response(
+        handoffPage(
+          handoff[1],
+          result.status === 200 ? result.value.password : undefined,
+          appearance(request),
+        ),
+        { status: result.status, headers: { "content-type": "text/html; charset=utf-8" } },
+      );
+    } else if (url.pathname === "/health/ready" && request.method === "GET") {
+      const ready = await fetch(c.api + "/health/ready", {
+        signal: AbortSignal.timeout(3000),
+        redirect: "error",
+        cache: "no-store",
+      });
+      response = new Response(ready.ok ? "ready" : "unavailable", { status: ready.ok ? 200 : 503 });
+    } else if (url.pathname === "/auth/start" && request.method === "GET") {
+      const result = await api(request, "/internal/auth/start", { return_path: "/workspaces" });
+      if (result.status !== 200) throw new Error("Unavailable");
+      response = redirect(result.value.authorization_url, [
+        setCookie(bindingCookie, result.value.binding, 600, "/auth"),
+      ]);
+    } else if (url.pathname === "/auth/callback" && request.method === "GET" && url.searchParams.get("error") === "access_denied" && url.searchParams.getAll("error").length === 1 && !url.searchParams.has("code")) {
+      response = statusResponse(request, 200, true);
+      response.headers.append("set-cookie", setCookie(bindingCookie, "", 0, "/auth"));
+    } else if (url.pathname === "/auth/callback" && request.method === "GET") {
+      const binding = cookie(request, bindingCookie),
+        code = url.searchParams.get("code"),
+        state = url.searchParams.get("state");
+      if (
+        !binding ||
+        !code ||
+        !state ||
+        url.searchParams.getAll("code").length !== 1 ||
+        url.searchParams.getAll("state").length !== 1
+      )
+        throw new Error("Invalid callback");
+      const result = await api(request, "/internal/auth/complete", { binding, code, state });
+      if (result.status !== 200) throw new Error("Authentication failed");
+      response = redirect(
+        cookie(request, invitationCookie) ? "/invitations/accept" : "/workspaces",
+        [
+          setCookie(sessionCookie, result.value.session, 28800),
+          setCookie(bindingCookie, "", 0, "/auth"),
+        ],
+      );
+    } else if (url.pathname === "/auth/logout" && request.method === "POST") {
+      const result = await api(request, "/internal/auth/logout", {});
+      if (![204, 401].includes(result.status)) throw new Error("Logout unavailable");
+      response = redirect("/", [setCookie(sessionCookie, "", 0)]);
+    } else response = await next(request);
+  } catch {
+    response = statusResponse(request, 503);
+  }
+  response.headers.set("cache-control", "no-store");
+  // Keep sensitive callback/link URLs out of referrers, while allowing WebKit
+  // to send the same-origin Origin header for native forms on clean pages.
+  response.headers.set(
+    "referrer-policy",
+    new URL(request.url).search ? "no-referrer" : "same-origin",
+  );
+  response.headers.set("x-content-type-options", "nosniff");
+  response.headers.set(
+    "content-security-policy",
+    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+  );
+  return response;
+}
+
+function statusResponse(request: Request, status: number, cancelled = false) {
+  return new Response(statusPage(appearance(request), cancelled), {
+    status,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "frame-ancestors 'none'; base-uri 'self'; object-src 'none'",
+    },
+  });
+}

@@ -61,6 +61,22 @@ pub(crate) async fn resolve(
         return Err(Error::Unavailable);
     }
     let assigned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_client_assignments WHERE identity_directory_id=$1 AND client_id=$2 AND (user_id=$3 OR group_id=ANY($4)))").bind(directory.as_uuid()).bind(client.as_uuid()).bind(user.as_uuid()).bind(&groups).fetch_one(&mut **tx).await.map_err(database)?;
+    let policy_admitted: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_clients c JOIN customer_user_identifiers i ON i.identity_directory_id=c.identity_directory_id WHERE c.identity_directory_id=$1 AND c.id=$2 AND i.user_id=$3 AND i.verified AND c.admission='verified_directory_members' AND c.authorization_code AND NOT c.client_credentials AND 'openid'=ANY(c.oidc_scopes) AND NOT EXISTS(SELECT 1 FROM customer_client_scopes s WHERE s.identity_directory_id=c.identity_directory_id AND s.client_id=c.id))")
+        .bind(directory.as_uuid()).bind(client.as_uuid()).bind(user.as_uuid())
+        .fetch_one(&mut **tx).await.map_err(database)?;
+    let policy: String = sqlx::query_scalar(
+        "SELECT admission FROM customer_clients WHERE identity_directory_id=$1 AND id=$2",
+    )
+    .bind(directory.as_uuid())
+    .bind(client.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(database)?;
+    let assigned = match policy.as_str() {
+        "assigned_only" => assigned,
+        "verified_directory_members" => policy_admitted,
+        _ => return Err(Error::Unavailable),
+    };
     let roles:Vec<Uuid>=sqlx::query_scalar("SELECT DISTINCT r.id FROM customer_role_mappings m JOIN customer_roles r ON (r.identity_directory_id,r.id)=(m.identity_directory_id,m.role_id) WHERE m.identity_directory_id=$1 AND (m.user_id=$2 OR m.group_id=ANY($3)) AND r.enabled AND NOT r.retired ORDER BY r.id LIMIT 201").bind(directory.as_uuid()).bind(user.as_uuid()).bind(&groups).fetch_all(&mut **tx).await.map_err(database)?;
     if roles.len() > 200 {
         return Err(Error::Unavailable);

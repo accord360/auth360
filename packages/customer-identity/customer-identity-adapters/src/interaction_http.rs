@@ -38,6 +38,8 @@ pub struct AuthorizeQuery {
     pub redirect_uri: String,
     /// Requested API and intrinsic scopes.
     pub scope: String,
+    /// Optional hosted login prompt. Only login is supported.
+    pub prompt: Option<String>,
     /// RP correlation state.
     pub state: Option<String>,
     /// OIDC nonce.
@@ -135,7 +137,11 @@ fn proof<'a>(
         .ui_origin()
         .ok_or(ApiError(StatusCode::SERVICE_UNAVAILABLE, "ui_unavailable"))?;
     if headers.get_all("origin").iter().count() != 1
-        || headers.get("origin").and_then(|v| v.to_str().ok()) != Some(origin)
+        || headers.get("origin").and_then(|v| v.to_str().ok())
+            != url::Url::parse(origin)
+                .ok()
+                .map(|u| u.origin().ascii_serialization())
+                .as_deref()
         || headers.get_all("x-interaction-proof").iter().count() != 1
     {
         return Err(ApiError(
@@ -160,14 +166,20 @@ pub(crate) async fn authorize(
     Path(directory): Path<Uuid>,
     Query(input): Query<AuthorizeQuery>,
 ) -> Result<Response, ApiError> {
-    if input.response_type != "code" || input.code_challenge_method != "S256" {
+    if input.response_type != "code"
+        || input.code_challenge_method != "S256"
+        || input
+            .prompt
+            .as_deref()
+            .is_some_and(|value| value != "login")
+    {
         return Err(ApiError(StatusCode::BAD_REQUEST, "invalid_request"));
     }
     let store = state.signing.as_ref().ok_or(ApiError(
         StatusCode::SERVICE_UNAVAILABLE,
         "signing_unavailable",
     ))?;
-    let redirect = store
+    let mut redirect = store
         .begin_authorization(BeginAuthorization {
             directory: IdentityDirectoryId::from_uuid(directory),
             client: IdentityId::from_uuid(input.client_id),
@@ -182,6 +194,9 @@ pub(crate) async fn authorize(
         })
         .await
         .map_err(error)?;
+    if input.prompt.as_deref() == Some("login") {
+        redirect.push_str("&prompt=login");
+    }
     Ok((
         StatusCode::SEE_OTHER,
         [

@@ -1,0 +1,23 @@
+# Auth360 platform adapters
+
+Platform HTTP and infrastructure implementations. Product integration uses APIs, never product database queries.
+
+`postgres::initialize` requires a stable installation UUID and an independently owned schema.
+It serializes startup, rejects foreign ownership before migration, and commits the
+initial marker and schema together. `enrollment` atomically creates a principal
+and personal workspace from a previously validated issuer/subject; it is not an
+HTTP identity assertion endpoint. `workspaces` serializes member changes on the
+workspace row, applies delegation limits and last-owner protection, and commits
+audit in the mutation transaction. Authentication uses the fixed Customer Identity issuer through code/PKCE, current
+introspection and serialized refresh. Invitations and deployment jobs persist
+transactionally; the trusted worker alone executes the fixed Compose template.
+
+Run the real database checks with a disposable PostgreSQL role with CREATEDB:
+`PLATFORM_TEST_DATABASE_URL=... cargo test -p auth360-platform-adapters --test postgres -- --ignored`.
+Tests create random databases and never use an application database as a fixture.
+
+PostgreSQL initialization and migrations use the connection role’s selected schema
+(`current_schema()`), including its own migration history. Root platform setup
+uses separate restricted schema owners in one database; see
+[shared PostgreSQL setup](../../../infra/platform/README.md#shared-postgresql).
+Standalone default-schema deployments remain supported.

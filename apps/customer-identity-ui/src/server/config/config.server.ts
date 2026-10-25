@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 export interface Config {
   apiUrl: string;
+  basePath?: string;
   origin: string;
   local: boolean;
   keys: Buffer[];
+  localMailboxUrl?: string;
 }
 function secret(env: NodeJS.ProcessEnv, name: string): string {
   if (env[name] && env[`${name}_FILE`]) throw new Error(`Conflicting ${name} sources`);
@@ -60,7 +62,33 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
     });
   if (keys.length > 3 || new Set(keys.map((k) => k.toString("hex"))).size !== keys.length)
     throw new Error("Invalid UI session keyring");
+  let localMailboxUrl: string | undefined;
+  if (env.CUSTOMER_UI_LOCAL_MAILBOX_URL) {
+    const mailbox = new URL(env.CUSTOMER_UI_LOCAL_MAILBOX_URL);
+    if (
+      !local ||
+      mailbox.protocol !== "http:" ||
+      !["localhost", "127.0.0.1", "[::1]"].includes(mailbox.hostname) ||
+      mailbox.username ||
+      mailbox.password ||
+      mailbox.pathname !== "/" ||
+      mailbox.search ||
+      mailbox.hash
+    )
+      throw new Error("Invalid local mailbox URL");
+    localMailboxUrl = mailbox.origin;
+  }
+  const basePath = env.CUSTOMER_UI_BASE_PATH ?? "";
+  if (
+    basePath &&
+    !/^\/customer-identity\/(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|platform-auth)$/.test(
+      basePath,
+    )
+  )
+    throw new Error("Invalid UI base path");
   return {
+    basePath,
+    localMailboxUrl,
     apiUrl: origin("API_URL", true),
     origin: origin("CUSTOMER_UI_PUBLIC_ORIGIN"),
     local,

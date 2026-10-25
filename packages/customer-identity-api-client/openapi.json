@@ -279,6 +279,14 @@
         ],
         "type": "object"
       },
+      "Admission": {
+        "description": "Application admission independent from resource scope authority.",
+        "enum": [
+          "assigned_only",
+          "verified_directory_members"
+        ],
+        "type": "string"
+      },
       "AgentAccessPage": {
         "description": "Bounded owner-scoped approvals page.",
         "properties": {
@@ -834,6 +842,10 @@
       "Client": {
         "description": "Client API contract.",
         "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/Admission",
+            "description": "Admission policy; omitted requests retain assigned-only compatibility."
+          },
           "authorization_code": {
             "description": "Interactive grant enabled.",
             "type": "boolean"
@@ -1486,6 +1498,10 @@
         "additionalProperties": false,
         "description": "CreateClient API contract.",
         "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/Admission",
+            "description": "Admission policy; omitted requests retain assigned-only compatibility."
+          },
           "authorization_code": {
             "description": "Interactive grant enabled.",
             "type": "boolean"
@@ -4178,6 +4194,10 @@
         "additionalProperties": false,
         "description": "UpdateClient API contract.",
         "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/Admission",
+            "description": "Admission policy; omitted requests retain assigned-only compatibility."
+          },
           "authorization_code": {
             "description": "Interactive grant enabled.",
             "type": "boolean"
@@ -4868,6 +4888,15 @@
             "in": "query",
             "name": "scope",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional hosted login prompt. Only login is supported.",
+            "in": "query",
+            "name": "prompt",
+            "required": false,
             "schema": {
               "type": "string"
             }

@@ -17,7 +17,7 @@ database setup and operational procedures.
 2. Decide whether the change is additive, requires a backfill, or is destructive.
    Surface data-loss, locking, and rollout risks before implementing destructive
    work.
-3. Add a monotonically named migration under `apps/auth360-api/migrations`:
+3. Add a monotonically named migration under `apps/auth360-api-old/migrations`:
    `YYYYMMDDHHMMSS_short_description.sql`.
 4. For a new non-null column on populated data, add or derive a safe value before
    enforcing `NOT NULL`. Avoid table rewrites and long locks when a staged change
