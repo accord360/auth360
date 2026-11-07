@@ -34,6 +34,6 @@ The customer API already supports independent local vault encryption. Connected 
 
 1. Validate the change in isolated fixtures using the current customer API/UI image contract; build the updated worker.
 2. Back up the live installation using the documented procedure and stop regular workers.
-3. Run the new one-shot vault upgrade for deployment `50188fac-e791-4de4-9a5e-5543d09adfb8`. Validate ownership, pins, protected config and runtime state before mutation. Preserve unrelated deployments.
+3. Run the new one-shot vault upgrade for deployment `f7a73e63-c96d-40d2-bdfa-723ad908581a`. Validate ownership, pins, protected config and runtime state before mutation. Preserve unrelated deployments.
 4. Check service health and the authenticated Connected apps page, then restart the worker. Keep provider credentials in the product's native administration form.
 5. Record validation and the operator command in infra/platform/README.md and link it from customer custody documentation. If rollout fails, retain keys and backups and rerun reconciliation; do not reset volumes or silently restore obsolete custody.

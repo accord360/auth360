@@ -49,6 +49,24 @@ override only after proving its old installation has no remaining resources.
 Run `uv run scripts/test-platform-reset.py` for the isolated reset rehearsal
 after building the local images; it never resets the checkout’s live project.
 
+After an intentional full reset, start dependencies before selecting managed
+services so initialization can reconcile the old generated override:
+
+```sh
+docker compose --profile app_deps up -d platform-auth-bootstrap platform-auth-ui
+docker compose --profile full up -d
+```
+
+Do not include `--profile managed` in the first startup after volume teardown.
+Compose reads the old override before initialization runs and can recreate old
+customer services whose secret-volume subdirectories no longer exist. This
+produces `cannot access path ... managed-material ... no such file or directory`
+and blocks reset reconciliation because those newly created resources now exist.
+If this happened during an intentional disposable reset, repeat the explicit
+`docker compose down -v` and then use the ordered startup above. If data must be
+preserved, restore the matching database, secret/configuration volumes and
+inventory instead; creating empty secret directories cannot recover credentials.
+
 ## Shared PostgreSQL
 
 `platform-postgres` hosts one database, `auth360`, with two schemas and login roles:
@@ -141,7 +159,7 @@ legacy material. It never changes the checkout's live stack:
 
 ```sh
 AUTH360_LEGACY_WORKER_IMAGE=sha256:<pre-change-worker-image-id> \
-  python3 scripts/test-platform-vault.py
+  uv run scripts/test-platform-vault.py
 ```
 
 The API validates sessions online and fails closed when the issuer is unavailable.

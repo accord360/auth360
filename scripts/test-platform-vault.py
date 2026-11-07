@@ -8,6 +8,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -161,6 +162,72 @@ def main():
             config["services"]["platform-worker"]["image"] = new_worker
             (root / "docker-compose.yml").write_text(json.dumps(config))
             before = json.loads((root / "docker-compose.override.yml").read_text())
+
+            def reject_upgrade(deployment, reason):
+                protected = sql(
+                    "SELECT string_agg(md5(protected_config),',' ORDER BY deployment_id) FROM platform.platform_deployment_secrets"
+                )
+                inventory = (root / "docker-compose.override.yml").read_bytes()
+                containers = compose("ps", "-aq", capture=True).splitlines()
+                result = subprocess.run(
+                    [
+                        "docker",
+                        "compose",
+                        "run",
+                        "--rm",
+                        "--no-deps",
+                        "platform-worker",
+                        "upgrade-vault",
+                        deployment,
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                assert result.returncode != 0 and reason in result.stderr, reason
+                assert protected == sql(
+                    "SELECT string_agg(md5(protected_config),',' ORDER BY deployment_id) FROM platform.platform_deployment_secrets"
+                )
+                assert inventory == (root / "docker-compose.override.yml").read_bytes()
+                assert containers == compose("ps", "-aq", capture=True).splitlines()
+
+            reject_upgrade(str(uuid.uuid4()), "deployment not found")
+            job = str(uuid.uuid4())
+            sql(
+                f"INSERT INTO platform.platform_jobs(id,workspace_id,deployment_id,actor_id,command) VALUES('{job}','{workspace}','{first}','{actor}','retry')"
+            )
+            reject_upgrade(first, "pending deployment jobs")
+            sql(f"DELETE FROM platform.platform_jobs WHERE id='{job}'")
+            for field in ["installation", "workspace", "custody"]:
+                document = json.loads(json.dumps(before))
+                if field == "installation":
+                    document["x-auth360-managed"]["installation"] = str(uuid.uuid4())
+                elif field == "workspace":
+                    record = next(
+                        row
+                        for row in document["x-auth360-managed"]["records"]
+                        if row["id"] == first
+                    )
+                    record["workspace"] = str(uuid.uuid4())
+                else:
+                    document["services"][f"customer-{first}-api"]["environment"][
+                        "CUSTOMER_VAULT_BACKEND"
+                    ] = "aws_kms"
+                (root / "docker-compose.override.yml").write_text(json.dumps(document))
+                try:
+                    reject_upgrade(
+                        first,
+                        {
+                            "installation": "ownership mismatch",
+                            "workspace": "owned deployment required",
+                            "custody": "custom vault custody",
+                        }[field],
+                    )
+                finally:
+                    (root / "docker-compose.override.yml").write_text(
+                        json.dumps(before)
+                    )
             for deployment in [first, second]:
                 compose(
                     "run",
@@ -250,7 +317,7 @@ def main():
                 "ps", "-q", f"customer-{first}-db", capture=True
             ).strip()
             run(
-                "python3",
+                sys.executable,
                 str(ROOT / "scripts/test-platform-customer-restore.py"),
                 "--source-container",
                 source_container,
@@ -317,11 +384,47 @@ print('Distinct persistent vault keys and private permissions verified')
                 check=False,
             )
             assert rejected.returncode != 0
-            fresh = str(uuid.uuid4())
-            sql(
-                f"INSERT INTO platform.platform_deployments(workspace_id,id,name,product,administrator_identifier,status,desired_state,desired_version,api_port,ui_port) VALUES('{workspace}','{fresh}','Fresh vault','customer_identity','vault@example.test','requested','running','local-v1',32976,33976); INSERT INTO platform.platform_jobs(id,workspace_id,deployment_id,actor_id,command) VALUES('{uuid.uuid4()}','{workspace}','{fresh}','{actor}','create');"
+            fresh_ids = [str(uuid.uuid4()), str(uuid.uuid4())]
+            for fresh, port in zip(fresh_ids, [32976, 32977]):
+                sql(
+                    f"INSERT INTO platform.platform_deployments(workspace_id,id,name,product,administrator_identifier,status,desired_state,desired_version,api_port,ui_port) VALUES('{workspace}','{fresh}','Fresh vault','customer_identity','vault@example.test','requested','running','local-v1',{port},{port + 1000}); INSERT INTO platform.platform_jobs(id,workspace_id,deployment_id,actor_id,command) VALUES('{uuid.uuid4()}','{workspace}','{fresh}','{actor}','create');"
+                )
+                wait(state(fresh), "ready")
+            compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "-e",
+                "FIXTURE_IDS=" + json.dumps(fresh_ids),
+                "--entrypoint",
+                "python3",
+                "platform-worker",
+                "-c",
+                key_checks,
             )
-            wait(state(fresh), "ready")
+            # Verify the same native form journey on an automatically provisioned server.
+            fresh = fresh_ids[0]
+            customer_sql(
+                fresh,
+                f"UPDATE customer_administrator_credentials SET password_hash='{verifier}'; UPDATE customer_administrators SET must_rotate_credential=false; INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES('{directory}','Vault fixture','http://localhost:32976/identity-directories/{directory}','active','closed')",
+            )
+            compose(
+                "run",
+                "--rm",
+                "--no-deps",
+                "-e",
+                f"FIXTURE_DEPLOYMENT={fresh}",
+                "-e",
+                f"FIXTURE_DIRECTORY={directory}",
+                "-e",
+                f"FIXTURE_PASSWORD={password}",
+                "-e",
+                "FIXTURE_API_PORT=32976",
+                "--entrypoint",
+                "python3",
+                "platform-worker",
+                "/workspace-source/scripts/platform-vault-probe.py",
+            )
             enqueue(first, "stop")
             wait(state(first), "stopped")
             enqueue(first, "start")
