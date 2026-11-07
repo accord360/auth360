@@ -500,7 +500,11 @@ not match either session key or the signing wrapping key. `aws_kms` instead uses
 `CUSTOMER_VAULT_KMS_REGION` and an immutable `CUSTOMER_VAULT_KMS_WRAPPING_KEY` ARN,
 separate from signing custody. Vault KMS requires envelope permissions, not signing
 permissions. The Compose API's existing environment file supplies these settings.
-Leaving all vault settings absent preserves existing identity functionality.
+Leaving all vault settings absent preserves existing identity functionality. Managed local
+servers now provision independent vault custody automatically; existing servers
+use the [managed vault upgrade procedure](../../infra/platform/README.md#managed-connected-apps-vault).
+Keep the vault key with encrypted provider-data backups; do not reuse or replace
+an established key during an upgrade.
 
 Google client credentials belong in the admin **Connected apps** native form;
 they are not infrastructure environment variables. Stored secrets are write-only.

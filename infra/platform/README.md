@@ -94,6 +94,56 @@ of first readiness by Owner/Admin/Developer, and must be changed in the product
 console. Start/stop preserve issuer, endpoints and storage; retirement removes
 runtime and retains storage. No lifecycle operation targets platform authentication.
 
+### Managed Connected apps vault
+
+New managed Customer Identity deployments automatically receive an independent
+32-byte vault key. The trusted worker persists it in encrypted deployment
+configuration before publishing `/run/customer/vault-key` with private API-owned
+permissions. Generated Compose configuration supplies only the file path and
+`CUSTOMER_VAULT_BACKEND=local_dev`. Retries, stop/start and worker restarts reuse
+that key. Google credentials still belong in the product's **Connected apps**
+form. The platform authentication dependency does not receive this configuration.
+
+Existing deployments require an explicit operator upgrade. Build the updated
+worker, back up customer databases, the `managed-material` and `platform-config`
+volumes and generated Compose inventory, then stop regular workers. Retain the
+platform encryption key with the protected configuration in your private backup;
+a database dump alone cannot recover encrypted connector credentials.
+
+```sh
+docker compose --profile apps build platform-worker
+docker compose --profile apps stop platform-worker
+docker compose --profile apps run --rm --no-deps platform-worker \
+  upgrade-vault <deployment-uuid>
+docker compose --profile apps up -d --no-deps --no-build platform-worker
+```
+
+The command upgrades one existing non-retired deployment. It checks installation
+and resource ownership, pending jobs, concurrent workers, image pins and whether
+the pinned customer API contains the vault configuration contract. It does not
+repin images; an incompatible image requires a separately reviewed image upgrade.
+Stopped deployments remain stopped. For a running deployment, API/mail/UI
+recreation causes a short interruption; its database is left running. Verify
+health and open the authenticated Connected apps page before resuming workers.
+
+Recovery snapshots are stored privately under
+`/platform-config/vault-upgrade/<deployment-uuid>/`: the original encrypted
+configuration and non-secret runtime/Compose inventory. If interrupted, keep the
+new key and rerun the same command. Missing key files are recovered from the
+committed encrypted map; conflicting or manually configured custody fails closed
+and requires operator recovery. Never restore an old key over one already used
+for provider credentials. Retirement retains custody with the customer data.
+Use the existing isolated restore rehearsal for database backups, and retain and
+verify the corresponding key/configuration backup before restoring service.
+
+The disposable vault rehearsal requires a pre-change worker image ID to create
+legacy material. It never changes the checkout's live stack:
+
+```sh
+AUTH360_LEGACY_WORKER_IMAGE=sha256:<pre-change-worker-image-id> \
+  python3 scripts/test-platform-vault.py
+```
+
 The API validates sessions online and fails closed when the issuer is unavailable.
 Local logout revokes immediately; a bounded background job retries upstream
 revocation and purges encrypted cleanup material after at most 24 hours. Expired

@@ -7,6 +7,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = postgres::initialize(&config.database_url, config.installation_id)
         .await
         .map_err(|_| "platform database unavailable")?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        if args.len() != 2 || args[0] != "upgrade-vault" {
+            return Err("usage: auth360-worker [upgrade-vault DEPLOYMENT_UUID]".into());
+        }
+        provisioner::upgrade_vault(pool.clone(), config.worker()?, args[1].parse()?).await?;
+        pool.close().await;
+        println!("Managed vault custody reconciled; verify Connected apps before resuming workers");
+        return Ok(());
+    }
     let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     tokio::select! {
         result=provisioner::run(pool.clone(),config.worker()?)=>{result.map_err(|_|"platform worker unavailable")?;},

@@ -89,6 +89,20 @@ fn context(workspace: Uuid, deployment: Uuid, purpose: TokenPurpose) -> Envelope
         record: IdentityId::from_uuid(deployment),
     }
 }
+fn validate_vault(material: &BTreeMap<String, String>) -> Result<(), Error> {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let key = material.get("vault-key").ok_or(Error::Invalid)?;
+    let decoded = URL_SAFE_NO_PAD.decode(key).map_err(|_| Error::Invalid)?;
+    if decoded.len() != 32
+        || URL_SAFE_NO_PAD.encode(&decoded) != *key
+        || material
+            .iter()
+            .any(|(name, value)| name != "vault-key" && value == key)
+    {
+        return Err(Error::Conflict);
+    }
+    Ok(())
+}
 impl Worker {
     fn compose(&self) -> tokio::process::Command {
         let mut command = tokio::process::Command::new("docker");
@@ -106,7 +120,11 @@ impl Worker {
             .expose_secret()
             .to_owned())
     }
-    async fn material(&self, lease: &Lease, identifier: &str) -> Result<(), Error> {
+    async fn protected_material(
+        &self,
+        lease: &Lease,
+        identifier: &str,
+    ) -> Result<BTreeMap<String, String>, Error> {
         let mut tx = self.pool.begin().await.map_err(|_| Error::Unavailable)?;
         sqlx::query(
             "SELECT id FROM platform_deployments WHERE workspace_id=$1 AND id=$2 FOR UPDATE",
@@ -117,7 +135,7 @@ impl Worker {
         .await
         .map_err(|_| Error::Unavailable)?;
         let encrypted:Option<Vec<u8>>=sqlx::query_scalar("SELECT protected_config FROM platform_deployment_secrets WHERE workspace_id=$1 AND deployment_id=$2").bind(lease.workspace_id).bind(lease.deployment_id).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-        let material: BTreeMap<String, String> = if let Some(encrypted) = encrypted {
+        let mut material: BTreeMap<String, String> = if let Some(encrypted) = encrypted {
             serde_json::from_slice(
                 &self
                     .envelope
@@ -181,7 +199,37 @@ impl Worker {
             sqlx::query("INSERT INTO platform_deployment_secrets(workspace_id,deployment_id,protected_config,protected_handoff) VALUES($1,$2,$3,$4)").bind(lease.workspace_id).bind(lease.deployment_id).bind(encrypted).bind(handoff).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             values
         };
+        let directory = self.config.material.join(lease.deployment_id.to_string());
+        // A file without its encrypted record may already protect provider credentials.
+        // Never replace or silently adopt it with a freshly generated key.
+        if !material.contains_key("vault-key") && directory.join("vault-key").exists() {
+            return Err(Error::Conflict);
+        }
+        if !material.contains_key("vault-key") {
+            material.insert("vault-key".into(), self.random()?);
+            validate_vault(&material)?;
+            let encrypted = self
+                .envelope
+                .seal(
+                    context(
+                        lease.workspace_id,
+                        lease.deployment_id,
+                        TokenPurpose::ProviderSecret,
+                    ),
+                    &serde_json::to_vec(&material).map_err(|_| Error::Unavailable)?,
+                )
+                .await
+                .map_err(|_| Error::Unavailable)?;
+            sqlx::query("UPDATE platform_deployment_secrets SET protected_config=$3 WHERE workspace_id=$1 AND deployment_id=$2")
+                .bind(lease.workspace_id).bind(lease.deployment_id).bind(encrypted)
+                .execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+        }
+        validate_vault(&material)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
+        Ok(material)
+    }
+    async fn material(&self, lease: &Lease, identifier: &str) -> Result<(), Error> {
+        let material = self.protected_material(lease, identifier).await?;
         let directory = self.config.material.join(lease.deployment_id.to_string());
         std::fs::create_dir_all(&directory).map_err(|_| Error::Unavailable)?;
         for (name, value) in material {
@@ -195,6 +243,7 @@ impl Worker {
                 "ui-session-key",
                 "bootstrap-verifier",
                 "administrator-identifier",
+                "vault-key",
             ]
             .contains(&name.as_str())
             {
@@ -209,18 +258,19 @@ impl Worker {
             }
             use std::io::Write;
             use std::os::unix::fs::OpenOptionsExt;
+            let temporary = directory.join(format!(".material-{}", Uuid::new_v4()));
             let mut output = std::fs::OpenOptions::new()
                 .create_new(true)
                 .write(true)
                 .mode(0o400)
-                .open(&file)
+                .open(&temporary)
                 .map_err(|_| Error::Unavailable)?;
             output
                 .write_all(value.as_bytes())
                 .map_err(|_| Error::Unavailable)?;
             output.sync_all().map_err(|_| Error::Unavailable)?;
             std::os::unix::fs::chown(
-                &file,
+                &temporary,
                 Some(if name == "ui-session-key" {
                     1000
                 } else {
@@ -229,6 +279,11 @@ impl Worker {
                 Some(65532),
             )
             .map_err(|_| Error::Unavailable)?;
+            std::fs::hard_link(&temporary, &file).map_err(|_| Error::Unavailable)?;
+            std::fs::remove_file(&temporary).map_err(|_| Error::Unavailable)?;
+            std::fs::File::open(&directory)
+                .and_then(|dir| dir.sync_all())
+                .map_err(|_| Error::Unavailable)?;
         }
         Ok(())
     }
@@ -239,7 +294,7 @@ impl Worker {
         ui_port: i32,
         retired: bool,
     ) -> Result<(), Error> {
-        let data=serde_json::to_vec(&json!({"installation":self.config.installation,"images":self.images,"record":{"id":lease.deployment_id,"workspace":lease.workspace_id,"api_port":api_port,"ui_port":ui_port,"retired":retired}})).map_err(|_|Error::Unavailable)?;
+        let data=serde_json::to_vec(&json!({"installation":self.config.installation,"images":self.images,"record":{"id":lease.deployment_id,"workspace":lease.workspace_id,"api_port":api_port,"ui_port":ui_port,"retired":retired,"vault":true}})).map_err(|_|Error::Unavailable)?;
         let mut child = tokio::process::Command::new("python3")
             .arg("/opt/auth360/compose_manifest.py")
             .env("AUTH360_COMPOSE_ROOT", &self.config.root)
@@ -569,6 +624,7 @@ pub async fn run(pool: PgPool, config: Config) -> Result<(), Error> {
     {
         return Err(Error::Invalid);
     }
+    let _maintenance = vault_upgrade::worker_guard(&pool).await?;
     let worker = Worker {
         envelope: LocalSecretEnvelope::with_keys(&config.encryption_keys)
             .map_err(|_| Error::Unavailable)?,
@@ -658,3 +714,6 @@ async fn lane(worker: &Worker) -> Result<(), Error> {
         }
     }
 }
+
+mod vault_upgrade;
+pub use vault_upgrade::upgrade_vault;

@@ -28,7 +28,11 @@ def render(installation, records, images):
         raise ValueError("Pinned image manifest required")
     services, networks, volumes = {}, {}, {}
     for record in records:
-        if set(record) != {"id", "workspace", "api_port", "ui_port", "retired"}:
+        if (
+            set(record) - {"vault"}
+            != {"id", "workspace", "api_port", "ui_port", "retired"}
+            or type(record.get("vault", False)) is not bool
+        ):
             raise ValueError("Unsupported deployment configuration")
         deployment, workspace = canonical(record["id"]), canonical(record["workspace"])
         api_port, ui_port = record["api_port"], record["ui_port"]
@@ -145,6 +149,13 @@ def render(installation, records, images):
                 "retries": 30,
             },
         }
+        if record.get("vault", False):
+            services[api]["environment"].update(
+                {
+                    "CUSTOMER_VAULT_BACKEND": "local_dev",
+                    "CUSTOMER_VAULT_ENCRYPTION_KEY_FILE": "/run/customer/vault-key",
+                }
+            )
         services[prefix + "-mail"] = {
             "profiles": ["managed"],
             "labels": labels,
@@ -212,7 +223,9 @@ def update(record, installation, images):
         route_root = Path(os.environ.get("AUTH360_GATEWAY_ROUTES", "/platform-routes"))
         route_root.mkdir(parents=True, exist_ok=True)
         route_tmp = route_root / "routes.tmp"
-        route_tmp.write_text(json.dumps({"deployments": [r["id"] for r in records if not r["retired"]]}))
+        route_tmp.write_text(
+            json.dumps({"deployments": [r["id"] for r in records if not r["retired"]]})
+        )
         route_tmp.chmod(0o644)
         route_tmp.replace(route_root / "routes.json")
         directory = os.open(ROOT, os.O_RDONLY)

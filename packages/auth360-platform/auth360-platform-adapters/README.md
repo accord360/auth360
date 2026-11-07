@@ -21,3 +21,7 @@ PostgreSQL initialization and migrations use the connection role’s selected sc
 uses separate restricted schema owners in one database; see
 [shared PostgreSQL setup](../../../infra/platform/README.md#shared-postgresql).
 Standalone default-schema deployments remain supported.
+
+Managed deployment material includes independent persistent vault custody, stored
+in the existing encrypted protected-configuration map. Operator upgrades and key
+backup/recovery follow the [managed vault procedure](../../../infra/platform/README.md#managed-connected-apps-vault).

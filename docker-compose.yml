@@ -223,6 +223,8 @@ services:
     depends_on:
       platform-auth-api:
         condition: service_started
+    # ports:
+    #   - "127.0.0.1:8025:8025"
 
   platform-auth-ui:
     image: auth360-customer-ui:local

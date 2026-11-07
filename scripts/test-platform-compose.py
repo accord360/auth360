@@ -1,17 +1,15 @@
 """Pure template checks: fixed capabilities, UUID names and retained-volume inventory."""
 
 import os
-import importlib.util
+import sys
 import tempfile
 import uuid
 from pathlib import Path
 
-spec = importlib.util.spec_from_file_location(
-    "compose_manifest",
-    Path(__file__).resolve().parents[1] / "infra/platform/compose_manifest.py",
-)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+# Make repository packages importable when executing this script by path.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from infra.platform import compose_manifest as m
+
 installation = str(uuid.uuid4())
 record = {
     "id": str(uuid.uuid4()),
@@ -57,3 +55,23 @@ with tempfile.TemporaryDirectory(prefix="auth360-compose-test-") as directory:
     else:
         raise AssertionError("Foreign installation accepted")
 print("Platform fixed Compose template checks passed")
+
+# Older records must remain untouched until their durable key has been prepared.
+api = "customer-" + record["id"] + "-api"
+assert "CUSTOMER_VAULT_BACKEND" not in result["services"][api]["environment"]
+ready_record = {**record, "vault": True}
+ready = m.render(installation, [ready_record], images)
+assert ready["services"][api]["environment"]["CUSTOMER_VAULT_BACKEND"] == "local_dev"
+assert (
+    ready["services"][api]["environment"]["CUSTOMER_VAULT_ENCRYPTION_KEY_FILE"]
+    == "/run/customer/vault-key"
+)
+for name, service in ready["services"].items():
+    if name != api:
+        assert not any(
+            key.startswith("CUSTOMER_VAULT_") for key in service.get("environment", {})
+        )
+assert "vault-key" not in str(
+    m.render(installation, [{**ready_record, "retired": True}], images)
+)
+print("Managed vault opt-in and isolation checks passed")
