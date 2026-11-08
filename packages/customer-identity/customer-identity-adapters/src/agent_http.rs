@@ -1,430 +1,501 @@
-//! Agent administration; these operations never issue customer authority.
+//! Agent registration binds confidential applications to provider-defined permissions.
 use crate::{
     business_http::{BusinessState, bearer, no_store},
+    directory_store::{authorize_directory, directory_audit},
     transport::{ApiError, SafeJson, SafePath as Path},
 };
-use axum::{Router, extract::State, http::HeaderMap, response::Response, routing::get};
-use customer_identity_application::agent::{Agent, AgentBindings, Agents, ConfigureAgent};
-use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+use axum::{
+    Router,
+    extract::State,
+    http::HeaderMap,
+    response::Response,
+    routing::{get, post},
+};
+use customer_identity_application::administration::{
+    AdministrationError as Error, AdministratorContext,
+};
+use identity_core_application::ports::opaque_token::{
+    OpaqueTokenProtector, TokenContext, TokenPurpose,
+};
+use identity_core_domain::{
+    identity::{IdentityDirectoryId, IdentityId, IdentityScope},
+    provider_scope::ProviderScopes,
+};
 use serde::{Deserialize, Serialize};
+use sqlx::{Postgres, Transaction};
 use std::sync::Arc;
 use utoipa::ToSchema;
 use uuid::Uuid;
-/// Safe software actor registration and immutable invocation mapping.
-#[derive(Serialize, ToSchema)]
+
+/// A selected provider and its exact permission allowance; never an Auth360 action.
+#[derive(Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SelectedProvider {
+    /// Directory-local connected app.
+    pub connector_id: Uuid,
+    /// Exact provider-defined OAuth permissions, including required account-identity scopes.
+    pub scopes: Vec<String>,
+}
+/// Safe configured provider permission binding.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct AgentBindingView {
+    /// Directory-local connected app.
+    pub connector_id: Uuid,
+    /// Connected-service display name.
+    pub name: String,
+    /// Exact upstream permissions this client may request.
+    pub scopes: Vec<String>,
+    /// Whether new authorization may use this binding.
+    pub enabled: bool,
+    /// Current revision for safe mutation.
+    pub revision: i64,
+}
+/// Safe registered software actor. Registration creates no customer grants.
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct AgentView {
-    /// Directory-local agent selector.
+    /// Stable actor identity.
     pub id: Uuid,
     /// Customer-visible name.
     pub name: String,
-    /// Existing confidential interactive application.
+    /// Registered confidential OAuth application.
     pub client_id: Uuid,
-    /// Initial connected service; add further services through agent bindings.
-    pub connector_id: Uuid,
-    /// Already-allowed local action scope.
-    pub scope_id: Uuid,
-    /// Exact invocation resource audience.
-    pub audience: String,
-    /// The initial binding action.
-    pub action: String,
-    /// Explicit registration eligibility.
+    /// Whether provider authorization is enabled.
     pub enabled: bool,
-    /// Optimistic update revision.
-    pub revision: u64,
-    /// Consent mapping generation.
-    pub mapping_revision: u64,
+    /// Current update revision.
+    pub revision: i64,
+    /// Current provider binding generation.
+    pub mapping_revision: i64,
 }
-/// Bounded directory-authorized catalog.
+/// Bounded actor collection.
 #[derive(Serialize, ToSchema)]
 pub struct AgentPage {
-    /// Registered agents only; no customer connections or tokens.
+    /// Safe software actors.
     pub items: Vec<AgentView>,
-    /// Bounded setup catalog has no continuation.
+    /// No continuation for this bounded setup catalog.
     pub next_cursor: Option<String>,
 }
-/// References existing configuration. No entitlement is created by registration.
+/// Guided registration of an actor and its confidential application.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisionAgentBody {
+    /// Name shown during customer consent.
+    pub name: String,
+    /// Exact backend callback URLs.
+    pub redirect_uris: Vec<String>,
+    /// Provider scope allowances, not tool/action definitions.
+    pub providers: Vec<SelectedProvider>,
+}
+/// Registers an actor on an existing eligible confidential application.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RegisterAgentBody {
+    /// Name shown during consent.
+    pub name: String,
+    /// Existing confidential authorization-code application.
+    pub client_id: Uuid,
+    /// Exact upstream scope allowances.
+    pub providers: Vec<SelectedProvider>,
+    /// Explicit actor eligibility.
+    pub enabled: bool,
+}
+/// Changes display/eligibility without silently broadening provider permission.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigureAgentBody {
-    /// A recognizable name shown at customer consent.
+    /// Display name.
     pub name: String,
-    /// Confidential authorization-code application with a registered callback and secret.
-    pub client_id: Uuid,
-    /// Initial connected service; each additional binding has separate consent.
-    pub connector_id: Uuid,
-    /// Existing scope already allowed for this application.
-    pub scope_id: Uuid,
-    /// Enable only after configuring application assignments and customer roles.
+    /// Explicit actor eligibility.
     pub enabled: bool,
-    /// Current revision for an update; omit on creation.
-    pub expected_revision: Option<u64>,
+    /// Required current revision.
+    pub expected_revision: u64,
 }
-fn dto(a: Agent) -> AgentView {
-    AgentView {
-        id: *a.id.as_uuid(),
-        name: a.name,
-        client_id: *a.client_id.as_uuid(),
-        connector_id: *a.connector_id.as_uuid(),
-        scope_id: *a.scope_id.as_uuid(),
-        audience: a.audience,
-        action: a.action,
-        enabled: a.enabled,
-        revision: a.revision,
-        mapping_revision: a.mapping_revision,
+/// Single-use application credential; never log or hydrate this result.
+#[derive(Serialize, ToSchema)]
+pub struct ProvisionedAgentView {
+    /// Created actor.
+    pub agent: AgentView,
+    /// One-time backend client secret.
+    pub client_secret: String,
+}
+/// Provider binding collection.
+#[derive(Serialize, ToSchema)]
+pub struct AgentBindingsView {
+    /// Provider scope allowances.
+    pub items: Vec<AgentBindingView>,
+    /// Bounded collection.
+    pub next_cursor: Option<String>,
+}
+/// Revision-checked removal of a provider allowance.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RemoveBindingBody {
+    /// Current binding revision.
+    pub expected_revision: u64,
+}
+/// Safe setup option.
+#[derive(Serialize, ToSchema)]
+pub struct AgentChoice {
+    pub id: Uuid,
+    pub name: String,
+}
+/// Setup choices contain no local action scopes.
+#[derive(Serialize, ToSchema)]
+pub struct AgentChoicesView {
+    pub clients: Vec<AgentChoice>,
+    pub connectors: Vec<AgentBindingView>,
+}
+
+const FIELDS: &str = "id,name,client_id,enabled,revision,mapping_revision";
+async fn actor(
+    state: &BusinessState,
+    headers: &HeaderMap,
+) -> Result<AdministratorContext, ApiError> {
+    Ok(state.store.administrator_context(&bearer(headers)?).await?)
+}
+async fn view(tx: &mut Transaction<'_, Postgres>, d: Uuid, id: Uuid) -> Result<AgentView, Error> {
+    sqlx::query_as(&format!("SELECT {FIELDS} FROM customer_agents WHERE identity_directory_id=$1 AND id=$2 AND NOT retired"))
+        .bind(d).bind(id).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)
+}
+async fn binding(
+    tx: &mut Transaction<'_, Postgres>,
+    d: Uuid,
+    client: Uuid,
+    selected: &SelectedProvider,
+) -> Result<(), Error> {
+    let requested = ProviderScopes::new(selected.scopes.clone()).map_err(|_| Error::Invalid)?;
+    let configured:Option<Vec<String>>=sqlx::query_scalar("SELECT required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2 AND enabled AND NOT retired AND secret_ciphertext IS NOT NULL")
+        .bind(d).bind(selected.connector_id).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    let configured = configured.ok_or(Error::Invalid)?;
+    let kind:String=sqlx::query_scalar("SELECT kind FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(d).bind(selected.connector_id).fetch_one(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    if matches!(kind.as_str(), "google_calendar" | "google_gmail")
+        && !requested.values().iter().any(|s| s == "openid")
+    {
+        return Err(Error::Invalid);
     }
+    let configured = ProviderScopes::new(configured).map_err(|_| Error::Unavailable)?;
+    if !requested.is_subset_of(&configured) {
+        return Err(Error::Invalid);
+    }
+    sqlx::query("INSERT INTO customer_provider_bindings(identity_directory_id,client_id,connector_id,allowed_scopes,enabled) VALUES($1,$2,$3,$4,true) ON CONFLICT(identity_directory_id,client_id,connector_id) DO UPDATE SET allowed_scopes=excluded.allowed_scopes,enabled=true,revision=customer_provider_bindings.revision+1")
+        .bind(d).bind(client).bind(selected.connector_id).bind(requested.values()).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    Ok(())
 }
-/// Directory-authorized agent list.
-#[utoipa::path(get,operation_id="agent_list",path="/v1/admin/identity-directories/{identity_directory_id}/agents",params(("identity_directory_id"=Uuid,Path)),responses((status=200,description="Completed",body=AgentPage),(status=400,description="Application, connector or scope is ineligible",body=crate::transport::ErrorBody),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody),(status=404,description="Not found",body=crate::transport::ErrorBody),(status=409,description="Revision or mapping conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+fn selections(providers: &[SelectedProvider]) -> Result<(), Error> {
+    if providers.is_empty() || providers.len() > 20 {
+        return Err(Error::Invalid);
+    }
+    let ids: std::collections::HashSet<_> = providers.iter().map(|p| p.connector_id).collect();
+    if ids.len() != providers.len() {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+async fn write_permissions(
+    tx: &mut Transaction<'_, Postgres>,
+    a: AdministratorContext,
+    d: Uuid,
+) -> Result<(), Error> {
+    for p in ["agents.write", "clients.write", "connectors.read"] {
+        authorize_directory(tx, a, d, p).await?;
+    }
+    Ok(())
+}
+
+/// Lists software actors without business-action mappings.
+#[utoipa::path(get,operation_id="agent_list",path="/v1/admin/identity-directories/{identity_directory_id}/agents",params(("identity_directory_id"=Uuid,Path)),responses((status=200,description="Completed",body=AgentPage),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
 pub(crate) async fn list(
     State(state): State<Arc<BusinessState>>,
     headers: HeaderMap,
-    Path(directory): Path<Uuid>,
+    Path(d): Path<Uuid>,
 ) -> Result<Response, ApiError> {
-    let actor = state
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
         .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    let items = state
-        .store
-        .agents(actor, IdentityDirectoryId::from_uuid(directory))
-        .await?
-        .into_iter()
-        .map(dto)
-        .collect();
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    authorize_directory(&mut tx, a, d, "agents.read").await?;
+    let items=sqlx::query_as(&format!("SELECT {FIELDS} FROM customer_agents WHERE identity_directory_id=$1 AND NOT retired ORDER BY id LIMIT 100"))
+        .bind(d).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
     Ok(no_store(AgentPage {
         items,
         next_cursor: None,
     }))
 }
-/// Directory-authorized agent read.
-#[utoipa::path(get,operation_id="agent_read",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",params(("identity_directory_id"=Uuid,Path), ("agent_id"=Uuid,Path)),responses((status=200,description="Completed",body=AgentView),(status=400,description="Application, connector or scope is ineligible",body=crate::transport::ErrorBody),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody),(status=404,description="Not found",body=crate::transport::ErrorBody),(status=409,description="Revision or mapping conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+/// Reads an actor's safe identity and eligibility.
+#[utoipa::path(get,operation_id="agent_read",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path)),responses((status=200,description="Completed",body=AgentView),(status=404,description="Not found",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
 pub(crate) async fn read(
     State(state): State<Arc<BusinessState>>,
     headers: HeaderMap,
-    Path((directory, id)): Path<(Uuid, Uuid)>,
+    Path((d, id)): Path<(Uuid, Uuid)>,
 ) -> Result<Response, ApiError> {
-    let actor = state
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
         .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    Ok(no_store(dto(state
-        .store
-        .agent(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            IdentityId::from_uuid(id),
-        )
-        .await?)))
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    authorize_directory(&mut tx, a, d, "agents.read").await?;
+    let row = view(&mut tx, d, id).await?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(row))
 }
-/// Directory-authorized agent create.
-#[utoipa::path(post,operation_id="agent_create",path="/v1/admin/identity-directories/{identity_directory_id}/agents",params(("identity_directory_id"=Uuid,Path)),request_body=ConfigureAgentBody,responses((status=200,description="Completed",body=AgentView),(status=400,description="Application, connector or scope is ineligible",body=crate::transport::ErrorBody),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody),(status=404,description="Not found",body=crate::transport::ErrorBody),(status=409,description="Revision or mapping conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+/// Registers an actor using an existing confidential application.
+#[utoipa::path(post,operation_id="agent_create",path="/v1/admin/identity-directories/{identity_directory_id}/agents",params(("identity_directory_id"=Uuid,Path)),request_body=RegisterAgentBody,responses((status=200,description="Completed",body=AgentView),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=409,description="Revision conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
 pub(crate) async fn create(
     State(state): State<Arc<BusinessState>>,
     headers: HeaderMap,
-    Path(directory): Path<Uuid>,
-    SafeJson(input): SafeJson<ConfigureAgentBody>,
+    Path(d): Path<Uuid>,
+    SafeJson(input): SafeJson<RegisterAgentBody>,
 ) -> Result<Response, ApiError> {
-    let actor = state
+    selections(&input.providers)?;
+    if input.name.trim().is_empty() || input.name.chars().count() > 120 {
+        return Err(Error::Invalid.into());
+    }
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
         .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    Ok(no_store(dto(state
-        .store
-        .configure_agent(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            None,
-            ConfigureAgent {
-                name: input.name,
-                client_id: IdentityId::from_uuid(input.client_id),
-                connector_id: IdentityId::from_uuid(input.connector_id),
-                scope_id: IdentityId::from_uuid(input.scope_id),
-                enabled: input.enabled,
-                expected_revision: input.expected_revision,
-            },
-        )
-        .await?)))
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    write_permissions(&mut tx, a, d).await?;
+    let client = crate::client_store::client(
+        &mut tx,
+        IdentityDirectoryId::from_uuid(d),
+        IdentityId::from_uuid(input.client_id),
+    )
+    .await?;
+    use customer_identity_domain::client::ClientAuthentication;
+    if !client.settings.enabled
+        || !client.settings.authorization_code
+        || !client.settings.require_pkce
+        || client.settings.client_credentials
+        || !client.has_secret
+        || client.settings.authentication != ClientAuthentication::ClientSecretBasic
+    {
+        return Err(Error::Invalid.into());
+    }
+    let id = Uuid::new_v4();
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_agents WHERE identity_directory_id=$1 AND client_id=$2)").bind(d).bind(input.client_id).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    if exists {
+        return Err(Error::Conflict.into());
+    }
+    sqlx::query("INSERT INTO customer_agents(identity_directory_id,id,client_id,name,enabled) VALUES($1,$2,$3,$4,$5)").bind(d).bind(id).bind(input.client_id).bind(input.name.trim()).bind(input.enabled).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    for selected in &input.providers {
+        binding(&mut tx, d, input.client_id, selected).await?;
+    }
+    directory_audit(&mut tx, a, d, "agent.registered", id, 1).await?;
+    let row = view(&mut tx, d, id).await?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(row))
 }
-/// Directory-authorized agent update.
-#[utoipa::path(patch,operation_id="agent_update",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",params(("identity_directory_id"=Uuid,Path), ("agent_id"=Uuid,Path)),request_body=ConfigureAgentBody,responses((status=200,description="Completed",body=AgentView),(status=400,description="Application, connector or scope is ineligible",body=crate::transport::ErrorBody),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody),(status=404,description="Not found",body=crate::transport::ErrorBody),(status=409,description="Revision or mapping conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
-pub(crate) async fn update(
-    State(state): State<Arc<BusinessState>>,
-    headers: HeaderMap,
-    Path((directory, id)): Path<(Uuid, Uuid)>,
-    SafeJson(input): SafeJson<ConfigureAgentBody>,
-) -> Result<Response, ApiError> {
-    let actor = state
-        .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    Ok(no_store(dto(state
-        .store
-        .configure_agent(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            Some(IdentityId::from_uuid(id)),
-            ConfigureAgent {
-                name: input.name,
-                client_id: IdentityId::from_uuid(input.client_id),
-                connector_id: IdentityId::from_uuid(input.connector_id),
-                scope_id: IdentityId::from_uuid(input.scope_id),
-                enabled: input.enabled,
-                expected_revision: input.expected_revision,
-            },
-        )
-        .await?)))
-}
-pub(crate) fn router() -> Router<Arc<BusinessState>> {
-    Router::new()
-        .route("/v1/admin/identity-directories/{identity_directory_id}/agents/provision",axum::routing::post(provision))
-        .route("/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",get(bindings).post(add_binding))
-        .route("/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove",axum::routing::post(remove_binding))
-        .route(
-            "/v1/admin/identity-directories/{identity_directory_id}/agent-options",
-            get(options),
-        )
-        .route(
-            "/v1/admin/identity-directories/{identity_directory_id}/agents",
-            get(list).post(create),
-        )
-        .route(
-            "/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",
-            get(read).patch(update),
-        )
-}
-
-/// Existing setup resource label and selector.
-#[derive(Serialize, ToSchema)]
-pub struct AgentChoiceView {
-    /// Resource selector.
-    pub id: Uuid,
-    /// Human-readable name.
-    pub name: String,
-}
-/// Setup choices never confer assignments or customer authority.
-#[derive(Serialize, ToSchema)]
-pub struct AgentOptions {
-    /// Eligible confidential interactive applications.
-    pub clients: Vec<AgentChoiceView>,
-    /// Configured connected services.
-    pub connectors: Vec<AgentChoiceView>,
-    /// Enabled local resource scopes.
-    pub scopes: Vec<AgentChoiceView>,
-}
-/// Loads directory-authorized setup choices; selected relationships are revalidated on save.
-#[utoipa::path(get,operation_id="agent_options",path="/v1/admin/identity-directories/{identity_directory_id}/agent-options",params(("identity_directory_id"=Uuid,Path)),responses((status=200,description="Setup choices",body=AgentOptions),(status=403,description="Forbidden",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
-pub(crate) async fn options(
-    State(state): State<Arc<BusinessState>>,
-    headers: HeaderMap,
-    Path(directory): Path<Uuid>,
-) -> Result<Response, ApiError> {
-    let actor = state
-        .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    let choices = state
-        .store
-        .agent_choices(actor, IdentityDirectoryId::from_uuid(directory))
-        .await?;
-    let project = |rows: Vec<customer_identity_application::agent::AgentChoice>| {
-        rows.into_iter()
-            .map(|r| AgentChoiceView {
-                id: *r.id.as_uuid(),
-                name: r.name,
-            })
-            .collect()
-    };
-    Ok(no_store(AgentOptions {
-        clients: project(choices.clients),
-        connectors: project(choices.connectors),
-        scopes: project(choices.scopes),
-    }))
-}
-
-/// Safe independent connector mapping.
-#[derive(Serialize, ToSchema)]
-pub struct BindingView {
-    /// Selected connected service.
-    pub connector_id: Uuid,
-    /// Service display name.
-    pub name: String,
-    /// Local scope already allowed by the application.
-    pub scope_id: Uuid,
-    /// Exact action audience.
-    pub audience: String,
-    /// Allowed server-side action.
-    pub action: String,
-    /// Binding availability.
-    pub enabled: bool,
-    /// Optimistic update revision.
-    pub revision: u64,
-}
-/// Directory-local binding list.
-#[derive(Serialize, ToSchema)]
-pub struct BindingPage {
-    /// Registered service bindings.
-    pub items: Vec<BindingView>,
-}
-/// References existing resources without granting customer consent.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct AddBinding {
-    /// Connected service identifier.
-    pub connector_id: Uuid,
-    /// Optional legacy scope; omit to use the connected app action scope automatically.
-    pub scope_id: Option<Uuid>,
-}
-/// Lists independent bindings for one agent.
-#[utoipa::path(get,operation_id="agent_binding_list",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path)),responses((status=200,description="Bindings",body=BindingPage)),security(("bearerAuth"=[])))]
-pub(crate) async fn bindings(
-    State(state): State<Arc<BusinessState>>,
-    headers: HeaderMap,
-    Path((directory, agent)): Path<(Uuid, Uuid)>,
-) -> Result<Response, ApiError> {
-    let actor = state
-        .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    let rows = state
-        .store
-        .agent_bindings(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            IdentityId::from_uuid(agent),
-        )
-        .await?;
-    Ok(no_store(BindingPage {
-        items: rows
-            .into_iter()
-            .map(|b| BindingView {
-                connector_id: *b.connector_id.as_uuid(),
-                name: b.name,
-                scope_id: *b.scope_id.as_uuid(),
-                audience: b.audience,
-                action: b.action,
-                enabled: b.enabled,
-                revision: b.revision,
-            })
-            .collect(),
-    }))
-}
-/// Adds a separately consented connector binding.
-#[utoipa::path(post,operation_id="agent_binding_create",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path)),request_body=AddBinding,responses((status=200,description="Added",body=crate::transport::Completed)),security(("bearerAuth"=[])))]
-pub(crate) async fn add_binding(
-    State(state): State<Arc<BusinessState>>,
-    headers: HeaderMap,
-    Path((directory, agent)): Path<(Uuid, Uuid)>,
-    SafeJson(input): SafeJson<AddBinding>,
-) -> Result<Response, ApiError> {
-    let actor = state
-        .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    state
-        .store
-        .add_agent_binding(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            IdentityId::from_uuid(agent),
-            IdentityId::from_uuid(input.connector_id),
-            input.scope_id.map(IdentityId::from_uuid),
-        )
-        .await?;
-    Ok(no_store(crate::transport::Completed {
-        status: "completed",
-    }))
-}
-/// Revokes only the selected service mapping and its grants.
-#[utoipa::path(post,operation_id="agent_binding_remove",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path),("connector_id"=Uuid,Path)),request_body=crate::transport::ExpectedRevision,responses((status=200,description="Removed",body=crate::transport::Completed)),security(("bearerAuth"=[])))]
-pub(crate) async fn remove_binding(
-    State(state): State<Arc<BusinessState>>,
-    headers: HeaderMap,
-    Path((directory, agent, connector)): Path<(Uuid, Uuid, Uuid)>,
-    SafeJson(input): SafeJson<crate::transport::ExpectedRevision>,
-) -> Result<Response, ApiError> {
-    let actor = state
-        .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    state
-        .store
-        .remove_agent_binding(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            IdentityId::from_uuid(agent),
-            IdentityId::from_uuid(connector),
-            input.expected_revision,
-        )
-        .await?;
-    Ok(no_store(crate::transport::Completed {
-        status: "completed",
-    }))
-}
-
-/// Supported action selected by the administrator, never an upstream scope or URL.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SelectedActionBody {
-    /// Connected app in this directory.
-    pub connector_id: Uuid,
-    /// Action from the connector catalog.
-    pub action: String,
-}
-/// Guided first-class actor creation; the client and local scope allowances are automatic.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ProvisionAgentBody {
-    /// Name customers will see when approving this agent.
-    pub name: String,
-    /// Exact backend callback URLs; HTTPS or loopback HTTP for development.
-    pub redirect_uris: Vec<String>,
-    /// Select one supported action for each connected service, up to 32 services.
-    pub actions: Vec<SelectedActionBody>,
-}
-/// One-time response; subsequent reads expose only the safe actor metadata.
-#[derive(Serialize, ToSchema)]
-pub struct ProvisionedAgentView {
-    /// First-class actor and its automatically provisioned client.
-    pub agent: AgentView,
-    /// Store once in the agent backend's secret manager. Never returned by reads.
-    pub client_secret: String,
-}
-/// Atomically provisions a first-class actor and its dedicated OAuth client.
-#[utoipa::path(post,operation_id="agent_provision",path="/v1/admin/identity-directories/{identity_directory_id}/agents/provision",params(("identity_directory_id"=Uuid,Path)),request_body=ProvisionAgentBody,responses((status=200,description="Provisioned; save the secret once",body=ProvisionedAgentView),(status=400,description="Invalid callback or connector action",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+/// Creates a confidential OAuth application and selected upstream scope allowances atomically.
+#[utoipa::path(post,operation_id="agent_provision",path="/v1/admin/identity-directories/{identity_directory_id}/agents/provision",params(("identity_directory_id"=Uuid,Path)),request_body=ProvisionAgentBody,responses((status=200,description="Completed",body=ProvisionedAgentView),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
 pub(crate) async fn provision(
     State(state): State<Arc<BusinessState>>,
     headers: HeaderMap,
-    Path(directory): Path<Uuid>,
+    Path(d): Path<Uuid>,
     SafeJson(input): SafeJson<ProvisionAgentBody>,
 ) -> Result<Response, ApiError> {
-    use customer_identity_application::agent::{
-        AgentProvisioning, ProvisionAgent, SelectedAgentAction,
+    selections(&input.providers)?;
+    use customer_identity_domain::client::{ClientAdmission, ClientAuthentication, ClientSettings};
+    let settings = ClientSettings {
+        name: input.name.clone(),
+        enabled: true,
+        admission: ClientAdmission::AssignedOnly,
+        authentication: ClientAuthentication::ClientSecretBasic,
+        authorization_code: true,
+        refresh_token: true,
+        client_credentials: false,
+        require_pkce: true,
+        require_dpop: false,
+        require_organization: false,
+        redirect_uris: input.redirect_uris,
+        post_logout_redirect_uris: vec![],
+        oidc_scopes: vec!["openid".into(), "profile".into(), "email".into()],
+        scope_ids: vec![],
     };
-    let actor = state
+    settings.validate().map_err(|_| Error::Invalid)?;
+    if input.name.chars().count() > 120 {
+        return Err(Error::Invalid.into());
+    }
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
         .store
-        .administrator_context(&bearer(&headers)?)
-        .await?;
-    let issued = state
-        .store
-        .provision_agent(
-            actor,
-            IdentityDirectoryId::from_uuid(directory),
-            ProvisionAgent {
-                name: input.name,
-                redirect_uris: input.redirect_uris,
-                actions: input
-                    .actions
-                    .into_iter()
-                    .map(|a| SelectedAgentAction {
-                        connector_id: IdentityId::from_uuid(a.connector_id),
-                        action: a.action,
-                    })
-                    .collect(),
-            },
-        )
-        .await?;
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    write_permissions(&mut tx, a, d).await?;
+    let client = IdentityId::from_uuid(Uuid::new_v4());
+    let context = TokenContext {
+        scope: IdentityScope::Application {
+            directory_id: IdentityDirectoryId::from_uuid(d),
+        },
+        subject: client,
+        purpose: TokenPurpose::ClientSecret,
+    };
+    let protector = state.store.protector(context.scope);
+    let secret = protector.generate().map_err(|_| Error::Unavailable)?;
+    let verifier = protector.derive(context, &secret);
+    sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,enabled,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes,secret_verifier) VALUES($1,$2,$3,true,'client_secret_basic',true,true,false,true,false,$4,'{}',ARRAY['openid','profile','email'],$5)")
+        .bind(d).bind(client.as_uuid()).bind(settings.name.trim()).bind(&settings.redirect_uris).bind(verifier.expose_bytes().as_slice()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_agents(identity_directory_id,id,client_id,name,enabled,owns_client) VALUES($1,$2,$3,$4,true,true)").bind(d).bind(id).bind(client.as_uuid()).bind(settings.name.trim()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    for selected in &input.providers {
+        binding(&mut tx, d, *client.as_uuid(), selected).await?;
+    }
+    directory_audit(
+        &mut tx,
+        a,
+        d,
+        "client.provisioned_for_agent",
+        *client.as_uuid(),
+        1,
+    )
+    .await?;
+    directory_audit(&mut tx, a, d, "agent.provisioned", id, 1).await?;
+    let agent = view(&mut tx, d, id).await?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
     Ok(no_store(ProvisionedAgentView {
-        agent: dto(issued.agent),
-        client_secret: issued.secret.expose_secret().into(),
+        agent,
+        client_secret: secret.expose_secret().into(),
     }))
+}
+/// Updates actor display/eligibility without adding upstream scope authority.
+#[utoipa::path(patch,operation_id="agent_update",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path)),request_body=ConfigureAgentBody,responses((status=200,description="Completed",body=AgentView),(status=409,description="Revision conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+pub(crate) async fn update(
+    State(state): State<Arc<BusinessState>>,
+    headers: HeaderMap,
+    Path((d, id)): Path<(Uuid, Uuid)>,
+    SafeJson(input): SafeJson<ConfigureAgentBody>,
+) -> Result<Response, ApiError> {
+    if input.name.trim().is_empty() || input.name.chars().count() > 120 {
+        return Err(Error::Invalid.into());
+    }
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
+        .store
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    write_permissions(&mut tx, a, d).await?;
+    let before = view(&mut tx, d, id).await?;
+    if u64::try_from(before.revision).ok() != Some(input.expected_revision) {
+        return Err(Error::Conflict.into());
+    }
+    sqlx::query("UPDATE customer_agents SET name=$3,enabled=$4,revision=revision+1,mapping_revision=mapping_revision+1 WHERE identity_directory_id=$1 AND id=$2 AND NOT retired").bind(d).bind(id).bind(input.name.trim()).bind(input.enabled).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    if !input.enabled {
+        sqlx::query("UPDATE customer_provider_authorizations SET revoked=true,delivery_ciphertext=NULL WHERE identity_directory_id=$1 AND client_id=$2 AND NOT revoked").bind(d).bind(before.client_id).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    }
+    let row = view(&mut tx, d, id).await?;
+    directory_audit(&mut tx, a, d, "agent.configured", id, row.revision).await?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(row))
+}
+/// Lists the actor's provider-defined permission allowances.
+#[utoipa::path(get,operation_id="agent_binding_list",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path)),responses((status=200,description="Completed",body=AgentBindingsView),(status=404,description="Not found",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+pub(crate) async fn bindings(
+    State(state): State<Arc<BusinessState>>,
+    headers: HeaderMap,
+    Path((d, id)): Path<(Uuid, Uuid)>,
+) -> Result<Response, ApiError> {
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
+        .store
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    authorize_directory(&mut tx, a, d, "agents.read").await?;
+    let agent = view(&mut tx, d, id).await?;
+    let items=sqlx::query_as("SELECT b.connector_id,p.name,b.allowed_scopes AS scopes,b.enabled,b.revision FROM customer_provider_bindings b JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(b.identity_directory_id,b.connector_id) WHERE b.identity_directory_id=$1 AND b.client_id=$2 ORDER BY b.connector_id LIMIT 100").bind(d).bind(agent.client_id).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(AgentBindingsView {
+        items,
+        next_cursor: None,
+    }))
+}
+/// Adds/revises a provider allowance; existing customer consent is not expanded.
+#[utoipa::path(post,operation_id="agent_binding_create",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path)),request_body=SelectedProvider,responses((status=200,description="Completed",body=crate::transport::Completed),(status=400,description="Invalid request",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+pub(crate) async fn add_binding(
+    State(state): State<Arc<BusinessState>>,
+    headers: HeaderMap,
+    Path((d, id)): Path<(Uuid, Uuid)>,
+    SafeJson(input): SafeJson<SelectedProvider>,
+) -> Result<Response, ApiError> {
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
+        .store
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    write_permissions(&mut tx, a, d).await?;
+    let agent = view(&mut tx, d, id).await?;
+    binding(&mut tx, d, agent.client_id, &input).await?;
+    directory_audit(&mut tx, a, d, "agent.provider_bound", id, agent.revision).await?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(crate::transport::Completed {
+        status: "completed",
+    }))
+}
+/// Disables one provider allowance and revokes only matching application grants.
+#[utoipa::path(post,operation_id="agent_binding_remove",path="/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove",params(("identity_directory_id"=Uuid,Path),("agent_id"=Uuid,Path),("connector_id"=Uuid,Path)),request_body=RemoveBindingBody,responses((status=200,description="Completed",body=crate::transport::Completed),(status=409,description="Revision conflict",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+pub(crate) async fn remove_binding(
+    State(state): State<Arc<BusinessState>>,
+    headers: HeaderMap,
+    Path((d, id, connector)): Path<(Uuid, Uuid, Uuid)>,
+    SafeJson(input): SafeJson<RemoveBindingBody>,
+) -> Result<Response, ApiError> {
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
+        .store
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    write_permissions(&mut tx, a, d).await?;
+    let agent = view(&mut tx, d, id).await?;
+    let changed=sqlx::query("UPDATE customer_provider_bindings SET enabled=false,revision=revision+1 WHERE identity_directory_id=$1 AND client_id=$2 AND connector_id=$3 AND revision=$4").bind(d).bind(agent.client_id).bind(connector).bind(i64::try_from(input.expected_revision).map_err(|_|Error::Invalid)?).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?.rows_affected();
+    if changed != 1 {
+        return Err(Error::Conflict.into());
+    }
+    sqlx::query("UPDATE customer_provider_authorizations SET revoked=true,delivery_ciphertext=NULL WHERE identity_directory_id=$1 AND client_id=$2 AND connector_id=$3 AND NOT revoked").bind(d).bind(agent.client_id).bind(connector).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    directory_audit(&mut tx, a, d, "agent.provider_removed", id, agent.revision).await?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(crate::transport::Completed {
+        status: "completed",
+    }))
+}
+/// Lists eligible confidential applications and configured provider scopes.
+#[utoipa::path(get,operation_id="agent_options",path="/v1/admin/identity-directories/{identity_directory_id}/agent-options",params(("identity_directory_id"=Uuid,Path)),responses((status=200,description="Completed",body=AgentChoicesView)),security(("bearerAuth"=[])))]
+pub(crate) async fn options(
+    State(state): State<Arc<BusinessState>>,
+    headers: HeaderMap,
+    Path(d): Path<Uuid>,
+) -> Result<Response, ApiError> {
+    let a = actor(&state, &headers).await?;
+    let mut tx = state
+        .store
+        .transaction()
+        .await
+        .map_err(|_| Error::Unavailable)?;
+    authorize_directory(&mut tx, a, d, "agents.read").await?;
+    let rows:Vec<(Uuid,String)>=sqlx::query_as("SELECT id,name FROM customer_clients WHERE identity_directory_id=$1 AND enabled AND NOT retired AND authentication='client_secret_basic' AND authorization_code AND require_pkce AND NOT client_credentials AND secret_verifier IS NOT NULL ORDER BY id LIMIT 100").bind(d).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    let clients = rows
+        .into_iter()
+        .map(|(id, name)| AgentChoice { id, name })
+        .collect();
+    let connectors=sqlx::query_as("SELECT id AS connector_id,name,required_scopes AS scopes,enabled,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND enabled AND NOT retired AND secret_ciphertext IS NOT NULL ORDER BY id LIMIT 100").bind(d).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    tx.commit().await.map_err(|_| Error::Unavailable)?;
+    Ok(no_store(AgentChoicesView {
+        clients,
+        connectors,
+    }))
+}
+pub(crate) fn router() -> Router<Arc<BusinessState>> {
+    Router::new().route("/v1/admin/identity-directories/{identity_directory_id}/agents/provision",post(provision))
+    .route("/v1/admin/identity-directories/{identity_directory_id}/agents",get(list).post(create))
+    .route("/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}",get(read).patch(update))
+    .route("/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings",get(bindings).post(add_binding))
+    .route("/v1/admin/identity-directories/{identity_directory_id}/agents/{agent_id}/bindings/{connector_id}/remove",post(remove_binding))
+    .route("/v1/admin/identity-directories/{identity_directory_id}/agent-options",get(options))
 }

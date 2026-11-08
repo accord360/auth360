@@ -16,8 +16,8 @@ const screen = (
 export const workflows: Record<string, Workflow> = {
   agent_binding_list: screen(
     "Connected services",
-    "Each binding has its own action scope and customer consent. Removing a binding revokes only that service's grants.",
-    ["name", "action", "enabled"],
+    "Each binding has provider-defined scopes and separate customer consent. Removing a binding blocks further credential delivery for that service.",
+    ["name", "scopes", "enabled"],
     ["agent_binding_create"],
     ["agent_binding_remove"],
   ),
@@ -29,7 +29,7 @@ export const workflows: Record<string, Workflow> = {
   agent_list: screen(
     "Agents",
     "Register software actors that request explicit customer consent. Registration never grants access to customer accounts.",
-    ["name", "audience", "enabled"],
+    ["name", "client_id", "enabled"],
     ["agent_provision"],
   ),
   agent_deletion_preview: screen(
@@ -57,7 +57,7 @@ export const workflows: Record<string, Workflow> = {
   ),
   agent_access_read: screen(
     "Agent access",
-    "Review the approved action, connected account, expiry and call budget. Revoke access at any time.",
+    "Review provider-approved scopes, connected account and local expiry. Revocation blocks later credential delivery.",
     [],
     ["agent_access_revoke"],
   ),
@@ -68,7 +68,7 @@ export const workflows: Record<string, Workflow> = {
   ),
   connection_read: screen(
     "Connection",
-    "Review this connected account. Agent access requires separate consent and is limited by its approved actions, expiry and call budget.",
+    "Review this connected account. Applications need separate provider-scope consent; already issued tokens follow provider expiry and revocation.",
     [],
     ["connection_disconnect"],
   ),
@@ -343,7 +343,7 @@ export const workflows: Record<string, Workflow> = {
     ["connector_create"],
   ),
   connector_read: screen(
-    "Google Calendar connector",
+    "Connected app",
     "Configure application credentials and guide customers through consent.",
     [],
     ["connector_update", "connector_disable", "connector_delete"],

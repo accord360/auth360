@@ -109,15 +109,6 @@ export async function loadPage(
   const admin = op.path.startsWith("/v1/admin/"),
     directory = params.identity_directory_id;
   const obj = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  if (admin && op.id === "admin_resource_read") {
-    const connectors = await dispatch(config, ctx.current.token, "connector_list", params);
-    if (connectors.response.ok) {
-      const linked = (
-        connectors.data as unknown as { items: { id: string; resource_server_id: string }[] }
-      ).items.find((item) => item.resource_server_id === obj.id);
-      if (linked) obj.connector_id = linked.id;
-    }
-  }
   let organizationRole: string | undefined;
   if (!admin && params.organization_id)
     organizationRole = (
@@ -233,14 +224,15 @@ export async function loadPage(
       }),
     ) as {
       clients: { id: string; name: string }[];
-      connectors: { id: string; name: string }[];
-      scopes: { id: string; name: string }[];
+      connectors: { connector_id: string; name: string; scopes: string[] }[];
     };
     for (const action of actions.filter((action) => action.id.startsWith("agent_"))) {
       action.choices = {
         client_id: choices.clients,
-        connector_id: choices.connectors,
-        scope_id: choices.scopes,
+        connector_id: choices.connectors.map((item) => ({
+          id: item.connector_id,
+          name: item.name,
+        })),
       };
       for (const [key, values] of Object.entries(action.choices)) {
         const current = action.defaults[key];

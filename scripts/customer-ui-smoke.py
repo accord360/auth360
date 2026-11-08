@@ -259,7 +259,7 @@ def main():
                     database,
                     "INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,status) "
                     f"VALUES('{directory_id}','{connection_id}','{user_id}','{connector_id}','fixture-account',"
-                    "ARRAY['https://www.googleapis.com/auth/calendar.freebusy'],'ready')",
+                    "ARRAY['openid','https://www.googleapis.com/auth/calendar.freebusy'],'ready')",
                 )
             else:
                 protocol.STATE.update(data)

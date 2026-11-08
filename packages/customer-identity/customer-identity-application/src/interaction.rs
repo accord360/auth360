@@ -13,6 +13,8 @@ pub struct BeginAuthorization {
     pub organization: Option<IdentityId>,
     /// Exact executor resource for a delegated request; absent for ordinary login.
     pub resource: Option<String>,
+    /// Space-separated upstream permissions, separate from local OAuth/OIDC scopes.
+    pub provider_scope: Option<String>,
     /// Registered connector selector, never an arbitrary provider URL.
     pub connector: Option<IdentityId>,
     /// Exact registered redirect.
@@ -63,10 +65,8 @@ pub struct ConsentConnection {
 pub struct AgentConsentView {
     /// Configured service name.
     pub service: String,
-    /// Explicit scalar fields disclosed to the customer before consent.
-    pub response_fields: Vec<String>,
-    /// Exact consented operation.
-    pub action: String,
+    /// Exact upstream permissions approved for backend credential delivery.
+    pub provider_scopes: Vec<String>,
     /// Registered agent name.
     pub name: String,
     /// Configured connector selector for an independent connection flow.

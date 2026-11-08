@@ -7,7 +7,7 @@ export function connectorFields(kind: string): FieldSpec[] {
           [
             "salesforce_origin",
             "Salesforce My Domain URL",
-            "Your org's HTTPS My Domain, for example https://your-org.my.salesforce.com. The initial action reads the customer's profile.",
+            "Your org's HTTPS My Domain, for example https://your-org.my.salesforce.com. Provider access is limited to the scopes configured below.",
           ],
         ]
       : kind === "oauth2"
@@ -34,43 +34,37 @@ export function connectorFields(kind: string): FieldSpec[] {
               "The service's token revocation endpoint. If omitted, disconnect removes local access only.",
             ],
             [
-              "scopes",
-              "Provider scopes",
-              "Space-separated OAuth permissions. Include the service's offline access scope when required for refresh tokens.",
-            ],
-            [
-              "read_url",
-              "Read action URL",
-              "The fixed HTTPS GET endpoint this agent may call. Runtime requests cannot change this URL.",
-            ],
-            [
-              "response_fields",
-              "Fields the agent may receive",
-              "Space-separated JSON pointers to scalar fields, for example /name /status. Objects, arrays and unlisted fields are not returned.",
-            ],
-            [
               "authentication",
               "Token endpoint authentication",
               "Use the authentication method required by the service.",
             ],
           ]
         : [];
+  fields.push([
+    "scopes",
+    "Provider scopes",
+    "Exact OAuth scopes from the provider's documentation, one per line. Include account identity and offline-access scopes required by that provider. These permissions are not Auth360 actions.",
+  ]);
   return fields.map(([name, label, description]) => ({
     name,
     label,
     description,
-    type: "string",
+    type: name === "scopes" ? "array" : "string",
     format: null,
     options: name === "authentication" ? ["client_secret_post", "client_secret_basic"] : null,
     required: name !== "revocation_url",
-    items: null,
+    items: name === "scopes" ? { type: "string" } : null,
     secret: false,
   }));
 }
 /** Builds non-secret configuration from a native setup form. API validates every destination. */
 export function connectorConfiguration(kind: string, form: FormData): string | undefined {
-  const value = (key: string) => String(form.get(key) ?? "").trim();
-  if (kind === "google_calendar") return undefined;
+  const value = (key: string) => {
+    const entry = form.get(key);
+    if (entry !== null && typeof entry !== "string") throw new Error("Expected text configuration");
+    return (entry ?? "").trim();
+  };
+  if (kind === "google_calendar" || kind === "google_gmail") return undefined;
   if (kind === "salesforce") {
     const u = new URL(value("salesforce_origin"));
     if (
@@ -91,9 +85,7 @@ export function connectorConfiguration(kind: string, form: FormData): string | u
       identity_url: origin + "/services/oauth2/userinfo",
       subject_pointer: "/sub",
       revocation_url: origin + "/services/oauth2/revoke",
-      scopes: ["openid", "profile", "refresh_token"],
-      read_url: origin + "/services/oauth2/userinfo",
-      response_fields: ["/name", "/preferred_username"],
+      scopes: value("scopes").split(/\s+/).filter(Boolean),
       authentication: "client_secret_post",
     });
   }
@@ -105,8 +97,6 @@ export function connectorConfiguration(kind: string, form: FormData): string | u
     subject_pointer: value("subject_pointer"),
     revocation_url: value("revocation_url") || null,
     scopes: value("scopes").split(/\s+/),
-    read_url: value("read_url"),
-    response_fields: value("response_fields").split(/\s+/),
     authentication: value("authentication"),
   });
 }

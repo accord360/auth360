@@ -187,7 +187,7 @@ internal application entry points with bounded batches and leases.
 
 ## Existing behavior mapping
 
-The design's [behavior mapping](../openspec/changes/complete-customer-identity-api/design.md#existing-behavior-mapped-to-the-new-product)
+The design's [behavior mapping](../openspec/changes/archive/2026-10-25-complete-customer-identity-api/design.md#existing-behavior-mapped-to-the-new-product)
 links each capability family to the accepted legacy behavior. Directory CRUD maps
 to directory management, account/profile/session/challenge operations to identity
 lifecycle, groups/roles/assignments to application authorization, and clients/keys/
@@ -229,3 +229,21 @@ External starts accept `callback_mode: "hosted_ui"` for the configured UI callba
 omission retains the direct API callback. Provider denial validates and consumes the
 same browser-bound transaction without authenticating. No caller-supplied callback
 URL is accepted. See [UI deployment](../apps/customer-identity-ui/README.md).
+
+## Provider authorization broker
+
+Provider OAuth permissions use their exact upstream scope strings, separate from Auth360 login
+scopes and first-party API roles. Registered confidential applications have connector-specific
+allowances; customers separately connect accounts and approve each application's access.
+
+| Method | Path | Authorization |
+| --- | --- | --- |
+| POST | `/v1/identity-directories/{directory}/provider-authorizations/{id}/access-token` | Matching confidential-client HTTP Basic plus a current customer-subject broker access token in `subject_token` |
+| GET | `/v1/identity-directories/{directory}/me/agent-grants` | Owned customer session; safe metadata only |
+| POST | `/v1/identity-directories/{directory}/me/agent-grants/{id}/revoke` | Owned customer session |
+| POST | `/v1/identity-directories/{directory}/agent-actions/execute` | Retired: HTTP 410, no provider dispatch |
+
+The backend response contains only the provider access token, actual scope and truthful expiry,
+with no-store headers. Refresh credentials remain in independent encrypted custody. An admin
+session, ID token, machine token or grant selector alone is insufficient. See
+[the complete contract and upgrade guide](customer-provider-authorization.md).

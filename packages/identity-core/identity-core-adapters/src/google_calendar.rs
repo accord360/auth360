@@ -7,7 +7,6 @@ use identity_core_application::{
     },
 };
 use identity_core_domain::connection::RefreshOutcome;
-use jiff::Timestamp;
 use serde::Deserialize;
 use std::time::Duration;
 
@@ -15,8 +14,7 @@ use std::time::Duration;
 pub struct GoogleCalendar {
     client: reqwest::Client,
 }
-pub use identity_core_application::connected_action::BusyInterval;
-/// Calendar permission required by the sole supported action.
+/// Provider-defined Calendar permission used by the preset.
 pub const FREEBUSY_SCOPE: &str = "https://www.googleapis.com/auth/calendar.freebusy";
 pub use identity_core_application::vault::{ConnectExchange, ConnectedCredentials};
 impl GoogleCalendar {
@@ -134,6 +132,7 @@ impl GoogleCalendar {
             subject: claims.sub,
             scopes,
             credentials: RefreshedCredentials {
+                scopes: None,
                 access_token: ProviderSecret::new(response.access_token)?,
                 refresh_token: Some(ProviderSecret::new(response.refresh_token)?),
                 expires_in: response.expires_in,
@@ -155,33 +154,6 @@ impl GoogleCalendar {
         }
         bounded_body(response, 8192).await?;
         Ok(())
-    }
-    /// Queries only the credential owner's primary calendar within the consented demo bounds.
-    pub async fn availability(
-        &self,
-        access: &ProviderSecret,
-        now: Timestamp,
-        start: Timestamp,
-        end: Timestamp,
-    ) -> Result<Vec<BusyInterval>, DependencyError> {
-        identity_core_application::connected_action::validate_window(now, start, end)?;
-        let response=self.client.post("https://www.googleapis.com/calendar/v3/freeBusy").bearer_auth(access.expose()).json(&serde_json::json!({"timeMin":start.to_string(),"timeMax":end.to_string(),"items":[{"id":"primary"}]})).send().await.map_err(|_|DependencyError::Unavailable)?;
-        if !response.status().is_success() {
-            return Err(DependencyError::Unavailable);
-        }
-        let body = bounded_body(response, 65536).await?;
-        project_busy(&body, start, end)
-    }
-}
-impl identity_core_application::connected_action::ConnectedActionExecutor for GoogleCalendar {
-    async fn availability(
-        &self,
-        access: &ProviderSecret,
-        now: Timestamp,
-        start: Timestamp,
-        end: Timestamp,
-    ) -> Result<Vec<BusyInterval>, DependencyError> {
-        GoogleCalendar::availability(self, access, now, start, end).await
     }
 }
 async fn bounded_body(
@@ -210,6 +182,7 @@ struct TokenResponse {
     token_type: String,
     expires_in: u32,
     refresh_token: Option<String>,
+    scope: Option<String>,
 }
 impl OAuthConnectionProvider for GoogleCalendar {
     async fn refresh(&self, request: RefreshRequest) -> RefreshResult {
@@ -245,6 +218,10 @@ impl OAuthConnectionProvider for GoogleCalendar {
                 return Err(DependencyError::InvalidData);
             }
             Ok(RefreshedCredentials {
+                scopes: value
+                    .scope
+                    .as_deref()
+                    .map(|s| s.split_ascii_whitespace().map(str::to_owned).collect()),
                 access_token: ProviderSecret::new(value.access_token)?,
                 refresh_token: value.refresh_token.map(ProviderSecret::new).transpose()?,
                 expires_in: value.expires_in,
@@ -270,47 +247,6 @@ fn classify_rejection(status: reqwest::StatusCode, body: &[u8]) -> RefreshOutcom
         _ => RefreshOutcome::Uncertain,
     }
 }
-fn project_busy(
-    body: &[u8],
-    start: Timestamp,
-    end: Timestamp,
-) -> Result<Vec<BusyInterval>, DependencyError> {
-    let value: serde_json::Value =
-        serde_json::from_slice(body).map_err(|_| DependencyError::InvalidData)?;
-    let calendar = &value["calendars"]["primary"];
-    if calendar
-        .get("errors")
-        .is_some_and(|e| e.as_array().is_none_or(|a| !a.is_empty()))
-    {
-        return Err(DependencyError::Unavailable);
-    }
-    let busy = calendar["busy"]
-        .as_array()
-        .filter(|a| a.len() <= 512)
-        .ok_or(DependencyError::InvalidData)?;
-    busy.iter()
-        .map(|item| {
-            let a: Timestamp = item["start"]
-                .as_str()
-                .ok_or(DependencyError::InvalidData)?
-                .parse()
-                .map_err(|_| DependencyError::InvalidData)?;
-            let b: Timestamp = item["end"]
-                .as_str()
-                .ok_or(DependencyError::InvalidData)?
-                .parse()
-                .map_err(|_| DependencyError::InvalidData)?;
-            if b <= a || b <= start || a >= end {
-                return Err(DependencyError::InvalidData);
-            }
-            Ok(BusyInterval {
-                start: a.max(start),
-                end: b.min(end),
-            })
-        })
-        .collect()
-}
-
 impl identity_core_application::vault::ConnectionProvider for GoogleCalendar {
     async fn connect(
         &self,
@@ -348,22 +284,6 @@ mod tests {
         assert_eq!(
             classify_rejection(S::BAD_REQUEST, br#"{"error":"temporarily_unavailable"}"#),
             RefreshOutcome::ConfirmedTransientRejection
-        );
-    }
-    #[test]
-    fn output_projects_only_bounded_busy_intervals() {
-        let start = "2026-10-25T00:00:00Z".parse().unwrap();
-        let end = "2026-10-25T01:00:00Z".parse().unwrap();
-        let result=project_busy(br#"{"calendars":{"primary":{"busy":[{"start":"2026-10-24T23:00:00Z","end":"2026-10-25T00:30:00Z","title":"must-not-leak"}]}}}"#,start,end).unwrap();
-        assert_eq!(result[0].start, start);
-        assert!(!format!("{result:?}").contains("must-not-leak"));
-        assert!(
-            project_busy(
-                br#"{"calendars":{"primary":{"errors":[{"reason":"forbidden"}],"busy":[]}}}"#,
-                start,
-                end
-            )
-            .is_err()
         );
     }
 }

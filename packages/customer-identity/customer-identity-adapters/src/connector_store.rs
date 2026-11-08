@@ -21,8 +21,7 @@ pub struct PgConnectorStore {
 }
 #[derive(sqlx::FromRow)]
 struct Row {
-    resource_server_id: Uuid,
-    action_scope_id: Uuid,
+    required_scopes: Vec<String>,
     id: Uuid,
     name: String,
     kind: String,
@@ -35,8 +34,7 @@ struct Row {
 impl Row {
     fn dto(self) -> Connector {
         Connector {
-            resource_server_id: IdentityId::from_uuid(self.resource_server_id),
-            action_scope_id: IdentityId::from_uuid(self.action_scope_id),
+            scopes: self.required_scopes,
             id: IdentityId::from_uuid(self.id),
             name: self.name,
             kind: self.kind,
@@ -60,7 +58,7 @@ impl Connectors for PgConnectorStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         authorize_directory(&mut tx, actor, *directory.as_uuid(), "connectors.read").await?;
-        let rows:Vec<Row>=sqlx::query_as("SELECT resource_server_id,action_scope_id,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND NOT retired ORDER BY id LIMIT 101").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let rows:Vec<Row>=sqlx::query_as("SELECT required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND NOT retired ORDER BY id LIMIT 101").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         if rows.len() > 100 {
             return Err(Error::Unavailable);
         }
@@ -79,7 +77,7 @@ impl Connectors for PgConnectorStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         authorize_directory(&mut tx, actor, *directory.as_uuid(), "connectors.read").await?;
-        let row:Row=sqlx::query_as("SELECT resource_server_id,action_scope_id,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
+        let row:Row=sqlx::query_as("SELECT required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(row.dto())
     }
@@ -97,8 +95,24 @@ impl Connectors for PgConnectorStore {
         )
         .map_err(|_| Error::Invalid)?;
         let scopes = match input.kind.as_str() {
-            "google_calendar" if input.configuration.is_none() => {
-                vec![identity_core_adapters::google_calendar::FREEBUSY_SCOPE.to_owned()]
+            "google_calendar" | "google_gmail" if input.configuration.is_none() => {
+                let defaults = if input.kind == "google_calendar" {
+                    vec![
+                        "openid".into(),
+                        identity_core_adapters::google_calendar::FREEBUSY_SCOPE.into(),
+                    ]
+                } else {
+                    vec![
+                        "openid".into(),
+                        "https://www.googleapis.com/auth/gmail.readonly".into(),
+                        "https://www.googleapis.com/auth/gmail.compose".into(),
+                    ]
+                };
+                let scopes = input.scopes.clone().unwrap_or(defaults);
+                if !scopes.iter().any(|s| s == "openid") {
+                    return Err(Error::Invalid);
+                }
+                scopes
             }
             "oauth2" | "salesforce" => {
                 let config: identity_core_adapters::oauth_connector::OAuthConfiguration =
@@ -110,12 +124,15 @@ impl Connectors for PgConnectorStore {
                         .map_err(|_| Error::Invalid)?
                         .origin()
                         .ascii_serialization();
-                    if config
-                        != identity_core_adapters::oauth_connector::OAuthConfiguration::salesforce(
+                    let mut preset =
+                        identity_core_adapters::oauth_connector::OAuthConfiguration::salesforce(
                             &origin,
                         )
-                        .map_err(|_| Error::Invalid)?
-                    {
+                        .map_err(|_| Error::Invalid)?;
+                    preset.scopes = config.scopes.clone();
+                    preset.read_url = config.read_url.clone();
+                    preset.response_fields = config.response_fields.clone();
+                    if config != preset {
                         return Err(Error::Invalid);
                     }
                 }
@@ -123,6 +140,17 @@ impl Connectors for PgConnectorStore {
             }
             _ => return Err(Error::Invalid),
         };
+        let scopes = identity_core_domain::provider_scope::ProviderScopes::new(scopes)
+            .map_err(|_| Error::Invalid)?
+            .values();
+        if let Some(requested) = &input.scopes {
+            let requested =
+                identity_core_domain::provider_scope::ProviderScopes::new(requested.clone())
+                    .map_err(|_| Error::Invalid)?;
+            if requested.values() != scopes {
+                return Err(Error::Invalid);
+            }
+        }
         let mut tx = self
             .identities
             .transaction()
@@ -137,9 +165,6 @@ impl Connectors for PgConnectorStore {
         }
 
         let exists = id.is_some();
-        if !exists {
-            authorize_directory(&mut tx, actor, *directory.as_uuid(), "resources.write").await?;
-        }
         let id = id.unwrap_or_else(|| IdentityId::from_uuid(Uuid::new_v4()));
         if exists {
             let present: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2)")
@@ -173,12 +198,12 @@ impl Connectors for PgConnectorStore {
                 .expected_revision
                 .and_then(|v| i64::try_from(v).ok())
                 .ok_or(Error::Invalid)?;
-            sqlx::query_as("UPDATE customer_connector_registrations SET name=$3,secret_ciphertext=coalesce($4,secret_ciphertext),enabled=$5,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2 AND revision=$6 AND client_id=$7 AND kind=$8 AND configuration IS NOT DISTINCT FROM $9 AND (NOT $5 OR coalesce($4,secret_ciphertext) IS NOT NULL) RETURNING resource_server_id,action_scope_id,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(cipher).bind(input.enabled).bind(revision).bind(input.client_id).bind(input.kind).bind(input.configuration).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
+            sqlx::query_as("UPDATE customer_connector_registrations SET name=$3,secret_ciphertext=coalesce($4,secret_ciphertext),enabled=$5,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2 AND revision=$6 AND client_id=$7 AND kind=$8 AND configuration IS NOT DISTINCT FROM $9 AND required_scopes=$10 AND (NOT $5 OR coalesce($4,secret_ciphertext) IS NOT NULL) RETURNING required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(cipher).bind(input.enabled).bind(revision).bind(input.client_id).bind(input.kind).bind(input.configuration).bind(&scopes).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
         } else {
             if input.expected_revision.is_some() || (input.enabled && cipher.is_none()) {
                 return Err(Error::Invalid);
             }
-            sqlx::query_as("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,secret_ciphertext,enabled,configuration,required_scopes) VALUES($1,$2,$3,$7,$4,$5,$6,$8,$9) RETURNING resource_server_id,action_scope_id,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(input.client_id).bind(cipher).bind(input.enabled).bind(input.kind).bind(input.configuration).bind(scopes).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
+            sqlx::query_as("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,secret_ciphertext,enabled,configuration,required_scopes) VALUES($1,$2,$3,$7,$4,$5,$6,$8,$9) RETURNING required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(input.client_id).bind(cipher).bind(input.enabled).bind(input.kind).bind(input.configuration).bind(scopes).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
         };
         let row = row.ok_or(Error::Conflict)?;
         directory_audit(
@@ -201,10 +226,36 @@ pub(crate) async fn provider(
     directory: Uuid,
     connector: Uuid,
 ) -> Result<identity_core_adapters::oauth_connector::OAuthConnector, Error> {
-    let config:Option<String>=sqlx::query_scalar("SELECT configuration FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(connector).fetch_optional(pool).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
-    let config = config
-        .map(|v| serde_json::from_str(&v).map_err(|_| Error::Unavailable))
-        .transpose()?;
-    identity_core_adapters::oauth_connector::OAuthConnector::new(config)
+    let config = provider_configuration(pool, directory, connector).await?;
+    identity_core_adapters::oauth_connector::OAuthConnector::new(Some(config))
         .map_err(|_| Error::Unavailable)
+}
+
+/// Resolves authorization configuration without any business-action adapter.
+pub(crate) async fn provider_configuration(
+    pool: &sqlx::PgPool,
+    directory: Uuid,
+    connector: Uuid,
+) -> Result<identity_core_adapters::oauth_connector::OAuthConfiguration, Error> {
+    use identity_core_adapters::oauth_connector::OAuthConfiguration;
+    let row: Option<(String, Option<String>, Vec<String>)> = sqlx::query_as(
+        "SELECT kind,configuration,required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2 AND NOT retired"
+    ).bind(directory).bind(connector).fetch_optional(pool).await.map_err(|_| Error::Unavailable)?;
+    let (kind, configuration, scopes) = row.ok_or(Error::NotFound)?;
+    match kind.as_str() {
+        "google_calendar" | "google_gmail" => {
+            let mut scopes = scopes;
+            if !scopes.iter().any(|s| s == "openid") {
+                scopes.push("openid".into());
+            }
+            OAuthConfiguration::google(scopes).map_err(|_| Error::Unavailable)
+        }
+        _ => {
+            let config: OAuthConfiguration =
+                serde_json::from_str(configuration.as_deref().ok_or(Error::Unavailable)?)
+                    .map_err(|_| Error::Unavailable)?;
+            config.validate().map_err(|_| Error::Unavailable)?;
+            Ok(config)
+        }
+    }
 }

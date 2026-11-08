@@ -5,6 +5,8 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
 use std::future::Future;
 /// Safe connection projection for the authenticated owner.
 pub struct Connection {
+    /// Actual provider-granted permissions, independent of application approval.
+    pub scopes: Vec<String>,
     /// Directory-local connection selector.
     pub id: IdentityId,
     /// Connector's display name.

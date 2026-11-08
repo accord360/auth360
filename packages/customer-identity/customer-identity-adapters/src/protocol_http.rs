@@ -40,6 +40,9 @@ pub struct TokenForm {
 /// One-time credential output, deliberately not Debug.
 #[derive(Serialize, ToSchema)]
 pub struct TokenResponse {
+    /// Provider authorization selector returned only for a consented broker grant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_authorization_id: Option<Uuid>,
     /// Signed access credential.
     pub access_token: String,
     /// OIDC identity credential when requested.
@@ -75,7 +78,7 @@ fn protocol_error(error: ProtocolError) -> Response {
     response
 }
 /// Decodes exactly one Basic credential pair, including OAuth form component escaping.
-fn basic(headers: &HeaderMap) -> Result<(IdentityId, SessionToken), ProtocolError> {
+pub(crate) fn basic(headers: &HeaderMap) -> Result<(IdentityId, SessionToken), ProtocolError> {
     let invalid = ProtocolError::InvalidClient;
     if headers.get_all("authorization").iter().count() != 1 {
         return Err(invalid);
@@ -206,6 +209,7 @@ pub(crate) async fn token(
     .await;
     match result {
         Ok(token) => no_store(TokenResponse {
+            provider_authorization_id: token.provider_authorization_id.map(|id| *id.as_uuid()),
             access_token: token.access_token,
             id_token: token.id_token,
             refresh_token: token.refresh_token,

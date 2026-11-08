@@ -356,7 +356,8 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
               await dispatch(config, ctx.current.token, "connector_read", params),
             ) as Record<string, unknown>)
           : undefined;
-      const kind = String(current?.kind ?? url.searchParams.get("kind") ?? "");
+      const kind =
+        typeof current?.kind === "string" ? current.kind : (url.searchParams.get("kind") ?? "");
       if (!kind)
         return document(
           "Add connected app",
@@ -368,6 +369,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             <nav className="my-6 grid gap-4" aria-label="Connector catalog">
               {[
                 ["google_calendar", "Google Calendar"],
+                ["google_gmail", "Gmail"],
                 ["salesforce", "Salesforce"],
                 ["oauth2", "Custom OAuth 2.0 service"],
               ].map(([value, label]) => (
@@ -383,18 +385,21 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             <a href={connectorPath}>Cancel</a>
           </>,
         );
-      if (!["google_calendar", "salesforce", "oauth2"].includes(kind)) throw new ApiError(400);
+      if (!["google_calendar", "google_gmail", "salesforce", "oauth2"].includes(kind))
+        throw new ApiError(400);
       const providerName =
         kind === "google_calendar"
           ? "Google Calendar"
-          : kind === "salesforce"
-            ? "Salesforce"
-            : "Custom OAuth 2.0 service";
+          : kind === "google_gmail"
+            ? "Gmail"
+            : kind === "salesforce"
+              ? "Salesforce"
+              : "Custom OAuth 2.0 service";
       return document(
         (current ? "Configure " : "Add ") + providerName,
         <>
           <p>
-            {kind === "google_calendar"
+            {["google_calendar", "google_gmail"].includes(kind)
               ? "Create a Web application OAuth client in Google Cloud and configure its consent screen and test users."
               : kind === "salesforce"
                 ? "Create an OAuth-enabled external client app in Salesforce. Enable the authorization-code flow with PKCE, require a client secret, and allow openid, profile and refresh_token scopes."
@@ -410,9 +415,10 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
               ...op,
               fields: [
                 ...op.fields.filter(
-                  (field) => !["expected_revision", "kind", "configuration"].includes(field.name),
+                  (field) =>
+                    !["expected_revision", "kind", "configuration", "scopes"].includes(field.name),
                 ),
-                ...(current ? [] : connectorFields(kind)),
+                ...connectorFields(kind).filter((field) => !current || field.name === "scopes"),
               ],
             }}
             action={path + url.search}
@@ -429,8 +435,23 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             }}
             defaults={
               current
-                ? { name: String(current.name), enabled: String(current.enabled) }
-                : { subject_pointer: "/sub", authentication: "client_secret_post" }
+                ? {
+                    name: String(current.name),
+                    enabled: String(current.enabled),
+                    scopes: Array.isArray(current.scopes) ? current.scopes.join("\n") : "",
+                  }
+                : {
+                    subject_pointer: "/sub",
+                    authentication: "client_secret_post",
+                    scopes:
+                      kind === "google_calendar"
+                        ? "openid\nhttps://www.googleapis.com/auth/calendar.freebusy"
+                        : kind === "google_gmail"
+                          ? "openid\nhttps://www.googleapis.com/auth/gmail.readonly\nhttps://www.googleapis.com/auth/gmail.compose"
+                          : kind === "salesforce"
+                            ? "openid\nprofile\nrefresh_token"
+                            : "",
+                  }
             }
             fieldCopy={{
               client_secret: {
@@ -503,7 +524,8 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
           await dispatch(config, ctx.current.token, "connector_read", params),
         ) as Record<string, unknown>;
         form.set("kind", String(stored.kind));
-        if (stored.configuration) form.set("configuration", String(stored.configuration));
+        if (typeof stored.configuration === "string")
+          form.set("configuration", stored.configuration);
         else form.delete("configuration");
       } else {
         try {
@@ -516,21 +538,33 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     }
     let input: Record<string, unknown>;
     if (id === "agent_provision") {
-      const selections = form.getAll("actions");
-      if (!selections.length || selections.length > 32) throw new ApiError(400);
+      const selections = form.getAll("provider_scopes");
+      if (!selections.length || selections.length > 100) throw new ApiError(400);
+      const providers = new Map<string, Set<string>>();
+      for (const value of selections) {
+        if (typeof value !== "string") throw new ApiError(400);
+        let selected: { connector_id: string; scope: string };
+        try {
+          selected = JSON.parse(value);
+        } catch {
+          throw new ApiError(400);
+        }
+        const connector = uuid.parse(selected.connector_id);
+        if (typeof selected.scope !== "string" || !selected.scope || selected.scope.length > 256)
+          throw new ApiError(400);
+        if (!providers.has(connector)) providers.set(connector, new Set());
+        providers.get(connector)!.add(selected.scope);
+      }
       input = {
         name: formText(form, "name"),
         redirect_uris: formText(form, "redirect_uris")
           .split(/\r?\n/)
           .map((v) => v.trim())
           .filter(Boolean),
-        actions: selections.map((value) => {
-          if (typeof value !== "string") throw new ApiError(400);
-          const [connector_id, action, extra] = value.split("|");
-          if (extra || !["calendar.availability.read", "service.read"].includes(action))
-            throw new ApiError(400);
-          return { connector_id: uuid.parse(connector_id), action };
-        }),
+        providers: [...providers].map(([connector_id, scopes]) => ({
+          connector_id,
+          scopes: [...scopes],
+        })),
       };
     } else input = parseForm(op, form);
     const result = requireData(
@@ -600,8 +634,11 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     const b = browser(request, config),
       name = `customer_interaction_${directory}`;
     const freshLogin = url.searchParams.get("prompt") === "login";
-    const response = redirect(`/identity-directories/${directory}/${freshLogin ? "login" : "authorize"}`);
-    if (freshLogin) response.headers.append("Set-Cookie", setCookie(config, sessionName(directory), "", 0));
+    const response = redirect(
+      `/identity-directories/${directory}/${freshLogin ? "login" : "authorize"}`,
+    );
+    if (freshLogin)
+      response.headers.append("Set-Cookie", setCookie(config, sessionName(directory), "", 0));
     response.headers.append("Set-Cookie", b.header);
     response.headers.append(
       "Set-Cookie",
@@ -651,7 +688,6 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
                 connection_id: uuid.parse(id),
                 connection_generation: Number(generation),
                 duration_seconds: Number(formText(form, "duration_seconds") || 3600),
-                call_limit: 20,
               };
             })(),
           },
@@ -706,17 +742,15 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
             Allow {view.delegation.name} to use {view.delegation.service}?
           </h2>
           <p>
-            {view.delegation.action === "calendar.availability.read"
-              ? "Only busy time intervals from your primary Calendar are returned. Event contents are excluded."
-              : `This agent may read these service fields: ${view.delegation.response_fields.join(", ")}.`}{" "}
-            These results may be shared with the agent's model.
+            This application backend may receive a provider access token with the permissions below.
+            Your provider's token lifetime may extend beyond this local approval. The application
+            may share permitted data with its model.
           </p>
+          <ConsentPermissions scopes={view.delegation.provider_scopes} />
           <p>
-            This approval permits at most 20 calls. Failed admitted calls count toward that limit.
-          </p>
-          <p>
-            You can revoke access at any time in Agent access. An already admitted request may
-            finish. Connecting a service alone does not approve this agent.
+            Revocation blocks future credential delivery. Already delivered provider tokens and
+            already sent requests follow the provider's expiry and revocation behavior. Connecting a
+            service alone does not approve this application.
           </p>
           {view.delegation.connections.length === 0 && (
             <p>

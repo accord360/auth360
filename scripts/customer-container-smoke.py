@@ -17,6 +17,157 @@ ROOT = Path(__file__).resolve().parents[1]
 PHC = "$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q"
 
 
+def restore_fixture(compose, project):
+    """Round-trip only a generated fixture into a network-isolated PostgreSQL container."""
+    assert project.startswith("customer-fixture-")
+    source = compose("ps", "-q", "customer-postgres")
+    name = "customer-restore-fixture-" + uuid.uuid4().hex[:12]
+
+    def run(*args, data=None):
+        result = subprocess.run(
+            args, input=data, capture_output=True, check=False, timeout=90
+        )
+        if result.returncode:
+            raise RuntimeError(
+                "Isolated fixture restore failed; diagnostic output withheld"
+            )
+        return result.stdout
+
+    def dump(container):
+        return run(
+            "docker",
+            "exec",
+            container,
+            "pg_dump",
+            "-U",
+            "customer",
+            "-d",
+            "customer_identity",
+            "--no-owner",
+            "--no-privileges",
+            "--inserts",
+        )
+
+    def snapshot(container):
+        def sql(query):
+            return run(
+                "docker",
+                "exec",
+                container,
+                "psql",
+                "-U",
+                "customer",
+                "-d",
+                "customer_identity",
+                "-Atc",
+                query,
+            )
+
+        tables = (
+            sql(
+                "SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename"
+            )
+            .decode()
+            .splitlines()
+        )
+        definitions = [
+            sql(
+                "SELECT table_name,column_name,data_type,is_nullable,coalesce(column_default,'') FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name,ordinal_position"
+            ),
+            sql(
+                "SELECT conrelid::regclass::text,conname,pg_get_constraintdef(oid,true) FROM pg_constraint WHERE connamespace='public'::regnamespace ORDER BY conrelid::regclass::text,conname"
+            ),
+            sql(
+                "SELECT proname,pg_get_functiondef(oid) FROM pg_proc WHERE pronamespace='public'::regnamespace AND prokind='f' ORDER BY proname,pg_get_function_identity_arguments(oid)"
+            ),
+            sql(
+                "SELECT tgrelid::regclass::text,tgname,pg_get_triggerdef(oid,true) FROM pg_trigger WHERE NOT tgisinternal AND tgrelid IN (SELECT oid FROM pg_class WHERE relnamespace='public'::regnamespace) ORDER BY tgrelid::regclass::text,tgname"
+            ),
+            sql(
+                "SELECT tablename,indexname,indexdef FROM pg_indexes WHERE schemaname='public' ORDER BY tablename,indexname"
+            ),
+        ]
+        fingerprints = {}
+        for table in tables:
+            if not table.replace("_", "").isalnum():
+                raise RuntimeError("Unexpected fixture table identifier")
+            fingerprints[table] = sql(
+                "SELECT md5(coalesce(string_agg(fingerprint,'' ORDER BY fingerprint),'')) FROM "
+                '(SELECT md5(to_jsonb(t)::text) fingerprint FROM "'
+                + table
+                + '" t) hashes'
+            )
+        return definitions, fingerprints
+
+    before = dump(source)
+    source_state = snapshot(source)
+    try:
+        run(
+            "docker",
+            "run",
+            "-d",
+            "--name",
+            name,
+            "--network",
+            "none",
+            "--tmpfs",
+            "/var/lib/postgresql/data",
+            "-e",
+            "POSTGRES_USER=customer",
+            "-e",
+            "POSTGRES_DB=customer_identity",
+            "-e",
+            "POSTGRES_HOST_AUTH_METHOD=trust",
+            "postgres:17-alpine",
+        )
+        for _ in range(60):
+            ready = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    name,
+                    "pg_isready",
+                    "-h",
+                    "127.0.0.1",
+                    "-U",
+                    "customer",
+                    "-d",
+                    "customer_identity",
+                ],
+                capture_output=True,
+                check=False,
+                timeout=5,
+            )
+            if ready.returncode == 0:
+                break
+            time.sleep(0.25)
+        else:
+            raise RuntimeError("Isolated restore database did not become ready")
+        run(
+            "docker",
+            "exec",
+            "-i",
+            name,
+            "psql",
+            "-U",
+            "customer",
+            "-d",
+            "customer_identity",
+            "-v",
+            "ON_ERROR_STOP=1",
+            data=before,
+        )
+        assert snapshot(name) == source_state, "Restored schema/data differs"
+        assert snapshot(source) == source_state, "Source fixture changed"
+        print(
+            "Network-isolated backup/restore preserved fixture schema, data and source"
+        )
+    finally:
+        subprocess.run(
+            ["docker", "rm", "-f", name], capture_output=True, check=False, timeout=30
+        )
+
+
 def main():
     """Own and remove only randomly named fixture projects/volumes."""
     spec = importlib.util.spec_from_file_location(
@@ -172,7 +323,7 @@ def main():
                 assert directory["issuer"].startswith(
                     f"http://127.0.0.1:{port}/directories/"
                 )
-                assert sql("SELECT schema_version FROM customer_installation") == "24"
+                assert sql("SELECT schema_version FROM customer_installation") == "34"
                 if checksum:
                     assert (
                         sql(
@@ -222,6 +373,7 @@ def main():
                 started = time.monotonic()
                 compose("stop", "customer-api")
                 assert time.monotonic() - started < 20
+                restore_fixture(compose, project)
                 print(
                     "Customer container foundation upgrade passed"
                     if upgrade

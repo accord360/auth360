@@ -9,6 +9,7 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentitySc
 use uuid::Uuid;
 #[derive(sqlx::FromRow)]
 struct Row {
+    granted_scopes: Vec<String>,
     id: Uuid,
     name: String,
     connector_id: Uuid,
@@ -21,6 +22,7 @@ struct Row {
 impl Row {
     fn dto(self) -> Connection {
         Connection {
+            scopes: self.granted_scopes,
             id: IdentityId::from_uuid(self.id),
             name: self.name,
             connector_id: IdentityId::from_uuid(self.connector_id),
@@ -32,7 +34,7 @@ impl Row {
         }
     }
 }
-const PROJECTION: &str = "SELECT c.id,p.name,c.connector_id,c.upstream_subject,CASE WHEN c.status='disconnected' THEN c.status WHEN NOT p.enabled OR NOT d.allow_agent_delegation OR d.status<>'active' THEN 'disabled' ELSE c.status END AS status,c.upstream_revocation,c.consent_generation,c.revision FROM customer_connections c JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(c.identity_directory_id,c.connector_id) JOIN identity_directories d ON d.id=c.identity_directory_id";
+const PROJECTION: &str = "SELECT c.granted_scopes,c.id,p.name,c.connector_id,c.upstream_subject,CASE WHEN c.status='disconnected' THEN c.status WHEN NOT p.enabled OR NOT d.allow_agent_delegation OR d.status<>'active' THEN 'disabled' ELSE c.status END AS status,c.upstream_revocation,c.consent_generation,c.revision FROM customer_connections c JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(c.identity_directory_id,c.connector_id) JOIN identity_directories d ON d.id=c.identity_directory_id";
 impl Connections for PgIdentityStore {
     async fn available_connectors(
         &self,

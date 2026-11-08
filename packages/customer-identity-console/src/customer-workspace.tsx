@@ -233,14 +233,14 @@ export function CustomerWorkspace({
           {page.operationId.startsWith("agent_access_") && (
             <Panel title="You control agent access">
               <p>
-                Start from your agent's Connect button to approve a specific action. This release
-                allows primary Calendar busy times only, for at most 24 hours and 20 calls. Calendar
-                event names and descriptions are never returned.
+                Start from your application's Connect button to approve provider permissions for
+                your connected account. The application implements its own tools and may share
+                permitted data with its model.
               </p>
               <p className="mt-3 text-sm text-muted-foreground">
-                Revoking blocks new calls immediately; a request already sent to Google may finish.
-                Your personal connection remains available until you disconnect it. Reconnect
-                requires fresh agent approval.
+                Revoking blocks future credential delivery. Already delivered provider tokens may
+                remain usable until provider expiry or revocation. Your personal connection remains
+                available until you disconnect it. Reconnect requires fresh agent approval.
               </p>
             </Panel>
           )}
@@ -297,10 +297,18 @@ export function CustomerWorkspace({
                     <Button>Reconnect account</Button>
                   </form>
                 )}
+              <p className="mt-3 break-words text-sm">
+                Provider-granted scopes:{" "}
+                {Array.isArray(object.scopes)
+                  ? object.scopes.map(String).join(", ")
+                  : "Unavailable"}
+                . Application approval is separate.
+              </p>
               <p className="mt-3 text-sm text-muted-foreground">
-                Disconnect stops new local actions immediately. Requests already accepted by the
-                service may finish. Upstream revocation is tracked separately; you can also remove
-                access in your provider’s account permissions.
+                Disconnect stops future credential delivery. Already delivered provider tokens and
+                accepted requests follow the provider's expiry and revocation behavior. Upstream
+                revocation is tracked separately; you can also remove access in your provider’s
+                account permissions.
               </p>
             </Panel>
           )}

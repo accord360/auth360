@@ -258,31 +258,28 @@ shadcn monorepo configuration. Shared controls, semantic themes and palette
 definitions belong in that library; customer workflows remain in
 customer-identity-console and request/session handling remains in this app.
 
-## Agent delegation walkthrough
+## Provider authorization and guided agent setup
 
-See the [independent agent demo](../examples/customer-agent-demo/README.md) for application assignment, local scope, Google connector, native consent and Docker setup. Customer **Connections** manages provider access; **Agent access** separately lists and revokes bounded approvals. The execution API accepts only the fixed Calendar availability action and never returns provider credentials.
+Agents are first-class registrations of confidential backends. Create a connected app with its
+provider endpoints, write-only client secret and exact provider scope catalog. Google Calendar,
+Gmail, Salesforce and custom OAuth services use the same authorization boundary. No resource
+server, action definition or local scope alias is created.
 
-Connected apps includes native full-page Google Calendar, Salesforce and custom OAuth
-setup. Agents can attach additional services through their Connected services page.
-See the [API setup guide](../customer-identity-api/README.md#multiple-connected-services-per-agent)
-for provider prerequisites, consent boundaries and the current read-only actions.
+Choose **Agents → Create agent**, enter exact backend callbacks and select provider permissions
+for each service. Auth360 atomically creates a confidential authorization-code client with S256
+PKCE, a one-time secret and provider allowances. Keep the secret in the trusted backend. Assign
+customers/groups to the application; each customer separately connects a provider account and
+approves that application's exact scopes and expiry. Registration grants no customer access.
 
-## Guided agent and connector setup
+Customer **Connections** manages provider custody; **Agent access** manages per-application
+approvals. Auth360 returns provider access tokens only to the authenticated matching backend;
+refresh tokens remain encrypted in Auth360. Applications implement provider APIs and tools.
+Revocation blocks future delivery; already delivered bearer tokens follow provider expiry and
+revocation semantics. There are no Auth360-enforced budgets for downstream API calls.
 
-Agents remain first-class software actors in their own navigation section. Create a connected
-app first: its resource server and supported local action scopes are provisioned automatically.
-The connector detail links to the resource; the resource links back to the connector. Provider
-OAuth scopes are separate from local action scopes; only adapter-supported actions are offered.
-
-Choose **Agents → Create agent**, enter exact backend callbacks, and select multiple connected
-apps and actions. The API atomically creates a confidential authorization-code client with PKCE,
-a one-time secret and the selected scope allowances. Save the secret in the agent backend.
-Use the linked application to assign customers/groups and configure their role entitlements;
-registration never creates customer authority. Customers separately connect and consent to each
-service. Additional connected services derive their scope automatically. Existing explicit
-registration APIs and customer grants are preserved during upgrade. Connector creation requires
-`resources.write` in addition to `connectors.write`; guided actor creation also requires
-`clients.write` and `connectors.read` alongside `agents.write`.
+See the [provider authorization guide](../../docs/customer-provider-authorization.md) for the
+broker request/response contract, provider setup, limitations and breaking upgrade procedure.
+The old Node demo is incompatible; its Python Sales Genie replacement is a separate change.
 
 ## Same-host managed product routing
 

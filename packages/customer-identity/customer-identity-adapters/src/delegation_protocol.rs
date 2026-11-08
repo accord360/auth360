@@ -17,5 +17,6 @@ pub(crate) async fn validate_grant(
     if eligible == Some(false) {
         return Err(Error::InvalidGrant);
     }
+    crate::provider_broker::grant_authorization(tx, directory, oauth_grant).await?;
     Ok(())
 }

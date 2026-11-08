@@ -11,7 +11,7 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentitySc
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
 /// Authenticates live confidential ownership before looking at token validity.
-async fn authenticate(
+pub(crate) async fn authenticate(
     store: &PgSigningStore,
     tx: &mut Transaction<'_, Postgres>,
     request: &InspectToken<'_>,
@@ -283,6 +283,12 @@ pub(crate) async fn validate_access(
     let mut audiences: Vec<_> = scopes.iter().map(|row| row.1.clone()).collect();
     if !row.oidc_scopes.is_empty() {
         audiences.push(format!("{}/oidc/userinfo", row.issuer));
+    }
+    match crate::provider_broker::grant_authorization(tx, request.directory, row.grant_id).await {
+        Ok(Some(_)) => audiences.push(format!("{}/provider-authorizations", row.issuer)),
+        Ok(None) => {}
+        Err(Error::Unavailable) => return Err(Error::Unavailable),
+        Err(_) => return Ok(None),
     }
     audiences.sort();
     audiences.dedup();

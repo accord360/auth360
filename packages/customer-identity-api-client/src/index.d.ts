@@ -405,7 +405,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Loads directory-authorized setup choices; selected relationships are revalidated on save. */
+        /** Lists eligible confidential applications and configured provider scopes. */
         get: operations["agent_options"];
         put?: never;
         post?: never;
@@ -422,10 +422,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Directory-authorized agent list. */
+        /** Lists software actors without business-action mappings. */
         get: operations["agent_list"];
         put?: never;
-        /** Directory-authorized agent create. */
+        /** Registers an actor using an existing confidential application. */
         post: operations["agent_create"];
         delete?: never;
         options?: never;
@@ -442,7 +442,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Atomically provisions a first-class actor and its dedicated OAuth client. */
+        /** Creates a confidential OAuth application and selected upstream scope allowances atomically. */
         post: operations["agent_provision"];
         delete?: never;
         options?: never;
@@ -457,7 +457,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Directory-authorized agent read. */
+        /** Reads an actor's safe identity and eligibility. */
         get: operations["agent_read"];
         put?: never;
         post?: never;
@@ -465,7 +465,7 @@ export interface paths {
         delete: operations["agent_delete"];
         options?: never;
         head?: never;
-        /** Directory-authorized agent update. */
+        /** Updates actor display/eligibility without adding upstream scope authority. */
         patch: operations["agent_update"];
         trace?: never;
     };
@@ -476,10 +476,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Lists independent bindings for one agent. */
+        /** Lists the actor's provider-defined permission allowances. */
         get: operations["agent_binding_list"];
         put?: never;
-        /** Adds a separately consented connector binding. */
+        /** Adds/revises a provider allowance; existing customer consent is not expanded. */
         post: operations["agent_binding_create"];
         delete?: never;
         options?: never;
@@ -496,7 +496,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revokes only the selected service mapping and its grants. */
+        /** Disables one provider allowance and revokes only matching application grants. */
         post: operations["agent_binding_remove"];
         delete?: never;
         options?: never;
@@ -1651,8 +1651,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Executes a bounded primary-calendar read under a customer-subject delegated token. */
-        post: operations["agent_action_execute"];
+        /** Legacy callers receive explicit migration guidance; no provider dispatch occurs. */
+        post: operations["agent_action_execute_retired"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1956,7 +1956,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List safe approvals belonging to the current customer. */
+        /** Lists the current customer's provider approvals. */
         get: operations["agent_access_list"];
         put?: never;
         post?: never;
@@ -1973,7 +1973,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read safe approvals belonging to the current customer. */
+        /** Reads one owned provider authorization without credentials. */
         get: operations["agent_access_read"];
         put?: never;
         post?: never;
@@ -1992,7 +1992,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Revokes owned agent authority without disconnecting the upstream service. */
+        /** Revokes future backend credential delivery; already issued provider tokens may remain usable. */
         post: operations["agent_access_revoke"];
         delete?: never;
         options?: never;
@@ -2429,6 +2429,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/provider-authorizations/{authorization_id}/access-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Delivers a current provider access token only to its customer-authorized confidential backend. */
+        post: operations["provider_authorization_access_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2449,30 +2466,6 @@ export interface components {
         Accepted: {
             /** @description Fixed non-disclosing response. */
             status: string;
-        };
-        /** @description No provider credentials or raw provider response is returned. */
-        ActionResult: {
-            /** @description Present only for the current successful read; retries return status only. */
-            busy: components["schemas"]["BusyInterval"][];
-            /** @description Explicitly permitted scalar response fields, never provider credentials. */
-            fields: {
-                [key: string]: string;
-            };
-            /** @description Durable outcome, including unknown/previously recorded outcomes. */
-            outcome: string;
-        };
-        /** @description References existing resources without granting customer consent. */
-        AddBinding: {
-            /**
-             * Format: uuid
-             * @description Connected service identifier.
-             */
-            connector_id: string;
-            /**
-             * Format: uuid
-             * @description Optional legacy scope; omit to use the connected app action scope automatically.
-             */
-            scope_id?: string | null;
         };
         /** @description Non-secret management identity metadata. */
         Administrator: {
@@ -2553,62 +2546,75 @@ export interface components {
          * @enum {string}
          */
         Admission: "assigned_only" | "verified_directory_members";
-        /** @description Bounded owner-scoped approvals page. */
+        /** @description Bounded provider approvals page. */
         AgentAccessPage: {
-            /** @description Safe approval summaries. */
+            /** @description Owned provider authorizations. */
             items: components["schemas"]["AgentAccessView"][];
-            /** @description Keyset continuation, when the page is full. */
+            /** @description Keyset continuation. */
             next_cursor?: string | null;
         };
-        /** @description Owned metadata only; no tokens or encrypted credentials. */
+        /** @description Safe owner-only grant metadata; no provider or local token material. */
         AgentAccessView: {
-            /** @description Verified account subject. */
+            /** @description Verified external account identifier. */
             account_subject: string;
-            /** @description Approved action. */
-            action: string;
-            /**
-             * Format: int32
-             * @description Consumed requests, including failed admitted calls.
-             */
-            admitted_calls: number;
-            /**
-             * Format: int32
-             * @description Maximum admitted requests.
-             */
-            call_limit: number;
             /**
              * Format: int64
-             * @description Exclusive expiry in Unix seconds.
+             * @description Local authorization expiry, not a guarantee of upstream credential expiry.
              */
             expires_at: number;
             /**
              * Format: uuid
-             * @description Delegation selector.
+             * @description Provider authorization selector.
              */
             id: string;
-            /** @description Last safe execution outcome; calendar contents are never persisted. */
-            last_outcome?: string | null;
-            /** @description Registered agent name. */
+            /** @description Consented application's display name. */
             name: string;
-            /** @description Connected service display name. */
+            /** @description Exact customer-approved provider permissions. */
+            scopes: string[];
+            /** @description Provider connector name. */
             service: string;
-            /** @description Current consent state. */
+            /** @description Current local delivery state. */
             status: string;
         };
-        /** @description Existing setup resource label and selector. */
-        AgentChoiceView: {
+        /** @description Safe configured provider permission binding. */
+        AgentBindingView: {
             /**
              * Format: uuid
-             * @description Resource selector.
+             * @description Directory-local connected app.
              */
-            id: string;
-            /** @description Human-readable name. */
+            connector_id: string;
+            /** @description Whether new authorization may use this binding. */
+            enabled: boolean;
+            /** @description Connected-service display name. */
             name: string;
+            /**
+             * Format: int64
+             * @description Current revision for safe mutation.
+             */
+            revision: number;
+            /** @description Exact upstream permissions this client may request. */
+            scopes: string[];
+        };
+        /** @description Provider binding collection. */
+        AgentBindingsView: {
+            /** @description Provider scope allowances. */
+            items: components["schemas"]["AgentBindingView"][];
+            /** @description Bounded collection. */
+            next_cursor?: string | null;
+        };
+        /** @description Safe setup option. */
+        AgentChoice: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description Setup choices contain no local action scopes. */
+        AgentChoicesView: {
+            clients: components["schemas"]["AgentChoice"][];
+            connectors: components["schemas"]["AgentBindingView"][];
         };
         /** @description Credential-free hosted agent consent projection. */
         AgentConsent: {
-            /** @description Exact approved operation. */
-            action: string;
             /** @description Current eligible owned accounts. */
             connections: components["schemas"]["ConsentConnection"][];
             /**
@@ -2618,67 +2624,44 @@ export interface components {
             connector_id: string;
             /** @description Registered agent display name. */
             name: string;
-            /** @description Explicit scalar fields disclosed to the customer before consent. */
-            response_fields: string[];
+            /** @description Exact provider-defined permission strings for backend delivery. */
+            provider_scopes: string[];
             /** @description Configured connected service. */
             service: string;
         };
-        /** @description Setup choices never confer assignments or customer authority. */
-        AgentOptions: {
-            /** @description Eligible confidential interactive applications. */
-            clients: components["schemas"]["AgentChoiceView"][];
-            /** @description Configured connected services. */
-            connectors: components["schemas"]["AgentChoiceView"][];
-            /** @description Enabled local resource scopes. */
-            scopes: components["schemas"]["AgentChoiceView"][];
-        };
-        /** @description Bounded directory-authorized catalog. */
+        /** @description Bounded actor collection. */
         AgentPage: {
-            /** @description Registered agents only; no customer connections or tokens. */
+            /** @description Safe software actors. */
             items: components["schemas"]["AgentView"][];
-            /** @description Bounded setup catalog has no continuation. */
+            /** @description No continuation for this bounded setup catalog. */
             next_cursor?: string | null;
         };
-        /** @description Safe software actor registration and immutable invocation mapping. */
+        /** @description Safe registered software actor. Registration creates no customer grants. */
         AgentView: {
-            /** @description The initial binding action. */
-            action: string;
-            /** @description Exact invocation resource audience. */
-            audience: string;
             /**
              * Format: uuid
-             * @description Existing confidential interactive application.
+             * @description Registered confidential OAuth application.
              */
             client_id: string;
-            /**
-             * Format: uuid
-             * @description Initial connected service; add further services through agent bindings.
-             */
-            connector_id: string;
-            /** @description Explicit registration eligibility. */
+            /** @description Whether provider authorization is enabled. */
             enabled: boolean;
             /**
              * Format: uuid
-             * @description Directory-local agent selector.
+             * @description Stable actor identity.
              */
             id: string;
             /**
              * Format: int64
-             * @description Consent mapping generation.
+             * @description Current provider binding generation.
              */
             mapping_revision: number;
             /** @description Customer-visible name. */
             name: string;
             /**
              * Format: int64
-             * @description Optimistic update revision.
+             * @description Current update revision.
              */
             revision: number;
-            /**
-             * Format: uuid
-             * @description Already-allowed local action scope.
-             */
-            scope_id: string;
         };
         /** @description Sanitized immutable audit event. */
         AuditEvent: {
@@ -2768,44 +2751,6 @@ export interface components {
         AvailableConnectors: {
             /** @description Current directory policy may make this empty. */
             items: components["schemas"]["AvailableConnectorView"][];
-        };
-        /** @description Directory-local binding list. */
-        BindingPage: {
-            /** @description Registered service bindings. */
-            items: components["schemas"]["BindingView"][];
-        };
-        /** @description Safe independent connector mapping. */
-        BindingView: {
-            /** @description Allowed server-side action. */
-            action: string;
-            /** @description Exact action audience. */
-            audience: string;
-            /**
-             * Format: uuid
-             * @description Selected connected service.
-             */
-            connector_id: string;
-            /** @description Binding availability. */
-            enabled: boolean;
-            /** @description Service display name. */
-            name: string;
-            /**
-             * Format: int64
-             * @description Optimistic update revision.
-             */
-            revision: number;
-            /**
-             * Format: uuid
-             * @description Local scope already allowed by the application.
-             */
-            scope_id: string;
-        };
-        /** @description Projected busy interval without calendar event data. */
-        BusyInterval: {
-            /** @description Exclusive RFC 3339 end. */
-            end: string;
-            /** @description Inclusive RFC 3339 start. */
-            start: string;
         };
         /**
          * @description Closed callback selection; arbitrary redirect URLs are not accepted.
@@ -2940,32 +2885,17 @@ export interface components {
             /** @description Always completed after the transaction acknowledges success. */
             status: string;
         };
-        /** @description References existing configuration. No entitlement is created by registration. */
+        /** @description Changes display/eligibility without silently broadening provider permission. */
         ConfigureAgentBody: {
-            /**
-             * Format: uuid
-             * @description Confidential authorization-code application with a registered callback and secret.
-             */
-            client_id: string;
-            /**
-             * Format: uuid
-             * @description Initial connected service; each additional binding has separate consent.
-             */
-            connector_id: string;
-            /** @description Enable only after configuring application assignments and customer roles. */
+            /** @description Explicit actor eligibility. */
             enabled: boolean;
             /**
              * Format: int64
-             * @description Current revision for an update; omit on creation.
+             * @description Required current revision.
              */
-            expected_revision?: number | null;
-            /** @description A recognizable name shown at customer consent. */
+            expected_revision: number;
+            /** @description Display name. */
             name: string;
-            /**
-             * Format: uuid
-             * @description Existing scope already allowed for this application.
-             */
-            scope_id: string;
         };
         /** @description Provider credentials are configured here, not through deployment environment variables. */
         ConfigureConnectorBody: {
@@ -2989,6 +2919,8 @@ export interface components {
             kind?: components["schemas"]["ConnectorKind"];
             /** @description A recognizable name for this connected app. */
             name: string;
+            /** @description Exact provider-defined OAuth scopes, never Auth360 action names. */
+            scopes?: string[] | null;
         };
         /** @description Public proof binding for resource-server enforcement. */
         Confirmation: {
@@ -3017,6 +2949,8 @@ export interface components {
              * @description Omit for a new connection; reconnect must retain the verified upstream account.
              */
             reconnect_id?: string | null;
+            /** @description Requested exact provider scopes, or the configured catalog when absent. */
+            scopes?: string[] | null;
         };
         /** @description Owned metadata only; no tokens or encrypted credentials. */
         ConnectionView: {
@@ -3044,6 +2978,8 @@ export interface components {
              * @description Current mutation revision.
              */
             revision: number;
+            /** @description Actual provider-granted permissions; this is not application consent. */
+            scopes: string[];
             /** @description Effective connection lifecycle. */
             status: string;
             /** @description Upstream revocation outcome, independent from local disconnection. */
@@ -3053,7 +2989,7 @@ export interface components {
          * @description Supported connected-service catalog.
          * @enum {string}
          */
-        ConnectorKind: "google_calendar" | "oauth2" | "salesforce";
+        ConnectorKind: "google_calendar" | "google_gmail" | "oauth2" | "salesforce";
         /** @description Bounded connector list. */
         ConnectorPage: {
             /** @description Configured connected apps. */
@@ -3063,13 +2999,6 @@ export interface components {
         };
         /** @description Safe connector view; stored secrets never leave custody. */
         ConnectorView: {
-            /** @description Supported executable action; distinct from provider OAuth permissions. */
-            action: string;
-            /**
-             * Format: uuid
-             * @description Linked supported local action scope.
-             */
-            action_scope_id: string;
             /** @description Register this exact URL in the provider authorized redirect URIs. */
             callback_url: string;
             /** @description Provider OAuth application client ID. */
@@ -3090,15 +3019,12 @@ export interface components {
             /** @description Display name. */
             name: string;
             /**
-             * Format: uuid
-             * @description Linked local action resource server.
-             */
-            resource_server_id: string;
-            /**
              * Format: int64
              * @description Current revision for safe updates.
              */
             revision: number;
+            /** @description Exact provider-defined OAuth scope catalog; no local action aliases. */
+            scopes: string[];
         };
         /** @description Safe owned account selection with a checked generation. */
         ConsentConnection: {
@@ -3407,17 +3333,6 @@ export interface components {
         ErrorBody: {
             /** @description Allowlisted machine-readable error category. */
             error: string;
-        };
-        /** @description Sole supported action arguments. Unknown fields are rejected. */
-        ExecuteAction: {
-            /** @description Must be calendar.availability.read. */
-            action: string;
-            /** @description RFC 3339 end, at most 24 hours later and within the next seven days. */
-            end?: string | null;
-            /** @description Idempotency key bound to this action, consent and normalized window. */
-            operation_key: string;
-            /** @description RFC 3339 start, no earlier than now. */
-            start?: string | null;
         };
         /** @description Revision-bearing mutation DTO; entity-specific updates use the same bound. */
         ExpectedRevision: {
@@ -3896,20 +3811,47 @@ export interface components {
             /** @description Keyset continuation. */
             next_cursor?: string | null;
         };
-        /** @description Guided first-class actor creation; the client and local scope allowances are automatic. */
+        /** @description Customer-subject broker token; client credentials use HTTP Basic authentication. */
+        ProviderTokenRequest: {
+            /**
+             * Format: password
+             * @description Auth360 access token issued for this backend's provider authorization.
+             */
+            subject_token: string;
+        };
+        /** @description One-time server response. Never log, hydrate, trace or send this object to a model. */
+        ProviderTokenResponse: {
+            /** @description Provider access credential, never an Auth360 replacement or refresh credential. */
+            access_token: string;
+            /**
+             * Format: int32
+             * @description Remaining local permission to obtain credentials, not upstream token expiry.
+             */
+            authorization_expires_in: number;
+            /**
+             * Format: int32
+             * @description Actual remaining upstream lifetime, which may outlast local authorization.
+             */
+            expires_in: number;
+            /** @description Actual upstream permissions; this metadata does not narrow the credential. */
+            scope: string;
+            /** @description Upstream token authentication scheme. */
+            token_type: string;
+        };
+        /** @description Guided registration of an actor and its confidential application. */
         ProvisionAgentBody: {
-            /** @description Select one supported action for each connected service, up to 32 services. */
-            actions: components["schemas"]["SelectedActionBody"][];
-            /** @description Name customers will see when approving this agent. */
+            /** @description Name shown during customer consent. */
             name: string;
-            /** @description Exact backend callback URLs; HTTPS or loopback HTTP for development. */
+            /** @description Provider scope allowances, not tool/action definitions. */
+            providers: components["schemas"]["SelectedProvider"][];
+            /** @description Exact backend callback URLs. */
             redirect_uris: string[];
         };
-        /** @description One-time response; subsequent reads expose only the safe actor metadata. */
+        /** @description Single-use application credential; never log or hydrate this result. */
         ProvisionedAgentView: {
-            /** @description First-class actor and its automatically provisioned client. */
+            /** @description Created actor. */
             agent: components["schemas"]["AgentView"];
-            /** @description Store once in the agent backend's secret manager. Never returned by reads. */
+            /** @description One-time backend client secret. */
             client_secret: string;
         };
         /** @description Recipient-controlled replacement credential after a recovery proof. */
@@ -3923,6 +3865,28 @@ export interface components {
         RecoveryStart: {
             /** @description Recipient identifier; no account existence is disclosed. */
             identifier: string;
+        };
+        /** @description Registers an actor on an existing eligible confidential application. */
+        RegisterAgentBody: {
+            /**
+             * Format: uuid
+             * @description Existing confidential authorization-code application.
+             */
+            client_id: string;
+            /** @description Explicit actor eligibility. */
+            enabled: boolean;
+            /** @description Name shown during consent. */
+            name: string;
+            /** @description Exact upstream scope allowances. */
+            providers: components["schemas"]["SelectedProvider"][];
+        };
+        /** @description Revision-checked removal of a provider allowance. */
+        RemoveBindingBody: {
+            /**
+             * Format: int64
+             * @description Current binding revision.
+             */
+            expected_revision: number;
         };
         /** @description Write-only provider secret replacement. */
         ReplaceProviderSecret: {
@@ -4076,15 +4040,15 @@ export interface components {
             /** @description Next UUID keyset when more may exist. */
             next_cursor?: string | null;
         };
-        /** @description Supported action selected by the administrator, never an upstream scope or URL. */
-        SelectedActionBody: {
-            /** @description Action from the connector catalog. */
-            action: string;
+        /** @description A selected provider and its exact permission allowance; never an Auth360 action. */
+        SelectedProvider: {
             /**
              * Format: uuid
-             * @description Connected app in this directory.
+             * @description Directory-local connected app.
              */
             connector_id: string;
+            /** @description Exact provider-defined OAuth permissions, including required account-identity scopes. */
+            scopes: string[];
         };
         /** @description Explicit one-time bearer delivery after transaction commit; no-store is mandatory. */
         SessionIssued: {
@@ -4236,6 +4200,11 @@ export interface components {
             expires_in: number;
             /** @description OIDC identity credential when requested. */
             id_token?: string | null;
+            /**
+             * Format: uuid
+             * @description Provider authorization selector returned only for a consented broker grant.
+             */
+            provider_authorization_id?: string | null;
             /** @description Rotating refresh credential when enabled. */
             refresh_token?: string | null;
             /** @description Exact approved scope values. */
@@ -4583,9 +4552,11 @@ export interface operations {
                 client_id: string;
                 /** @description Explicit organization context for an organization-bound client. */
                 organization_id?: string;
-                /** @description Exact registered executor resource for an agent request. */
+                /** @description Exact registered provider-broker audience for a provider authorization. */
                 resource?: string;
-                /** @description Registered connected-app selector for an agent request. */
+                /** @description Space-separated exact provider scopes; distinct from login scopes. */
+                provider_scope?: string;
+                /** @description Registered connected-app selector for a provider request. */
                 connector_id?: string;
                 /** @description Exact registered destination. */
                 redirect_uri: string;
@@ -6205,22 +6176,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Setup choices */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentOptions"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
+                    "application/json": components["schemas"]["AgentChoicesView"];
                 };
             };
         };
@@ -6245,15 +6207,6 @@ export interface operations {
                     "application/json": components["schemas"]["AgentPage"];
                 };
             };
-            /** @description Application, connector or scope is ineligible */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
             /** @description Unauthenticated */
             401: {
                 headers: {
@@ -6265,24 +6218,6 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Revision or mapping conflict */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6303,7 +6238,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ConfigureAgentBody"];
+                "application/json": components["schemas"]["RegisterAgentBody"];
             };
         };
         responses: {
@@ -6316,7 +6251,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentView"];
                 };
             };
-            /** @description Application, connector or scope is ineligible */
+            /** @description Invalid request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6325,34 +6260,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Revision or mapping conflict */
+            /** @description Revision conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6378,7 +6286,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Provisioned; save the secret once */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6387,7 +6295,7 @@ export interface operations {
                     "application/json": components["schemas"]["ProvisionedAgentView"];
                 };
             };
-            /** @description Invalid callback or connector action */
+            /** @description Invalid request */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6428,44 +6336,8 @@ export interface operations {
                     "application/json": components["schemas"]["AgentView"];
                 };
             };
-            /** @description Application, connector or scope is ineligible */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unauthenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
             /** @description Not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Revision or mapping conflict */
-            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6563,43 +6435,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentView"];
                 };
             };
-            /** @description Application, connector or scope is ineligible */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unauthenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Revision or mapping conflict */
+            /** @description Revision conflict */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6622,13 +6458,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Bindings */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BindingPage"];
+                    "application/json": components["schemas"]["AgentBindingsView"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -6645,17 +6490,26 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["AddBinding"];
+                "application/json": components["schemas"]["SelectedProvider"];
             };
         };
         responses: {
-            /** @description Added */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Completed"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -6673,17 +6527,26 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ExpectedRevision"];
+                "application/json": components["schemas"]["RemoveBindingBody"];
             };
         };
         responses: {
-            /** @description Removed */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["Completed"];
+                };
+            };
+            /** @description Revision conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -14893,7 +14756,7 @@ export interface operations {
             };
         };
     };
-    agent_action_execute: {
+    agent_action_execute_retired: {
         parameters: {
             query?: never;
             header?: never;
@@ -14902,68 +14765,10 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExecuteAction"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Projected result or safe outcome */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ActionResult"];
-                };
-            };
-            /** @description Unsupported action or arguments */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Invalid delegated token */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Delegation denied */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Operation conflict or reconnect required */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Retry later */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unavailable */
-            503: {
+            /** @description Business action executor retired; migrate to provider authorization */
+            410: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16425,7 +16230,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Owned approval metadata */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16434,35 +16239,8 @@ export interface operations {
                     "application/json": components["schemas"]["AgentAccessPage"];
                 };
             };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
             /** @description Unauthenticated */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16484,7 +16262,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Owned approval metadata */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16493,35 +16271,8 @@ export interface operations {
                     "application/json": components["schemas"]["AgentAccessView"];
                 };
             };
-            /** @description Invalid request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unauthenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
             /** @description Not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16543,7 +16294,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Revoked */
+            /** @description Completed */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -16552,26 +16303,8 @@ export interface operations {
                     "application/json": components["schemas"]["Completed"];
                 };
             };
-            /** @description Unauthenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
             /** @description Not found */
             404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unavailable */
-            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18818,6 +18551,96 @@ export interface operations {
             };
             /** @description Request too large */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    provider_authorization_access_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                authorization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Confidential backend-only provider credential */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProviderTokenResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid client or subject token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Provider authority denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Owned authorization not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Reconnect or consent required */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Retry later */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

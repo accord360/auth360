@@ -491,7 +491,9 @@ test("hosted authorization completes a real independently verified RP exchange w
   await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Continue to Independent RP" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Independent RP wants access to your account" }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Allow access", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Signed in", exact: true })).toBeVisible();
   await expect(
@@ -1332,7 +1334,7 @@ test("guided provider setup saves a native secret and completes customer sign-in
     { id, name: "Guided OIDC", kind: "oidc" },
   ]);
   await page.screenshot({ path: "/tmp/customer-provider-setup.png", fullPage: true });
-  const appearanceMenu = await appearance(page);
+  await appearance(page);
   await page.screenshot({ path: "/tmp/customer-appearance-controls.png" });
   await page.keyboard.press("Escape");
   await setAppearance(page, "dark", "indigo");
@@ -1554,16 +1556,6 @@ test("native agent consent requires an owned connection and customer can revoke 
     client_secret: "connector-secret-canary",
     enabled: true,
   });
-  const resource = await call(request, base + "/resource-servers", {
-    slug: "agentcalendar",
-    name: "Agent Calendar",
-    audience: api + "/directories/" + directory + "/agent-actions",
-    enabled: true,
-  });
-  const scope = await call(request, base + "/resource-servers/" + resource.id + "/scopes", {
-    name: "availability",
-    description: "Read primary Calendar busy times",
-  });
   const client = await call(request, base + "/clients", {
     name: "Calendar agent",
     enabled: true,
@@ -1576,7 +1568,7 @@ test("native agent consent requires an owned connection and customer can revoke 
     redirect_uris: [process.env.CUSTOMER_UI_TEST_RP + "/callback"],
     post_logout_redirect_uris: [],
     oidc_scopes: ["openid"],
-    scope_ids: [scope.id],
+    scope_ids: [],
   });
   await call(request, base + "/clients/" + client.id + "/secret", {
     expected_revision: client.revision,
@@ -1586,17 +1578,10 @@ test("native agent consent requires an owned connection and customer can revoke 
     (u: { identifier: string }) => u.identifier === "solo@example.test",
   );
   await call(request, base + "/clients/" + client.id + "/users", { subject_id: user.id });
-  const role = await call(request, base + "/roles", {
-    name: "Calendar operator",
-    enabled: true,
-    scope_ids: [scope.id],
-  });
-  await call(request, base + "/users/" + user.id + "/roles", { role_id: role.id });
   await call(request, base + "/agents", {
     name: "Calendar assistant",
     client_id: client.id,
-    connector_id: connector.id,
-    scope_id: scope.id,
+    providers: [{ connector_id: connector.id, scopes: connector.scopes }],
     enabled: true,
   });
   const { createHash, randomUUID } = await import("node:crypto");
@@ -1608,12 +1593,13 @@ test("native agent consent requires an owned connection and customer can revoke 
     client_id: client.id,
     redirect_uri: process.env.CUSTOMER_UI_TEST_RP + "/callback",
     response_type: "code",
-    scope: "openid " + scope.qualified_name,
+    scope: "openid",
     state: "agent-fixture",
     nonce: "agent-nonce",
     code_challenge: createHash("sha256").update("V".repeat(43)).digest("base64url"),
     code_challenge_method: "S256",
-    resource: resource.audience,
+    resource: api + "/directories/" + directory + "/provider-authorizations",
+    provider_scope: connector.scopes.join(" "),
     connector_id: connector.id,
   }).toString();
   await page.goto(authorization.href);
@@ -1635,7 +1621,7 @@ test("native agent consent requires an owned connection and customer can revoke 
   await expect(page.getByRole("heading", { name: "Returned to agent" })).toBeVisible();
   await page.goto(ui + "/identity-directories/" + directory + "/account/agent-grants");
   await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Calendar assistant View details" }).click();
+  await page.getByRole("link", { name: "Calendar agent View details" }).click();
   await expect(page.getByText("fixture-account", { exact: true })).toBeVisible();
   expect(await page.content()).not.toContain("connector-secret-canary");
   const detail = page.url();
@@ -1702,11 +1688,27 @@ test("connector catalog offers Salesforce and custom OAuth setup as native pages
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goto(path);
   await page.getByRole("link", { name: "Custom OAuth 2.0 service", exact: true }).click();
-  await expect(page.getByLabel("Read action URL", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Fields the agent may receive", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Provider scopes", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Read action URL", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Token endpoint authentication", { exact: true })).toHaveValue(
     "client_secret_post",
   );
+  await page.goto(path);
+  await page.getByRole("link", { name: "Gmail", exact: true }).click();
+  const scopeInput = page.getByLabel("Provider scopes", { exact: true });
+  await expect(scopeInput).toHaveJSProperty("tagName", "TEXTAREA");
+  await expect(scopeInput).toHaveValue(
+    "openid\nhttps://www.googleapis.com/auth/gmail.readonly\nhttps://www.googleapis.com/auth/gmail.compose",
+  );
+  await page.locator('input[name="name"]').fill("Native Gmail setup");
+  await page.locator('input[name="client_id"]').fill("gmail-native-client");
+  await page.locator('input[name="client_secret"]').fill("gmail-client-secret-canary");
+  await page.getByRole("button", { name: "Create connector", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Native Gmail setup", exact: true })).toBeVisible();
+  await expect(page.getByText(/Provider scopes:/)).toContainText(
+    "https://www.googleapis.com/auth/gmail.compose",
+  );
+  expect(await page.content()).not.toContain("gmail-client-secret-canary");
   await context.close();
 });
 
@@ -1742,8 +1744,10 @@ test("guided agent creation provisions multiple services without manual scopes o
   await page
     .getByLabel("Backend callback URLs", { exact: true })
     .fill("https://agent.example.test/callback");
-  await page.locator(`[id="service-${first.id}"]`).check();
-  await page.locator(`[id="service-${second.id}"]`).check();
+  await page.locator(`[id="service-${first.id}-0"]`).check();
+  await page.locator(`[id="service-${second.id}-0"]`).check();
+  await page.locator(`[id="service-${first.id}-1"]`).check();
+  await page.locator(`[id="service-${second.id}-1"]`).check();
   const response = await Promise.all([
     page.waitForNavigation(),
     page.getByRole("button", { name: "Create agent", exact: true }).click(),
@@ -1762,8 +1766,8 @@ test("guided agent creation provisions multiple services without manual scopes o
   await expect(page.getByText("Setup Calendar", { exact: true })).toBeVisible();
   await expect(page.getByText("Setup Calendar Two", { exact: true })).toBeVisible();
   await page.goto(ui + `/admin/identity-directories/${directory}/connectors/${first.id}`);
-  await page.getByRole("link", { name: "View linked resource and scopes" }).click();
-  await expect(page.getByRole("link", { name: "View connected app", exact: true })).toBeVisible();
+  await expect(page.getByText(/Provider scopes:/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "View linked resource and scopes" })).toHaveCount(0);
   await context.close();
 });
 

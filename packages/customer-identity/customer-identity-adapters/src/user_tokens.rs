@@ -69,6 +69,11 @@ pub(crate) async fn issue(
     if !input.oidc_scopes.is_empty() {
         audiences.push(format!("{issuer}/oidc/userinfo"));
     }
+    let provider_authorization =
+        crate::provider_broker::grant_authorization(tx, input.directory, grant).await?;
+    if provider_authorization.is_some() {
+        audiences.push(format!("{issuer}/provider-authorizations"));
+    }
     audiences.sort();
     audiences.dedup();
     let mut scopes: Vec<_> = input.ceilings.iter().map(|c| c.3.clone()).collect();
@@ -125,6 +130,7 @@ pub(crate) async fn issue(
     };
 
     Ok(IssuedToken {
+        provider_authorization_id: provider_authorization.map(IdentityId::from_uuid),
         access_token,
         id_token,
         refresh_token,

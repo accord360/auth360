@@ -7,7 +7,7 @@ use identity_core_application::{
         error::DependencyError,
         opaque_token::{TokenContext, TokenPurpose},
     },
-    vault::VaultContext,
+    vault::{ProviderVaultContext, VaultContext},
 };
 use identity_core_domain::identity::IdentityId;
 
@@ -40,6 +40,39 @@ impl<E: SecretEnvelope> VaultEnvelope<E> {
     /// Uses explicitly selected independent custody; never generates a fallback key.
     pub fn new(envelope: E) -> Self {
         Self(envelope)
+    }
+    /// Reseals authenticated access material for one explicit customer/application approval.
+    /// Existing connection ciphertext must be opened in its original context first.
+    pub async fn seal_for_provider(
+        &self,
+        context: ProviderVaultContext,
+        secret: &[u8],
+    ) -> Result<Vec<u8>, DependencyError> {
+        if secret.is_empty() || secret.len() > 8192 {
+            return Err(DependencyError::InvalidData);
+        }
+        let mut bytes = provider_prefix(context);
+        bytes.extend_from_slice(secret);
+        self.0
+            .seal(provider_envelope_context(context), &bytes)
+            .await
+    }
+    /// Authenticates the application, approval and connection generation before release.
+    pub async fn open_for_provider(
+        &self,
+        context: ProviderVaultContext,
+        ciphertext: &[u8],
+    ) -> Result<Vec<u8>, DependencyError> {
+        let bytes = self
+            .0
+            .open(provider_envelope_context(context), ciphertext)
+            .await?;
+        let prefix = provider_prefix(context);
+        let secret = bytes
+            .strip_prefix(prefix.as_slice())
+            .filter(|value| !value.is_empty() && value.len() <= 8192)
+            .ok_or(DependencyError::InvalidData)?;
+        Ok(secret.to_vec())
     }
     /// Seals a bounded secret with product/deployment/generation framing.
     pub async fn seal(
@@ -78,6 +111,19 @@ impl<E: SecretEnvelope> VaultEnvelope<E> {
         Ok(secret.to_vec())
     }
 }
+fn provider_prefix(context: ProviderVaultContext) -> Vec<u8> {
+    let mut bytes = b"identity-core-provider-delivery-v1".to_vec();
+    bytes.extend_from_slice(&prefix(context.connection));
+    bytes.extend_from_slice(context.connection.connection.as_uuid().as_bytes());
+    bytes.extend_from_slice(context.client.as_uuid().as_bytes());
+    bytes.extend_from_slice(context.authorization.as_uuid().as_bytes());
+    bytes
+}
+fn provider_envelope_context(context: ProviderVaultContext) -> EnvelopeContext {
+    let mut envelope = envelope_context(context.connection, ConnectionSecretKind::Access);
+    envelope.record = context.authorization;
+    envelope
+}
 fn prefix(context: VaultContext) -> Vec<u8> {
     let mut prefix = b"identity-core-vault-v1".to_vec();
     prefix.extend_from_slice(context.owner.product.as_bytes());
@@ -104,6 +150,59 @@ mod tests {
         identity::{IdentityRef, IdentityScope},
     };
     use uuid::Uuid;
+    #[tokio::test]
+    async fn provider_delivery_requires_explicit_application_authorization_context() {
+        let vault = VaultEnvelope::new(LocalSecretEnvelope::new(&[9; 32]).unwrap());
+        let connection = VaultContext {
+            owner: DelegationContext {
+                product: Uuid::from_u128(1),
+                deployment: Uuid::from_u128(2),
+                owner: IdentityRef::new(
+                    IdentityId::from_uuid(Uuid::from_u128(3)),
+                    IdentityScope::Management,
+                ),
+            },
+            connection: ConnectionId::from_uuid(Uuid::from_u128(4)),
+            generation: 1,
+        };
+        let context = ProviderVaultContext {
+            connection,
+            client: IdentityId::from_uuid(Uuid::from_u128(5)),
+            authorization: IdentityId::from_uuid(Uuid::from_u128(6)),
+        };
+        let legacy = vault
+            .seal(connection, ConnectionSecretKind::Access, b"provider-canary")
+            .await
+            .unwrap();
+        assert!(vault.open_for_provider(context, &legacy).await.is_err());
+        let authenticated = vault
+            .open(connection, ConnectionSecretKind::Access, &legacy)
+            .await
+            .unwrap();
+        let protected = vault
+            .seal_for_provider(context, &authenticated)
+            .await
+            .unwrap();
+        assert_eq!(
+            vault.open_for_provider(context, &protected).await.unwrap(),
+            b"provider-canary"
+        );
+        let mut other = context;
+        other.client = IdentityId::from_uuid(Uuid::from_u128(7));
+        assert!(vault.open_for_provider(other, &protected).await.is_err());
+        other = context;
+        other.authorization = IdentityId::from_uuid(Uuid::from_u128(8));
+        assert!(vault.open_for_provider(other, &protected).await.is_err());
+        other = context;
+        other.connection.generation += 1;
+        assert!(vault.open_for_provider(other, &protected).await.is_err());
+        assert!(
+            vault
+                .open(connection, ConnectionSecretKind::Access, &protected)
+                .await
+                .is_err()
+        );
+    }
     #[tokio::test]
     async fn rejects_namespace_generation_purpose_and_key_substitution() {
         let vault = VaultEnvelope::new(LocalSecretEnvelope::new(&[1; 32]).unwrap());

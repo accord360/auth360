@@ -10,6 +10,7 @@ component-specific commands.
 | [Platform API](platform-api.md) | Independent BFF-only API inventory |
 | [Customer identity UI](../apps/customer-identity-ui/README.md) | Independent admin/customer screens, configuration, Docker and browser verification |
 | [Customer identity API](customer-identity-api.md) | Implemented endpoint, DTO and permission inventory for the independent customer API |
+| [Provider authorization broker](customer-provider-authorization.md) | Exact upstream scopes, confidential-backend token delivery, custody and breaking migration |
 | [Architecture](architecture.md) | API/web boundaries, identity planes, modes and contract ownership |
 | [API entity relationships](entity-relationships.md) | Object ownership, identity planes, authorization mappings and OAuth ER diagrams |
 | [Development](development.md) | Environment configuration, local workflow, tests and fixtures |

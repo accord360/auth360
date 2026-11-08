@@ -278,3 +278,12 @@ session cookies and API authorization contexts. Its generated client comes from
 `packages/customer-identity-api-client`; it imports neither Rust nor the legacy web app.
 Native credential, proof, consent and external callback routes run only on the UI server.
 See the [customer UI guide](../apps/customer-identity-ui/README.md) for deployment and checks.
+
+### Customer provider authorization boundary
+
+Customer Identity brokers provider-defined permissions to authenticated confidential backends.
+The product adapters own app/customer grants and transactional audit; shared identity-core owns
+scope-set policy and renewable encrypted custody. Provider API tools execute in the consuming
+application. No connector action resource or permission alias is generated. First-party API scope
+resolution remains independent. See [provider authorization](customer-provider-authorization.md)
+for custody, revocation and migration details.

@@ -33,6 +33,8 @@ pub struct MachineGrant<'a> {
 }
 /// Secret-bearing token output, deliberately not Debug.
 pub struct IssuedToken {
+    /// Present only for a provider-scope authorization bound to this client/customer.
+    pub provider_authorization_id: Option<IdentityId>,
     /// Signed access token, only returned after persistence and audit commit.
     pub access_token: String,
     /// Optional OIDC identity credential.

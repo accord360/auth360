@@ -128,3 +128,13 @@ KMS custody or implicit production fallback; products choose their key source.
 `oauth_connector` provides reusable Salesforce/custom OAuth transport, public HTTPS
 destination validation, PKCE authorization construction, refresh handling and scalar
 read projections. Product adapters retain directory authorization, persistence and audit.
+
+## Provider authorization transport
+
+`oauth_connector` validates administrator-configured OAuth endpoints and exact provider scopes,
+constructs code/S256 requests, verifies a bearer-protected stable subject and handles refresh
+and revocation. Google Calendar/Gmail and Salesforce presets configure authorization only.
+There is no provider business-action dispatch. `vault_envelope` keeps existing connection
+framing intact and explicitly reseals authenticated access material into a separate
+application/authorization-bound context for backend delivery. See the
+[broker guide](../../../docs/customer-provider-authorization.md).

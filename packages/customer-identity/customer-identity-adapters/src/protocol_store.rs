@@ -180,6 +180,7 @@ impl MachineTokenIssuer for PgSigningStore {
         sqlx::query("INSERT INTO customer_protocol_audit(identity_directory_id,id,client_id,action,target_id) VALUES($1,$2,$3,'token.machine_issued',$4)").bind(request.directory.as_uuid()).bind(Uuid::new_v4()).bind(request.client.as_uuid()).bind(token).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(IssuedToken {
+            provider_authorization_id: None,
             access_token,
             id_token: None,
             refresh_token: None,

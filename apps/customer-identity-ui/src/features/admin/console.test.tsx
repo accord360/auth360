@@ -147,7 +147,7 @@ describe("fixed-choice form contracts", () => {
         if (choices[field.name])
           expect(field.options, `${op.id}.${field.name}`).toEqual(
             field.name === "kind" && op.id.startsWith("connector_")
-              ? ["google_calendar", "oauth2", "salesforce"]
+              ? ["google_calendar", "google_gmail", "oauth2", "salesforce"]
               : choices[field.name],
           );
       }

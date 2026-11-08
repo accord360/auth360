@@ -448,6 +448,7 @@ pub fn router(state: Arc<BusinessState>) -> Router {
         .merge(crate::administrator_http::router())
         .merge(crate::provider_http::router())
         .merge(crate::connector_http::router())
+        .merge(crate::provider_broker_http::router())
         .merge(crate::agent_http::router())
         .merge(crate::lifecycle_http::router())
         .merge(crate::agent_access_http::router())

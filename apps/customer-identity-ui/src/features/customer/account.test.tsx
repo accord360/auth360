@@ -114,13 +114,21 @@ describe("personal service connections", () => {
   it("shows reconnect with owner-selected connection and a separate revocation warning", () => {
     const html = render({
       operationId: "connection_read",
-      data: { id: directory, connector_id: directory, status: "reconnect_required" },
+      data: {
+        id: directory,
+        connector_id: directory,
+        status: "reconnect_required",
+        scopes: ["openid", "provider.documents.read"],
+      },
       connectionOptions: [{ id: directory, name: "Calendar" }],
       connectionError: "This connection request expired.",
     });
     expect(html).toContain('name="reconnect_id"');
     expect(html).toContain("Existing agent approvals become invalid");
-    expect(html).toContain("Requests already accepted by the service may finish");
+    expect(html).toContain("Provider-granted scopes:");
+    expect(html).toContain("provider.documents.read");
+    expect(html).toContain("Application approval is separate");
+    expect(html).toContain("Already delivered provider tokens");
     expect(html).toContain('role="alert"');
   });
 });

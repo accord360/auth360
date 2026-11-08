@@ -6,7 +6,7 @@ Manage customer-owned OAuth connections and protected renewable credentials inde
 ## Requirements
 
 ### Requirement: Explicit separate connection authorization
-Connection consent SHALL be separate from login and linking. A callback SHALL be bound to the initiating authenticated customer, directory, connector revision, exact trusted redirect, requested scopes and one-use browser transaction with state and PKCE protections. Upstream account identity SHALL be verified independently of email matching. Actual granted scopes SHALL govern capability readiness.
+Connection consent SHALL be separate from login and linking. A callback SHALL be bound to the initiating authenticated customer, directory, registered application, connector revision, exact trusted redirect, requested provider scopes and one-use browser transaction with state and PKCE protections. Upstream account identity SHALL be verified independently of email matching. Actual granted scopes SHALL govern capability readiness.
 
 #### Scenario: Connect a service
 - **WHEN** the initiating customer completes a valid provider authorization with required scopes and renewable credentials
@@ -20,23 +20,8 @@ Connection consent SHALL be separate from login and linking. A callback SHALL be
 - **WHEN** a customer signs in through an existing external identity provider
 - **THEN** no vault connection or offline API permission is inferred from that login
 
-### Requirement: Protected credentials with no export surface
-Access tokens, refresh tokens, connector secrets and callback proofs SHALL remain in trusted server components and be protected at rest under authenticated product/deployment, owner, directory, purpose and record/generation context. Keys SHALL remain outside application data records and custody configuration SHALL be explicit. Neither model prompts/results, UI hydration, logs nor administrator/customer APIs SHALL expose stored credentials. Provider requests SHALL use constrained trusted destinations and bounded I/O.
-
-#### Scenario: Stored credential substitution
-- **WHEN** ciphertext is moved to another owner, directory, purpose, connection or credential generation
-- **THEN** credential use fails without fallback or disclosure
-
-#### Scenario: Secret-bearing upstream response
-- **WHEN** an upstream response or error includes tokens or callback values
-- **THEN** they are absent from client-visible errors, model-visible results, traces and logs
-
-#### Scenario: Untrusted destination
-- **WHEN** a request attempts to supply a custom endpoint or redirect credentials to an unapproved destination
-- **THEN** network use is rejected before any credential is sent
-
 ### Requirement: Truthful renewable connection state
-Connections SHALL distinguish ready, reconnect-required, disabled and disconnected state. A new connection without a refresh token or required scopes SHALL NOT be advertised as renewable. A successful refresh without a replacement refresh token SHALL preserve its existing credential when the connector contract permits. Unknown or expired token lifetimes SHALL NOT provide indefinite cached access.
+Connections SHALL distinguish ready, reconnect-required, disabled and disconnected state. A new connection without a refresh token SHALL NOT be advertised as renewable. Actual provider-granted scopes SHALL be visible to its owner; a partial grant SHALL NOT be advertised as satisfying missing application permissions. A successful refresh without a replacement refresh token SHALL preserve its existing credential when the connector contract permits. Unknown or expired token lifetimes SHALL NOT provide indefinite cached access.
 
 #### Scenario: Provider does not grant offline access
 - **WHEN** initial authorization returns no refresh token
@@ -44,7 +29,7 @@ Connections SHALL distinguish ready, reconnect-required, disabled and disconnect
 
 #### Scenario: Valid refresh
 - **WHEN** a current connection successfully renews access
-- **THEN** replacement credentials and expiry become durable before use and no grant gains additional scope
+- **THEN** replacement credentials and expiry become durable before use and no application authorization gains additional scope
 
 #### Scenario: Expired or revoked refresh credential
 - **WHEN** the provider rejects renewal as invalid or expired
@@ -85,7 +70,7 @@ Disconnect SHALL stop local use and invalidate associated grants before attempti
 - **THEN** the API returns a non-disclosing not-found result without credential access
 
 ### Requirement: Shared vault orchestration and provider adapters
-Identity-core SHALL own credential-generation transitions and reusable refresh/disconnect orchestration through narrow injected store, policy, clock, custody and provider ports. Reusable constrained OAuth transport and the Google action adapter SHALL live in core adapters. Customer adapters SHALL own scoped PostgreSQL transactions, audit persistence and HTTP integration. Provider network calls SHALL occur outside database transactions while durable fences and final commits enforce current generation and state.
+Identity-core SHALL own credential-generation transitions and reusable refresh/disconnect orchestration through narrow injected store, policy, clock, custody and provider ports. Reusable constrained authorization, account-proof, refresh and revocation transport SHALL live in core adapters; provider business-action implementations SHALL remain outside Auth360. Customer adapters SHALL own scoped PostgreSQL transactions, audit persistence and HTTP integration. Provider network calls SHALL occur outside database transactions while durable fences and final commits enforce current generation and state.
 
 #### Scenario: Reuse without shared persistence
 - **WHEN** independent customer and workforce-like hosts supply their own scoped stores and policies
@@ -93,14 +78,14 @@ Identity-core SHALL own credential-generation transitions and reusable refresh/d
 
 #### Scenario: Product policy denial
 - **WHEN** the host denies current delegation eligibility
-- **THEN** shared vault integration cannot convert credential possession into permission to execute an action
+- **THEN** shared vault integration cannot convert credential possession into permission to deliver provider credentials
 
 ### Requirement: Extensible OAuth connector catalog
-The connector catalog SHALL include Google Calendar, custom OAuth 2.0 and Salesforce. Custom services SHALL declare authorization, token, account identity and optional revocation endpoints, scopes, and a constrained read action with explicit response projection. Shared transport SHALL prohibit private-address requests, redirects, oversized responses and runtime-selected destinations.
+The connector catalog SHALL include Google Calendar, custom OAuth 2.0 and Salesforce. The catalog SHALL also support Gmail authorization. Custom services SHALL declare authorization, token, account identity and optional revocation endpoints, supported provider scopes and authentication capabilities without defining actions or response projections. Shared transport SHALL prohibit private-address requests, redirects, oversized responses and runtime-selected destinations.
 
 #### Scenario: Configure a custom service
 - **WHEN** an administrator saves a valid custom OAuth service
-- **THEN** customers can complete PKCE connection consent and agents execute only the configured read action after explicit local consent
+- **THEN** customers can complete PKCE connection consent and eligible backends obtain only customer-approved provider credentials
 
 #### Scenario: Unsafe endpoint
 - **WHEN** an endpoint resolves to a private or loopback address or redirects elsewhere
@@ -108,26 +93,19 @@ The connector catalog SHALL include Google Calendar, custom OAuth 2.0 and Salesf
 
 #### Scenario: Salesforce connection
 - **WHEN** an administrator configures a Salesforce My Domain and OAuth credentials
-- **THEN** the UI provides its exact callback, scope and PKCE setup instructions and uses only that configured domain for provider requests
-
-### Requirement: Connector resource provisioning
-Each connector SHALL have a directory-scoped linked resource server and local scopes for every action supported by its adapter. Creation SHALL provision them atomically. Existing connectors SHALL receive these links without changing existing grants. Provider OAuth scopes SHALL be distinguished from local action scopes.
-
-#### Scenario: Connector setup
-- **WHEN** an administrator creates a supported connected app
-- **THEN** its resource and action scopes exist in the same directory, and detail screens show their relationship
+- **THEN** the UI provides its exact callback, provider-scope and PKCE setup instructions and uses only that configured domain for OAuth requests
 
 ### Requirement: Permanent connector deletion
-Authorized administrators SHALL permanently retire connectors and owned resource scopes, disconnect their customer connections, invalidate pending flows and revoke affected bindings and grants atomically with audit evidence. Other connectors and agents SHALL remain. Provider credential cleanup SHALL use durable protected jobs with bounded retention and truthful status independently of immediate local denial.
+Authorized administrators SHALL permanently retire connectors, disconnect their customer connections, invalidate pending flows and revoke affected provider authorizations atomically with audit evidence. Legacy generated action resources SHALL be retired only with proven exclusive ownership; unrelated first-party resources SHALL remain. Other connectors and agents SHALL remain. Provider credential cleanup SHALL use durable protected jobs with bounded retention and truthful status independently of immediate local denial.
 
 #### Scenario: Provider unavailable during deletion
 - **WHEN** a connector is deleted while its provider is unavailable
-- **THEN** local connection, consent, refresh and execution are denied immediately after commit
+- **THEN** local connection, consent, refresh and credential delivery are denied immediately after commit
 - **AND** protected upstream cleanup retries within the retention bound and reports pending or failed status without claiming successful revocation
 
 #### Scenario: Multiple services and concurrent work
 - **WHEN** one connector of a multi-service agent is deleted
-- **THEN** unrelated bindings remain available and its owned resources leave active selectors
+- **THEN** unrelated provider authorizations remain available and exclusively owned legacy resources leave active selectors
 - **AND** late callbacks or refresh results cannot restore deleted access, while an already dispatched call may finish
 
 #### Scenario: Ownership and isolation

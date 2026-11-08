@@ -71,20 +71,37 @@ export async function connectionRoute(
       (!interaction || interaction.browser !== b.id)
     )
       throw new ApiError(400);
+    let scopes: string[] | undefined;
+    if (interaction) {
+      const interactionId = uuid.parse(interaction.handle.split(".")[0]);
+      const details = await send(
+        `/v1/identity-directories/${directory}/interactions/${interactionId}`,
+        {
+          headers: { "X-Interaction-Proof": interaction.handle },
+        },
+      );
+      const view = (await details.json()) as {
+        delegation?: { connector_id: string; provider_scopes: string[] } | null;
+      };
+      if (
+        !view.delegation ||
+        view.delegation.connector_id !== connector ||
+        !Array.isArray(view.delegation.provider_scopes)
+      )
+        throw new ApiError(400);
+      scopes = view.delegation.provider_scopes;
+    }
     const response = await send(
       `/v1/identity-directories/${directory}/connections/${connector}/start`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reconnect_id: reconnect ? uuid.parse(reconnect) : null }),
+        body: JSON.stringify({ reconnect_id: reconnect ? uuid.parse(reconnect) : null, scopes }),
       },
     );
     const value = (await response.json()) as { authorization_url: string };
     const upstream = new URL(value.authorization_url);
-    if (
-      upstream.origin !== "https://accounts.google.com" ||
-      upstream.pathname !== "/o/oauth2/v2/auth"
-    )
+    if (upstream.protocol !== "https:" || upstream.username || upstream.password || upstream.hash)
       throw new ApiError(503);
     const selector = uuid.parse((upstream.searchParams.get("state") ?? "").split(".")[0]);
     const proofName = `customer_connection_${selector}`,

@@ -23,18 +23,15 @@ use uuid::Uuid;
 #[allow(dead_code)]
 pub enum ConnectorKind {
     GoogleCalendar,
+    GoogleGmail,
     Oauth2,
     Salesforce,
 }
 /// Safe connector view; stored secrets never leave custody.
 #[derive(Serialize, ToSchema)]
 pub struct ConnectorView {
-    /// Linked local action resource server.
-    pub resource_server_id: Uuid,
-    /// Linked supported local action scope.
-    pub action_scope_id: Uuid,
-    /// Supported executable action; distinct from provider OAuth permissions.
-    pub action: String,
+    /// Exact provider-defined OAuth scope catalog; no local action aliases.
+    pub scopes: Vec<String>,
     /// Connector identifier.
     pub id: Uuid,
     /// Display name.
@@ -68,6 +65,8 @@ pub struct ConnectorPage {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigureConnectorBody {
+    /// Exact provider-defined OAuth scopes, never Auth360 action names.
+    pub scopes: Option<Vec<String>>,
     /// A recognizable name for this connected app.
     pub name: String,
     /// Connector type selected from the supported catalog.
@@ -110,14 +109,7 @@ fn dto(
         .and_then(|s| s.ui_origin())
         .unwrap_or(&state.public_origin);
     ConnectorView {
-        resource_server_id: *row.resource_server_id.as_uuid(),
-        action_scope_id: *row.action_scope_id.as_uuid(),
-        action: if row.kind == "google_calendar" {
-            "calendar.availability.read"
-        } else {
-            "service.read"
-        }
-        .into(),
+        scopes: row.scopes,
         id: *row.id.as_uuid(),
         name: row.name,
         kind: row.kind,
@@ -198,6 +190,7 @@ pub(crate) async fn create(
             IdentityDirectoryId::from_uuid(directory),
             None,
             ConfigureConnector {
+                scopes: input.scopes,
                 name: input.name,
                 kind: input.kind,
                 configuration: input.configuration,
@@ -229,6 +222,7 @@ pub(crate) async fn update(
             IdentityDirectoryId::from_uuid(directory),
             Some(IdentityId::from_uuid(id)),
             ConfigureConnector {
+                scopes: input.scopes,
                 name: input.name,
                 kind: input.kind,
                 configuration: input.configuration,

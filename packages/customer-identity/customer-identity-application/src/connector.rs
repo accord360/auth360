@@ -4,15 +4,13 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
 use std::future::Future;
 /// Safe connected-app metadata; never contains stored credentials.
 pub struct Connector {
-    /// Automatically provisioned local resource server.
-    pub resource_server_id: IdentityId,
-    /// Automatically provisioned supported action scope.
-    pub action_scope_id: IdentityId,
+    /// Exact provider-defined OAuth permission catalog.
+    pub scopes: Vec<String>,
     /// Directory-local connector ID.
     pub id: IdentityId,
     /// Administrator-chosen display name.
     pub name: String,
-    /// Provider catalog key: google_calendar, oauth2 or salesforce.
+    /// Provider catalog key: google_calendar, google_gmail, oauth2 or salesforce.
     pub kind: String,
     /// Non-secret immutable provider configuration encoded by the transport boundary.
     pub configuration: Option<String>,
@@ -27,9 +25,11 @@ pub struct Connector {
 }
 /// Validated at the product boundary before persistence.
 pub struct ConfigureConnector {
+    /// Exact provider scope catalog; defaults to the selected maintained preset.
+    pub scopes: Option<Vec<String>>,
     /// Human-readable bounded name.
     pub name: String,
-    /// Provider catalog key: google_calendar, oauth2 or salesforce.
+    /// Provider catalog key: google_calendar, google_gmail, oauth2 or salesforce.
     pub kind: String,
     /// Non-secret immutable provider configuration encoded by the transport boundary.
     pub configuration: Option<String>,

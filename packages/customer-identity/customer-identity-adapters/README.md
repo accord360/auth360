@@ -73,11 +73,9 @@ operational measurements. Their spans contain no arguments or provider URLs; lab
 are finite. Required workers participate in readiness and have bounded shutdown.
 See the server guide for retention, backup, Compose and independent browser fixtures.
 
-`agent_runtime` composes the existing signature, persisted token, session and
-current entitlement validation with an explicit customer-owned delegation,
-registered invocation scope/audience, usable connection generation and DPoP.
-It does not retrieve provider credentials or dispatch actions. Final execution
-admission must repeat current checks under the security transaction gate.
+`provider_consent`, `provider_broker` and `provider_broker_http` own current customer/application
+provider-scope grants and authenticated backend credential delivery. `agent_runtime` denies legacy
+action authority; the retired HTTP executor returns 410. Provider business calls are application-owned.
 
 Schema version 31 adds permanent actor/connector retirement, explicit ownership
 of generated dependencies and immutable provider cleanup snapshots. Lifecycle
@@ -100,3 +98,12 @@ PostgreSQL initialization and migrations use the connection role’s selected sc
 uses separate restricted schema owners in one database; see
 [shared PostgreSQL setup](../../../infra/platform/README.md#shared-postgresql).
 Standalone default-schema deployments remain supported.
+
+Schema version 33 migrates provider-scope allowances and customer authorizations without
+converting legacy action grants. It retains encrypted connections, users and audit while
+retiring exclusively generated action resources. See the
+[broker and upgrade guide](../../../docs/customer-provider-authorization.md).
+
+Schema version 34 adds application/authorization-bound backend delivery ciphertext. Existing
+connection ciphertext is authenticated in its original context before explicit resealing;
+revocation clears delivery custody and bounded cleanup removes expired copies.

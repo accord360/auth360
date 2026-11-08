@@ -9,9 +9,9 @@ pub struct ConfigError(pub &'static str);
 
 /// Independently configured customer service; intentionally does not implement Debug.
 pub struct Config {
-    /// Optional explicit asymmetric key custody.
     /// Independent optional connected-service custody.
     pub vault: Option<crate::vault_config::VaultConfig>,
+    /// Optional explicit asymmetric signing-key custody.
     pub signing: Option<crate::signing_config::SigningConfig>,
     /// Optional explicit SMTP/challenge/outbox configuration.
     pub delivery: Option<crate::delivery_config::DeliveryConfig>,

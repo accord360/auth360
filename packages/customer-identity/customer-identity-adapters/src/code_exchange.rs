@@ -202,6 +202,8 @@ impl CodeTokenIssuer for PgSigningStore {
         sqlx::query("INSERT INTO customer_agent_oauth_families(identity_directory_id,oauth_grant_id,delegation_id,client_id,user_id) SELECT identity_directory_id,$3,id,client_id,user_id FROM customer_agent_grants WHERE identity_directory_id=$1 AND oauth_grant_id=$2")
             .bind(request.directory.as_uuid()).bind(row.grant_id).bind(grant)
             .execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+        sqlx::query("INSERT INTO customer_provider_oauth_families(identity_directory_id,oauth_grant_id,authorization_id,client_id,user_id) SELECT identity_directory_id,$3,id,client_id,user_id FROM customer_provider_authorizations WHERE identity_directory_id=$1 AND oauth_grant_id=$2")
+            .bind(request.directory.as_uuid()).bind(row.grant_id).bind(grant).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
         for item in &ceilings {
             sqlx::query("INSERT INTO customer_oauth_grant_scopes(identity_directory_id,grant_id,scope_id,resource_id,audience,qualified_name) VALUES($1,$2,$3,$4,$5,$6)").bind(request.directory.as_uuid()).bind(grant).bind(item.0).bind(item.1).bind(&item.2).bind(&item.3).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         }

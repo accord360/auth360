@@ -348,3 +348,11 @@ validated mount, keeping both public-origin settings origin-only. Standalone
 deployments leave those paths empty. See the [gateway and migration procedure](../infra/platform/README.md#same-host-managed-product-routing)
 for cookie isolation, runtime asset materialization, existing provider callbacks
 and data-preserving image-pin updates.
+
+### Customer provider authorization upgrade
+
+The broker is a breaking replacement for connector action execution. Back up customer data and
+independent custody keys, stop executor-dependent runtimes, deploy compatible API/UI together,
+and obtain new application-bound provider consent. Legacy grants remain historical and never
+authorize token export. Follow [the migration procedure](customer-provider-authorization.md#upgrade-from-action-execution);
+this repository change does not automatically update managed image pins or live databases.

@@ -1,7 +1,7 @@
 import { ShieldCheck } from "lucide-react";
 import { publicPath } from "../../lib/base-path";
 import { createHash } from "node:crypto";
-import { SecretInput, secretVisibilityScript } from "@auth360/identity-core-ui";
+import { SecretInput, secretVisibilityScript, Textarea } from "@auth360/identity-core-ui";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Field, FieldLabel, FieldDescription } from "../../components/ui/field";
@@ -170,6 +170,16 @@ export function NativeForm({
                   </option>
                 ))}
               </select>
+            ) : !field.secret && fieldType(field) === "array" ? (
+              <Textarea
+                id={field.name}
+                name={field.name}
+                defaultValue={defaults[field.name]}
+                required={field.required}
+                maxLength={40960}
+                rows={3}
+                aria-describedby={`${field.name}-help`}
+              />
             ) : field.secret ? (
               <SecretInput
                 id={field.name}

@@ -7,10 +7,7 @@ use customer_identity_application::{
     administration::AdministrationError as Error,
     connection::{ConnectionAuthorization, ConnectionCallback, ConnectionRedirect},
 };
-use identity_core_adapters::{
-    google_calendar::GoogleCalendar,
-    vault_envelope::{ConnectionSecretKind as Kind, VaultEnvelope},
-};
+use identity_core_adapters::vault_envelope::{ConnectionSecretKind as Kind, VaultEnvelope};
 use identity_core_application::{
     ports::{
         envelope::SecretEnvelope,
@@ -29,6 +26,8 @@ use uuid::Uuid;
 
 /// Product composition supplies immutable deployment identity, custody and provider transport.
 pub struct PgConnectionAuthorization<E, P> {
+    /// Optional exact provider-scope request selected before consent.
+    pub requested_scopes: Option<Vec<String>>,
     /// Customer-only identity persistence.
     pub identities: PgIdentityStore,
     /// Independent connection custody.
@@ -42,6 +41,8 @@ pub struct PgConnectionAuthorization<E, P> {
 }
 #[derive(Serialize, Deserialize)]
 struct Proof {
+    #[serde(default)]
+    requested_scopes: Vec<String>,
     nonce: String,
     verifier: String,
     callback: String,
@@ -151,7 +152,33 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         let nonce = protector.generate().map_err(|_| Error::Unavailable)?;
         let verifier = protector.generate().map_err(|_| Error::Unavailable)?;
         let id = Uuid::new_v4();
+        let catalog: Vec<String> = sqlx::query_scalar("SELECT required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+        let reconnect_scopes: Option<Vec<String>> = if let Some(id) = reconnect {
+            Some(sqlx::query_scalar("SELECT consent_scopes FROM customer_connections WHERE identity_directory_id=$1 AND id=$2 AND user_id=$3 AND connector_id=$4").bind(directory.as_uuid()).bind(id.as_uuid()).bind(actor.owner).bind(connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?)
+        } else {
+            None
+        };
+        let requested = self
+            .requested_scopes
+            .clone()
+            .or_else(|| reconnect_scopes.clone())
+            .unwrap_or_else(|| catalog.clone());
+        if reconnect_scopes
+            .as_ref()
+            .is_some_and(|scopes| scopes != &requested)
+        {
+            return Err(Error::Invalid);
+        }
+
+        let requested = identity_core_domain::provider_scope::ProviderScopes::new(requested)
+            .map_err(|_| Error::Invalid)?;
+        let allowed = identity_core_domain::provider_scope::ProviderScopes::new(catalog)
+            .map_err(|_| Error::Unavailable)?;
+        if !requested.is_subset_of(&allowed) {
+            return Err(Error::Invalid);
+        }
         let payload = Proof {
+            requested_scopes: requested.values(),
             nonce: nonce.expose_secret().into(),
             verifier: verifier.expose_secret().into(),
             callback: self.callback(directory, connector),
@@ -182,29 +209,31 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         use sha2::{Digest, Sha256};
         let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(Sha256::digest(payload.verifier.as_bytes()));
-        let configuration:Option<String>=sqlx::query_scalar("SELECT configuration FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
-        let state_value = format!("{id}.{}", state.expose_secret());
-        let authorization_url = match configuration {
-            Some(value) => serde_json::from_str::<
-                identity_core_adapters::oauth_connector::OAuthConfiguration,
-            >(&value)
+        let (kind, configuration, scopes):(String, Option<String>,Vec<String>)=sqlx::query_as("SELECT kind,configuration,required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let mut config = if matches!(kind.as_str(), "google_calendar" | "google_gmail") {
+            let mut scopes = scopes;
+            if !scopes.iter().any(|s| s == "openid") {
+                scopes.push("openid".into());
+            }
+            identity_core_adapters::oauth_connector::OAuthConfiguration::google(scopes)
+                .map_err(|_| Error::Unavailable)?
+        } else {
+            serde_json::from_str::<identity_core_adapters::oauth_connector::OAuthConfiguration>(
+                configuration.as_deref().ok_or(Error::Unavailable)?,
+            )
             .map_err(|_| Error::Unavailable)?
+        };
+        config.scopes = payload.requested_scopes.clone();
+        let state_value = format!("{id}.{}", state.expose_secret());
+        let authorization_url = config
             .authorization(
                 &client,
                 &payload.callback,
                 &state_value,
                 &payload.nonce,
                 &challenge,
-            ),
-            None => GoogleCalendar::authorization_url(
-                &client,
-                &payload.callback,
-                &state_value,
-                &payload.nonce,
-                &challenge,
-            ),
-        }
-        .map_err(|_| Error::Unavailable)?;
+            )
+            .map_err(|_| Error::Unavailable)?;
         audit(&mut tx, scope, actor.owner, "connection.started", id, 1)
             .await
             .map_err(|_| Error::Unavailable)?;
@@ -355,16 +384,16 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             {
                 return Err(Error::Conflict);
             }
-            sqlx::query("UPDATE customer_agent_grants SET revoked=true WHERE identity_directory_id=$1 AND connection_id=$2").bind(input.directory.as_uuid()).bind(connection).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            sqlx::query("UPDATE customer_provider_authorizations SET revoked=true,delivery_ciphertext=NULL WHERE identity_directory_id=$1 AND connection_id=$2").bind(input.directory.as_uuid()).bind(connection).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             sqlx::query("UPDATE customer_connections SET consent_generation=consent_generation+1,status='ready',revision=revision+1,granted_scopes=$3,upstream_revocation='none' WHERE identity_directory_id=$1 AND id=$2").bind(input.directory.as_uuid()).bind(connection).bind(&result.scopes).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             (connection, generation + 1)
         } else {
-            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_connections WHERE identity_directory_id=$1 AND user_id=$2 AND connector_id=$3 AND upstream_subject=$4)").bind(input.directory.as_uuid()).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_connections WHERE identity_directory_id=$1 AND user_id=$2 AND connector_id=$3 AND upstream_subject=$4 AND consent_scopes=$5)").bind(input.directory.as_uuid()).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(&proof.requested_scopes).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             if exists {
                 return Err(Error::Conflict);
             }
             let connection = Uuid::new_v4();
-            sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,status) VALUES($1,$2,$3,$4,$5,$6,'ready')").bind(input.directory.as_uuid()).bind(connection).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(&result.scopes).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,consent_scopes,status) VALUES($1,$2,$3,$4,$5,$6,$7,'ready')").bind(input.directory.as_uuid()).bind(connection).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(&result.scopes).bind(&proof.requested_scopes).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             (connection, 1)
         };
         let ctx = context(
@@ -374,13 +403,12 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             connection,
             generation as u64,
         );
-        let required:Vec<String>=sqlx::query_scalar("SELECT required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(input.directory.as_uuid()).bind(input.connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         let refresh = result.credentials.refresh_token.as_ref().ok_or(Error::Invalid)?;
         if !(1..=86400).contains(&result.credentials.expires_in)
             || result.subject.is_empty()
             || result.subject.len() > 512
             || result.scopes.len() > 20
-            || required.iter().any(|s|!result.scopes.contains(s))
+            || identity_core_domain::provider_scope::ProviderScopes::new(result.scopes.clone()).is_err()
         {
             return Err(Error::Invalid);
         }

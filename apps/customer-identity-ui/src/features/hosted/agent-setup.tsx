@@ -4,7 +4,7 @@ import { Field, FieldLabel, FieldDescription, Input, Button } from "@auth360/ide
 export interface AgentServiceChoice {
   id: string;
   name: string;
-  action: string;
+  scopes: string[];
   enabled: boolean;
   has_secret: boolean;
 }
@@ -24,7 +24,7 @@ export function AgentSetupForm({
     <>
       <p>
         Create a software actor and choose the services it may request. We create its OAuth client
-        and permission mappings automatically.
+        and provider permission allowances automatically.
       </p>
       <form method="post" action={action} className="my-6 grid gap-6">
         <input type="hidden" name="_csrf" value={csrf} />
@@ -52,32 +52,32 @@ export function AgentSetupForm({
           </FieldDescription>
         </Field>
         <fieldset className="grid gap-4">
-          <legend className="mb-3 font-semibold">Connected apps and actions</legend>
+          <legend className="mb-3 font-semibold">Connected apps and provider scopes</legend>
           <p className="text-sm text-muted-foreground">
-            Select one or more actions. Each service requires its own customer connection and
-            consent.
+            Select the exact provider permissions this application may request. Each service
+            requires its own customer connection and consent. Include openid for Google account
+            identity verification.
           </p>
           {available.map((service) => (
-            <Field key={service.id} className="rounded border p-4">
-              <FieldLabel htmlFor={`service-${service.id}`}>
-                <input
-                  type="checkbox"
-                  id={`service-${service.id}`}
-                  name="actions"
-                  value={`${service.id}|${service.action}`}
-                  aria-describedby={`help-${service.id}`}
-                />
-                {service.name} —{" "}
-                {service.action === "calendar.availability.read"
-                  ? "Read calendar availability"
-                  : "Read configured service fields"}
-              </FieldLabel>
-              <FieldDescription id={`help-${service.id}`}>
-                {service.action === "calendar.availability.read"
-                  ? "Read busy intervals from the customer's primary calendar. Event contents are excluded."
-                  : "Read only the fixed endpoint and response fields configured for this connected app."}
-              </FieldDescription>
-            </Field>
+            <fieldset key={service.id} className="grid gap-3 rounded border p-4">
+              <legend className="font-medium">{service.name}</legend>
+              {service.scopes.map((scope, index) => (
+                <Field key={scope}>
+                  <FieldLabel htmlFor={`service-${service.id}-${index}`}>
+                    <input
+                      type="checkbox"
+                      id={`service-${service.id}-${index}`}
+                      name="provider_scopes"
+                      value={JSON.stringify({ connector_id: service.id, scope })}
+                    />
+                    <span className="break-all">{scope}</span>
+                  </FieldLabel>
+                  <FieldDescription>
+                    Provider-defined permission. Customer approval is still required.
+                  </FieldDescription>
+                </Field>
+              ))}
+            </fieldset>
           ))}
           {!available.length && (
             <p>No ready connected apps. Add and enable a connected app before creating an agent.</p>
@@ -85,7 +85,8 @@ export function AgentSetupForm({
         </fieldset>
         <p className="text-sm text-muted-foreground">
           Creation does not grant access to customer accounts. Application assignments and customer
-          roles still apply. Save the generated client secret in your agent backend when shown.
+          access policy still applies. Save the generated client secret in your agent backend when
+          shown.
         </p>
         <Button type="submit" disabled={!available.length}>
           Create agent

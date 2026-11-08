@@ -19,6 +19,8 @@ use uuid::Uuid;
 /// Owned metadata only; no tokens or encrypted credentials.
 #[derive(Serialize, ToSchema)]
 pub struct ConnectionView {
+    /// Actual provider-granted permissions; this is not application consent.
+    pub scopes: Vec<String>,
     /// Connection selector.
     pub id: Uuid,
     /// Connected service name.
@@ -46,6 +48,7 @@ pub struct ConnectionPage {
 }
 fn dto(c: Connection) -> ConnectionView {
     ConnectionView {
+        scopes: c.scopes,
         id: *c.id.as_uuid(),
         name: c.name,
         connector_id: *c.connector_id.as_uuid(),
@@ -124,6 +127,8 @@ pub(crate) fn router() -> Router<Arc<BusinessState>> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionStart {
+    /// Requested exact provider scopes, or the configured catalog when absent.
+    pub scopes: Option<Vec<String>>,
     /// Omit for a new connection; reconnect must retain the verified upstream account.
     pub reconnect_id: Option<Uuid>,
 }
@@ -157,6 +162,7 @@ async fn service(
             "hosted_ui_unavailable",
         ))?;
     Ok(crate::connection_authorization::PgConnectionAuthorization {
+        requested_scopes: None,
         identities: state.store.clone(),
         envelope: crate::vault_store::BorrowedEnvelope(custody),
         provider: match connector {
@@ -212,7 +218,8 @@ pub(crate) async fn start(
     origin(&state, &headers)?;
     crate::enrollment_http::limit(&state, directory, peer, &headers, &connector.to_string())
         .await?;
-    let service = service(&state, directory, Some(connector)).await?;
+    let mut service = service(&state, directory, Some(connector)).await?;
+    service.requested_scopes = input.scopes;
     let result = service
         .start_connection(
             IdentityDirectoryId::from_uuid(directory),

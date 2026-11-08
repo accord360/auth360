@@ -512,72 +512,42 @@ Configuring a connector alone does not demonstrate a successful Google connectio
 or authorize an agent to use a customer's account.
 
 
-### Personal connected services (in-progress delegation change)
+## Provider authorization broker
 
-The connection vault is separate from external sign-in providers. Configure independent
-`CUSTOMER_VAULT_BACKEND` custody as described in `.env.example`, then configure provider
-client credentials in **Connected apps**. Set `CUSTOMER_AUTH_UI_ORIGIN` to the actual UI
-origin and register the exact connector callback URL displayed there. Enable the directory's
-connected-app policy before customers can start consent from **Connections**.
+Agents are first-class registrations of confidential backends. Create a connected app with its
+provider endpoints, write-only client secret and exact provider scope catalog. Google Calendar,
+Gmail, Salesforce and custom OAuth services use the same authorization boundary. No resource
+server, action definition or local scope alias is created.
 
-Connection callbacks require the original customer session and HttpOnly browser proof;
-they do not issue a new login session or authorize an agent. Reconnect verifies the same
-upstream account, increments consent generation and invalidates old agent approvals.
-Disconnect removes local authority atomically. The optional vault worker retries Google
-revocation with bounded attempts; retained encrypted cleanup material expires after 24 hours.
-Provider outages never restore local access. Previously accepted provider requests can finish.
+Choose **Agents → Create agent**, enter exact backend callbacks and select provider permissions
+for each service. Auth360 atomically creates a confidential authorization-code client with S256
+PKCE, a one-time secret and provider allowances. Keep the secret in the trusted backend. Assign
+customers/groups to the application; each customer separately connects a provider account and
+approves that application's exact scopes and expiry. Registration grants no customer access.
 
-Agent registration references an existing confidential interactive application and an existing
-allowed resource scope. Registration does not create assignments, role grants or customer consent.
-The active `add-customer-agent-delegation-vault` change tracks remaining live-provider
-rehearsal evidence separately from automated verification.
+Customer **Connections** manages provider custody; **Agent access** manages per-application
+approvals. Auth360 returns provider access tokens only to the authenticated matching backend;
+refresh tokens remain encrypted in Auth360. Applications implement provider APIs and tools.
+Revocation blocks future delivery; already delivered bearer tokens follow provider expiry and
+revocation semantics. There are no Auth360-enforced budgets for downstream API calls.
 
-## Agent delegation walkthrough
-
-See the [independent agent demo](../examples/customer-agent-demo/README.md) for application assignment, local scope, Google connector, native consent and Docker setup. Customer **Connections** manages provider access; **Agent access** separately lists and revokes bounded approvals. The execution API accepts configured constrained read actions and never returns provider credentials.
+See the [provider authorization guide](../../docs/customer-provider-authorization.md) for the
+broker request/response contract, provider setup, limitations and breaking upgrade procedure.
+The old Node demo is incompatible; its Python Sales Genie replacement is a separate change.
 
 ### Multiple connected services per agent
 
-**Connected apps → Add connected app** offers Google Calendar, Salesforce and a
-custom OAuth 2.0 service. Secrets are entered in the native admin form and are
-never returned. Provider configuration is immutable; use a new connector to change
-its endpoints or client ID. Copy the connector's exact callback into the provider
-before enabling it.
+Presets configure authorization only. Gmail and Calendar use Google's official scopes plus
+`openid` for verified account identity. Salesforce uses an HTTPS My Domain with authorization
+code, S256 PKCE, client-secret authentication and a configured subset of provider scopes.
+Custom services need code/PKCE, renewable credentials and a bearer-protected stable account
+identity response. Configure endpoints, subject JSON pointer, exact scopes, optional revocation
+and client authentication. Private destinations, redirects and oversized responses fail closed.
+No read URL, response projection or provider business adapter is required.
 
-- Google Calendar supports primary-calendar free/busy reads.
-- Salesforce uses your HTTPS My Domain (`https://your-org.my.salesforce.com`).
-  Configure an OAuth external client application with authorization code, S256
-  PKCE, client-secret authentication and `openid profile refresh_token` scopes.
-  This preset currently reads the consenting customer's profile (`name` and
-  `preferred_username`); it does not create or modify CRM records.
-- Custom OAuth services must support authorization code with S256 PKCE, refresh
-  tokens and a bearer-protected account identity endpoint. Specify its stable
-  subject JSON pointer, requested scopes, optional revocation URL and token
-  authentication method. Configure one fixed HTTPS GET action and the scalar JSON
-  pointers that may be returned. For example `/name /status`; nested objects and
-  unlisted response fields are excluded. Customer consent lists these fields.
-  Private destinations, non-HTTPS URLs, redirects and oversized responses are
-  rejected. A missing revocation endpoint is reported as unsupported after local
-  disconnect; remove the provider grant in that service's account settings too.
+Provider permissions are passed separately as `provider_scope`; ordinary login uses `scope`.
+The broker audience is the directory issuer followed by `/provider-authorizations`. Keep local
+OAuth token families server-side. Removing a binding invalidates only that service's grants.
 
-Register the agent against its first connected service, then open the agent's
-**Connected services → Add connected service** page for additional bindings.
-Each binding references a local resource scope already allowed for the same
-confidential application. Customer assignments and role permissions remain
-required. Removing a binding revokes only its own service grants. Removed
-bindings are retained for history and cannot currently be re-enabled.
-
-Start a separate OAuth authorization request for each service, supplying its
-`connector_id`, the binding's local scope and its exact resource audience along
-with the normal state, nonce and S256 PKCE parameters. Store each resulting local
-token family separately in the agent backend. An approval never includes other
-services merely because they are attached to the same agent.
-
-The execution endpoint accepts `calendar.availability.read` with a bounded
-`start`/`end`, or `service.read` without a time window. The latter returns a
-`fields` map keyed by the configured JSON pointers. Both use a local delegated
-access token and idempotency key. Callers cannot supply an upstream URL, method,
-headers or credential. Provider tokens stay in the vault.
-
-Salesforce setup references: [OAuth endpoints](https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_endpoints.htm&language=en_US)
-and [web server authorization flow](https://help.salesforce.com/s/articleView?id=sf.remoteaccess_oauth_web_server_flow.htm&language=en_US&type=5).
+The retired action endpoint returns HTTP 410 with migration guidance and performs no dispatch.
+See the provider authorization guide before upgrading a deployment with legacy action grants.

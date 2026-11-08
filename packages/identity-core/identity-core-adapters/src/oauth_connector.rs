@@ -24,9 +24,11 @@ pub struct OAuthConfiguration {
     pub revocation_url: Option<String>,
     /// Explicit provider scopes requested and required for connection.
     pub scopes: Vec<String>,
-    /// Fixed GET endpoint for the configured read capability.
+    /// Legacy read endpoint retained only to decode existing registrations during migration.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub read_url: String,
-    /// JSON pointers of scalar response fields allowed to reach the agent.
+    /// Legacy projections; new authorization-only configurations do not require them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub response_fields: Vec<String>,
     /// Token endpoint authentication, either client_secret_post or client_secret_basic.
     pub authentication: String,
@@ -34,12 +36,17 @@ pub struct OAuthConfiguration {
 impl OAuthConfiguration {
     /// Rejects malformed configurations before storage or network activity.
     pub fn validate(&self) -> Result<(), Error> {
-        for url in [
-            &self.authorization_url,
-            &self.token_url,
-            &self.identity_url,
-            &self.read_url,
-        ] {
+        identity_core_domain::provider_scope::ProviderScopes::new(self.scopes.clone())
+            .map_err(|_| Error::InvalidData)?;
+        if self.subject_pointer.split('/').any(|part| {
+            matches!(
+                part.to_ascii_lowercase().as_str(),
+                "email" | "email_address" | "emailaddress"
+            )
+        }) {
+            return Err(Error::InvalidData);
+        }
+        for url in [&self.authorization_url, &self.token_url, &self.identity_url] {
             endpoint(url)?;
         }
         if let Some(url) = &self.revocation_url {
@@ -70,7 +77,6 @@ impl OAuthConfiguration {
                     )
                 })
             })
-            || self.response_fields.is_empty()
             || self.response_fields.len() > 32
             || std::iter::once(&self.subject_pointer)
                 .chain(self.response_fields.iter())
@@ -80,7 +86,27 @@ impl OAuthConfiguration {
         }
         Ok(())
     }
-    /// Uses a specific Salesforce My Domain for identity, token and read traffic.
+    /// Google authorization preset, independent of Gmail or Calendar API operations.
+    pub fn google(scopes: Vec<String>) -> Result<Self, Error> {
+        let scopes = identity_core_domain::provider_scope::ProviderScopes::new(scopes)
+            .map_err(|_| Error::InvalidData)?
+            .values();
+        if !scopes.iter().any(|scope| scope == "openid") {
+            return Err(Error::InvalidData);
+        }
+        Ok(Self {
+            authorization_url: "https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent&include_granted_scopes=false".into(),
+            token_url: "https://oauth2.googleapis.com/token".into(),
+            identity_url: "https://openidconnect.googleapis.com/v1/userinfo".into(),
+            subject_pointer: "/sub".into(),
+            revocation_url: Some("https://oauth2.googleapis.com/revoke".into()),
+            scopes,
+            read_url: String::new(),
+            response_fields: Vec::new(),
+            authentication: "client_secret_post".into(),
+        })
+    }
+    /// Uses a specific Salesforce My Domain for identity and authorization.
     pub fn salesforce(origin: &str) -> Result<Self, Error> {
         let url = endpoint(origin)?;
         let host = url.host_str().ok_or(Error::InvalidData)?;
@@ -95,8 +121,8 @@ impl OAuthConfiguration {
             subject_pointer: "/sub".into(),
             revocation_url: Some(format!("{origin}/services/oauth2/revoke")),
             scopes: vec!["openid".into(), "profile".into(), "refresh_token".into()],
-            read_url: format!("{origin}/services/oauth2/userinfo"),
-            response_fields: vec!["/name".into(), "/preferred_username".into()],
+            read_url: String::new(),
+            response_fields: Vec::new(),
             authentication: "client_secret_post".into(),
         })
     }
@@ -244,23 +270,8 @@ impl OAuthConnector {
             None => Ok(Self::Google(GoogleCalendar::new()?)),
         }
     }
-    /// Executes only configured scalar projections from a fixed GET endpoint.
-    pub async fn read(&self, access: &ProviderSecret) -> Result<Vec<(String, String)>, Error> {
-        let Self::Custom(c) = self else {
-            return Err(Error::InvalidData);
-        };
-        let r = client(&c.read_url)
-            .await?
-            .get(&c.read_url)
-            .bearer_auth(access.expose())
-            .send()
-            .await
-            .map_err(|_| Error::Unavailable)?;
-        let json: serde_json::Value =
-            serde_json::from_slice(&body(r).await?).map_err(|_| Error::InvalidData)?;
-        project(&json, &c.response_fields)
-    }
 }
+#[cfg(test)]
 fn project(value: &serde_json::Value, fields: &[String]) -> Result<Vec<(String, String)>, Error> {
     fields
         .iter()
@@ -290,12 +301,23 @@ struct Tokens {
 }
 impl Tokens {
     fn credentials(self) -> Result<RefreshedCredentials, Error> {
-        // Salesforce may omit expires_in; use a conservative short local cache lifetime.
-        let expiry = self.expires_in.unwrap_or(300);
+        // Unknown provider expiry cannot be advertised as a usable backend token lifetime.
+        let expiry = self.expires_in.ok_or(Error::InvalidData)?;
         if !self.token_type.eq_ignore_ascii_case("bearer") || !(1..=86400).contains(&expiry) {
             return Err(Error::InvalidData);
         }
+        let scopes = self
+            .scope
+            .map(|s| {
+                identity_core_domain::provider_scope::ProviderScopes::new(
+                    s.split_ascii_whitespace().map(str::to_owned).collect(),
+                )
+                .map(|s| s.values())
+                .map_err(|_| Error::InvalidData)
+            })
+            .transpose()?;
         Ok(RefreshedCredentials {
+            scopes,
             access_token: ProviderSecret::new(self.access_token)?,
             refresh_token: self.refresh_token.map(ProviderSecret::new).transpose()?,
             expires_in: expiry,
@@ -351,7 +373,7 @@ impl ConnectionProvider for OAuthConnector {
             .as_deref()
             .map(|s| s.split_whitespace().map(str::to_owned).collect())
             .unwrap_or_else(|| c.scopes.clone());
-        if scopes.len() > 20 || c.scopes.iter().any(|s| !scopes.contains(s)) {
+        if identity_core_domain::provider_scope::ProviderScopes::new(scopes.clone()).is_err() {
             return Err(Error::InvalidData);
         }
         let credentials = tokens.credentials()?;
@@ -420,12 +442,6 @@ impl OAuthConnectionProvider for OAuthConnector {
             .await?;
             let tokens: Tokens =
                 serde_json::from_slice(&body(response).await?).map_err(|_| Error::InvalidData)?;
-            if let Some(scopes) = &tokens.scope {
-                let scopes: Vec<_> = scopes.split_whitespace().collect();
-                if c.scopes.iter().any(|s| !scopes.contains(&s.as_str())) {
-                    return Err(Error::InvalidData);
-                }
-            }
             tokens.credentials()
         }
         .await;
@@ -435,24 +451,6 @@ impl OAuthConnectionProvider for OAuthConnector {
         }
     }
 }
-impl identity_core_application::connected_action::ConnectedActionExecutor for OAuthConnector {
-    async fn availability(
-        &self,
-        access: &ProviderSecret,
-        now: jiff::Timestamp,
-        start: jiff::Timestamp,
-        end: jiff::Timestamp,
-    ) -> Result<Vec<identity_core_application::connected_action::BusyInterval>, Error> {
-        match self {
-            Self::Google(g) => g.availability(access, now, start, end).await,
-            _ => Err(Error::InvalidData),
-        }
-    }
-    async fn read(&self, access: &ProviderSecret) -> Result<Vec<(String, String)>, Error> {
-        OAuthConnector::read(self, access).await
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

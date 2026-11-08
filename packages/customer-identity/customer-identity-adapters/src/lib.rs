@@ -134,16 +134,14 @@ pub mod connection_authorization;
 
 pub mod connection_revocation;
 
-mod agent_store;
-
 mod agent_http;
 mod agent_runtime;
 
-mod agent_access_store;
 mod agent_action_http;
-mod agent_consent;
-/// Delegation admission and bounded connected action execution.
-pub mod agent_execution;
+/// Current app-bound provider authorization.
+mod provider_broker;
+mod provider_broker_http;
+mod provider_consent;
 
 mod agent_access_http;
 

@@ -32,21 +32,6 @@ impl<E: SecretEnvelope> PgVaultStore<E> {
             deployment,
         }
     }
-    /// Reads a usable credential only for trusted executor composition after durable admission.
-    pub(crate) async fn access_after_admission(
-        &self,
-        context: VaultContext,
-    ) -> Result<ProviderSecret, Error> {
-        let directory = self.directory(context)?;
-        let mut tx = self.identities.transaction().await?;
-        let encrypted:Vec<u8>=sqlx::query_scalar("SELECT v.access_ciphertext FROM customer_connection_credentials v JOIN customer_connections c ON (c.identity_directory_id,c.id,c.user_id)=(v.identity_directory_id,v.connection_id,v.user_id) WHERE v.identity_directory_id=$1 AND v.connection_id=$2 AND v.user_id=$3 AND v.generation=$4 AND c.consent_generation=$4 AND c.status='ready' AND v.state='ready' AND v.expires_at_seconds>floor(extract(epoch FROM clock_timestamp()))+15")
-            .bind(directory).bind(context.connection.as_uuid()).bind(context.owner.owner.id().as_uuid()).bind(context.generation as i64).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::InvalidData)?;
-        let bytes = VaultEnvelope::new(BorrowedEnvelope(&self.envelope))
-            .open(context, ConnectionSecretKind::Access, &encrypted)
-            .await?;
-        tx.commit().await.map_err(|_| Error::Unavailable)?;
-        ProviderSecret::new(String::from_utf8(bytes).map_err(|_| Error::InvalidData)?)
-    }
     fn directory(&self, context: VaultContext) -> Result<Uuid, Error> {
         if context.owner.product != self.product
             || context.owner.deployment != self.deployment
@@ -210,6 +195,14 @@ impl<E: SecretEnvelope> VaultStore for PgVaultStore<E> {
             if tokens.expires_in == 0 || tokens.expires_in > 86400 {
                 return Err(Error::InvalidData);
             }
+            if let Some(scopes) = &tokens.scopes {
+                let actual =
+                    identity_core_domain::provider_scope::ProviderScopes::new(scopes.clone())
+                        .map_err(|_| Error::InvalidData)?
+                        .values();
+                sqlx::query("UPDATE customer_connections SET granted_scopes=$3,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2")
+                    .bind(directory).bind(context.connection.as_uuid()).bind(actual).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+            }
             let vault = VaultEnvelope::new(BorrowedEnvelope(&self.envelope));
             let access = vault
                 .seal(
@@ -304,6 +297,7 @@ pub(crate) async fn disconnect_in_transaction(
     sqlx::query("DELETE FROM customer_connection_credentials WHERE identity_directory_id=$1 AND connection_id=$2").bind(directory).bind(context.connection.as_uuid()).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     sqlx::query("UPDATE customer_oauth_grants SET revoked=true WHERE identity_directory_id=$1 AND id IN (SELECT oauth_grant_id FROM customer_agent_grants WHERE identity_directory_id=$1 AND connection_id=$2 UNION SELECT f.oauth_grant_id FROM customer_agent_oauth_families f JOIN customer_agent_grants g ON (g.identity_directory_id,g.id)=(f.identity_directory_id,f.delegation_id) WHERE g.identity_directory_id=$1 AND g.connection_id=$2)").bind(directory).bind(context.connection.as_uuid()).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     sqlx::query("UPDATE customer_agent_grants SET revoked=true WHERE identity_directory_id=$1 AND connection_id=$2").bind(directory).bind(context.connection.as_uuid()).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    sqlx::query("UPDATE customer_provider_authorizations SET revoked=true,delivery_ciphertext=NULL WHERE identity_directory_id=$1 AND connection_id=$2").bind(directory).bind(context.connection.as_uuid()).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     evidence(tx, context, directory, "connection.disconnected").await?;
     Ok(())
 }

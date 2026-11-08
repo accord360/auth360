@@ -17,6 +17,17 @@ pub struct VaultContext {
     pub generation: u64,
 }
 
+/// Customer/application authorization context for backend-deliverable access custody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProviderVaultContext {
+    /// Authenticated connection namespace and generation.
+    pub connection: VaultContext,
+    /// Immutable registered confidential application.
+    pub client: identity_core_domain::identity::IdentityId,
+    /// Explicit customer authorization; never an old action grant.
+    pub authorization: identity_core_domain::identity::IdentityId,
+}
+
 /// Store-issued persistent refresh fence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RefreshFence {
@@ -78,6 +89,8 @@ pub struct RefreshRequest {
 /// Validated exchange output held only in trusted server memory.
 #[derive(Debug)]
 pub struct RefreshedCredentials {
+    /// Exact scopes returned on refresh; absence retains the previously verified grant.
+    pub scopes: Option<Vec<String>>,
     /// New access credential.
     pub access_token: ProviderSecret,
     /// Optional rotation; absence preserves prior refresh material.

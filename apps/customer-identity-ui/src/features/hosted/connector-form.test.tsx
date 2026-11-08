@@ -23,3 +23,18 @@ describe("native connected-app secret replacement", () => {
     expect(html).toContain('name="expected_revision" value="2"');
   });
 });
+
+// Multiple provider permissions must survive the native browser value normalization.
+it("renders provider scope arrays in an accessible non-hydrated multiline control", () => {
+  const html = renderToStaticMarkup(
+    <NativeForm
+      op={operation("connector_create")}
+      action="/native/connector_create"
+      csrf="csrf"
+      defaults={{ scopes: "openid\nprovider.documents.read" }}
+    />,
+  );
+  expect(html).toMatch(/<textarea[^>]*name="scopes"/);
+  expect(html).toContain("openid\nprovider.documents.read");
+  expect(html).not.toContain("<script");
+});

@@ -30,3 +30,9 @@ Authenticated secret envelopes now use a narrow asynchronous application port.
 The explicit local AES-256-GCM adapter binds plane/directory, subject, purpose and
 record identity, uses fresh OS entropy and bounds payload size. It provides no
 KMS custody or implicit production fallback; products choose their key source.
+
+Provider authorization uses exact upstream scope sets in the domain and durable refresh/
+disconnect ports in the application layer. Shared adapters implement OAuth authorization,
+account proof, token refresh and revocation, with bounded destinations. Provider business API
+operations belong to consuming applications. Customer Identity owns application consent and
+backend token delivery; see the [broker guide](../../docs/customer-provider-authorization.md).

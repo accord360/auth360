@@ -1,5 +1,12 @@
 # Customer agent demo
 
+> **Incompatible with the provider authorization broker.** This legacy Node example calls the
+> retired action executor and cannot obtain authority from migrated action grants. Stop it before
+> upgrading Auth360 to the broker contract. Do not adapt it by exporting credentials to browser or
+> model code. The separately planned Python Sales Genie example will implement provider tools in
+> its trusted backend. See the [broker migration guide](../../../docs/customer-provider-authorization.md).
+
+
 An independent relying-party application demonstrating one bounded primary
 Calendar availability action. It has its own customer session, native forms,
 server-held OAuth credentials and deterministic execution. No model is used.

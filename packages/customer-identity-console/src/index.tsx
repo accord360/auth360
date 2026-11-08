@@ -414,9 +414,9 @@ export function ManagementConsole({
                       your backend callbacks. Keep the one-time client secret in your agent server.
                     </li>
                     <li>
-                      Selected connector actions are automatically allowed on the generated client.
-                      Existing access policy still applies: assign customers or groups to the linked
-                      application and grant their permitted actions through roles.
+                      Selected provider scopes become the application's allowance. Assign customers
+                      or groups to the application; each customer separately approves provider
+                      access.
                     </li>
                     <li>
                       Enable the directory's connected-app policy and configure each connected
@@ -424,8 +424,9 @@ export function ManagementConsole({
                     </li>
                     <li>
                       Start Connect from the agent application. The customer connects their own
-                      service account, then separately approves the action, account and expiry. Test
-                      execution and revocation from that same agent session.
+                      service account, then separately approves the provider scopes, account and
+                      expiry. Test the application tools and credential revocation from that same
+                      session.
                     </li>
                   </ol>
                   <p className="mt-3">
@@ -440,17 +441,15 @@ export function ManagementConsole({
               {page.operationId === "connector_read" && obj.retired !== true && (
                 <Panel
                   title="Set up this connected service"
-                  description="This connector links an external service to its local resource and supported action permissions."
+                  description="This connector configures provider OAuth authorization and the exact upstream scope catalog."
                 >
-                  <a
-                    className="console-button mb-4"
-                    href={`${page.path.split("/connectors")[0]}/resource-servers/${obj.resource_server_id}`}
-                  >
-                    View linked resource and scopes
-                  </a>
                   <p className="mb-4">
-                    Supported action: {String(obj.action)}. Provider OAuth permissions are
-                    configured separately; these local scopes control what an agent may request.
+                    Provider scopes:{" "}
+                    {Array.isArray(obj.scopes)
+                      ? obj.scopes.map(String).join(", ")
+                      : "Not configured"}
+                    . Applications implement provider tools. Customer consent and backend
+                    authentication are required for token delivery.
                   </p>
                   <ol className="grid gap-4 list-decimal pl-5">
                     <li>
@@ -482,7 +481,7 @@ export function ManagementConsole({
                 typeof obj.connector_id === "string" && (
                   <Panel
                     title="Connected app"
-                    description="This resource was created automatically for a connected service. Its scopes represent the supported agent actions."
+                    description="This legacy resource was generated for a retired connected-service action. Provider authorization now uses the provider scope catalog."
                   >
                     <a
                       className="console-button"

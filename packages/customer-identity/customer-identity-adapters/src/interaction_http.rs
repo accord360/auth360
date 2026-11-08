@@ -30,9 +30,11 @@ pub struct AuthorizeQuery {
     pub client_id: Uuid,
     /// Explicit organization context for an organization-bound client.
     pub organization_id: Option<Uuid>,
-    /// Exact registered executor resource for an agent request.
+    /// Exact registered provider-broker audience for a provider authorization.
     pub resource: Option<String>,
-    /// Registered connected-app selector for an agent request.
+    /// Space-separated exact provider scopes; distinct from login scopes.
+    pub provider_scope: Option<String>,
+    /// Registered connected-app selector for a provider request.
     pub connector_id: Option<Uuid>,
     /// Exact registered destination.
     pub redirect_uri: String,
@@ -70,10 +72,8 @@ pub struct Interaction {
 pub struct AgentConsent {
     /// Configured connected service.
     pub service: String,
-    /// Explicit scalar fields disclosed to the customer before consent.
-    pub response_fields: Vec<String>,
-    /// Exact approved operation.
-    pub action: String,
+    /// Exact provider-defined permission strings for backend delivery.
+    pub provider_scopes: Vec<String>,
     /// Registered agent display name.
     pub name: String,
     /// Registered connector for optional separate provider consent.
@@ -185,6 +185,7 @@ pub(crate) async fn authorize(
             client: IdentityId::from_uuid(input.client_id),
             organization: input.organization_id.map(IdentityId::from_uuid),
             resource: input.resource,
+            provider_scope: input.provider_scope,
             connector: input.connector_id.map(IdentityId::from_uuid),
             redirect_uri: input.redirect_uri,
             scope: input.scope,
@@ -234,8 +235,7 @@ pub(crate) async fn read(
         delegation: result.delegation.map(|d| AgentConsent {
             name: d.name,
             service: d.service,
-            response_fields: d.response_fields,
-            action: d.action,
+            provider_scopes: d.provider_scopes,
             connector_id: *d.connector.as_uuid(),
             connections: d
                 .connections

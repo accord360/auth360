@@ -619,6 +619,11 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "agent_action_execute_retired":
+      return client.POST("/v1/identity-directories/{identity_directory_id}/agent-actions/execute", {
+        params: { path: params, query },
+        body,
+      } as never);
     case "customer_activation":
       return client.POST("/v1/identity-directories/{identity_directory_id}/auth/activation", {
         params: { path: params, query },
@@ -862,6 +867,11 @@ export function dispatch(
     case "organization_customer_transfer":
       return client.POST(
         "/v1/identity-directories/{identity_directory_id}/organizations/{organization_id}/transfer-ownership",
+        { params: { path: params, query }, body } as never,
+      );
+    case "provider_authorization_access_token":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/provider-authorizations/{authorization_id}/access-token",
         { params: { path: params, query }, body } as never,
       );
     default:
