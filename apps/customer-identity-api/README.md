@@ -551,3 +551,17 @@ OAuth token families server-side. Removing a binding invalidates only that servi
 
 The retired action endpoint returns HTTP 410 with migration guidance and performs no dispatch.
 See the provider authorization guide before upgrading a deployment with legacy action grants.
+
+
+### Provider scope catalog maintenance
+
+Authorized administrators can edit Google Calendar/Gmail connector scope catalogs
+using the revision-checked connector update API/native form. Provider client IDs,
+endpoints and custom provider configuration remain fixed after registration. Blank
+client-secret input retains the stored secret. A saved catalog change increments
+connector revision and commits its audit record atomically, invalidating pending
+consent and prior broker authorizations. Application provider-binding allowlists
+must separately permit requested scopes, and customers must consent to any newly
+requested provider permissions. Updating a catalog alone grants no customer data
+access. Use read-only Calendar scope for event/holiday lookup; free/busy alone does
+not permit event reads.

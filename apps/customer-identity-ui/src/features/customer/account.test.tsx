@@ -97,12 +97,13 @@ describe("personal service connections", () => {
     );
   it("renders eligible connectors as native consent forms without granting agent authority", () => {
     const html = render({ connectionOptions: [{ id: directory, name: "Team Calendar" }] });
+    expect(html).not.toContain("Connect another account");
     expect(html).toContain(
       `action="/identity-directories/${directory}/connections/${directory}/start"`,
     );
     expect(html).toContain('method="post"');
     expect(html).toContain('name="_csrf" value="csrf"');
-    expect(html).toContain("You decide which agents can use it in a separate approval");
+    expect(html).toContain("Each application needs your approval to use a connection.");
     expect(html).not.toContain("client_secret");
     expect(html).not.toContain("refresh_token");
   });
@@ -131,4 +132,36 @@ describe("personal service connections", () => {
     expect(html).toContain("Already delivered provider tokens");
     expect(html).toContain('role="alert"');
   });
+});
+
+it("offers generation-bound reconnect from the connection list for an existing account", () => {
+  const connection = "31b5dfc8-74e8-40a2-9b66-0fd04fb0d4ce";
+  const html = renderToStaticMarkup(
+    <CustomerWorkspace
+      page={{
+        ...page,
+        operationId: "connection_list",
+        connectionOptions: [{ id: directory, name: "Gmail" }],
+        data: {
+          items: [
+            {
+              id: connection,
+              connector_id: directory,
+              account_subject: "account-subject",
+              status: "ready",
+            },
+          ],
+        },
+      }}
+      operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+      submit={async () => ({ ok: true })}
+      refresh={async () => {}}
+    />,
+  );
+  expect(html).toContain('name="reconnect_id" value="' + connection + '"');
+  expect(html).toContain("Reconnect account");
+  expect(html).toContain("Connect another account");
+  expect(html).toContain("<details");
+  expect(html).not.toContain("Filter loaded results");
+  expect(html).not.toContain("on this page</strong>");
 });

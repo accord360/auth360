@@ -8,7 +8,7 @@
 | [Platform UI](auth360-ui/README.md) | SSR platform console and native credential handoff | `http://localhost:3000` |
 | [Legacy API](auth360-api-old/README.md) | Rust/Axum identity, authorization and OAuth services | `http://localhost:3001` |
 | [Legacy web console](auth360-web-old/README.md) | TanStack Start React/TypeScript SSR and server-only BFF | `http://127.0.0.1:3002` |
-| [Customer agent demo](examples/customer-agent-demo/README.md) | Independent customer session, OAuth consent and bounded Calendar action | `http://localhost:3022` |
+| [Sales Genie](examples/sales-genie/README.md) | Python LangGraph/Gemini chat with Auth360 login and provider authorization | `http://localhost:3022` |
 | [Basic example](examples/basic-example/README.md) | Independent JWT-verifying resource server | `http://127.0.0.1:4010` |
 
 The web server calls the API; the API owns PostgreSQL persistence and all domain

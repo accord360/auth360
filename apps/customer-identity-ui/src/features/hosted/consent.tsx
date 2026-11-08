@@ -1,5 +1,40 @@
 import { BadgeCheck, UserRound, Mail, Clock3, KeyRound } from "lucide-react";
 
+export function ConsentAccount({
+  displayName,
+  identifier,
+  csrf,
+  restartRequired,
+}: {
+  displayName: string;
+  identifier: string;
+  csrf: string;
+  restartRequired: boolean;
+}) {
+  return (
+    <section aria-label="Signed-in customer" className="my-5 rounded-xl border bg-muted/30 p-4">
+      <p className="text-xs font-medium text-muted-foreground">Customer approving this request</p>
+      <p className="mt-2 break-words font-semibold">{displayName}</p>
+      <p className="mt-1 break-all text-sm text-muted-foreground">{identifier}</p>
+      <form method="post" className="mt-3">
+        <input type="hidden" name="_csrf" value={csrf} />
+        <button
+          name="_action"
+          value="switch_account"
+          className="rounded text-sm font-medium text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+        >
+          Use a different account
+        </button>
+      </form>
+      {restartRequired && (
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">
+          Switching accounts cancels this request. Sign in again, then restart from the application.
+        </p>
+      )}
+    </section>
+  );
+}
+
 const permissions = {
   openid: {
     icon: BadgeCheck,

@@ -1,0 +1,213 @@
+# Sales Genie
+
+A separate customer web chat using Python 3.13, uv, FastAPI/Jinja, LangGraph,
+LangChain and Google Gemini. Auth360 owns customer login, connected-service
+consent and provider authorization. This application owns the Google API tools.
+It does not depend on platform management sessions or an Auth360 action executor.
+
+## Prerequisite and setup
+
+Run a Customer Identity installation with the accepted
+[provider broker contract](../../../docs/customer-provider-authorization.md).
+An older deployment exposing action-based connectors is incompatible; upgrade
+using the product's documented backup/upgrade procedure before testing. This
+example never upgrades, bootstraps or resets a Customer Identity installation.
+
+In the Customer Identity console, configure an active directory, signing key,
+customer login, and a confidential backend application assigned to that customer.
+Register the exact callback `http://localhost:3022/callback`. Permit authorization
+code and refresh flows with S256 PKCE, login scopes `openid profile email`, and
+the directory's `/provider-authorizations` audience. These are customer identities;
+a console administrator is not automatically an application customer.
+
+Configure separate Google Calendar and Gmail connectors. Register a Sales Genie
+agent linked to the confidential application, with each connector and its allowed
+provider scopes, or use guided agent registration to create that application.
+Registration does not grant customer consent. Configure confidential-backend
+provider bindings for the application. Store Google OAuth client credentials in
+Auth360, register its exact connector callback in Google, and add the dedicated
+Google test user if the consent screen is in testing. Allow these real scopes:
+
+| Service | Provider permissions |
+| --- | --- |
+| Calendar availability | `openid`, `https://www.googleapis.com/auth/calendar.freebusy` |
+| Calendar events/holidays | `openid`, `https://www.googleapis.com/auth/calendar.readonly` |
+| Gmail read | `openid`, `https://www.googleapis.com/auth/gmail.readonly` |
+| Gmail draft/send | Above, plus `https://www.googleapis.com/auth/gmail.compose` |
+
+Google's compose permission permits **both** drafting and sending. Sales Genie
+requires a separate confirmation for each operation; it invents no extra Auth360
+scope. Auth360 retains Google refresh credentials. Only the confidential backend
+receives provider access tokens, immediately before a tool call.
+
+From this directory:
+
+```sh
+uv python install 3.13
+uv sync --frozen --all-packages --all-groups
+cp .env.example .env
+chmod 600 .env
+# Edit .env with the directory, application and connector IDs and private credentials.
+uv run sales-genie
+```
+
+This package belongs to the repository's uv workspace. Dependencies and editable
+imports are installed in the root `.venv`, using the single root `uv.lock`.
+Select that interpreter in your editor, including when opening the repository
+instead of this directory. Root setup is described in the
+[Python workspace guide](../../../README.md#python-workspace).
+
+The `sales-genie` console script starts both the API and server-rendered client on
+port 3022; there is no separate frontend development server. From the repository
+root use `uv run --directory apps/examples/sales-genie sales-genie` so the member's
+private `.env` and relative journal paths are used. `python -m sales_genie` remains
+an equivalent entry point.
+
+Open `http://localhost:3022`. Set a currently available tool-capable
+`SALES_GENIE_GEMINI_MODEL` and a separate `SALES_GENIE_GEMINI_API_KEY`; the
+[LangChain integration](https://docs.langchain.com/oss/python/integrations/chat/google_generative_ai)
+documents supported model usage. Missing model configuration gives readiness 503
+and a truthful setup message, never a fake agent. Readiness means configured,
+not that a live provider/model call succeeded. Loopback HTTP requires
+`SALES_GENIE_ENVIRONMENT=local`; production endpoints require HTTPS.
+
+## Configuration and secrets
+
+Pydantic Settings validates `.env`, environment and mounted files. Environment
+values override `.env`, which overrides secret files. Container secret filenames
+are `/run/secrets/SALES_GENIE_CLIENT_SECRET` and
+`/run/secrets/SALES_GENIE_GEMINI_API_KEY`. Do not also place those values in
+container environment variables. For local Compose file mounts, keep the host
+secret directory mode 0700 and make only the mounted files readable by container
+UID 65532 (for example 0444 inside that private directory); Compose bind-backed
+secrets do not reliably remap file ownership. Never commit that directory.
+`SecretStr` fields are excluded from settings
+repr/serialization; errors identify settings without echoing inputs. Keep `.env`
+private and untracked. No Google refresh token or Google OAuth client secret
+belongs in this application. Never paste credentials into chat.
+
+`SALES_GENIE_ISSUER` is the exact public directory issuer;
+`SALES_GENIE_API_URL` optionally selects its trusted private backend origin.
+OAuth metadata cannot redirect backend requests to arbitrary destinations.
+`SALES_GENIE_PUBLIC_ORIGIN` must match the actual browser origin.
+`SALES_GENIE_AUTH_UI_ORIGIN` allows the native login form's redirect to a
+separate, explicitly trusted Auth360 hosted UI origin (for the managed local
+installation, `http://localhost:3000`). It defaults to the issuer origin. This
+setting permits browser navigation only; it does not change backend endpoints.
+Set `SALES_GENIE_SIGNUP_URL` to this directory's exact hosted `/signup` URL on
+that trusted UI origin to show **Sign up** on the Sales Genie landing page.
+For managed installations include the `/customer-identity/<deployment-id>` prefix.
+Auth360 owns registration, email verification and passwords. Enable open verified
+signup in this directory and choose verified-directory-member application admission
+if newly verified customers should sign in without manual assignment. Otherwise
+retain assigned-only admission and assign each new customer explicitly.
+The API client uses bounded requests with no redirects, ambient proxy credentials or write
+retries. Access logs are disabled because callback URLs contain one-use codes.
+LangSmith tracing is disabled around graph runs, including tool calls.
+
+## Using the agent
+
+Sign in through Auth360 and type a request in the chat. Automatic tool selection
+recognizes Calendar and Gmail tasks and shows the matching Connect button when
+access is missing. A read-only task cannot escalate to drafting or sending based
+on email/tool content. The Gmail Connect form explicitly discloses that selected
+bounded email content will reach Gemini for this request; submitting that form
+approves that sharing for the frozen task. The verified callback resumes and
+answers without another sharing submit. Already-connected requests use a separate
+per-request sharing step. Email text remains untrusted.
+No attachments, external links or HTML execute.
+
+Missing service access pauses the frozen task and displays **Connect Gmail** or
+**Connect Calendar**. Auth360 coordinates Google's consent, then the verified
+callback resumes that current task once. Cancel before changing a pending task.
+Connect requests a fresh Auth360 customer sign-in before provider consent because
+Auth360 requires recent authentication for that approval. Ordinary Sales Genie
+login can reuse customer SSO. The returning customer must still match the chat
+session. If an old consent page has already failed, return to chat, cancel the
+pending request and start Connect again; refreshing an old form cannot renew it.
+A request expires after ten minutes. Calendar availability checks primary free/busy
+for at most seven days within the next 31 days. Event lookup supports timezone-aware
+windows of up to 366 days, including past dates, in the primary calendar or up to
+three subscribed holiday calendars. It returns at most 50 event titles/dates and
+labels partial results. Holiday lookup uses calendars already subscribed in Google;
+it does not assume your country or invent missing subscriptions. Descriptions,
+attendees, attachments and links are excluded from model results.
+
+For event lookup, add `https://www.googleapis.com/auth/calendar.readonly` to the
+Calendar connector allowed/default scopes, the agent connector scopes and the
+confidential application provider binding allowlist. Retain existing free/busy
+permission for availability. A free/busy-only connection must reconnect through
+Google for the new read-only scope, then approve the application in Auth360.
+Auth360 still owns refresh credentials. No Calendar write permission is requested.
+
+Search returns at most five message IDs;
+reading supplies at most 4,000 characters per message to the model.
+Graph routing checks local grant metadata without requesting an unused provider
+token. Each actual Google operation obtains one fresh broker decision immediately
+before dispatch, retaining server-side revocation and scope checks. A five-message
+summary requires six credential deliveries (search plus five reads), fitting the
+broker's ten-per-minute identifier limit. Rate limiting preserves the connection
+and is reported as an Auth360 limit rather than a Google outage; it never triggers
+reconnection or automatic write retries.
+
+Draft and send display the exact Google account, To/Cc/Bcc, subject and plain-text
+body. Confirming a draft never confirms a send. Cancel and submit a new request
+to edit. A private SQLite journal admits each approved operation once, records
+intent before network I/O and preserves uncertain writes across restart. It
+stores opaque IDs/hashes/status, not email bodies or credentials. A timeout or
+crash may follow a successful Gmail write: inspect your mailbox before explicitly
+acknowledging uncertainty and making a new reviewed decision. This is not an
+exactly-once delivery guarantee.
+
+One worker/process only: sessions, tokens and graph checkpoints are ephemeral.
+Logout/restart invalidates pending work; only the journal survives. Keep its
+private directory/volume persistent, writable by UID 65532 in containers.
+Revocation blocks new broker delivery; an already delivered Google access token
+may survive until provider expiry. Calls already dispatched may still finish.
+
+## Checks and live rehearsal
+
+```sh
+uv sync --frozen --all-packages --all-groups
+uv run playwright install chromium
+uv run pytest
+uv run ruff check src tests scripts
+uv run ruff format --check src tests scripts
+uv run mypy src
+uv run ty check src
+```
+
+Tests inject controlled Auth360, Google and scripted model fixtures into the same
+production graph. Production has no fixture/model fallback configuration.
+Fixture results are not evidence of real Gemini, Google consent or email delivery.
+For live acceptance use a dedicated test mailbox, request a small Calendar window,
+connect on demand, search/read one test message, create a reviewed draft, and
+confirm an exact test recipient/subject/body with the operator before any send.
+Then revoke access in Auth360 and verify a later operation requests reconnection.
+Do not retry an uncertain send. Record model ID, configuration prerequisite and
+observations without credentials or email content in verification notes.
+
+The optional [demo Compose overlay](../../../infra/customer/demo.compose.yml)
+can target an independent external Customer Identity deployment. It never repins
+product images or requires the platform. See its environment variables and secret
+file paths. Build from repository root:
+
+```sh
+docker build -f apps/examples/sales-genie/Dockerfile -t auth360-sales-genie .
+```
+
+After building the image, run `uv run python scripts/verify-container.py` from this
+directory to check disposable non-root startup, mounted secrets, packaged HTML/CSS,
+readiness and safe missing-configuration failure. The script makes no provider/model
+calls and cleans up its container and fixture files.
+
+## Connection succeeded but a task failed
+
+After provider connection and the request's email-sharing approval, Sales Genie
+resumes the original task and answers without another chat message. Google API,
+Workspace-policy and rate/quota errors retain valid connections and display a
+specific failure; repeating consent does not resolve those failures. An account
+or scope rejection after a completed connection attempt stops that request instead
+of repeating Connect. See [Google error categories](https://developers.google.com/workspace/gmail/api/guides/handle-errors).
+Only fixed error categories and HTTP status are logged, never upstream messages,
+tokens, URLs or email contents.

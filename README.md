@@ -38,6 +38,23 @@ until the [acceptance checklist](openspec/changes/archive/2026-10-26-rebuild-aut
 is complete. Legacy commands remain available through `dev:legacy:web`,
 `dev:legacy:api`, `build:legacy` and `legacy:contracts:check`.
 
+## Python workspace
+
+The root `pyproject.toml` and `uv.lock` manage a shared `.venv` for Python
+development, including the [Sales Genie](apps/examples/sales-genie/README.md)
+workspace member. Use Python 3.13 or 3.14 and run from the repository root:
+
+```sh
+uv sync --frozen --all-packages --all-groups
+uv run ty check
+uv run ruff check apps/examples/sales-genie
+```
+
+Select `${workspaceFolder}/.venv/bin/python` in your editor. `ty` discovers the
+root environment automatically; it checks Sales Genie source by default. Runnable
+repository scripts with inline uv dependency metadata retain their isolated
+environments. Sales Genie setup and application commands remain in its README.
+
 ## Legacy development reference
 
 The following instructions describe the preserved Realm-based legacy application.

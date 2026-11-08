@@ -441,7 +441,7 @@ test("hosted authorization completes a real independently verified RP exchange w
   const rp = process.env.CUSTOMER_UI_TEST_RP!,
     base = `/v1/admin/identity-directories/${directory}`;
   const keys = await call(request, base + "/signing-keys");
-  const staged = keys.items[0];
+  const staged = keys.items[0] ?? (await call(request, base + "/signing-keys", {}));
   await call(request, `${base}/signing-keys/${staged.id}/activate`, {
     expected_revision: staged.revision,
   });
@@ -494,6 +494,15 @@ test("hosted authorization completes a real independently verified RP exchange w
   await expect(
     page.getByRole("heading", { name: "Independent RP wants access to your account" }),
   ).toBeVisible();
+  const approvingAccount = page.getByRole("region", { name: "Signed-in customer" });
+  await expect(approvingAccount.getByText("Solo Founder", { exact: true })).toBeVisible();
+  await expect(approvingAccount.getByText("solo@example.test", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Use a different account", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`${directory}/login`));
+  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(approvingAccount.getByText("solo@example.test", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Allow access", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Signed in", exact: true })).toBeVisible();
   await expect(
@@ -1611,7 +1620,22 @@ test("native agent consent requires an owned connection and customer can revoke 
   await request.post(control + "/seed-agent-connection", {
     data: { directory, user: user.id, connector: connector.id, connection },
   });
+  await request.post(control + "/set-agent-connection-status", {
+    data: { directory, connection, status: "reconnect_required" },
+  });
   await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Reconnect Calendar test", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Allow access", exact: true })).toBeDisabled();
+  await request.post(control + "/set-agent-connection-status", {
+    data: { directory, connection, status: "ready" },
+  });
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Reconnect Calendar test", exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('input[name="reconnect_id"]')).toHaveValue(connection);
   await page.getByLabel("Connected account", { exact: true }).selectOption(connection + ":1");
   await page.getByLabel("Access expires after", { exact: true }).selectOption("3600");
   await page.route(process.env.CUSTOMER_UI_TEST_RP + "/callback**", (r) =>
@@ -1657,6 +1681,10 @@ test("native agent consent requires an owned connection and customer can revoke 
     await account.screenshot({ path: "/tmp/agent-access-mobile-" + mode + ".png", fullPage: true });
     await account.goto(ui + "/identity-directories/" + directory + "/account/connections");
     await expect(account.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+    await expect(
+      account.getByRole("button", { name: "Reconnect account", exact: true }),
+    ).toBeVisible();
+    await expect(account.getByPlaceholder("Filter loaded results…")).toHaveCount(0);
     expect(
       await account.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     ).toBe(true);
@@ -1666,6 +1694,9 @@ test("native agent consent requires an owned connection and customer can revoke 
     });
     await account.goto(detail);
   }
+  await account.setViewportSize({ width: 1280, height: 900 });
+  await account.goto(ui + "/identity-directories/" + directory + "/account/connections");
+  await account.screenshot({ path: "/tmp/customer-connections-desktop.png", fullPage: true });
   await hydrated.close();
 });
 
@@ -1704,7 +1735,9 @@ test("connector catalog offers Salesforce and custom OAuth setup as native pages
   await page.locator('input[name="client_id"]').fill("gmail-native-client");
   await page.locator('input[name="client_secret"]').fill("gmail-client-secret-canary");
   await page.getByRole("button", { name: "Create connector", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Native Gmail setup", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Native Gmail setup", exact: true }),
+  ).toBeVisible();
   await expect(page.getByText(/Provider scopes:/)).toContainText(
     "https://www.googleapis.com/auth/gmail.compose",
   );

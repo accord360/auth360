@@ -1,4 +1,4 @@
-import { ConsentPermissions } from "../features/hosted/consent";
+import { ConsentAccount, ConsentPermissions } from "../features/hosted/consent";
 import { AgentSetupForm, type AgentServiceChoice } from "../features/hosted/agent-setup";
 import { connectorFields, connectorConfiguration } from "../features/hosted/connector-config";
 import {
@@ -666,6 +666,54 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
   if (request.method === "POST") {
     const form = await request.formData();
     if (!sameSecret(formText(form, "_csrf"), b.id)) throw new ApiError(403);
+    const action = formText(form, "_action");
+    if (action && action !== "switch_account") throw new ApiError(400);
+    if (action === "switch_account") {
+      const existing = requireData(
+        await client.GET(
+          "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
+          { params, headers },
+        ),
+      );
+      let response: Response;
+      if (existing.authenticated) {
+        // A bound interaction must never be reassigned to another customer/session.
+        requireData(
+          await client.POST(
+            "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",
+            { params, headers },
+          ),
+        );
+        requireData(
+          await client.POST(
+            "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",
+            { params, headers, body: { approve: false } },
+          ),
+        );
+        response = document(
+          "Sign in with a different account",
+          <>
+            <p>This consent request has been canceled. No access was granted.</p>
+            <p className="mt-3">
+              Sign in with the other customer account, then restart sign-in or Connect from the
+              application.
+            </p>
+            <a
+              className="mt-5 inline-block text-primary underline"
+              href={`/identity-directories/${directory}/login`}
+            >
+              Continue to sign in
+            </a>
+          </>,
+        );
+        response.headers.append("Set-Cookie", setCookie(config, name, "", 0));
+      } else {
+        // An unbound login request retains its original proof, redirect, state and PKCE.
+        response = redirect(`/identity-directories/${directory}/login`);
+      }
+      response.headers.append("Set-Cookie", setCookie(config, sessionName(directory), "", 0));
+      return response;
+    }
     requireData(
       await client.POST(
         "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",
@@ -706,6 +754,11 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
       ),
     );
   let view = await readView();
+  const profile = requireData(
+    await client.GET("/v1/identity-directories/{identity_directory_id}/me", {
+      params: { path: { identity_directory_id: directory } },
+    }),
+  );
   if (view.delegation) {
     requireData(
       await client.POST(
@@ -715,12 +768,66 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     );
     view = await readView();
   }
+  const reconnects = new Map(
+    view.delegation?.connections.map((connection) => [connection.id, connection]) ?? [],
+  );
+  let differentPermissionConnection = false;
+  if (view.delegation) {
+    const owned = requireData(
+      await client.GET("/v1/identity-directories/{identity_directory_id}/me/connections", {
+        params: { path: { identity_directory_id: directory } },
+      }),
+    );
+    for (const connection of owned.items ?? []) {
+      if (connection.connector_id !== view.delegation.connector_id) continue;
+      const requested = view.delegation.provider_scopes;
+      if (
+        connection.scopes.length !== requested.length ||
+        !connection.scopes.every((scope) => requested.includes(scope))
+      ) {
+        differentPermissionConnection = true;
+        continue;
+      }
+      if (
+        connection.connector_id === view.delegation.connector_id &&
+        !reconnects.has(connection.id)
+      )
+        reconnects.set(connection.id, {
+          id: connection.id,
+          subject: connection.account_subject,
+          generation: connection.generation,
+        });
+    }
+  }
+  const connectionError = (
+    {
+      cancelled:
+        "Service connection was canceled. You can retry or cancel this application request.",
+      changed:
+        "The connection changed. Reconnect the existing account below before approving access.",
+      invalid:
+        "The connection could not be verified. Start a new Connect request from the application.",
+      unavailable:
+        "The connection service is unavailable. Retry from this request; no application access has been approved.",
+    } as Record<string, string>
+  )[url.searchParams.get("connection_error") ?? ""];
   return document(
     `${view.client_name} wants access to your account`,
     <>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
         Review what this application is requesting before you continue.
       </p>
+      {connectionError && (
+        <p role="alert" className="my-4 rounded border p-3 text-sm">
+          {connectionError}
+        </p>
+      )}
+      <ConsentAccount
+        displayName={profile.display_name}
+        identifier={profile.identifier}
+        csrf={b.id}
+        restartRequired={view.authenticated}
+      />
       <ConsentPermissions scopes={view.scopes} />
       {view.organization_id && (
         <p className="my-4 break-all text-sm">Organization: {view.organization_id}</p>
@@ -754,17 +861,48 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
           </p>
           {view.delegation.connections.length === 0 && (
             <p>
-              Connect your service account first, then return here to decide whether to allow this
-              agent.
+              {reconnects.size
+                ? "Reconnect your saved service account, then approve this application's access."
+                : "Connect your service account first, then return here to decide whether to allow this agent."}
             </p>
           )}
+          {[...reconnects.values()].map((connection) => (
+            <form
+              key={connection.id}
+              method="post"
+              action={`/identity-directories/${directory}/connections/${view.delegation!.connector_id}/start`}
+            >
+              <input type="hidden" name="_csrf" value={current.csrf} />
+              <input type="hidden" name="return_to_consent" value="true" />
+              <input type="hidden" name="reconnect_id" value={connection.id} />
+              <p className="mb-2 text-sm break-all">Saved account: {connection.subject}</p>
+              <button className="rounded border px-4 py-2">
+                Reconnect {view.delegation!.service}
+              </button>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Renew this account's connection, then review access for this application again.
+              </p>
+            </form>
+          ))}
           <form
             method="post"
             action={`/identity-directories/${directory}/connections/${view.delegation.connector_id}/start`}
           >
             <input type="hidden" name="_csrf" value={current.csrf} />
             <input type="hidden" name="return_to_consent" value="true" />
-            <button className="rounded border px-4 py-2">Connect {view.delegation.service}</button>
+            <button className="rounded border px-4 py-2">
+              {differentPermissionConnection && !reconnects.size
+                ? "Connect with requested permissions"
+                : reconnects.size
+                  ? "Connect a different account"
+                  : `Connect ${view.delegation.service}`}
+            </button>
+            {differentPermissionConnection && !reconnects.size && (
+              <p className="mt-2 text-sm text-muted-foreground">
+                Your saved connection has different permissions. You can use the same service
+                account and approve a separate connection for this request's permissions.
+              </p>
+            )}
           </form>
         </section>
       )}
@@ -779,7 +917,11 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
                 name="connection"
                 required
                 className="mt-2 block w-full rounded border bg-background p-2"
-                defaultValue=""
+                defaultValue={
+                  view.delegation.connections.length === 1
+                    ? `${view.delegation.connections[0].id}:${view.delegation.connections[0].generation}`
+                    : ""
+                }
               >
                 <option value="" disabled>
                   Choose your connected account

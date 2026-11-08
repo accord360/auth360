@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ConsentPermissions } from "./consent";
+import { ConsentAccount, ConsentPermissions } from "./consent";
 import { document } from "./document";
 
 it("explains standard scopes and preserves unknown permissions without interpreting markup", () => {
@@ -28,4 +28,23 @@ it("renders the branded consent document without hydration or executable scripts
   expect(html).toContain("max-w-lg");
   expect(html).not.toContain("<script");
   expect(response.headers.get("Content-Security-Policy")).toContain("script-src 'none'");
+});
+
+it("labels the approving customer and escapes account details in a native switch form", () => {
+  const html = renderToStaticMarkup(
+    <ConsentAccount
+      displayName={"Customer <script>"}
+      identifier="customer@example.test"
+      csrf="csrf-canary"
+      restartRequired
+    />,
+  );
+  expect(html).toContain("Customer approving this request");
+  expect(html).toContain("Customer &lt;script&gt;");
+  expect(html).toContain("customer@example.test");
+  expect(html).toContain('name="_action"');
+  expect(html).toContain('value="switch_account"');
+  expect(html).toContain('method="post"');
+  expect(html).toContain("Switching accounts cancels this request");
+  expect(html).not.toContain("<script");
 });

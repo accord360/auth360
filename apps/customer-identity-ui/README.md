@@ -65,6 +65,19 @@ lifetime (one hour) during rotation. At most four directory sessions are retaine
 one browser; sign out of an unused directory before opening another. Administrator
 cookies are separate. API revocation and current policy remain authoritative.
 
+Hosted consent identifies the approving directory customer by their current API-owned
+display name and identifier. Administrator sign-in never supplies this identity.
+**Use a different account** starts a fresh customer login, retaining an unbound
+authorization request's original state/PKCE context. An already bound request is
+canceled before switching and must be restarted from the application; it is never
+reassigned to another customer or session. A connected provider account is selected
+separately and does not replace the identity of the customer giving approval.
+
+Provider callbacks retain a verified application-consent return context on success,
+cancellation and safe failures. Account-origin connections retain their account
+destination. Owned reconnect-required accounts remain visible for explicit renewal;
+only API-projected ready eligible accounts can be selected for application approval.
+
 `/health/live` checks the process; `/health/ready` makes a bounded API readiness request.
 The image validates configuration before opening its listener and drains requests on
 termination. Traces use OTLP HTTP JSON with bounded in-memory export and no request
@@ -297,3 +310,22 @@ Customer Identity browser session exists. It clears only that directory's browse
 cookie; administrator and other directory sessions are unaffected. This does not
 log the user out of an external provider. Native error pages apply the same
 appearance and route-prefix handling as successful hosted pages.
+
+Existing provider accounts expose **Reconnect** in native application consent and
+the customer connection list. This passes the owned connection selector through
+the existing generation-bound reconnect API, preserving exact requested scopes
+and the protected return to consent. Use the separately labeled new-account
+action for another provider account. Reconnect replaces credentials for the same
+verified account and invalidates earlier application approvals; new consent is
+required before the application can use the new generation.
+
+The Connections page presents a single responsive service list. Account IDs and
+permissions/disconnect links are available in expandable Manage account details;
+Connect and Reconnect remain native forms. Owned connections for disabled
+services remain visible for management, and pagination is retained.
+
+When requested provider permissions differ from a saved connection, native consent
+offers **Connect with requested permissions** and permits the same provider account.
+Renewal is offered only for matching scope sets; the API's exact-scope reconnect
+rule remains enforced. Newly requested access still requires provider and application
+consent, independently of administrator scope catalog maintenance.

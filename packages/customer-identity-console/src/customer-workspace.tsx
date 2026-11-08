@@ -1,7 +1,6 @@
 import { SidebarAccount } from "@auth360/identity-core-ui/components/sidebar-account";
 import { useState } from "react";
 import {
-  Plug,
   ArrowLeft,
   UserRound,
   Building2,
@@ -11,8 +10,10 @@ import {
   Search,
   Check,
   X,
+  AlertCircle,
 } from "lucide-react";
 import { ConsoleShell, Panel, Button, Input, Field, FieldLabel } from "@auth360/identity-core-ui";
+import { CustomerConnections } from "./customer-connections";
 import { AppearanceControls } from "./workspace-controls";
 import { ActionControl, usesActionPage, Collection, Empty, Value, record } from "./presentation";
 import { workflows, destructive } from "./workflows";
@@ -226,9 +227,13 @@ export function CustomerWorkspace({
       ) : (
         <>
           {page.connectionError && (
-            <p role="alert" className="form-error">
-              {page.connectionError}
-            </p>
+            <div role="alert" className="connection-error">
+              <AlertCircle size={17} aria-hidden="true" />
+              <p>{page.connectionError}</p>
+              <a href={page.path} aria-label="Dismiss connection message">
+                Dismiss
+              </a>
+            </div>
           )}
           {page.operationId.startsWith("agent_access_") && (
             <Panel title="You control agent access">
@@ -245,43 +250,17 @@ export function CustomerWorkspace({
             </Panel>
           )}
           {page.operationId === "connection_list" && (
-            <section className="connection-services" aria-label="Available services">
-              <h2>Connect a service</h2>
-              <p className="text-muted-foreground">
-                Choose an account to connect. You decide which agents can use it in a separate
-                approval.
-              </p>
-              <div className="connection-service-grid">
-                {page.connectionOptions?.map((connector) => (
-                  <article className="connection-service-card" key={connector.id}>
-                    <span className="connection-service-icon">
-                      <Plug size={22} aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h3>{connector.name}</h3>
-                      <p>Securely connect your account to make approved actions available.</p>
-                    </div>
-                    <form method="post" action={`${base}/connections/${connector.id}/start`}>
-                      <input type="hidden" name="_csrf" value={page.csrf} />
-                      <Button aria-label={`Connect ${connector.name}`}>Connect</Button>
-                    </form>
-                  </article>
-                ))}
-              </div>
-              {!page.connectionOptions?.length && (
-                <p>
-                  No services are available yet. Ask your administrator to enable a connected app.
-                </p>
-              )}
-              <p className="connection-service-note">
-                You may be asked to sign in again and approve access with the service provider.
-              </p>
-              {items?.length === 0 && (
-                <p className="connection-service-note">
-                  You haven’t connected any accounts yet. Connected accounts will appear here.
-                </p>
-              )}
-            </section>
+            <CustomerConnections
+              base={base}
+              csrf={page.csrf}
+              connectors={page.connectionOptions ?? []}
+              connections={items ?? []}
+              nextHref={
+                typeof object.next_cursor === "string"
+                  ? `${page.path}?${new URLSearchParams({ ...page.query, cursor: object.next_cursor })}`
+                  : undefined
+              }
+            />
           )}
           {page.operationId === "connection_read" && (
             <Panel
@@ -350,7 +329,7 @@ export function CustomerWorkspace({
                 </p>
               </Panel>
             )}
-          {items && page.operationId === "connection_list" && !items.length ? null : items ? (
+          {page.operationId === "connection_list" ? null : items ? (
             <section className="console-table-panel customer-table-panel">
               <div className="table-toolbar">
                 <div>

@@ -147,6 +147,7 @@ export async function connectionRoute(
       response.headers.append("Set-Cookie", setCookie(config, name, "", 0, callbackPath));
     return response;
   };
+  let returnPath = home;
   try {
     const flow = unseal<ConnectionFlow>(config, flowName, cookie(request, flowName));
     if (
@@ -159,6 +160,11 @@ export async function connectionRoute(
       !sameSecret(flow.proof, cookie(request, proofName) ?? "")
     )
       throw new ApiError(401);
+    if (flow.interactionHash) {
+      const original = cookie(request, `customer_interaction_${directory}`);
+      if (!original || fingerprint(original) !== flow.interactionHash) throw new ApiError(400);
+      returnPath = `/identity-directories/${directory}/authorize`;
+    }
     const query = new URLSearchParams();
     for (const key of ["state", "code", "error", "error_description", "session_state"]) {
       const values = url.searchParams.getAll(key);
@@ -169,17 +175,14 @@ export async function connectionRoute(
       headers: { Cookie: `${proofName}=${flow.proof}` },
     });
     const result = (await response.json()) as { connection_id: string | null };
-    if (result.connection_id === null) return clear(redirect(`${home}?connection_error=cancelled`));
+    if (result.connection_id === null)
+      return clear(redirect(`${returnPath}?connection_error=cancelled`));
     uuid.parse(result.connection_id);
-    if (flow.interactionHash) {
-      const original = cookie(request, `customer_interaction_${directory}`);
-      if (!original || fingerprint(original) !== flow.interactionHash) throw new ApiError(400);
-      return clear(redirect(`/identity-directories/${directory}/authorize`));
-    }
+    if (flow.interactionHash) return clear(redirect(returnPath));
     return clear(redirect(`${home}/${uuid.parse(result.connection_id)}`));
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 503;
     const reason = status >= 500 ? "unavailable" : status === 409 ? "changed" : "invalid";
-    return clear(redirect(`${home}?connection_error=${reason}`));
+    return clear(redirect(`${returnPath}?connection_error=${reason}`));
   }
 }

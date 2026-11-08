@@ -1263,46 +1263,173 @@
   }
 }
 
-.connection-services h2 {
+.connection-services {
+  max-width: 960px;
+}
+.connection-services-intro {
+  margin: 8px 0 20px;
+}
+.connection-services-intro h2 {
   font-size: 16px;
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
-.connection-service-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
-  gap: 16px;
-  margin-top: 20px;
-}
-.connection-service-card {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-}
-.connection-service-card h3 {
-  font-weight: 600;
-  margin-bottom: 5px;
-}
-.connection-service-card p,
+.connection-services-intro p,
 .connection-service-note {
   font-size: 13px;
   color: var(--text-muted);
   line-height: 1.6;
 }
-.connection-service-card form {
-  margin-left: auto;
-  flex-shrink: 0;
+.connection-service-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.connection-service {
+  padding: 22px 24px;
+}
+.connection-service + .connection-service {
+  border-top: 1px solid var(--border);
+}
+.connection-service-heading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 .connection-service-icon {
-  color: var(--accent);
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
   flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text-muted);
+  background: var(--surface-raised, var(--surface));
+}
+.connection-service-name {
+  flex: 1;
+  min-width: 0;
+}
+.connection-service-name h3 {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.connection-service-name p {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  margin-top: 5px;
+}
+.connection-service-status {
+  color: var(--success);
+}
+.connection-service-muted {
+  color: var(--text-muted);
+}
+.connection-account {
+  margin-left: 54px;
+  margin-top: 18px;
+}
+.connection-account-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.connection-account-label {
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.connection-account-details {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.connection-account-details summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.connection-account-details[open] summary svg {
+  transform: rotate(180deg);
+}
+.connection-account-details summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+.connection-account-settings {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.connection-account-settings dt {
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+.connection-account-settings a {
+  display: inline-block;
+  color: var(--accent);
+  margin-top: 10px;
+  text-decoration: underline;
+}
+.connection-add-account {
+  margin: 12px 0 0 46px;
+}
+.connection-add-account button {
+  font-size: 12px;
+  color: var(--text-muted);
 }
 .connection-service-note {
   margin-top: 16px;
+}
+.connection-error {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: 960px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--danger);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.connection-error > svg {
+  color: var(--danger);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.connection-error p {
+  flex: 1;
+}
+.connection-error a {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-decoration: underline;
+}
+@media (max-width: 560px) {
+  .connection-service {
+    padding: 18px 16px;
+  }
+  .connection-account {
+    margin-left: 0;
+  }
+  .connection-add-account {
+    margin-left: -8px;
+  }
 }
 
 .appearance-popover .appearance-toggle {

@@ -9380,6 +9380,44 @@ async fn provider_connector_catalog_uses_upstream_scopes_without_local_resources
     let saved:Vec<String>=sqlx::query_scalar("SELECT required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(id).fetch_one(&pool).await.unwrap();
     assert!(saved.contains(&"https://www.googleapis.com/auth/gmail.readonly".to_owned()));
     assert!(saved.contains(&"openid".to_owned()));
+
+    let update_path = format!("{path}/{id}");
+    let updated_scopes = json!([
+        "openid",
+        "https://www.googleapis.com/auth/gmail.readonly",
+        "https://www.googleapis.com/auth/gmail.compose"
+    ]);
+    let update = json!({"name":"Gmail","kind":"google_gmail","client_id":"google-client","enabled":true,"scopes":updated_scopes,"expected_revision":connector["revision"]});
+    let (status, updated) =
+        business_request(&router, "PATCH", &update_path, Some(admin), update.clone()).await;
+    assert_eq!(status, 200, "{updated}");
+    assert!(
+        updated["scopes"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("https://www.googleapis.com/auth/gmail.compose"))
+    );
+    assert_eq!(
+        updated["revision"].as_u64(),
+        Some(connector["revision"].as_u64().unwrap() + 1)
+    );
+    assert_eq!(
+        business_request(&router, "PATCH", &update_path, Some(admin), update.clone())
+            .await
+            .0,
+        409
+    );
+    let mut forbidden = update;
+    forbidden["expected_revision"] = updated["revision"].clone();
+    forbidden["client_id"] = json!("different-provider-application");
+    assert_eq!(
+        business_request(&router, "PATCH", &update_path, Some(admin), forbidden)
+            .await
+            .0,
+        409
+    );
+    let audit_count:i64=sqlx::query_scalar("SELECT count(*) FROM customer_administration_audit WHERE identity_directory_id=$1 AND action='connector.configured'").bind(directory).fetch_one(&pool).await.unwrap();
+    assert!(audit_count >= 2);
     assert_eq!(business_request(&router,"POST",&path,Some(admin),json!({"name":"Invalid","kind":"google_gmail","client_id":"google-client","enabled":false,"scopes":["openid","read write"]})).await.0,400);
     let (status, list) = business_request(&router, "GET", &path, Some(admin), json!(null)).await;
     assert_eq!(status, 200);

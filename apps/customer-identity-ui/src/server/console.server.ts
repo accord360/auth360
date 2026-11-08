@@ -270,7 +270,7 @@ export async function loadPage(
           invalid:
             "This connection request expired or belongs to another browser session. Sign in again and start a new connection.",
           changed:
-            "The connector or directory settings changed. Reload and start a new connection.",
+            "The connection changed or this account is already connected. Reload and use Reconnect for an existing account.",
           unavailable:
             "The connection could not be completed. Check your connections before trying again; ask your administrator to verify the Google callback and credentials if this continues.",
         } as Record<string, string>

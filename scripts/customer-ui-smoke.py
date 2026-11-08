@@ -261,6 +261,24 @@ def main():
                     f"VALUES('{directory_id}','{connection_id}','{user_id}','{connector_id}','fixture-account',"
                     "ARRAY['openid','https://www.googleapis.com/auth/calendar.freebusy'],'ready')",
                 )
+            elif self.path == "/set-agent-connection-status":
+                directory_id, connection_id = [
+                    str(uuid.UUID(data[key])) for key in ["directory", "connection"]
+                ]
+                status = data["status"]
+                assert status in {"ready", "reconnect_required"}
+                assert database.startswith("customer_ui_fixture_")
+                foundation.sql(
+                    container,
+                    database,
+                    "UPDATE customer_connections SET status='"
+                    + status
+                    + "' WHERE identity_directory_id='"
+                    + directory_id
+                    + "' AND id='"
+                    + connection_id
+                    + "'",
+                )
             else:
                 protocol.STATE.update(data)
             self.send_response(204)

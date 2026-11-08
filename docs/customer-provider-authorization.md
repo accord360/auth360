@@ -127,8 +127,8 @@ cross-application effects of a shared upstream grant must be reported honestly.
 
 Existing action grants are retained as history and do not authorize this new
 delivery surface. Migration requires explicit new provider-scope consent. The
-old Node example is superseded by the separately planned
-Sales Genie example.
+old Node example is superseded by the Python
+[Sales Genie example](../apps/examples/sales-genie/README.md).
 
 ## Upgrade from action execution
 
@@ -158,3 +158,11 @@ Backend-deliverable access custody uses a separate application/authorization-bou
 Auth360 authenticates existing connection ciphertext under its original namespace before
 resealing; it never reinterprets legacy ciphertext as consent. Revocation clears this delivery
 ciphertext and bounded cleanup purges expired copies. Refresh credentials remain connection-owned.
+
+
+Google connector scope catalogs can be maintained through authorized, audited,
+revision-checked connector updates. Such updates invalidate earlier connector-bound
+approvals; application allowances and new customer consent remain necessary. A
+saved connection's permission set is renewed only with exact matching scopes.
+Additional permissions use a separate connection flow, which may select the same
+provider account. Hosted consent distinguishes that flow from account renewal.

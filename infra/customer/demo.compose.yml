@@ -1,35 +1,37 @@
-# Optional independent relying-party demo. Supply a local env file explicitly.
+# Optional independent relying party. Does not start, upgrade or depend on a platform/API stack.
+# Supply nonsecret settings with --env-file; credentials are mounted files.
 services:
-  customer-agent-demo:
+  sales-genie:
     profiles: [customer-demo]
     build:
       context: ../..
-      dockerfile: apps/examples/customer-agent-demo/Dockerfile
+      dockerfile: apps/examples/sales-genie/Dockerfile
     environment:
-      DEMO_PUBLIC_ORIGIN: ${DEMO_PUBLIC_ORIGIN:-http://localhost:3022}
-      DEMO_ISSUER: ${DEMO_ISSUER:?Set the directory issuer}
-      DEMO_API_URL: http://customer-api:3002
-      DEMO_CLIENT_ID: ${DEMO_CLIENT_ID:?Set the confidential application ID}
-      DEMO_CLIENT_SECRET_FILE: /run/secrets/demo_client_secret
-      DEMO_CONNECTOR_ID: ${DEMO_CONNECTOR_ID:?Set the configured connector ID}
-      DEMO_SCOPE: ${DEMO_SCOPE:?Set the allowed qualified resource scope}
-    secrets: [demo_client_secret]
+      SALES_GENIE_ENVIRONMENT: ${SALES_GENIE_ENVIRONMENT:-production}
+      SALES_GENIE_PUBLIC_ORIGIN: ${SALES_GENIE_PUBLIC_ORIGIN:-http://localhost:3022}
+      SALES_GENIE_ISSUER: ${SALES_GENIE_ISSUER:?Set the compatible directory issuer}
+      SALES_GENIE_API_URL: ${SALES_GENIE_API_URL:-}
+      SALES_GENIE_AUTH_UI_ORIGIN: ${SALES_GENIE_AUTH_UI_ORIGIN:-}
+      SALES_GENIE_SIGNUP_URL: ${SALES_GENIE_SIGNUP_URL:-}
+      SALES_GENIE_CLIENT_ID: ${SALES_GENIE_CLIENT_ID:?Set the confidential application ID}
+      SALES_GENIE_CALENDAR_CONNECTOR_ID: ${SALES_GENIE_CALENDAR_CONNECTOR_ID:?Set Calendar connector ID}
+      SALES_GENIE_GMAIL_CONNECTOR_ID: ${SALES_GENIE_GMAIL_CONNECTOR_ID:?Set Gmail connector ID}
+      SALES_GENIE_GEMINI_MODEL: ${SALES_GENIE_GEMINI_MODEL:?Select a tool-capable Gemini model}
+      SALES_GENIE_JOURNAL_PATH: /app/data/operations.sqlite
+    secrets:
+      - source: sales_genie_client_secret
+        target: SALES_GENIE_CLIENT_SECRET
+      - source: sales_genie_gemini_key
+        target: SALES_GENIE_GEMINI_API_KEY
+    volumes: [sales-genie-journal:/app/data]
     ports: ["127.0.0.1:3022:3022"]
-    depends_on:
-      customer-api:
-        condition: service_healthy
-    healthcheck:
-      test:
-        [
-          CMD,
-          node,
-          -e,
-          "fetch('http://127.0.0.1:3022/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 5s
-      timeout: 3s
-      retries: 15
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
     restart: unless-stopped
 secrets:
-  demo_client_secret:
-    file: ${DEMO_CLIENT_SECRET_FILE:?Set a local client-secret file}
+  sales_genie_client_secret:
+    file: ${SALES_GENIE_CLIENT_SECRET_FILE:?Set a private application-secret file path}
+  sales_genie_gemini_key:
+    file: ${SALES_GENIE_GEMINI_API_KEY_FILE:?Set a private Gemini-key file path}
+volumes:
+  sales-genie-journal:
