@@ -18,6 +18,10 @@ MESSAGES = {
     "expired_task": "That request expired or changed. Start a new request in chat.",
     "connection_required": "Connect the service and approve this application's provider access.",
     "provider_unavailable": "The provider is unavailable. No success is confirmed.",
+    "broker_connection_failed": (
+        "Auth360 still could not provide usable service credentials after renewal. "
+        "No service result was retrieved. Check the saved connection in Auth360."
+    ),
     "broker_rate_limited": (
         "Auth360 temporarily limited credential requests. Your connection is retained; "
         "please try again in a minute."

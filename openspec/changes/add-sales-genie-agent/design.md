@@ -207,3 +207,98 @@ provider configuration immutable. Preserve the saved secret when blank. Connecto
 revision increments invalidate pending consent and existing broker authorizations;
 application allowlists and new customer consent remain separate prerequisites.
 No migration or direct runtime database mutation is needed.
+
+
+## Expired provider credential recovery after app consent
+
+An application approval may finish before the first broker delivery discovers that
+an expired saved Google credential cannot refresh. Preserve the broker's fixed
+409 provider_reconnect_required/provider_consent_required categories; do not blame
+a Google API call that did not happen. Permit one further request-bound Connect
+pause that explicitly explains provider renewal, retaining the frozen operation
+and sharing approval. The Auth360 hosted page directs the customer through actual
+provider renewal. At most two completed Connect callbacks per service per task
+(one initial approval and one renewal) prevent looping. Generic denials and Google
+API failures do not gain retries. Never replay an outcome-unknown refresh token,
+retry writes, relax scope checks or reset stored credential fences.
+
+
+## Account-origin connection freshness handoff
+
+Connect from customer Connections can encounter the existing API five-minute fresh
+authentication requirement despite an otherwise valid session. On a 401 from that
+account-origin start only, redirect to native customer login with a five-minute
+browser-bound sealed return to the exact same-directory Connections page. After
+login, consume that return and let the customer select Connect again; never replay
+the POST for a potentially different customer. An application-bound interaction
+never follows this substitution path and retains existing session binding rules.
+Salesforce remains provider connection configuration, not a new Sales Genie CRM tool.
+
+
+## Maintenance health gate
+
+A managed UI rollout must keep the normal observer stopped until replacement
+containers pass health checks. Targeted Compose up now uses --wait with a bounded
+90-second timeout. The helper returns successfully only after running/healthy
+convergence, so restarting the observer cannot mistake normal startup for drift.
+Real unhealthy runtimes still fail closed and require the existing Retry action.
+
+## Salesforce token-response compatibility
+
+The live Salesforce connection consumes its one-use callback but previously could
+not save credentials: the shared adapter requires `expires_in`, which the
+Salesforce web-server response omits. The existing Salesforce preset now resolves
+missing expiry by POSTing the received token and registered client credentials to
+`/services/oauth2/introspect` on the exact configured My Domain. Authorization,
+token and userinfo endpoints must match that preset; returned `instance_url` and
+`id` URLs never select credential destinations. No persisted configuration or
+credential migration is required.
+
+Both connect and fenced refresh require active introspection, matching client ID,
+a future bounded `exp`, and actual scopes matching any token-response scopes.
+Missing, expired, over-limit or changed metadata fails closed without fabricated
+expiry or replay of uncertain refresh. Small clock/persistence and userinfo time
+are deducted from remaining lifetime. Generic providers still require their own
+explicit supported expiry; no universal fallback is introduced.
+
+Exchange diagnostics contain only fixed stage names and sanitized dependency
+categories, never upstream error text, response bodies, identifiers or tokens.
+The customer error notice refers to the service rather than naming Google for
+every provider. Customer ownership, fresh login, PKCE, one-use callback, encrypted
+custody and later separate application authorization remain unchanged.
+
+## Account presentation versus permission grants
+
+Connections with the same exact opaque provider subject within one connector
+represent one displayed account. Separate consent-scope records remain separate
+credentials and authorizations; grouping does not merge or delete them. The
+service count uses loaded distinct accounts, and one account row identifies each
+permission set with its own exact reconnect selector and permissions/disconnect
+link. Calendar free/busy and read-only sets are labeled Calendar availability
+and Calendar events. Expanded details show actual scopes and individual status.
+Unknown subjects stay separate and matching display suffixes never establish
+account identity. Other services, pagination and disabled-service management
+retain their existing boundaries.
+
+## One account reconnect and provider email labels
+
+The account row has one Reconnect button. The server resolves its selector through
+customer-owned metadata, loads all matching exact provider subjects within that
+connector, and queues at most ten active/reconnect-required grants. Each grant
+keeps its original exact consent scopes and generation. A short-lived sealed
+continuation binds the queue to browser, directory, connector, customer session,
+subject and initial generations. Successful one-use callbacks advance the queue;
+cancellation, stale generations, identity changes or failures stop it. Fresh-login
+redirects return to Connections without replaying the account POST. Explicitly
+disconnected grants are excluded. Individual application consent remains separate.
+
+A nullable provider-returned email is stored as display metadata, never as an
+identity key or an inferred customer-login match. Old Google records first run an
+identity-only `openid email` confirmation against the existing account with PKCE,
+recent customer auth and one-use state. Its credentials are dropped, never put in
+business-token custody or delivered to applications. Only the matching subject
+and frozen generation can update the email label on that customer's matching
+connections. Actual business scopes, credentials and app approvals remain unchanged
+by the identity-only step. Then the existing per-grant reconnects run normally.
+Providers that return an email during ordinary connect/reconnect update that
+label directly. Unknown email is stated honestly until provider confirmation.

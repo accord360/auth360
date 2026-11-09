@@ -614,3 +614,72 @@ async def test_next_week_calendar_overrides_earlier_email_suggestion(config, ide
     await connect(auth, identity, session, runner)
     assert runner.pending() is None and len(google.requests) == 1
     assert "No busy intervals" in runner.snapshot()["messages"][-1].content
+
+
+@pytest.mark.parametrize("keeps_failing", [False, True])
+async def test_expired_provider_renewal_after_app_consent_is_bounded(
+    config, identity, keeps_failing
+):
+    attempts = []
+
+    def broker(request):
+        if request.url.path.endswith("/access-token"):
+            attempts.append(request)
+            if len(attempts) == 1 or keeps_failing:
+                return httpx.Response(
+                    409,
+                    json={
+                        "error": "provider_reconnect_required",
+                        "detail": "private-upstream-canary",
+                    },
+                )
+        return identity.handle(request)
+
+    identity.transport = JsonTransport(httpx.AsyncClient(transport=httpx.MockTransport(broker)))
+    session, auth, google, model, journal, runner = setup(
+        config,
+        identity,
+        [
+            call("gmail_search", {"query": "is:unread"}),
+            AIMessage("Selected unread messages found."),
+        ],
+    )
+    query = "Hi. Can you get me the summary of the unread emails"
+    await runner.start(query)
+    frozen = dict(runner.pending()["operation"])
+    await connect(auth, identity, session, runner, share_email=True)
+    pending = runner.pending()
+    assert pending["kind"] == "connect" and pending["renew"] is True
+    assert pending["operation"] == frozen and pending["service"] == "gmail"
+    assert runner.snapshot()["share_email"] and not google.requests
+    if keeps_failing:
+        with pytest.raises(FlowError, match="broker_connection_failed"):
+            await connect(auth, identity, session, runner, share_email=True)
+        assert runner.pending() is None and not google.requests
+    else:
+        await connect(auth, identity, session, runner, share_email=True)
+        assert runner.pending() is None and len(google.requests) == 1
+        assert query in str(runner.snapshot()["messages"])
+        assert runner.snapshot()["connections"] == ["gmail", "gmail"]
+    assert len(attempts) == 2
+    assert "private-upstream-canary" not in str(runner.snapshot())
+
+
+@pytest.mark.parametrize("status", [401, 403, 409])
+async def test_unclassified_broker_denials_do_not_create_renewal_loop(config, identity, status):
+    calls = []
+
+    def broker(request):
+        if request.url.path.endswith("/access-token"):
+            calls.append(request)
+            return httpx.Response(status, json={"error": "unrecognized-private-canary"})
+        return identity.handle(request)
+
+    identity.transport = JsonTransport(httpx.AsyncClient(transport=httpx.MockTransport(broker)))
+    session, auth, google, model, journal, runner = setup(
+        config, identity, [call("gmail_search", {"query": "is:unread"})]
+    )
+    await runner.start("Unread mail")
+    with pytest.raises(FlowError, match="broker_connection_failed"):
+        await connect(auth, identity, session, runner, share_email=True)
+    assert len(calls) == 1 and not google.requests and runner.pending() is None

@@ -45,3 +45,15 @@
 - [x] 4.15 Bind explicit current-turn Calendar/availability intent to Calendar tools despite earlier Gmail context, support bounded week-long availability within 31 days, verify next-week Connect/answer regression and restart the local app with the reviewed code.
 
 - [x] 4.16 Restore authorized connector scope catalog updates through the existing revision-checked API and native form; preserve immutable provider routing/client identity and credentials, recheck stale approvals, validate PostgreSQL regression and restored-copy rollout, then enable Calendar readonly in connector/application policy and verify native consent entry.
+
+- [x] 4.17 Distinguish Auth360 provider-renewal denial from Google API rejection; allow one request-bound provider renewal after app consent when an expired saved credential cannot refresh, preserve the original query, and stop repeated renewal failures without credential replay. Verify transport redaction, graph/native callback success and bounded failure, then live Gmail renewal/summary.
+
+- [x] 4.18 Repair account-origin Connect freshness handoff: redirect a stale customer session to native sign-in, return only to that directory's Connections page via a browser-bound sealed cookie, never replay the provider POST or substitute an application-bound consent session, and verify the Salesforce connection entry path and provider outcome.
+
+- [x] 4.19 Prevent maintenance rollouts from leaving stale platform runtime_drift: wait for managed service health in the UI upgrade helper before worker restart, validate the scoped upgrade convergence and repeated ready observations, preserving data and credentials.
+
+- [x] 4.20 Restore Salesforce preset token response compatibility through fixed-origin client-bound introspection when expiry is omitted, cover connect/refresh and fail-closed bounds, use provider-neutral callback guidance and safe failure-stage diagnostics, validate Rust/UI/container boundaries and a live customer-owned Salesforce connection.
+
+- [x] 4.21 Group customer connections by exact provider subject within each service, count accounts rather than permission grants, distinguish Calendar availability/events with per-grant native reconnect and management actions, preserve all custody/consent records and verify desktop/mobile production and live UI.
+
+- [ ] 4.22 Present one account Reconnect control and provider-returned email with readable permissions; perform bounded browser/session/account-bound sequential exact-grant reconnect, use a separate Google identity-only email confirmation for old records without changing stored business scope or authority, persist owner-only display metadata, and verify migration/contracts/security/native flows plus live deployment.

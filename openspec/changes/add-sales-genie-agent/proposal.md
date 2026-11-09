@@ -19,6 +19,12 @@ The current customer-agent-demo is a deterministic Node application tied to Auth
 - Provide a root uv workspace, shared environment and lockfile, with root Ruff/ty development tools and editor-resolvable Sales Genie dependencies.
 - Recover failed graph requests without hiding the composer or replaying provider writes; support bounded sequential Gmail read proposals for summaries.
 
+- Restore the existing Salesforce OAuth preset: resolve omitted token expiry through its fixed My Domain introspection endpoint for connect and refresh; retain truthful expiry, actual scopes and customer-owned encrypted custody. This does not add Salesforce tools to Sales Genie.
+
+- Present one provider account once per service even when it has multiple permission grants, with distinct per-grant controls and truthful account counts.
+
+- Show provider-returned account emails and one Reconnect action per account, with bounded exact-grant continuation and isolated identity-only email confirmation for older Google records.
+
 ## Capabilities
 
 ### New Capabilities

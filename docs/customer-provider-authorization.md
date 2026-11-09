@@ -166,3 +166,35 @@ approvals; application allowances and new customer consent remain necessary. A
 saved connection's permission set is renewed only with exact matching scopes.
 Additional permissions use a separate connection flow, which may select the same
 provider account. Hosted consent distinguishes that flow from account renewal.
+
+## Salesforce token expiry
+
+Salesforce's [web-server token response](https://help.salesforce.com/s/articleView?id=sf.remoteaccess_oauth_web_server_flow.htm&language=en_US&type=5)
+omits `expires_in`. The Salesforce preset uses its fixed My Domain
+[`/services/oauth2/introspect` endpoint](https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oidc_token_introspection_endpoint.htm&language=en_US&type=5)
+with the registered client to obtain verified expiry and scopes, for both initial
+connection and refresh. An inactive token, missing or invalid expiry, client
+mismatch, changed scopes or unavailable introspection blocks persistence/use.
+No assumed session timeout or response-supplied instance URL is used.
+
+A callback failure emits only a fixed exchange stage and sanitized dependency
+category in API logs; provider response bodies and credential values remain
+excluded. Customer-facing failures refer to the service, independently of provider.
+
+## Account display and reconnect
+
+Connection metadata includes a nullable provider-returned email for human-readable
+account identification. Opaque provider subjects remain the identity key. Schema version 35 adds the optional display column without rewriting existing
+custody or authorization records. Deploy its compatible API before the UI; older
+API binaries do not accept version 35, so an image-pin backup is not a schema
+rollback. Rehearse migration and restart on a restored copy before live rollout. Older accounts show a fallback until the provider confirms
+the email; the Auth360 customer email is never inferred as the provider email.
+
+A customer account Reconnect action renews active permission grants sequentially
+using their original scope sets, rather than merging opaque tokens. Google can
+first run a separate `openid email` identity-only confirmation for the matching
+existing subject and generation. Its credentials are discarded; only the display
+email is retained. It neither broadens business tokens nor authorizes an app.
+Cancellation, session/account changes, stale generations or expiry stop the flow.
+Explicitly disconnected grants are excluded. Individual application consent is
+still required after ordinary grant reconnect invalidates old approvals.

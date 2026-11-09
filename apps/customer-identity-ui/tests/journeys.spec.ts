@@ -1697,6 +1697,84 @@ test("native agent consent requires an owned connection and customer can revoke 
   await account.setViewportSize({ width: 1280, height: 900 });
   await account.goto(ui + "/identity-directories/" + directory + "/account/connections");
   await account.screenshot({ path: "/tmp/customer-connections-desktop.png", fullPage: true });
+  // The second grant must be supported by actual connector policy, too.
+  await call(
+    request,
+    base + "/connectors/" + connector.id,
+    {
+      expected_revision: connector.revision,
+      name: connector.name,
+      kind: connector.kind,
+      configuration: connector.configuration,
+      client_id: connector.client_id,
+      enabled: true,
+      scopes: [...connector.scopes, "https://www.googleapis.com/auth/calendar.readonly"],
+    },
+    admin,
+    "PATCH",
+  );
+  const eventsConnection = randomUUID();
+  await request.post(control + "/seed-calendar-events-permission", {
+    data: { directory, user: user.id, connector: connector.id, connection: eventsConnection },
+  });
+  await account.reload();
+  const service = account.locator(".connection-service").filter({
+    has: account.getByRole("heading", { name: "Calendar test", exact: true }),
+  });
+  await expect(service.locator(".connection-account")).toHaveCount(1);
+  await expect(service.getByText("Account connected", { exact: true })).toBeVisible();
+  await expect(service.getByText("2 accounts connected", { exact: true })).toHaveCount(0);
+  await expect(service.getByText("Permissions", { exact: true })).toBeVisible();
+  await expect(service.getByRole("button", { name: "Reconnect account", exact: true })).toHaveCount(
+    1,
+  );
+  await expect(service.locator('input[name="reconnect_account_id"]')).toHaveCount(1);
+  await expect(service.getByText("provider-account@example.test", { exact: true })).toBeVisible();
+  await service.getByText("Manage account", { exact: true }).click();
+  await expect(
+    service.getByRole("link", {
+      name: "Calendar availability: permissions and disconnect",
+      exact: true,
+    }),
+  ).toHaveAttribute("href", new RegExp(`/connections/${connection}$`));
+  await expect(
+    service.getByRole("link", { name: "Calendar events: permissions and disconnect", exact: true }),
+  ).toHaveAttribute("href", new RegExp(`/connections/${eventsConnection}$`));
+  for (const width of [1280, 390]) {
+    await account.setViewportSize({ width, height: 900 });
+    for (const mode of ["light", "dark"]) {
+      await setAppearance(account, mode, "slate");
+      expect(
+        await account.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      ).toBe(true);
+      await account.screenshot({
+        path: `/tmp/customer-permission-groups-${width}-${mode}.png`,
+        fullPage: true,
+      });
+    }
+  }
+  await account.goto(ui + "/identity-directories/" + directory + "/account/connections");
+  let providerScopes: string[] = [];
+  await account.route("https://accounts.google.com/**", (route) => {
+    providerScopes = (new URL(route.request().url()).searchParams.get("scope") ?? "")
+      .split(" ")
+      .sort();
+    return route.fulfill({ contentType: "text/html", body: "<h1>Provider reconnect</h1>" });
+  });
+  await service.getByRole("button", { name: "Reconnect account", exact: true }).click();
+  await expect(
+    account.getByRole("heading", { name: "Provider reconnect", exact: true }),
+  ).toBeVisible();
+  expect(providerScopes).toHaveLength(2);
+  expect(providerScopes).toContain("openid");
+  expect(
+    providerScopes.some((scope) =>
+      [
+        "https://www.googleapis.com/auth/calendar.freebusy",
+        "https://www.googleapis.com/auth/calendar.readonly",
+      ].includes(scope),
+    ),
+  ).toBe(true);
   await hydrated.close();
 });
 
@@ -1874,4 +1952,39 @@ test("shared account footer, real disclosure state and permanent connector delet
   await page.getByRole("button", { name: "Open navigation" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("button", { name: "Close navigation" }).click();
+});
+
+test("native service connection freshness returns through sign-in without replaying Connect", async ({
+  browser,
+  request,
+}) => {
+  const ctx = await browser.newContext({ javaScriptEnabled: false });
+  const page = await ctx.newPage();
+  const connections = ui + "/identity-directories/" + directory + "/account/connections";
+  await page.goto(ui + "/identity-directories/" + directory + "/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.goto(connections);
+  const users = await call(request, `/v1/admin/identity-directories/${directory}/users`);
+  const user = users.items.find(
+    (entry: { identifier: string }) => entry.identifier === "solo@example.test",
+  );
+  await request.post(control + "/age-connection-customer-session", {
+    data: { directory, user: user.id },
+  });
+  await page.getByRole("button", { name: "Connect Calendar test", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
+  await expect(page.getByText(/Sign in again to connect your service/)).toBeVisible();
+  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(page).toHaveURL(connections);
+  await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
+  await page.route("https://accounts.google.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Provider authorization reached</h1>" }),
+  );
+  await page.getByRole("button", { name: "Connect Calendar test", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Provider authorization reached" })).toBeVisible();
+  await ctx.close();
 });

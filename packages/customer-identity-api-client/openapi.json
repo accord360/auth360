@@ -1139,6 +1139,10 @@
         "additionalProperties": false,
         "description": "Only an owned connection selector may be supplied for reconnect; redirects are deployment-owned.",
         "properties": {
+          "account_label_only": {
+            "description": "Confirm the existing Google account email only, without replacing grants or credentials.",
+            "type": "boolean"
+          },
           "reconnect_id": {
             "description": "Omit for a new connection; reconnect must retain the verified upstream account.",
             "format": "uuid",
@@ -1163,6 +1167,17 @@
       "ConnectionView": {
         "description": "Owned metadata only; no tokens or encrypted credentials.",
         "properties": {
+          "account_email": {
+            "description": "Provider-returned email for display only, never an identity key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "account_label_supported": {
+            "description": "Supports an identity-only provider email confirmation on reconnect.",
+            "type": "boolean"
+          },
           "account_subject": {
             "description": "Verified provider account subject.",
             "type": "string"
@@ -1210,6 +1225,7 @@
           }
         },
         "required": [
+          "account_label_supported",
           "scopes",
           "id",
           "name",

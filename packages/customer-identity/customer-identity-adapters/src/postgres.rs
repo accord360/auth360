@@ -103,7 +103,7 @@ impl ReadinessProbe for PostgresProbe {
     async fn check(&self) -> Result<(), Unavailable> {
         let started = Instant::now();
         let result: Result<(), Unavailable> = tokio::time::timeout(self.timeout, async {
-            let valid: bool = sqlx::query_scalar("SELECT count(*) = 1 AND bool_and(singleton AND product = 'customer' AND schema_version = 34) FROM customer_installation")
+            let valid: bool = sqlx::query_scalar("SELECT count(*) = 1 AND bool_and(singleton AND product = 'customer' AND schema_version = 35) FROM customer_installation")
                 .fetch_one(&self.pool).await.map_err(|_| Unavailable)?;
             if valid { Ok(()) } else { Err(Unavailable) }
         }.instrument(tracing::info_span!("customer.database.readiness"))).await.unwrap_or(Err(Unavailable));
@@ -132,7 +132,7 @@ async fn preflight(connection: &mut sqlx::PgConnection) -> Result<(), Unavailabl
     .await
     .map_err(|_| Unavailable)?;
     let version = match versions.as_slice() {
-        [version @ (1..=34)] => *version,
+        [version @ (1..=35)] => *version,
         _ => return Err(Unavailable),
     };
     let mut expected = vec!["customer_installation", "_sqlx_migrations"];

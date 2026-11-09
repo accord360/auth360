@@ -185,6 +185,8 @@ pub struct ConnectExchange {
 }
 /// Validated provider identity and durable credentials, for custody storage only.
 pub struct ConnectedCredentials {
+    /// Provider-returned email for display only; never an account identity key.
+    pub account_email: Option<String>,
     /// Cryptographically verified Google subject.
     pub subject: String,
     /// Verified granted scope ceiling.

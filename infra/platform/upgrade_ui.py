@@ -89,6 +89,9 @@ def main():
                         "-d",
                         "--no-build",
                         "--no-deps",
+                        "--wait",
+                        "--wait-timeout",
+                        "90",
                         *[
                             "customer-" + record["id"] + "-" + role
                             for role in ["db", "api", "mail", "ui"]
@@ -101,7 +104,7 @@ def main():
             atomic(pins_path, pins)
             raise
     print(
-        "Reviewed UI image pinned and active managed templates reconciled; verify health before restarting workers"
+        "Reviewed UI image pinned and active managed services healthy; restart regular workers"
     )
 
 

@@ -272,7 +272,7 @@ export async function loadPage(
           changed:
             "The connection changed or this account is already connected. Reload and use Reconnect for an existing account.",
           unavailable:
-            "The connection could not be completed. Check your connections before trying again; ask your administrator to verify the Google callback and credentials if this continues.",
+            "The connection could not be completed. Check your connections before trying again; ask your administrator to verify the service callback and credentials if this continues.",
         } as Record<string, string>
       )[connectionReason]
     : undefined;

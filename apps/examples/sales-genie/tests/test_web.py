@@ -361,3 +361,58 @@ async def test_connection_callback_resumes_original_summary_without_new_chat_mes
         assert "Connect Gmail" not in page.text
         assert session.runner.pending() is None
         assert len([m for m in session.runner.snapshot()["messages"] if m.type == "human"]) == 1
+
+
+async def test_native_callback_requests_provider_renewal_then_answers_original_query(
+    config, identity
+):
+    deliveries = []
+
+    def handle(request):
+        if request.url.path.endswith("/access-token"):
+            deliveries.append(request)
+            if len(deliveries) == 1:
+                return httpx.Response(409, json={"error": "provider_reconnect_required"})
+        return identity.handle(request)
+
+    identity.transport = JsonTransport(httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    google = GoogleFixture()
+    app = create_app(
+        config,
+        transport=identity.transport,
+        google_transport=google.transport,
+        model=ScriptedModel(
+            [call("gmail_search", {"query": "is:unread"}), AIMessage("Unread result retrieved.")]
+        ),
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url=config.origin
+    ) as client:
+        page = await login(client, identity)
+        query = "Summarize my unread emails"
+        await client.post(
+            "/chat", data={"csrf": csrf(page), "text": query}, headers={"Origin": config.origin}
+        )
+        session = app.state.sessions.find(client.cookies.get("sales-genie-local"))
+        frozen = dict(session.runner.pending()["operation"])
+        for attempt in range(2):
+            page = await client.get("/")
+            if attempt:
+                assert "Renew Gmail" in page.text
+                assert "no uncertain refresh token is retried" in page.text
+                assert "Google still rejected" not in page.text
+                assert not google.requests
+            response = await client.post(
+                "/connect",
+                data={"csrf": csrf(page), "operation": frozen["id"], "digest": frozen["digest"]},
+                headers={"Origin": config.origin},
+            )
+            state, code = identity.authorize(response.headers["location"])
+            callback = "/callback?" + urlencode({"state": state, "code": code})
+            await client.get(callback)
+        page = await client.get("/")
+        assert "Unread result retrieved." in page.text and query in page.text
+        assert len(google.requests) == 1 and len(deliveries) == 2
+        assert session.runner.pending() is None
+        await client.get(callback)
+        assert len(google.requests) == 1

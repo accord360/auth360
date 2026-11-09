@@ -181,7 +181,7 @@ async fn readiness_timeout_incompatibility_and_recovery() {
             .await
             .is_err()
     );
-    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',34)")
+    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',35)")
         .execute(&controller)
         .await
         .unwrap();
@@ -8693,6 +8693,7 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
             assert!(!request.verifier.expose().is_empty());
             assert!(!request.nonce.is_empty());
             Ok(ConnectedCredentials {
+                account_email: Some("provider@example.test".into()),
                 subject: self.subject.lock().unwrap().clone(),
                 scopes: if self.missing_scope.load(Ordering::SeqCst) {
                     vec!["openid".into()]
@@ -8757,7 +8758,8 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
         .await
         .unwrap();
     sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,secret_ciphertext,enabled) VALUES($1,$2,'Calendar','google_calendar','client',$3,true)").bind(dir).bind(connector).bind(secret).execute(&pool).await.unwrap();
-    let service = PgConnectionAuthorization {
+    let mut service = PgConnectionAuthorization {
+        account_label_only: false,
         requested_scopes: None,
         identities: PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]),
         envelope: LocalSecretEnvelope::new(&[19; 32]).unwrap(),
@@ -8824,6 +8826,79 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
     assert_eq!(grants, 0);
     let cipher:Vec<u8>=sqlx::query_scalar("SELECT refresh_ciphertext FROM customer_connection_credentials WHERE identity_directory_id=$1 AND connection_id=$2").bind(dir).bind(connection.as_uuid()).fetch_one(&pool).await.unwrap();
     assert!(!String::from_utf8_lossy(&cipher).contains("refresh-canary"));
+    // Identity-only email confirmation never changes business custody or generation.
+    sqlx::query("UPDATE customer_connections SET account_email=NULL WHERE identity_directory_id=$1 AND id=$2").bind(dir).bind(connection.as_uuid()).execute(&pool).await.unwrap();
+    let custody_before: (i64,i64,Vec<u8>,Vec<u8>) = sqlx::query_as("SELECT generation,refresh_fence,access_ciphertext,refresh_ciphertext FROM customer_connection_credentials WHERE identity_directory_id=$1 AND connection_id=$2").bind(dir).bind(connection.as_uuid()).fetch_one(&pool).await.unwrap();
+    service.account_label_only = true;
+    assert!(
+        service
+            .start_connection(directory, connector_id, &session, None)
+            .await
+            .is_err()
+    );
+    let label = service
+        .start_connection(directory, connector_id, &session, Some(connection))
+        .await
+        .unwrap();
+    let url = url::Url::parse(&label.authorization_url).unwrap();
+    assert!(
+        url.query_pairs()
+            .any(|(k, v)| k == "scope" && v == "email openid")
+    );
+    *service.provider.subject.lock().unwrap() = "different-account".into();
+    assert!(
+        service
+            .complete_connection(ConnectionCallback {
+                directory,
+                connector: connector_id,
+                session: &session,
+                state: &state(&label.authorization_url),
+                browser_proof: &label.browser_proof,
+                code: Some("code")
+            })
+            .await
+            .is_err()
+    );
+    *service.provider.subject.lock().unwrap() = "google-owner".into();
+    let label = service
+        .start_connection(directory, connector_id, &session, Some(connection))
+        .await
+        .unwrap();
+    let label_state = state(&label.authorization_url);
+    assert_eq!(
+        service
+            .complete_connection(ConnectionCallback {
+                directory,
+                connector: connector_id,
+                session: &session,
+                state: &label_state,
+                browser_proof: &label.browser_proof,
+                code: Some("code")
+            })
+            .await
+            .unwrap(),
+        Some(connection)
+    );
+    assert!(
+        service
+            .complete_connection(ConnectionCallback {
+                directory,
+                connector: connector_id,
+                session: &session,
+                state: &label_state,
+                browser_proof: &label.browser_proof,
+                code: Some("code")
+            })
+            .await
+            .is_err()
+    );
+    let custody_after: (i64,i64,Vec<u8>,Vec<u8>) = sqlx::query_as("SELECT generation,refresh_fence,access_ciphertext,refresh_ciphertext FROM customer_connection_credentials WHERE identity_directory_id=$1 AND connection_id=$2").bind(dir).bind(connection.as_uuid()).fetch_one(&pool).await.unwrap();
+    assert!(custody_before == custody_after);
+    let (email,generation,scopes): (Option<String>, i64, Vec<String>) = sqlx::query_as("SELECT account_email,consent_generation,consent_scopes FROM customer_connections WHERE identity_directory_id=$1 AND id=$2").bind(dir).bind(connection.as_uuid()).fetch_one(&pool).await.unwrap();
+    assert_eq!(email.as_deref(), Some("provider@example.test"));
+    assert_eq!(generation, 1);
+    assert!(!scopes.iter().any(|scope| scope == "email"));
+    service.account_label_only = false;
     // New upstream account cannot silently repoint the customer's existing connection.
     let start = service
         .start_connection(directory, connector_id, &session, Some(connection))
@@ -9427,7 +9502,7 @@ async fn provider_connector_catalog_uses_upstream_scopes_without_local_resources
             .fetch_one(&pool)
             .await
             .unwrap(),
-        34
+        35
     );
     let config = json!({"authorization_url":"https://auth.custom.example.test/authorize","token_url":"https://auth.custom.example.test/token","identity_url":"https://auth.custom.example.test/userinfo","subject_pointer":"/sub","revocation_url":null,"scopes":["provider.documents.read","provider:mail.send"],"authentication":"client_secret_basic"});
     let (status,custom)=business_request(&router,"POST",&path,Some(admin),json!({"name":"Custom service","kind":"oauth2","client_id":"custom-client","client_secret":"custom-secret-canary","configuration":config.to_string(),"enabled":true})).await;

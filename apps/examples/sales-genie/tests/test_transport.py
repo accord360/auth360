@@ -57,3 +57,31 @@ async def test_google_errors_keep_only_fixed_safe_categories(reason, expected):
         await transport.request("GET", "https://gmail.googleapis.com/gmail/v1/users/me/messages")
     assert error.value.code == expected
     assert "canary" not in str(error.value) + message(error.value)
+
+
+@pytest.mark.parametrize(
+    "status,upstream,expected",
+    [
+        (409, "provider_reconnect_required", "broker_reconnect_required"),
+        (409, "private-canary", "provider_unavailable"),
+        (403, "provider_reconnect_required", "provider_unavailable"),
+    ],
+)
+async def test_broker_conflict_mapping_is_explicit_and_redacted(status, upstream, expected):
+    transport = JsonTransport(
+        httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(
+                    status, json={"error": upstream, "detail": "private-canary"}
+                )
+            )
+        )
+    )
+    with pytest.raises(FlowError) as result:
+        await transport.request(
+            "POST",
+            "https://auth.example.test/access-token",
+            conflict_codes={"provider_reconnect_required": "broker_reconnect_required"},
+        )
+    assert result.value.code == expected and result.value.status == status
+    assert "private-canary" not in str(result.value)

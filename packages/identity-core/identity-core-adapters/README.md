@@ -138,3 +138,12 @@ There is no provider business-action dispatch. `vault_envelope` keeps existing c
 framing intact and explicitly reseals authenticated access material into a separate
 application/authorization-bound context for backend delivery. See the
 [broker guide](../../../docs/customer-provider-authorization.md).
+
+## Salesforce OAuth compatibility
+
+The configured Salesforce preset obtains omitted access-token expiry from its
+fixed My Domain introspection endpoint on connect and refresh. Active status,
+client identity, scope consistency and a future bounded expiry are required;
+there is no guessed lifetime or response-selected credential destination. See the
+[provider broker guide](../../../docs/customer-provider-authorization.md#salesforce-token-expiry)
+for setup and failure behavior.

@@ -5,6 +5,10 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
 use std::future::Future;
 /// Safe connection projection for the authenticated owner.
 pub struct Connection {
+    /// Provider-returned email for display, not a subject key.
+    pub account_email: Option<String>,
+    /// Google supports a separate identity-only email label confirmation.
+    pub account_label_supported: bool,
     /// Actual provider-granted permissions, independent of application approval.
     pub scopes: Vec<String>,
     /// Directory-local connection selector.

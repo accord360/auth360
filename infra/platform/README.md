@@ -265,7 +265,10 @@ docker compose --profile apps start platform-worker
 The helper refuses running regular workers or mismatched installation/image
 inventories, backs up both manifests, updates only the UI pin and reconciles active
 managed service templates (including their networks) with targeted Compose up. It preserves database/API pins, credentials, issuers and
-volumes. Check UI and worker health afterward. Before another upgrade, retain the
+volumes. Targeted Compose up waits for managed services to be running and healthy
+(up to 90 seconds) before the helper returns, preventing the observer from treating
+a container still starting during an upgrade as runtime drift. Restart regular
+workers only after the helper succeeds; check worker health afterward. Before another upgrade, retain the
 `.before-ui-upgrade` backups offline. Interrupted upgrades fail closed; reconcile
 both manifests together and use targeted Compose up with the reviewed pin.
 API/database upgrades also need migration compatibility and restored-copy checks;

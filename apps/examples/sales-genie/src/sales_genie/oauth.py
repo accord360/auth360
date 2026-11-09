@@ -25,10 +25,19 @@ GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
 
 
 class NeedConnection(FlowError):
-    def __init__(self, service: Service, scopes: frozenset[str]):
+    def __init__(
+        self,
+        service: Service,
+        scopes: frozenset[str],
+        *,
+        renew: bool = False,
+        broker_denied: bool = False,
+    ):
         super().__init__("connection_required", 409)
         self.service = service
         self.scopes = scopes
+        self.renew = renew
+        self.broker_denied = broker_denied
 
 
 def _bounded_string(value: Any, maximum: int = 16384) -> str:
@@ -369,13 +378,23 @@ class Broker:
                     url,
                     auth=self.auth.basic(),
                     json={"subject_token": grant.tokens.access.get_secret_value()},
+                    conflict_codes={
+                        "provider_reconnect_required": "broker_reconnect_required",
+                        "provider_consent_required": "broker_consent_required",
+                    },
                 )
             except FlowError as error:
                 if error.status == 429:
                     raise FlowError("broker_rate_limited", 429) from None
                 if error.status in {401, 403, 404, 409}:
                     session.grants.pop(service, None)
-                    raise NeedConnection(service, required) from None
+                    raise NeedConnection(
+                        service,
+                        required,
+                        broker_denied=True,
+                        renew=error.code
+                        in {"broker_reconnect_required", "broker_consent_required"},
+                    ) from None
                 raise
             session.require_current()
             scope = response.get("scope")

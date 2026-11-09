@@ -19,6 +19,10 @@ use uuid::Uuid;
 /// Owned metadata only; no tokens or encrypted credentials.
 #[derive(Serialize, ToSchema)]
 pub struct ConnectionView {
+    /// Provider-returned email for display only, never an identity key.
+    pub account_email: Option<String>,
+    /// Supports an identity-only provider email confirmation on reconnect.
+    pub account_label_supported: bool,
     /// Actual provider-granted permissions; this is not application consent.
     pub scopes: Vec<String>,
     /// Connection selector.
@@ -48,6 +52,8 @@ pub struct ConnectionPage {
 }
 fn dto(c: Connection) -> ConnectionView {
     ConnectionView {
+        account_email: c.account_email,
+        account_label_supported: c.account_label_supported,
         scopes: c.scopes,
         id: *c.id.as_uuid(),
         name: c.name,
@@ -127,6 +133,9 @@ pub(crate) fn router() -> Router<Arc<BusinessState>> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionStart {
+    /// Confirm the existing Google account email only, without replacing grants or credentials.
+    #[serde(default)]
+    pub account_label_only: bool,
     /// Requested exact provider scopes, or the configured catalog when absent.
     pub scopes: Option<Vec<String>>,
     /// Omit for a new connection; reconnect must retain the verified upstream account.
@@ -163,6 +172,7 @@ async fn service(
         ))?;
     Ok(crate::connection_authorization::PgConnectionAuthorization {
         requested_scopes: None,
+        account_label_only: false,
         identities: state.store.clone(),
         envelope: crate::vault_store::BorrowedEnvelope(custody),
         provider: match connector {
@@ -220,6 +230,7 @@ pub(crate) async fn start(
         .await?;
     let mut service = service(&state, directory, Some(connector)).await?;
     service.requested_scopes = input.scopes;
+    service.account_label_only = input.account_label_only;
     let result = service
         .start_connection(
             IdentityDirectoryId::from_uuid(directory),

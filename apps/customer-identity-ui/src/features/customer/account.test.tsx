@@ -158,10 +158,80 @@ it("offers generation-bound reconnect from the connection list for an existing a
       refresh={async () => {}}
     />,
   );
-  expect(html).toContain('name="reconnect_id" value="' + connection + '"');
+  expect(html).toContain('name="reconnect_account_id" value="' + connection + '"');
   expect(html).toContain("Reconnect account");
   expect(html).toContain("Connect another account");
   expect(html).toContain("<details");
   expect(html).not.toContain("Filter loaded results");
   expect(html).not.toContain("on this page</strong>");
+});
+
+it("groups an exact provider account while preserving each permission-specific native action", () => {
+  const ids = ["31b5dfc8-74e8-40a2-9b66-0fd04fb0d4ce", "4c668020-de77-49d4-abdf-c7dc52a5f403"];
+  const html = renderToStaticMarkup(
+    <CustomerWorkspace
+      page={{
+        ...page,
+        operationId: "connection_list",
+        connectionOptions: [{ id: directory, name: "Calendar" }],
+        data: {
+          items: ids.map((id, index) => ({
+            id,
+            connector_id: directory,
+            account_subject: "same-provider-account-1110",
+            account_email: "connected@example.test",
+            status: "ready",
+            scopes: [
+              "openid",
+              `https://www.googleapis.com/auth/calendar.${index ? "readonly" : "freebusy"}`,
+            ],
+          })),
+        },
+      }}
+      operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+      submit={async () => ({ ok: true })}
+      refresh={async () => {}}
+    />,
+  );
+  expect(html.match(/class="connection-account"/g)).toHaveLength(1);
+  expect(html.match(/connected@example.test/g)).toHaveLength(1);
+  expect(html).not.toContain("Account ending 1110");
+  expect(html).toContain("Account connected");
+  expect(html).not.toContain("2 accounts connected");
+  expect(html.match(/aria-label="Reconnect account"/g)).toHaveLength(1);
+  expect(html).toContain("Calendar availability");
+  expect(html).toContain("Calendar events");
+  for (const id of ids) {
+    expect(html).toContain(`/account/connections/${id}`);
+  }
+  expect(html).toContain("calendar.freebusy");
+  expect(html).toContain("calendar.readonly");
+});
+
+it("does not merge different subjects with the same suffix or accounts without a subject", () => {
+  const html = renderToStaticMarkup(
+    <CustomerWorkspace
+      page={{
+        ...page,
+        operationId: "connection_list",
+        connectionOptions: [{ id: directory, name: "Calendar" }],
+        data: {
+          items: ["first-1110", "second-1110", "", ""].map((subject, index) => ({
+            id: `connection-${index}`,
+            connector_id: directory,
+            account_subject: subject,
+            status: index === 1 ? "reconnect_required" : "ready",
+            scopes: ["openid"],
+          })),
+        },
+      }}
+      operations={Object.fromEntries(operations.map((op) => [op.id, op]))}
+      submit={async () => ({ ok: true })}
+      refresh={async () => {}}
+    />,
+  );
+  expect(html.match(/class="connection-account"/g)).toHaveLength(4);
+  expect(html).not.toContain("permission sets for this account");
+  expect(html).toContain("Connection needs attention");
+  expect(html.match(/name="reconnect_account_id"/g)).toHaveLength(4);
 });

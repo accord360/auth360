@@ -1346,6 +1346,25 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+.connection-permissions {
+  margin-top: 12px;
+  font-size: 13px;
+}
+.connection-permission-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+}
+.connection-permission-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.connection-permission-row form {
+  flex-shrink: 0;
+}
 .connection-account-details {
   margin-top: 8px;
   font-size: 12px;

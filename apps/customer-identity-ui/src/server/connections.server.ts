@@ -6,6 +6,20 @@ import { ApiError } from "./api/client.server";
 import { browser, redirect } from "./hosted.server";
 import { cookie, seal, unseal, setCookie, sameSecret, session } from "./security/cookies.server";
 import { traceHeader } from "./telemetry.server";
+interface AccountReconnect {
+  subject: string;
+  expires: number;
+  steps: { id: string; generation: number; labelOnly: boolean }[];
+}
+interface OwnedConnection {
+  id: string;
+  connector_id: string;
+  account_subject: string;
+  generation: number;
+  status: string;
+  account_email?: string | null;
+  account_label_supported?: boolean;
+}
 interface ConnectionFlow {
   browser: string;
   directory: string;
@@ -13,6 +27,7 @@ interface ConnectionFlow {
   proof: string;
   sessionHash: string;
   interactionHash?: string;
+  accountReconnect?: AccountReconnect;
 }
 const fingerprint = (value: string) => createHash("sha256").update(value).digest("hex");
 /** Native connection consent never creates or replaces a customer login session. */
@@ -56,7 +71,83 @@ export async function connectionRoute(
     if (!current) throw new ApiError(401);
     const form = await request.formData();
     if (!sameSecret(formText(form, "_csrf"), current.csrf)) throw new ApiError(403);
-    const reconnect = formText(form, "reconnect_id");
+    let reconnect = formText(form, "reconnect_id");
+    let accountReconnect: AccountReconnect | undefined;
+    const account = formText(form, "reconnect_account_id");
+    const continuation = formText(form, "reconnect_continue");
+    if (account && continuation) throw new ApiError(400);
+    if ((account || continuation) && (reconnect || formText(form, "return_to_consent") === "true"))
+      throw new ApiError(400);
+    const ownedConnection = async (id: string): Promise<OwnedConnection> =>
+      (await (
+        await send(`/v1/identity-directories/${directory}/me/connections/${uuid.parse(id)}`, {})
+      ).json()) as OwnedConnection;
+    if (account) {
+      const selected = await ownedConnection(account);
+      if (selected.connector_id !== connector || !selected.account_subject) throw new ApiError(400);
+      const matches: OwnedConnection[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const query = new URLSearchParams({ limit: "100", ...(cursor ? { cursor } : {}) });
+        const value = (await (
+          await send(`/v1/identity-directories/${directory}/me/connections?${query}`, {})
+        ).json()) as { items: OwnedConnection[]; next_cursor?: string | null };
+        matches.push(
+          ...value.items.filter(
+            (item) =>
+              item.connector_id === connector &&
+              item.account_subject === selected.account_subject &&
+              ["ready", "reconnect_required"].includes(item.status),
+          ),
+        );
+        cursor = value.next_cursor ?? undefined;
+        if (!cursor) break;
+      }
+      if (cursor || !matches.length || matches.length > 10) throw new ApiError(400);
+      const steps = matches.map((item) => ({
+        id: uuid.parse(item.id),
+        generation: item.generation,
+        labelOnly: false,
+      }));
+      if (!matches.some((item) => item.account_email) && selected.account_label_supported)
+        steps.unshift({ id: selected.id, generation: selected.generation, labelOnly: true });
+      accountReconnect = {
+        subject: selected.account_subject,
+        steps,
+        expires: Date.now() + 15 * 60_000,
+      };
+    } else if (continuation) {
+      const pending = unseal<{ flow: AccountReconnect; browser: string; sessionHash: string }>(
+        config,
+        `account_reconnect_${directory}_${connector}`,
+        continuation,
+      );
+      if (
+        !pending ||
+        pending.browser !== b.id ||
+        pending.sessionHash !== fingerprint(current.token)
+      )
+        throw new ApiError(400);
+      accountReconnect = pending.flow;
+    }
+    if (accountReconnect) {
+      if (
+        accountReconnect.expires < Date.now() ||
+        !accountReconnect.steps.length ||
+        accountReconnect.steps.length > 11
+      )
+        throw new ApiError(400);
+      const step = accountReconnect.steps[0];
+      const selected = await ownedConnection(step.id);
+      if (
+        selected.connector_id !== connector ||
+        selected.account_subject !== accountReconnect.subject ||
+        selected.generation !== step.generation ||
+        !["ready", "reconnect_required"].includes(selected.status)
+      )
+        throw new ApiError(409);
+      reconnect = step.id;
+    }
     const interactionCookie = cookie(request, `customer_interaction_${directory}`);
     const interaction =
       formText(form, "return_to_consent") === "true"
@@ -91,14 +182,38 @@ export async function connectionRoute(
         throw new ApiError(400);
       scopes = view.delegation.provider_scopes;
     }
-    const response = await send(
-      `/v1/identity-directories/${directory}/connections/${connector}/start`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reconnect_id: reconnect ? uuid.parse(reconnect) : null, scopes }),
-      },
-    );
+    let response: Response;
+    try {
+      response = await send(
+        `/v1/identity-directories/${directory}/connections/${connector}/start`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reconnect_id: reconnect ? uuid.parse(reconnect) : null,
+            scopes,
+            ...(accountReconnect?.steps[0].labelOnly ? { account_label_only: true } : {}),
+          }),
+        },
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401 || interaction) throw error;
+      // Account-origin Connect needs fresh customer authentication. Return only to
+      // this directory's connection list; never replay a POST or replace the
+      // identity/session bound to an application consent interaction.
+      const next = redirect(`/identity-directories/${directory}/login`);
+      next.headers.append("Set-Cookie", b.header);
+      next.headers.append(
+        "Set-Cookie",
+        setCookie(
+          config,
+          `customer_return_${directory}`,
+          seal(config, `customer_return_${directory}`, { path: home, browser: b.id }, 300),
+          300,
+        ),
+      );
+      return next;
+    }
     const value = (await response.json()) as { authorization_url: string };
     const upstream = new URL(value.authorization_url);
     if (upstream.protocol !== "https:" || upstream.username || upstream.password || upstream.hash)
@@ -125,6 +240,7 @@ export async function connectionRoute(
       directory,
       connector,
       proof,
+      accountReconnect,
       sessionHash: fingerprint(current.token),
       interactionHash:
         interaction && interactionCookie ? fingerprint(interactionCookie) : undefined,
@@ -178,6 +294,34 @@ export async function connectionRoute(
     if (result.connection_id === null)
       return clear(redirect(`${returnPath}?connection_error=cancelled`));
     uuid.parse(result.connection_id);
+    if (flow.accountReconnect) {
+      const queue = flow.accountReconnect;
+      if (queue.expires < Date.now() || result.connection_id !== queue.steps[0]?.id)
+        throw new ApiError(409);
+      queue.steps.shift();
+      if (queue.steps.length) {
+        const continuation = seal(
+          config,
+          `account_reconnect_${directory}_${connector}`,
+          { flow: queue, browser: b.id, sessionHash: fingerprint(current.token) },
+          900,
+        );
+        const next = await connectionRoute(
+          new Request(
+            `${config.origin}/identity-directories/${directory}/connections/${connector}/start`,
+            {
+              method: "POST",
+              headers: { Cookie: request.headers.get("cookie") ?? "", Origin: config.origin },
+              body: new URLSearchParams({ _csrf: current.csrf, reconnect_continue: continuation }),
+            },
+          ),
+          config,
+        );
+        if (!next) throw new ApiError(503);
+        return clear(next);
+      }
+      return clear(redirect(home));
+    }
     if (flow.interactionHash) return clear(redirect(returnPath));
     return clear(redirect(`${home}/${uuid.parse(result.connection_id)}`));
   } catch (error) {

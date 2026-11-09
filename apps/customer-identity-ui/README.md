@@ -329,3 +329,22 @@ offers **Connect with requested permissions** and permits the same provider acco
 Renewal is offered only for matching scope sets; the API's exact-scope reconnect
 rule remains enforced. Newly requested access still requires provider and application
 consent, independently of administrator scope catalog maintenance.
+
+Account-origin Connect requires recent customer authentication. If the API returns
+401, native UI directs the customer to sign in and returns to the same directory's
+Connections page using a short-lived browser-bound sealed return. The customer then
+selects Connect again. No provider POST is replayed after a possible identity change;
+application-bound consent sessions are not substituted through this path.
+
+Connections counts distinct provider accounts within each service. Multiple
+permission sets for one account appear together, with one account Reconnect control and separate
+permissions/disconnect controls. Calendar availability and Calendar
+events remain independent consent records; grouping changes presentation only.
+
+Account reconnect resolves owned grant selectors on the server and renews active
+grants one at a time, preserving their exact scopes. Its bounded sealed continuation
+is tied to the browser, session and original provider subject; failures/cancellation
+stop it and disconnected grants stay disconnected. Provider-returned account emails
+are display metadata, never substitutes for provider subjects. Old Google accounts
+may first ask for identity-only email confirmation; those credentials are discarded
+and never replace the business tokens or create application approvals.

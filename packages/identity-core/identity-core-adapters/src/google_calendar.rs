@@ -129,6 +129,7 @@ impl GoogleCalendar {
             &request.nonce,
         )?;
         Ok(ConnectedCredentials {
+            account_email: None,
             subject: claims.sub,
             scopes,
             credentials: RefreshedCredentials {

@@ -247,19 +247,44 @@ def main():
             data = json.loads(
                 self.rfile.read(int(self.headers.get("Content-Length", "0")))
             )
-            if self.path == "/seed-agent-connection":
+            if self.path in {
+                "/seed-agent-connection",
+                "/seed-calendar-events-permission",
+            }:
                 # UUID parsing keeps this disposable-fixture SQL independent of input text.
                 directory_id, user_id, connector_id, connection_id = [
                     str(uuid.UUID(data[key]))
                     for key in ["directory", "user", "connector", "connection"]
                 ]
                 assert database.startswith("customer_ui_fixture_")
+                scope = (
+                    "https://www.googleapis.com/auth/calendar.readonly"
+                    if self.path == "/seed-calendar-events-permission"
+                    else "https://www.googleapis.com/auth/calendar.freebusy"
+                )
                 foundation.sql(
                     container,
                     database,
-                    "INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,status) "
+                    "INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,consent_scopes,status) "
                     f"VALUES('{directory_id}','{connection_id}','{user_id}','{connector_id}','fixture-account',"
-                    "ARRAY['openid','https://www.googleapis.com/auth/calendar.freebusy'],'ready')",
+                    f"ARRAY['openid','{scope}'],ARRAY['openid','{scope}'],'ready')",
+                )
+                foundation.sql(
+                    container,
+                    database,
+                    f"UPDATE customer_connections SET account_email='provider-account@example.test' WHERE identity_directory_id='{directory_id}' AND user_id='{user_id}' AND connector_id='{connector_id}' AND upstream_subject='fixture-account'",
+                )
+            elif self.path == "/age-connection-customer-session":
+                directory_id, user_id = [
+                    str(uuid.UUID(data[key])) for key in ["directory", "user"]
+                ]
+                assert database.startswith("customer_ui_fixture_")
+                foundation.sql(
+                    container,
+                    database,
+                    "UPDATE customer_user_sessions SET issued_at_seconds="
+                    "floor(extract(epoch FROM clock_timestamp()))::bigint-360 "
+                    f"WHERE identity_directory_id='{directory_id}' AND user_id='{user_id}'",
                 )
             elif self.path == "/set-agent-connection-status":
                 directory_id, connection_id = [

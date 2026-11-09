@@ -400,13 +400,28 @@ class Runner:
             if name in {"gmail_search", "gmail_read"} and not state.get("share_email"):
                 return {"route": "email_share", "pause": {"kind": "email_share"}}
             return {"route": "read"}
-        except NeedConnection:
-            if service in state.get("connections", []):
-                raise FlowError("google_connection_failed", 409) from None
-            return {
-                "route": "connect",
-                "pause": {"kind": "connect", "service": service, "scopes": sorted(scopes)},
-            }
+        except NeedConnection as needed:
+            return self.connection_pause(state, needed)
+
+    def connection_pause(self, state: State, needed: NeedConnection) -> dict[str, Any]:
+        attempts = state.get("connections", []).count(needed.service)
+        # App consent can succeed before an expired provider token first attempts
+        # refresh. Permit one real provider renewal, never replay that refresh or
+        # loop indefinitely through app approvals.
+        if attempts and not (needed.renew and attempts == 1):
+            raise FlowError(
+                "broker_connection_failed" if needed.broker_denied else "google_connection_failed",
+                409,
+            ) from None
+        return {
+            "route": "connect",
+            "pause": {
+                "kind": "connect",
+                "service": needed.service,
+                "scopes": sorted(needed.scopes),
+                "renew": needed.renew,
+            },
+        }
 
     def accepted(self, answer: Any, operation: dict[str, Any]) -> bool:
         return isinstance(answer, dict) and answer == {
@@ -481,16 +496,7 @@ class Runner:
             )
             result = await tool.ainvoke(args.model_dump(mode="json"))
         except NeedConnection as needed:
-            if needed.service in state.get("connections", []):
-                raise FlowError("google_connection_failed", 409) from None
-            return {
-                "route": "connect",
-                "pause": {
-                    "kind": "connect",
-                    "service": needed.service,
-                    "scopes": sorted(needed.scopes),
-                },
-            }
+            return self.connection_pause(state, needed)
         content = json.dumps(result, ensure_ascii=False)
         if len(content) > 10000:
             raise FlowError("context_limit", 409)

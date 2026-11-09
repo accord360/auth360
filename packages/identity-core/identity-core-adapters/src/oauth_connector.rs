@@ -34,6 +34,21 @@ pub struct OAuthConfiguration {
     pub authentication: String,
 }
 impl OAuthConfiguration {
+    // Only the fixed Salesforce preset may discover expiry this way. Never follow
+    // instance_url/id values returned alongside credentials to another origin.
+    fn salesforce_introspection_url(&self) -> Result<String, Error> {
+        let token = endpoint(&self.token_url)?;
+        let origin = token.origin().ascii_serialization();
+        let preset = Self::salesforce(&origin)?;
+        if self.token_url != preset.token_url
+            || self.authorization_url != preset.authorization_url
+            || self.identity_url != preset.identity_url
+            || self.subject_pointer != preset.subject_pointer
+        {
+            return Err(Error::InvalidData);
+        }
+        Ok(format!("{origin}/services/oauth2/introspect"))
+    }
     /// Rejects malformed configurations before storage or network activity.
     pub fn validate(&self) -> Result<(), Error> {
         identity_core_domain::provider_scope::ProviderScopes::new(self.scopes.clone())
@@ -299,7 +314,77 @@ struct Tokens {
     expires_in: Option<u32>,
     scope: Option<String>,
 }
+#[derive(Deserialize)]
+struct Introspection {
+    active: bool,
+    client_id: Option<String>,
+    exp: Option<i64>,
+    scope: Option<String>,
+}
+impl Introspection {
+    fn apply(self, tokens: &mut Tokens, client_id: &str, now: i64) -> Result<(), Error> {
+        // Whole-second clocks round down; leave one second for persistence.
+        let remaining = self
+            .exp
+            .and_then(|exp| exp.checked_sub(now)?.checked_sub(1));
+        if !self.active
+            || self.client_id.as_deref() != Some(client_id)
+            || !remaining.is_some_and(|seconds| (1..=86400).contains(&seconds))
+        {
+            return Err(Error::InvalidData);
+        }
+        let scopes = |value: &str| {
+            identity_core_domain::provider_scope::ProviderScopes::new(
+                value.split_ascii_whitespace().map(str::to_owned).collect(),
+            )
+            .map(|scopes| scopes.values())
+            .map_err(|_| Error::InvalidData)
+        };
+        let actual = self.scope.ok_or(Error::InvalidData)?;
+        let actual_scopes = scopes(&actual)?;
+        if let Some(original) = &tokens.scope
+            && scopes(original)? != actual_scopes
+        {
+            return Err(Error::InvalidData);
+        }
+        tokens.scope = Some(actual);
+        tokens.expires_in = remaining.and_then(|value| u32::try_from(value).ok());
+        Ok(())
+    }
+}
 impl Tokens {
+    async fn resolve_expiry(
+        &mut self,
+        c: &OAuthConfiguration,
+        client_id: &str,
+        secret: &ProviderSecret,
+    ) -> Result<(), Error> {
+        if self.expires_in.is_some() {
+            return Ok(());
+        }
+        let url = c.salesforce_introspection_url()?;
+        // Validate credential shape before forwarding it even to the fixed endpoint.
+        let access = ProviderSecret::new(self.access_token.clone())?;
+        if !self.token_type.eq_ignore_ascii_case("bearer") {
+            return Err(Error::InvalidData);
+        }
+        let response = client(&url)
+            .await?
+            .post(&url)
+            .form(&[
+                ("token", access.expose()),
+                ("token_type_hint", "access_token"),
+                ("client_id", client_id),
+                ("client_secret", secret.expose()),
+            ])
+            .send()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let introspection: Introspection =
+            serde_json::from_slice(&body(response).await?).map_err(|_| Error::InvalidData)?;
+        introspection.apply(self, client_id, jiff::Timestamp::now().as_second())
+    }
+
     fn credentials(self) -> Result<RefreshedCredentials, Error> {
         // Unknown provider expiry cannot be advertised as a usable backend token lifetime.
         let expiry = self.expires_in.ok_or(Error::InvalidData)?;
@@ -365,9 +450,19 @@ impl ConnectionProvider for OAuthConnector {
                 ("code_verifier", r.verifier.expose()),
             ],
         )
-        .await?;
-        let tokens: Tokens =
-            serde_json::from_slice(&body(response).await?).map_err(|_| Error::InvalidData)?;
+        .await
+        .map_err(|error| exchange_failure("token_request", error))?;
+        let mut tokens: Tokens = serde_json::from_slice(
+            &body(response)
+                .await
+                .map_err(|error| exchange_failure("token_response", error))?,
+        )
+        .map_err(|_| exchange_failure("token_decode", Error::InvalidData))?;
+        tokens
+            .resolve_expiry(c, &r.client_id, &r.client_secret)
+            .await
+            .map_err(|error| exchange_failure("token_expiry", error))?;
+        let expiry_checked = std::time::Instant::now();
         let scopes: Vec<String> = tokens
             .scope
             .as_deref()
@@ -376,9 +471,14 @@ impl ConnectionProvider for OAuthConnector {
         if identity_core_domain::provider_scope::ProviderScopes::new(scopes.clone()).is_err() {
             return Err(Error::InvalidData);
         }
-        let credentials = tokens.credentials()?;
+        let mut credentials = tokens
+            .credentials()
+            .map_err(|error| exchange_failure("token_validation", error))?;
         if credentials.refresh_token.is_none() {
-            return Err(Error::InvalidData);
+            return Err(exchange_failure(
+                "refresh_token_missing",
+                Error::InvalidData,
+            ));
         }
         let response = client(&c.identity_url)
             .await?
@@ -386,16 +486,29 @@ impl ConnectionProvider for OAuthConnector {
             .bearer_auth(credentials.access_token.expose())
             .send()
             .await
-            .map_err(|_| Error::Unavailable)?;
-        let identity: serde_json::Value =
-            serde_json::from_slice(&body(response).await?).map_err(|_| Error::InvalidData)?;
+            .map_err(|_| exchange_failure("identity_request", Error::Unavailable))?;
+        let identity: serde_json::Value = serde_json::from_slice(
+            &body(response)
+                .await
+                .map_err(|error| exchange_failure("identity_response", error))?,
+        )
+        .map_err(|_| exchange_failure("identity_decode", Error::InvalidData))?;
         let subject = identity
             .pointer(&c.subject_pointer)
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty() && s.len() <= 512 && !s.chars().any(char::is_control))
-            .ok_or(Error::InvalidData)?
+            .ok_or_else(|| exchange_failure("identity_subject", Error::InvalidData))?
             .to_owned();
+        // The identity request consumes some of the measured upstream lifetime.
+        let elapsed = u32::try_from(expiry_checked.elapsed().as_secs().saturating_add(1))
+            .map_err(|_| Error::InvalidData)?;
+        credentials.expires_in = credentials
+            .expires_in
+            .checked_sub(elapsed)
+            .filter(|remaining| *remaining > 0)
+            .ok_or(Error::InvalidData)?;
         Ok(ConnectedCredentials {
+            account_email: account_email(&identity),
             subject,
             scopes,
             credentials,
@@ -440,8 +553,11 @@ impl OAuthConnectionProvider for OAuthConnector {
                 ],
             )
             .await?;
-            let tokens: Tokens =
+            let mut tokens: Tokens =
                 serde_json::from_slice(&body(response).await?).map_err(|_| Error::InvalidData)?;
+            tokens
+                .resolve_expiry(c, &r.client_id, &r.client_secret)
+                .await?;
             tokens.credentials()
         }
         .await;
@@ -450,6 +566,25 @@ impl OAuthConnectionProvider for OAuthConnector {
             Err(_) => RefreshResult::Failure(RefreshOutcome::Uncertain),
         }
     }
+}
+
+/// Bounded provider-returned display metadata, never identity or authorization.
+fn account_email(identity: &serde_json::Value) -> Option<String> {
+    let email = identity.get("email")?.as_str()?;
+    let (local, domain) = email.split_once('@')?;
+    (!local.is_empty()
+        && !domain.is_empty()
+        && !domain.contains('@')
+        && email.len() <= 320
+        && !email.chars().any(|c| c.is_whitespace() || c.is_control()))
+    .then(|| email.to_owned())
+}
+
+fn exchange_failure(stage: &'static str, error: Error) -> Error {
+    // Only static stages and our two sanitized port categories; never upstream
+    // messages, response bodies, URLs, codes, identifiers or credentials.
+    tracing::warn!(stage, category = ?error, "OAuth connection exchange failed");
+    error
 }
 #[cfg(test)]
 mod tests {
@@ -543,5 +678,132 @@ mod tests {
                 .is_ok()
         );
         assert!(OAuthConfiguration::salesforce("https://example.com").is_err());
+    }
+
+    #[test]
+    fn provider_email_is_display_metadata_with_bounded_shape() {
+        assert_eq!(
+            account_email(&serde_json::json!({"email":"person@example.test"})).as_deref(),
+            Some("person@example.test")
+        );
+        for value in [
+            serde_json::json!({}),
+            serde_json::json!({"email":42}),
+            serde_json::json!({"email":"not-email"}),
+            serde_json::json!({"email":"a@b@c"}),
+            serde_json::json!({"email":"a\n@b"}),
+            serde_json::json!({"email":format!("{}@example.test", "a".repeat(320))}),
+        ] {
+            assert!(account_email(&value).is_none());
+        }
+    }
+    fn salesforce_tokens() -> Tokens {
+        // Salesforce's documented web-server and refresh responses omit expires_in.
+        serde_json::from_value(serde_json::json!({
+            "access_token": "fixture-access",
+            "refresh_token": "fixture-refresh",
+            "token_type": "Bearer",
+            "scope": "openid profile refresh_token",
+            "issued_at": "1794153000000",
+            "instance_url": "https://untrusted.example"
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn salesforce_expiry_comes_from_active_client_bound_introspection() {
+        let now = 1794153000;
+        let mut tokens = salesforce_tokens();
+        assert!(tokens.expires_in.is_none());
+        let response: Introspection = serde_json::from_value(serde_json::json!({
+            "active": true, "client_id": "fixture-client", "exp": now + 7200,
+            "scope": "refresh_token profile openid"
+        }))
+        .unwrap();
+        response.apply(&mut tokens, "fixture-client", now).unwrap();
+        let credentials = tokens.credentials().unwrap();
+        assert_eq!(credentials.expires_in, 7199);
+        assert!(credentials.refresh_token.is_some());
+        // Refresh responses can omit rotation and scope; verified introspection
+        // supplies actual scopes while persistence retains the old refresh token.
+        let mut refreshed = salesforce_tokens();
+        refreshed.refresh_token = None;
+        refreshed.scope = None;
+        let response: Introspection = serde_json::from_value(serde_json::json!({
+            "active": true, "client_id": "fixture-client", "exp": now + 300,
+            "scope": "openid profile refresh_token"
+        }))
+        .unwrap();
+        response
+            .apply(&mut refreshed, "fixture-client", now)
+            .unwrap();
+        let credentials = refreshed.credentials().unwrap();
+        assert_eq!(credentials.expires_in, 299);
+        assert!(credentials.refresh_token.is_none());
+        assert!(credentials.scopes.is_some());
+    }
+
+    #[test]
+    fn salesforce_introspection_rejects_unknown_expiry_identity_and_scope() {
+        let now = 1794153000;
+        for change in [
+            serde_json::json!({"active": false}),
+            serde_json::json!({"client_id": "other-client"}),
+            serde_json::json!({"client_id": null}),
+            serde_json::json!({"exp": null}),
+            serde_json::json!({"exp": now}),
+            serde_json::json!({"exp": now + 1}),
+            serde_json::json!({"exp": i64::MIN}),
+            serde_json::json!({"exp": now + 86402}),
+            serde_json::json!({"scope": "openid profile refresh_token api"}),
+            serde_json::json!({"scope": null}),
+        ] {
+            let mut response = serde_json::json!({
+                "active": true, "client_id": "fixture-client", "exp": now + 7200,
+                "scope": "openid profile refresh_token"
+            });
+            response
+                .as_object_mut()
+                .unwrap()
+                .extend(change.as_object().unwrap().clone());
+            let response: Introspection = serde_json::from_value(response).unwrap();
+            assert!(
+                response
+                    .apply(&mut salesforce_tokens(), "fixture-client", now)
+                    .is_err()
+            );
+        }
+        assert!(salesforce_tokens().credentials().is_err());
+    }
+
+    #[test]
+    fn expiry_discovery_never_uses_untrusted_or_generic_provider_urls() {
+        let c = OAuthConfiguration::salesforce("https://fixture.my.salesforce.com").unwrap();
+        assert_eq!(
+            c.salesforce_introspection_url().unwrap(),
+            "https://fixture.my.salesforce.com/services/oauth2/introspect"
+        );
+        for field in ["authorization", "token", "identity", "subject"] {
+            let mut changed = c.clone();
+            match field {
+                "authorization" => {
+                    changed.authorization_url =
+                        "https://other.my.salesforce.com/services/oauth2/authorize".into()
+                }
+                "token" => changed.token_url.push_str("?redirect=elsewhere"),
+                "identity" => {
+                    changed.identity_url =
+                        "https://other.my.salesforce.com/services/oauth2/userinfo".into()
+                }
+                _ => changed.subject_pointer = "/id".into(),
+            }
+            assert!(changed.salesforce_introspection_url().is_err());
+        }
+        assert!(
+            OAuthConfiguration::google(vec!["openid".into()])
+                .unwrap()
+                .salesforce_introspection_url()
+                .is_err()
+        );
     }
 }

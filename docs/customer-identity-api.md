@@ -247,3 +247,10 @@ The backend response contains only the provider access token, actual scope and t
 with no-store headers. Refresh credentials remain in independent encrypted custody. An admin
 session, ID token, machine token or grant selector alone is insufficient. See
 [the complete contract and upgrade guide](customer-provider-authorization.md).
+
+Connection owner projections include optional provider-returned `account_email`
+and whether identity-only Google email confirmation is supported.
+`connection_start.account_label_only` is a recent-customer-only, existing-account
+identity confirmation; it cannot store business credentials or grant application
+authority. Default connection/reconnect behavior and scope restrictions remain
+unchanged. See [provider authorization](customer-provider-authorization.md#account-display-and-reconnect).

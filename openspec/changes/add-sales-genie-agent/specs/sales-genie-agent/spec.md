@@ -159,3 +159,10 @@ scope allowlists and explicit customer consent SHALL remain separate requirement
 - **THEN** the authorized update saves that catalog and increments its revision
 - **AND** stale updates or attempts to change provider client identity are rejected
 - **AND** event access still requires application allowance and new customer consent
+
+
+#### Scenario: Expired saved provider credentials fail after application approval
+- **WHEN** app consent succeeds but Auth360 returns a fixed provider-renewal conflict before any Google API call
+- **THEN** Sales Genie preserves the original task and offers one explicit provider-renewal pause rather than reporting Google API rejection
+- **AND** fresh customer renewal and application consent resume the original request without resubmission
+- **AND** repeated renewal failure stops with an accurate broker message, unknown refresh credentials are never replayed and generic broker denials do not trigger renewal loops

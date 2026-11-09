@@ -152,6 +152,14 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       return response;
     }
     if (request.method === "GET") {
+      const connectionReturn =
+        directory && kind === "login"
+          ? unseal<{ path: string; browser: string }>(
+              config,
+              `customer_return_${directory}`,
+              cookie(request, `customer_return_${directory}`),
+            )
+          : undefined;
       const response = document(
         kind === "login"
           ? admin
@@ -170,6 +178,13 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                   : "Create an account with your email address."
                 : "Your account belongs to this identity directory."}
           </p>
+          {connectionReturn?.browser === b.id &&
+            connectionReturn.path === `/identity-directories/${directory}/account/connections` && (
+              <p>
+                Sign in again to connect your service. Then choose Connect from your connections
+                page.
+              </p>
+            )}
           {kind === "login" &&
             !admin &&
             externalSignInError(url.searchParams.get("external_error"), options?.signup_policy)}
@@ -250,14 +265,24 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             cookie(request, `customer_return_${directory}`),
           )
         : undefined;
-      const response = redirect(
+      const returningToConnections =
         pending?.browser === b.id &&
-          pending.path === `/identity-directories/${directory}/organization_invitation`
-          ? pending.path
-          : admin
-            ? "/admin/identity-directories"
-            : `/identity-directories/${directory}/${cookie(request, `customer_interaction_${directory}`) ? "authorize" : "account"}`,
+        pending.path === `/identity-directories/${directory}/account/connections`;
+      const response = redirect(
+        returningToConnections
+          ? pending!.path
+          : pending?.browser === b.id &&
+              pending.path === `/identity-directories/${directory}/organization_invitation`
+            ? pending.path
+            : admin
+              ? "/admin/identity-directories"
+              : `/identity-directories/${directory}/${cookie(request, `customer_interaction_${directory}`) ? "authorize" : "account"}`,
       );
+      if (returningToConnections)
+        response.headers.append(
+          "Set-Cookie",
+          setCookie(config, `customer_return_${directory}`, "", 0),
+        );
       response.headers.append(
         "Set-Cookie",
         setCookie(

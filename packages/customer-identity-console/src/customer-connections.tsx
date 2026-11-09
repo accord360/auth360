@@ -5,13 +5,60 @@ import type { Json } from "./models";
 type Connection = Record<string, Json>;
 type Connector = { id: string; name: string };
 
+function text(value: Json | undefined, fallback = "") {
+  return typeof value === "string" ? value : fallback;
+}
+function connectionScopes(connection: Connection): string[] {
+  return Array.isArray(connection.scopes)
+    ? connection.scopes.filter((scope): scope is string => typeof scope === "string")
+    : [];
+}
 function accountLabel(connection: Connection) {
-  const subject = String(connection.account_subject ?? "");
+  const email = text(connection.account_email);
+  if (email) return email;
+  const subject = text(connection.account_subject);
   return subject.includes("@")
     ? subject
     : subject
       ? `Account ending ${subject.slice(-4)}`
       : "Connected account";
+}
+
+function permissionLabel(connection: Connection, index: number) {
+  const scopes = connectionScopes(connection);
+  const labels: string[] = [];
+  if (scopes.includes("https://www.googleapis.com/auth/calendar.freebusy"))
+    labels.push("Calendar availability");
+  if (scopes.includes("https://www.googleapis.com/auth/calendar.readonly"))
+    labels.push("Calendar events");
+  if (scopes.includes("https://www.googleapis.com/auth/gmail.readonly")) labels.push("Read email");
+  if (scopes.includes("https://www.googleapis.com/auth/gmail.compose"))
+    labels.push("Create email drafts");
+  if (scopes.includes("https://www.googleapis.com/auth/gmail.send")) labels.push("Send email");
+  if (!labels.length && scopes.some((scope) => ["id", "profile", "email"].includes(scope)))
+    labels.push("Account profile");
+  return labels.length
+    ? labels.join(" and ")
+    : scopes.every((scope) => scope === "openid")
+      ? "Confirm account identity"
+      : `Additional permissions ${index + 1}`;
+}
+
+function accountGroups(connections: Connection[]) {
+  const groups = new Map<string, Connection[]>();
+  for (const connection of connections) {
+    const subject = connection.account_subject;
+    // Opaque subjects match exactly, only inside their connector. Unknown
+    // subjects stay separate rather than guessing from a label or ID suffix.
+    const key =
+      typeof subject === "string" && subject
+        ? `subject:${subject}`
+        : `connection:${text(connection.id)}`;
+    const group = groups.get(key);
+    if (group) group.push(connection);
+    else groups.set(key, [connection]);
+  }
+  return [...groups.values()];
 }
 
 /** Native, customer-owned actions; account identifiers stay in expandable details. */
@@ -36,7 +83,7 @@ export function CustomerConnections({
     ) {
       services.push({
         id: connection.connector_id,
-        name: String(connection.name ?? "Unavailable service"),
+        name: text(connection.name, "Unavailable service"),
       });
     }
   }
@@ -51,6 +98,7 @@ export function CustomerConnections({
           const owned = connections.filter(
             (item) => item.connector_id === connector.id && typeof item.id === "string",
           );
+          const accounts = accountGroups(owned);
           const available = connectors.some((item) => item.id === connector.id);
           const ready = owned.length > 0 && owned.every((item) => item.status === "ready");
           return (
@@ -71,9 +119,9 @@ export function CustomerConnections({
                         )}{" "}
                         {!ready
                           ? "Connection needs attention"
-                          : owned.length === 1
+                          : accounts.length === 1
                             ? "Account connected"
-                            : `${owned.length} accounts connected`}
+                            : `${accounts.length} accounts connected`}
                       </>
                     ) : (
                       "Not connected"
@@ -89,38 +137,85 @@ export function CustomerConnections({
                   </form>
                 )}
               </div>
-              {owned.map((connection) => (
-                <div className="connection-account" key={String(connection.id)}>
-                  <div className="connection-account-row">
-                    <span className="connection-account-label">{accountLabel(connection)}</span>
-                    {available && (
-                      <form method="post" action={`${base}/connections/${connector.id}/start`}>
-                        <input type="hidden" name="_csrf" value={csrf} />
-                        <input type="hidden" name="reconnect_id" value={String(connection.id)} />
-                        <Button size="sm" variant="outline" aria-label="Reconnect account">
-                          <RefreshCw size={13} /> Reconnect
-                        </Button>
-                      </form>
-                    )}
-                  </div>
-                  <details className="connection-account-details">
-                    <summary>
-                      Manage account <ChevronDown size={13} aria-hidden="true" />
-                    </summary>
-                    <div className="connection-account-settings">
-                      <dl>
-                        <dt>Provider account ID</dt>
-                        <dd>
-                          <CopyValue value={String(connection.account_subject ?? "Unavailable")} />
-                        </dd>
-                      </dl>
-                      <a href={`${base}/account/connections/${connection.id}`}>
-                        Permissions and disconnect
-                      </a>
+              {accounts.map((permissions) => {
+                const connection = permissions.find((item) => item.account_email) ?? permissions[0];
+                const renewable = permissions.find((item) =>
+                  ["ready", "reconnect_required"].includes(text(item.status)),
+                );
+                const multiple = permissions.length > 1;
+                const reconnect = (item: Connection, label = "account") => (
+                  <form method="post" action={`${base}/connections/${connector.id}/start`}>
+                    <input type="hidden" name="_csrf" value={csrf} />
+                    <input type="hidden" name="reconnect_account_id" value={text(item.id)} />
+                    <Button size="sm" variant="outline" aria-label={`Reconnect ${label}`}>
+                      <RefreshCw size={13} /> Reconnect
+                    </Button>
+                  </form>
+                );
+                return (
+                  <div className="connection-account" key={text(connection.id)}>
+                    <div className="connection-account-row">
+                      <span className="connection-account-label">{accountLabel(connection)}</span>
+                      {available && renewable && reconnect(renewable)}
                     </div>
-                  </details>
-                </div>
-              ))}
+                    {!text(connection.account_email) &&
+                      connection.account_label_supported === true && (
+                        <p className="connection-service-muted text-xs">
+                          Reconnect to show your account email.
+                        </p>
+                      )}
+                    {
+                      <div className="connection-permissions" aria-label="Account permission sets">
+                        <p className="connection-service-muted">Permissions</p>
+                        {permissions.map((item, index) => (
+                          <div className="connection-permission-row" key={text(item.id)}>
+                            <span>
+                              {permissionLabel(item, index)}
+                              {item.status !== "ready" && (
+                                <span className="connection-service-muted"> · Needs attention</span>
+                              )}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    }
+                    <details className="connection-account-details">
+                      <summary>
+                        Manage account <ChevronDown size={13} aria-hidden="true" />
+                      </summary>
+                      <div className="connection-account-settings">
+                        <dl>
+                          <dt>Provider account ID</dt>
+                          <dd>
+                            <CopyValue
+                              value={text(connection.account_subject, "Unavailable")}
+                              label="provider account ID"
+                            />
+                          </dd>
+                        </dl>
+                        {permissions.map((item, index) => (
+                          <div key={text(item.id)}>
+                            {multiple && <p>{permissionLabel(item, index)}</p>}
+                            <p className="connection-service-muted">Status: {text(item.status)}</p>
+                            <ul aria-label="Provider-granted permissions">
+                              {connectionScopes(item).map((scope) => (
+                                <li key={scope}>
+                                  <CopyValue value={scope} label="provider permission" />
+                                </li>
+                              ))}
+                            </ul>
+                            <a href={`${base}/account/connections/${text(item.id)}`}>
+                              {multiple
+                                ? `${permissionLabel(item, index)}: permissions and disconnect`
+                                : "Permissions and disconnect"}
+                            </a>
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </div>
+                );
+              })}
               {!!owned.length && available && (
                 <form
                   className="connection-add-account"

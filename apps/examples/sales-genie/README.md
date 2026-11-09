@@ -125,6 +125,13 @@ Auth360 requires recent authentication for that approval. Ordinary Sales Genie
 login can reuse customer SSO. The returning customer must still match the chat
 session. If an old consent page has already failed, return to chat, cancel the
 pending request and start Connect again; refreshing an old form cannot renew it.
+If app approval succeeds but Auth360 reports that the saved provider credentials
+need renewal, chat offers **Renew Gmail/Calendar** and keeps the original task.
+Complete the saved-account reconnect in Auth360 and Google consent. One such
+provider renewal is allowed per service after the initial approval; repeated
+failure stops with a broker-specific message. Unknown refresh credentials are
+never retried and no Google API rejection is claimed before a provider call.
+
 A request expires after ten minutes. Calendar availability checks primary free/busy
 for at most seven days within the next 31 days. Event lookup supports timezone-aware
 windows of up to 366 days, including past dates, in the primary calendar or up to

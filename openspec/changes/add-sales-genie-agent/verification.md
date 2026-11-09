@@ -556,3 +556,255 @@ connection alongside the prior free/busy connection. No private event content,
 credential or OAuth transaction value is recorded here. This is live Calendar
 consent/callback/answer evidence; subscribed holiday selection remains covered by
 controlled Google tests and real-model routing, and no real Gmail send is claimed.
+
+
+## Gmail expired-provider recovery follow-up
+
+A new live unread-email request failed before any Gmail API call. Read-only
+metadata showed the saved Gmail access token expired and its credential generation
+in outcome_unknown/reconnect_required. Audit confirms earlier successful refreshes
+at 12:22 and 13:28 UTC and the latest uncertain refresh at 14:57 UTC; no upstream
+error body was retained, so its specific cause is not asserted. The app had
+misclassified the broker denial as Google rejection after application approval.
+
+Added a request-specific allowlist of safe broker 409 categories to transport.
+Only provider_reconnect_required/provider_consent_required allow one additional
+provider-renewal pause after the first completed Connect. The frozen operation,
+customer/conversation binding, exact scopes and disclosed email-sharing approval
+remain intact. A second renewal denial ends with an accurate broker outcome;
+generic denials and actual Google API failures gain no extra retry. Existing
+outcome-unknown provider credentials are never replayed, reset or extracted.
+
+All 106 Python tests pass, including three existing Chromium journeys, a new native
+HTTP callback -> Renew Gmail -> callback -> original-answer test, replay rejection,
+repeated-denial bounds and transport redaction. Ruff, ty, mypy and strict OpenSpec
+validation pass. Source is running on localhost:3022 as process 43280 (exec 62561).
+The original unread-email request was reopened in the customer's Chrome tab and
+is awaiting customer sign-in and saved Gmail renewal/Google consent. Live summary
+is not yet verified and task 4.17 remains unchecked. No Rust changes, database
+mutations, writes to Google or stored-credential replays were made for this fix.
+Symposium crate-info was used to verify the workspace reqwest source version while
+investigating the broker transport; its Rust/error guidance was read.
+
+
+### Live Gmail renewal and unread-summary acceptance
+
+The customer completed the saved Gmail account renewal in Google and approved the
+application in Auth360. Read-only metadata confirms a new ready credential and
+connection generation three, replacing the blocked generation through the normal
+customer-consented flow. The browser returned to localhost:3022 with an assistant
+answer, no pending connection, no failure notice and an available composer. The
+latest Gmail authorization recorded six credential deliveries, matching unread
+search plus five selected message reads. The original unread-email query was
+preserved through consent and completed without retyping it after the return.
+No message content or credential is recorded in this evidence. A private local
+screenshot remains outside the repository. Task 4.17 is complete. This does not
+claim the cause of the previous uncertain upstream refresh was recovered from
+logs, or that a stored unknown refresh credential was retried.
+
+
+## Platform stale failure status and Salesforce connection investigation
+
+The platform displayed failed/runtime_drift with last observation 11:11:58 UTC.
+The current four managed container images matched the configured pins, all health
+checks were healthy, and worker-origin readiness returned 200 for both API/UI.
+Worker source observes only ready/stopped deployments, so a failed record persists
+until Retry; the exact earlier failing check is not retained by its generic code.
+Native platform Retry succeeded using the existing identity/endpoints/data. The UI
+now displays ready and subsequent worker observations remain ready. No credentials
+were revealed or regenerated and no runtime data was reset.
+
+Salesforce metadata showed an enabled configured My Domain connector with stored
+credential, no saved Salesforce connection and no recorded start transactions.
+Clicking Connect Salesforce reproduced HTTP 401 requiring recent customer sign-in
+before any Salesforce OAuth transaction. Added an account-origin-only handoff to
+native customer login and a five-minute browser-bound sealed return to Connections.
+After login the return is consumed and the customer chooses Connect again. Bound
+application consent cannot substitute sessions through this path; no POST replay.
+
+59 Customer UI unit tests pass, including login return/cookie consumption and bound
+interaction denial. Customer UI typecheck, production build and six production
+Chromium cases with runtime restart/replica/outage/key/assets/log checks pass on
+disposable PostgreSQL. A test-only, UUID-scoped session-aging control validates the
+actual five-minute API boundary without weakening it. No live Salesforce provider
+success has been established yet; fresh sign-in and the provider stage remain.
+
+
+### Reproduced rollout timing and health-gated correction
+
+The next UI rollout reproduced the precise drift transition: the operator wrapper
+restarted the normal worker while the new UI container was still starting, and the
+observer marked runtime_drift at 15:36:28 UTC. This establishes the rollout restart
+ordering as a concrete cause rather than attributing an unspecified old container
+failure. Updated the maintained upgrade_ui.py targeted Compose up to --wait with
+a 90-second timeout; it returns only once active managed services are healthy.
+The existing CLI confirms this wait contract. The scoped same-image upgrade helper
+then converged successfully before worker restart, with prior inventories retained
+at /private/tmp/auth360-consent-ui-upgrade-6ea07f8400fb. No readiness checks were
+relaxed and no direct status/database write was used.
+
+The Salesforce freshness UI image
+sha256:fe20e7ffb31cc5464d59e7365df789835340d9e8d80c3fb720bef464cefd91e7
+is deployed. The live account-origin Connect Salesforce action now visibly opens
+native sign-in with an explanation and a protected return to Connections. The
+customer's fresh sign-in/provider steps are pending; zero Salesforce transactions
+or saved connections existed at the last read-only check. This confirms the first
+blocker was before Salesforce and does not validate Salesforce credentials/callback
+policy. The server was retried after all managed services became healthy; repeated
+worker observations will verify the repaired maintenance handoff.
+
+
+The final platform retry succeeded. Read-only observations at 15:40:13 and
+15:41:45 UTC both showed ready/ready with no safe error, demonstrating ongoing
+observer checks after the health-gated maintenance handoff. Native workspace UI
+also shows ready with the new observation time. Task 4.19 is complete.
+Salesforce has no start transactions or saved connections yet; its customer
+fresh-login handoff remains open. Task 4.18 is intentionally not marked complete
+until the real provider stage is checked after customer authentication.
+
+## Salesforce callback investigation and expiry correction (2026-11-08)
+
+The customer's retry now creates and consumes provider transactions (two consumed
+Salesforce transactions), but there is no saved Salesforce connection. The native
+page returns `connection_error=unavailable`; its generic notice incorrectly named
+Google. No token values, callback codes, provider response bodies or session
+credentials were retrieved for this diagnosis.
+
+Static inspection found the shared OAuth adapter rejecting every token response
+without `expires_in`. Salesforce's documented web-server/refresh responses omit
+that field. The corrected preset obtains active, client-bound, actual-scope expiry
+from the fixed My Domain introspection endpoint before custody persistence.
+Existing callback one-use and rotating-refresh uncertainty rules are preserved.
+Fixed failure-stage diagnostics make any further provider failure distinguishable
+without recording upstream payloads. The notice now refers to the service.
+
+Checks run for this correction:
+
+- `cargo test --locked -p identity-core-adapters oauth_connector`: 7 passed,
+  including real-shaped Salesforce connect/refresh payloads, inactive/foreign
+  clients, unknown/expired/oversized expiry, scope changes and destination guards.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings`: passed.
+- `cargo fmt --all --check`: passed.
+- `vp test run --project customer-ui`: 59 passed.
+- `vp run --filter @auth360/customer-identity-ui typecheck`: passed.
+- `vp run --filter @auth360/customer-identity-ui build`: passed.
+- `openspec validate add-sales-genie-agent --strict`: passed.
+
+API/UI container builds, full Rust workspace tests, restored-copy rehearsal and
+live Salesforce verification are recorded below when observed. Tasks 4.18/4.20
+remain pending until the live provider outcome is verified.
+
+Container/release follow-up:
+
+- `cargo test --locked --workspace` against a temporary PostgreSQL fixture:
+  439 passed, 50 ignored; no failures. Ignored tests are not passing coverage.
+- Three selected `provider_` PostgreSQL adapter tests run explicitly with
+  `--ignored`: all passed (broker delivery/revocation, catalog scope semantics,
+  custody-preserving upgrade).
+- API image `sha256:78bcafd48ed87e014bd2b9211452966881bdc65dfe9572b5b5e366adb2b70314`
+  built from the Customer Identity Dockerfile and passed isolated restored-copy
+  startup, broker-route and preserved directory/customer/connector count checks
+  with read-only custody mounts.
+- UI image `sha256:8de8693cb61d129a2f313db22058add1558b3113312212675d313d782511ace9`
+  built successfully. Both images deployed through reviewed exact pins; both
+  API/UI readiness endpoints returned HTTP 200. Each upgrade waited for managed
+  health before resuming the regular worker. Paired old inventories remain offline.
+- `vp check apps/customer-identity-ui/src/server/console.server.ts`: zero errors;
+  eight existing generic Json/template warnings in unrelated deletion copy.
+- Live Chrome confirms provider-neutral callback guidance and the fresh sign-in
+  handoff. Customer authentication and new Salesforce consent are pending; no
+  live connection success or refresh success is claimed yet.
+
+## Live Salesforce completion and Calendar account grouping (2026-11-09)
+
+After the customer completed fresh sign-in and Salesforce consent, live Chrome
+shows Salesforce Account connected. Read-only metadata confirms one ready
+Salesforce connection with ready credential generation 1, a current provider
+expiry, and the same directory/customer owner as the Calendar connection. Actual
+provider-granted scopes remain recorded as returned; no credentials were read.
+This verifies tasks 4.18/4.20; it does not claim a live Salesforce refresh or CRM tool.
+
+The apparent two Calendar accounts are two ready grants for one exact subject:
+one free/busy and one readonly. The UI now groups that exact account within its
+connector, preserves both records and labels each permission-specific action.
+
+Account-grouping verification:
+
+- 61 Customer UI tests passed, including exact-subject grouping, separate native
+  reconnect IDs/detail links, suffix collisions, unknown subjects and mixed states.
+- Customer UI typecheck/build and changed TypeScript lint/format passed. Ruff
+  lint/format for the changed disposable-fixture harness passed.
+- Six production Chromium journeys passed, including an account with separate
+  availability/events grants, both native selectors, per-grant management links,
+  expanded permission metadata and desktop/mobile light/dark overflow checks.
+  Runtime replica/restart, outage recovery, key, asset and log checks also passed.
+- Built/deployed UI image
+  `sha256:2d26a300d5d256e73dfcc7d4e77fa0d3bf3f047dae356194b9f0d88c82f5421c`
+  with health-gated worker resumption and retained paired old image inventories
+  at `/private/tmp/auth360-consent-ui-upgrade-5ac1f3a59fca`.
+- Live Chrome confirms one Calendar account, two named permission sets and
+  distinct reconnect controls. Salesforce remains Account connected. No grants,
+  custody records, scope boundaries or customer identities were changed by this
+  UI-only deployment. Screenshot: `/private/tmp/calendar-account-permissions-fixed.png`.
+
+## One reconnect and provider account emails (2026-11-09)
+
+The requested revision replaces per-grant reconnect buttons with one account
+action. The server resolves matching owned subjects and sequences up to ten
+active exact-scope grants through independent one-use provider transactions.
+A sealed continuation binds browser/session/directory/connector/subject and
+initial generations; cancellation, stale state, mismatched result and session
+changes stop it. Explicitly disconnected grants are excluded. Readable Calendar,
+Gmail and profile permission labels remain visible; raw scopes are expandable.
+
+Nullable provider-returned account email metadata is added by schema version 35.
+An old Google account can first perform separate `openid email` confirmation,
+matching the existing subject/generation and discarding all returned credentials.
+It updates only owner-scoped display metadata; it does not change business-token
+custody, scope sets, generations or application approvals. Ordinary provider
+connect/reconnect also records a returned email when available. Auth360 customer
+login emails are never substituted for provider emails.
+
+Validation run on the final source:
+
+- 67 Customer UI tests passed, including full email-confirmation/two-grant
+  continuation, cancellation, wrong callback result, changed session, stale
+  generation and exclusion of disconnected grants.
+- The PostgreSQL personal connection test passed explicitly with ignored tests
+  enabled, including identity-only subject/replay rejection and unchanged
+  credential ciphertext/fence/generation during email confirmation. Three
+  provider catalog/delivery/custody regression tests also passed separately.
+- `cargo clippy --locked --workspace --all-targets -- -D warnings` and formatting
+  passed. `cargo test --locked --workspace` passed 440 tests with 50 ignored;
+  ignored tests are not counted as passing coverage.
+- Customer UI typecheck/build and contract generation/drift checks passed.
+  Changed production TypeScript checks passed without warnings; fixture Python
+  Ruff lint/format checks passed.
+- Six production Chromium journeys passed, with one account reconnect control,
+  provider email display, per-grant management and actual non-unioned provider
+  scope requests. Desktop/mobile light/dark overflow and restart/replica, outage,
+  key, asset and log checks passed.
+- The restart rehearsal initially exposed a missing schema-version marker
+  advance. The new unpublished migration and preflight now consistently use
+  version 35, and the complete production restart check passed after correction.
+
+Release-image migration/restart and live email confirmation evidence follows
+after observed completion; task 4.22 remains pending until verified.
+
+Release follow-up for account emails:
+
+- Reviewed API image
+  `sha256:3c3ffc8143da94c5a29aa9d8e7f5ea51bd401d8c25a7815990543b07c0bd1a41`
+  applied schema 35 on an isolated restored copy, restarted successfully and
+  preserved all owned row counts plus custody/authority state digests unchanged.
+- Deployed that API before UI image
+  `sha256:c51d8de4a123707efe4d3cb55f5cb68eaee05084baaf1b030174626bac5281b4`.
+  Both managed readiness endpoints returned 200 after rollout; the maintenance
+  helper waited for health before resuming the regular worker. Prior pin inventories
+  are retained offline (`auth360-calendar-api-upgrade-410b73506a94` and
+  `auth360-consent-ui-upgrade-6331f1e089d9` under `/private/tmp`).
+- Live metadata confirms schema 35 and four preserved connection records; none
+  had previously stored provider email. Live Chrome reached customer sign-in after
+  the old session expired. Provider email confirmation/reconnect is prepared but
+  requires the customer's authentication/consent; no live email label is claimed
+  until that step completes.

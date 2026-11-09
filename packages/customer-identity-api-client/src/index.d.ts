@@ -2944,6 +2944,8 @@ export interface components {
         };
         /** @description Only an owned connection selector may be supplied for reconnect; redirects are deployment-owned. */
         ConnectionStart: {
+            /** @description Confirm the existing Google account email only, without replacing grants or credentials. */
+            account_label_only?: boolean;
             /**
              * Format: uuid
              * @description Omit for a new connection; reconnect must retain the verified upstream account.
@@ -2954,6 +2956,10 @@ export interface components {
         };
         /** @description Owned metadata only; no tokens or encrypted credentials. */
         ConnectionView: {
+            /** @description Provider-returned email for display only, never an identity key. */
+            account_email?: string | null;
+            /** @description Supports an identity-only provider email confirmation on reconnect. */
+            account_label_supported: boolean;
             /** @description Verified provider account subject. */
             account_subject: string;
             /**

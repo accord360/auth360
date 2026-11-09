@@ -56,7 +56,13 @@ class JsonTransport:
         )
 
     async def request(
-        self, method: str, url: str, *, limit: int = 65536, **kwargs: Any
+        self,
+        method: str,
+        url: str,
+        *,
+        limit: int = 65536,
+        conflict_codes: dict[str, str] | None = None,
+        **kwargs: Any,
     ) -> dict[str, Any]:
         try:
             async with self.client.stream(method, url, **kwargs) as response:
@@ -66,9 +72,16 @@ class JsonTransport:
                     if len(data) > limit:
                         raise FlowError("provider_unavailable", 502)
                 if response.status_code not in range(200, 300):
-                    raise FlowError(
-                        google_failure(url, response.status_code, data), response.status_code
-                    )
+                    code = google_failure(url, response.status_code, data)
+                    if response.status_code == 409 and conflict_codes:
+                        try:
+                            payload = json.loads(data)
+                            upstream = payload.get("error") if isinstance(payload, dict) else None
+                            if isinstance(upstream, str):
+                                code = conflict_codes.get(upstream, code)
+                        except ValueError:
+                            pass
+                    raise FlowError(code, response.status_code)
                 parsed = json.loads(data) if data else {}
                 if not isinstance(parsed, dict):
                     raise FlowError("provider_unavailable", 502)

@@ -26,6 +26,8 @@ use uuid::Uuid;
 
 /// Product composition supplies immutable deployment identity, custody and provider transport.
 pub struct PgConnectionAuthorization<E, P> {
+    /// Separate Google identity-only email confirmation; never broadens stored access.
+    pub account_label_only: bool,
     /// Optional exact provider-scope request selected before consent.
     pub requested_scopes: Option<Vec<String>>,
     /// Customer-only identity persistence.
@@ -41,6 +43,8 @@ pub struct PgConnectionAuthorization<E, P> {
 }
 #[derive(Serialize, Deserialize)]
 struct Proof {
+    #[serde(default)]
+    account_label_only: bool,
     #[serde(default)]
     requested_scopes: Vec<String>,
     nonce: String,
@@ -158,14 +162,30 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         } else {
             None
         };
+        if self.account_label_only {
+            let kind: String = sqlx::query_scalar("SELECT kind FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2")
+                .bind(directory.as_uuid()).bind(connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            if reconnect.is_none()
+                || self.requested_scopes.is_some()
+                || !matches!(kind.as_str(), "google_calendar" | "google_gmail")
+            {
+                return Err(Error::Invalid);
+            }
+        }
         let requested = self
             .requested_scopes
             .clone()
             .or_else(|| reconnect_scopes.clone())
             .unwrap_or_else(|| catalog.clone());
-        if reconnect_scopes
-            .as_ref()
-            .is_some_and(|scopes| scopes != &requested)
+        let requested = if self.account_label_only {
+            vec!["email".to_owned(), "openid".to_owned()]
+        } else {
+            requested
+        };
+        if !self.account_label_only
+            && reconnect_scopes
+                .as_ref()
+                .is_some_and(|scopes| scopes != &requested)
         {
             return Err(Error::Invalid);
         }
@@ -174,10 +194,11 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             .map_err(|_| Error::Invalid)?;
         let allowed = identity_core_domain::provider_scope::ProviderScopes::new(catalog)
             .map_err(|_| Error::Unavailable)?;
-        if !requested.is_subset_of(&allowed) {
+        if !self.account_label_only && !requested.is_subset_of(&allowed) {
             return Err(Error::Invalid);
         }
         let payload = Proof {
+            account_label_only: self.account_label_only,
             requested_scopes: requested.values(),
             nonce: nonce.expose_secret().into(),
             verifier: verifier.expose_secret().into(),
@@ -375,6 +396,22 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         {
             return Err(Error::Conflict);
         }
+        if proof.account_label_only {
+            let connection = proof.reconnect.ok_or(Error::Invalid)?;
+            let email = result.account_email.as_deref().ok_or(Error::Unavailable)?;
+            let current: Option<(String, i64)> = sqlx::query_as("SELECT upstream_subject,consent_generation FROM customer_connections WHERE identity_directory_id=$1 AND id=$2 AND user_id=$3 AND connector_id=$4 FOR UPDATE")
+                .bind(input.directory.as_uuid()).bind(connection).bind(actor.owner).bind(input.connector.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+            if current != Some((result.subject.clone(), proof.generation.ok_or(Error::Invalid)?)) {
+                return Err(Error::Conflict);
+            }
+            // These identity-only credentials are deliberately dropped. They never
+            // replace a business token, refresh token, generation or app approval.
+            sqlx::query("UPDATE customer_connections SET account_email=$5 WHERE identity_directory_id=$1 AND user_id=$2 AND connector_id=$3 AND upstream_subject=$4")
+                .bind(input.directory.as_uuid()).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(email).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            audit(&mut tx, scope, actor.owner, "connection.account_label_confirmed", connection, proof.generation.unwrap_or(0)).await.map_err(|_|Error::Unavailable)?;
+            tx.commit().await.map_err(|_|Error::Unavailable)?;
+            return Ok(Some(IdentityId::from_uuid(connection)));
+        }
         let (connection, generation) = if let Some(connection) = proof.reconnect {
             let (subject,generation):(String,i64)=sqlx::query_as("SELECT upstream_subject,consent_generation FROM customer_connections WHERE identity_directory_id=$1 AND id=$2 AND user_id=$3 AND connector_id=$4 FOR UPDATE")
                 .bind(input.directory.as_uuid()).bind(connection).bind(actor.owner).bind(input.connector.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
@@ -396,6 +433,10 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,consent_scopes,status) VALUES($1,$2,$3,$4,$5,$6,$7,'ready')").bind(input.directory.as_uuid()).bind(connection).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(&result.scopes).bind(&proof.requested_scopes).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
             (connection, 1)
         };
+        if let Some(email) = &result.account_email {
+            sqlx::query("UPDATE customer_connections SET account_email=$5 WHERE identity_directory_id=$1 AND user_id=$2 AND connector_id=$3 AND upstream_subject=$4")
+                .bind(input.directory.as_uuid()).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(email).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        }
         let ctx = context(
             self.deployment,
             input.directory,

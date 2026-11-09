@@ -64,3 +64,24 @@ The UI SHALL accept the API’s hosted authorization entry, bind the interaction
 - **WHEN** an application requests read-only Calendar events but the saved connection permits only free/busy
 - **THEN** hosted consent offers Connect with requested permissions and explains the same service account may be used
 - **AND** it does not submit that connection as an exact-scope reconnect; existing connection permissions remain unchanged and the new permission connection requires provider and application consent
+
+
+#### Scenario: Account-origin service connection needs fresh authentication
+- **WHEN** a customer starts Connect from Connections and the API requires recent authentication
+- **THEN** native UI opens customer sign-in with a short-lived browser-bound return to the exact same-directory Connections page
+- **AND** successful login consumes that return and the customer chooses Connect again; no provider POST is replayed and no application-bound session is substituted
+
+#### Scenario: One provider account has multiple permission grants
+- **WHEN** one service has multiple connection records for the same exact provider subject with different consent scopes
+- **THEN** the page counts and displays that account once, with clearly distinguished permission sets and one account Reconnect action and each record's own permissions/disconnect action
+- **AND** no stored credentials, scope boundaries, generations or application approvals are merged or deleted; different subjects with matching display suffixes and unknown subjects remain separate
+
+#### Scenario: One account reconnect renews existing permissions
+- **WHEN** the customer chooses Reconnect for a grouped account
+- **THEN** a bounded browser/session-bound sequence renews its active grants using each original exact scope set and account identity, without merging opaque tokens or restoring explicitly disconnected grants
+- **AND** cancellation, generation changes, expiry or authentication changes stop the continuation without replay or an all-success claim
+
+#### Scenario: Display the provider account email
+- **WHEN** the provider supplies an email for the verified account subject
+- **THEN** owner-only connection metadata and the account row show that email and readable permission names without using the email for identity matching
+- **AND** an old Google connection may request separate identity-only email confirmation whose tokens never replace or broaden stored business credentials or application grants
