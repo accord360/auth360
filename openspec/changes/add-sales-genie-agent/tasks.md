@@ -56,4 +56,4 @@
 
 - [x] 4.21 Group customer connections by exact provider subject within each service, count accounts rather than permission grants, distinguish Calendar availability/events with per-grant native reconnect and management actions, preserve all custody/consent records and verify desktop/mobile production and live UI.
 
-- [ ] 4.22 Present one account Reconnect control and provider-returned email with readable permissions; perform bounded browser/session/account-bound sequential exact-grant reconnect, use a separate Google identity-only email confirmation for old records without changing stored business scope or authority, persist owner-only display metadata, and verify migration/contracts/security/native flows plus live deployment.
+- [x] 4.22 Present one account Reconnect control and provider-returned email with readable permissions; perform bounded browser/session/account-bound sequential exact-grant reconnect, use a separate Google identity-only email confirmation for old records without changing stored business scope or authority, persist owner-only display metadata, and verify migration/contracts/security/native flows plus live deployment.

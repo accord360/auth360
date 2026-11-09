@@ -808,3 +808,21 @@ Release follow-up for account emails:
   the old session expired. Provider email confirmation/reconnect is prepared but
   requires the customer's authentication/consent; no live email label is claimed
   until that step completes.
+
+Live account-email acceptance completed (2026-11-09):
+
+- The customer completed the prepared provider flows. All four existing grant
+  records now have provider-returned email metadata and remain ready: two
+  Calendar grants (generations 2/3), Gmail (generation 4), Salesforce (generation 2).
+  Two identity-only email confirmation audit events were recorded.
+- Live Chrome shows one account and one Reconnect control for each service,
+  with the Google account email on Gmail/Calendar and the Salesforce-returned
+  email on Salesforce. Read email, Calendar events/availability and Account
+  profile are readable permission labels. No Auth360 login email was substituted.
+- Screenshot proof is retained outside the repository at
+  `/private/tmp/verified-provider-account-emails.png`; private email values are
+  intentionally omitted from this repository record. Task 4.22 is complete.
+- Read-only scope metadata confirms Google business grants still contain only
+  their original Calendar/Gmail permission and openid; the identity-only email
+  permission was not mixed into business credential custody. Salesforce actual
+  scopes remain recorded as returned by its provider.
