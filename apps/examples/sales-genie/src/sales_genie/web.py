@@ -18,6 +18,7 @@ from .google import GoogleTools
 from .graph import Runner, gemini
 from .journal import Journal, fingerprint
 from .oauth import Auth360, Broker
+from .salesforce import SalesforceTools
 from .sessions import Grant, Session, Sessions
 from .tools import MODES, Mode
 from .transport import JsonTransport
@@ -37,6 +38,7 @@ def create_app(
     google_http = google_transport or JsonTransport()
     auth = Auth360(config, http)
     google = GoogleTools(Broker(auth), google_http)
+    salesforce = SalesforceTools(config, Broker(auth), google_http)
     sessions = Sessions(config.session_seconds)
     journal = Journal(config.journal_path)
     templates = Jinja2Templates(directory=ROOT / "templates")
@@ -240,7 +242,12 @@ def create_app(
                     raise FlowError("invalid_request")
                 if session.runner is None:
                     session.runner = Runner(
-                        config, session, google, journal, model or gemini(config)
+                        config,
+                        session,
+                        google,
+                        journal,
+                        model or (gemini(config) if config.model_configured else None),
+                        salesforce,
                     )
                 await asyncio.wait_for(
                     session.runner.start(

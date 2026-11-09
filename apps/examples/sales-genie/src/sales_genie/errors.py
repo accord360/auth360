@@ -11,6 +11,16 @@ class FlowError(Exception):
 
 
 MESSAGES = {
+    "salesforce_unconfigured": (
+        "Salesforce checking is not configured. Ask the operator to add its connection settings."
+    ),
+    "salesforce_unavailable": (
+        "Salesforce could not complete the account check. No success is confirmed; try again later."
+    ),
+    "salesforce_connection_failed": (
+        "Salesforce access is still unavailable after connecting. No account check succeeded. "
+        "Start a new request after checking the connection."
+    ),
     "invalid_request": "This request is invalid. Return to chat and try again.",
     "expired_session": "Your session expired. Sign in again to continue.",
     "invalid_callback": "Sign-in or connection could not be verified. Start again.",

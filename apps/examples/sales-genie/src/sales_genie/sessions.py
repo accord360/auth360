@@ -10,7 +10,7 @@ from pydantic import SecretStr
 
 from .errors import FlowError
 
-Service = Literal["gmail", "calendar"]
+Service = Literal["gmail", "calendar", "salesforce"]
 
 
 @dataclass(repr=False)
@@ -33,7 +33,7 @@ class PendingOAuth:
     state: str
     verifier: SecretStr
     nonce: str
-    kind: Literal["login", "gmail", "calendar"]
+    kind: Literal["login", "gmail", "calendar", "salesforce"]
     subject: str | None
     conversation: str
     digest: str

@@ -63,6 +63,8 @@ class Config(BaseSettings):
     client_id: UUID
     calendar_connector_id: UUID
     gmail_connector_id: UUID
+    salesforce_connector_id: UUID | None = None
+    salesforce_origin: str = ""
     client_secret: SecretStr = Field(repr=False, exclude=True)
     gemini_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
     gemini_model: str = ""
@@ -141,6 +143,21 @@ class Config(BaseSettings):
             raise ValueError("Use this directory's signup page on the trusted Auth360 UI origin")
         if self.calendar_connector_id == self.gmail_connector_id:
             raise ValueError("Use separate Gmail and Calendar connectors")
+        if bool(self.salesforce_connector_id) != bool(self.salesforce_origin):
+            raise ValueError("Configure both Salesforce connector and My Domain origin")
+        if self.salesforce_connector_id:
+            if self.salesforce_connector_id in {
+                self.calendar_connector_id,
+                self.gmail_connector_id,
+            }:
+                raise ValueError("Use a separate Salesforce connector")
+            salesforce = trusted_url(self.salesforce_origin, local=False, origin_only=True)
+            parsed = urlsplit(salesforce)
+            if not re.fullmatch(
+                r"[a-zA-Z0-9.-]+\.my\.salesforce\.com", parsed.hostname or ""
+            ) or parsed.port not in {None, 443}:
+                raise ValueError("Use a Salesforce HTTPS My Domain origin")
+            object.__setattr__(self, "salesforce_origin", salesforce)
         object.__setattr__(self, "public_origin", origin)
         object.__setattr__(self, "issuer", issuer)
         object.__setattr__(self, "api_url", api)

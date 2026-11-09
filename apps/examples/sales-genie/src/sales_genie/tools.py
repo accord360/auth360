@@ -6,10 +6,10 @@ from typing import Literal
 from email_validator import EmailNotValidError, validate_email
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from .oauth import CALENDAR, CALENDAR_READ, GMAIL_COMPOSE, GMAIL_READ, OPENID
+from .oauth import CALENDAR, CALENDAR_READ, GMAIL_COMPOSE, GMAIL_READ, OPENID, SALESFORCE_SCOPES
 from .sessions import Service
 
-Mode = Literal["auto", "chat", "calendar", "gmail", "draft", "send"]
+Mode = Literal["auto", "chat", "calendar", "gmail", "draft", "send", "salesforce"]
 
 
 class ToolInput(BaseModel):
@@ -35,6 +35,10 @@ class CalendarWindow(ToolInput):
         ):
             raise ValueError("Choose a future window of at most seven days within 31 days")
         return self
+
+
+class SalesforceCheck(ToolInput):
+    """Confirm only the connected Salesforce account and organization; no CRM records or writes."""
 
 
 class CalendarEvents(ToolInput):
@@ -123,6 +127,7 @@ class EmailProposal(ToolInput):
 
 
 SCHEMAS: dict[str, type[ToolInput]] = {
+    "salesforce_connection_check": SalesforceCheck,
     "calendar_availability": CalendarWindow,
     "calendar_events": CalendarEvents,
     "gmail_search": GmailSearch,
@@ -132,7 +137,14 @@ SCHEMAS: dict[str, type[ToolInput]] = {
 }
 MODES: dict[str, tuple[str, ...]] = {
     "auto": tuple(SCHEMAS),
-    "read": ("calendar_availability", "calendar_events", "gmail_search", "gmail_read"),
+    "read": (
+        "calendar_availability",
+        "calendar_events",
+        "gmail_search",
+        "gmail_read",
+        "salesforce_connection_check",
+    ),
+    "salesforce": ("salesforce_connection_check",),
     "chat": (),
     "calendar": ("calendar_availability", "calendar_events"),
     "gmail": ("gmail_search", "gmail_read"),
@@ -142,6 +154,8 @@ MODES: dict[str, tuple[str, ...]] = {
 
 
 def permission(name: str) -> tuple[Service, frozenset[str]]:
+    if name == "salesforce_connection_check":
+        return "salesforce", SALESFORCE_SCOPES
     if name == "calendar_availability":
         return "calendar", frozenset({OPENID, CALENDAR})
     if name == "calendar_events":

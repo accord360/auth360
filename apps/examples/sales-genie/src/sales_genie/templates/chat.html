@@ -14,11 +14,12 @@
 {% if pending %}{% set op = pending.operation %}
 <section class="panel" aria-label="Pending request">
 {% if pending.kind == 'connect' %}
-<h2>{{ 'Renew' if pending.renew else 'Connect' }} {{ 'Gmail' if pending.service == 'gmail' else 'Google Calendar' }}</h2><p>Connect your account to continue this request. You’ll review the requested permissions in Auth360, then return to this conversation.</p>
+<h2>{{ 'Renew' if pending.renew else 'Connect' }} {{ {'gmail': 'Gmail', 'calendar': 'Google Calendar', 'salesforce': 'Salesforce'}[pending.service] }}</h2><p>Connect your account to continue this request. You’ll review the requested permissions in Auth360, then return to this conversation.</p>
 {% if op.name in ['gmail_search', 'gmail_read'] %}<p>For this request, Sales Genie will share selected email content with Gemini to answer your question. By choosing Connect Gmail, you approve that sharing for this request.</p>{% endif %}
+{% if op.name == "salesforce_connection_check" %}<p>This checks only your Salesforce account and organization. No CRM records are read or changed. The result is displayed directly without sharing your profile with Gemini.</p>{% endif %}
 {% if op.name == "calendar_events" %}<p>This request needs read-only Calendar event access. Selected event names and dates will be shared with Gemini to answer your question.</p>{% endif %}
-{% if pending.renew %}<p>Auth360 could not renew your saved service credentials. Renew the saved account in Auth360 and complete Google consent. This request will continue afterward; no uncertain refresh token is retried.</p>{% endif %}
-<form action="/connect" method="post">{{ csrf() }}<input type="hidden" name="operation" value="{{ op.id }}"><input type="hidden" name="digest" value="{{ op.digest }}"><button>{{ 'Renew' if pending.renew else 'Connect' }} {{ 'Gmail' if pending.service == 'gmail' else 'Calendar' }}</button></form>
+{% if pending.renew %}<p>Auth360 could not renew your saved service credentials. Renew the saved account in Auth360 and complete provider consent. This request will continue afterward; no uncertain refresh token is retried.</p>{% endif %}
+<form action="/connect" method="post">{{ csrf() }}<input type="hidden" name="operation" value="{{ op.id }}"><input type="hidden" name="digest" value="{{ op.digest }}"><button>{{ 'Renew' if pending.renew else 'Connect' }} {{ {'gmail': 'Gmail', 'calendar': 'Calendar', 'salesforce': 'Salesforce'}[pending.service] }}</button></form>
 {% elif pending.kind == 'email_share' %}
 <h2>Allow email content for this request?</h2><p>Sales Genie will read bounded selected Gmail content and share it with Gemini to answer this request. No attachments or active HTML are included. This approval applies only to the current request.</p>
 <form action="/share-email" method="post">{{ csrf() }}<input type="hidden" name="operation" value="{{ op.id }}"><input type="hidden" name="digest" value="{{ op.digest }}"><button>Allow email reading for this request</button></form>

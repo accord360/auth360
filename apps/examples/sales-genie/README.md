@@ -253,3 +253,35 @@ silently widening the configured profile. Adding email identity scopes requires
 matching provider catalog and application allowance configuration; it is not inferred
 from the Auth360 customer's email. Restarting this example replaces in-memory app
 sessions but retains Auth360 provider custody and the operation journal.
+
+## Optional Salesforce connection check
+
+Set both `SALES_GENIE_SALESFORCE_CONNECTOR_ID` and `SALES_GENIE_SALESFORCE_ORIGIN`
+in the private example environment. The origin must be the same HTTPS Salesforce
+My Domain used by the Auth360 OAuth configuration; no path or arbitrary URL is
+accepted. Leave both absent to retain the Calendar/Gmail-only setup.
+
+Through the authorized Customer Identity console, configure the Salesforce scope
+catalog and Sales Genie Agent allowance as exactly `id openid refresh_token`,
+with an approval duration such as 600 seconds. Salesforce documents `id` and
+`profile` as synonymous, but reports `id` on the token: use the actual spelling
+for the exact broker allowance. Changing the scope catalog uses the current
+revision and invalidates stale approvals; it does not erase saved credentials.
+Keep existing credentials and callback URLs. Do not enable the broad `api` scope
+for this check. Customers must separately approve agent access.
+
+After restarting the example, ask **“Check my Salesforce connection.”** Missing
+authority presents Connect Salesforce, and verified consent returns to the same
+request once. The server reads only the configured `/services/oauth2/userinfo`
+endpoint and displays the validated account, name and organization ID. These
+profile details are rendered directly, not sent to Gemini, including on later
+chat turns and after recovery. This basic check also works without Gemini credentials;
+ordinary model tasks still need the configured model. This checks the approved identity connection, not CRM queries, leads,
+contacts, opportunities or writes. Unsupported CRM requests explain that limit.
+
+Each read obtains a fresh broker decision. Revocation/expiry prevents dispatch,
+and provider failures leave the composer usable without claiming success or
+repeatedly connecting. Auth360 retains refresh credentials; Sales Genie receives
+only the current access token. Never put access tokens in chat, logs or screenshots.
+See [Salesforce UserInfo](https://help.salesforce.com/s/articleView?id=sf.remoteaccess_using_userinfo_endpoint.htm&language=en_US&type=5)
+and the shared [provider authorization guide](../../../docs/customer-provider-authorization.md).

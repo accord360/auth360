@@ -22,6 +22,7 @@ CALENDAR = "https://www.googleapis.com/auth/calendar.freebusy"
 CALENDAR_READ = "https://www.googleapis.com/auth/calendar.readonly"
 GMAIL_READ = "https://www.googleapis.com/auth/gmail.readonly"
 GMAIL_COMPOSE = "https://www.googleapis.com/auth/gmail.compose"
+SALESFORCE_SCOPES = frozenset({"id", "openid", "refresh_token"})
 
 
 class NeedConnection(FlowError):
@@ -89,18 +90,20 @@ class Auth360:
         force_login: bool = False,
     ) -> str:
         session.require_current()
-        if kind not in {"login", "gmail", "calendar"}:
+        if kind not in {"login", "gmail", "calendar", "salesforce"}:
             raise FlowError("invalid_request")
+        if kind == "salesforce" and not self.config.salesforce_connector_id:
+            raise FlowError("salesforce_unconfigured")
         if kind != "login" and (not session.subject or OPENID not in scopes):
             raise FlowError("invalid_request")
         if share_email and (kind != "gmail" or GMAIL_READ not in scopes):
             raise FlowError("invalid_request")
         if kind != "login":
-            configured = (
-                self.config.calendar_provider_scopes
-                if kind == "calendar"
-                else self.config.gmail_provider_scopes
-            )
+            configured = {
+                "calendar": self.config.calendar_provider_scopes,
+                "gmail": self.config.gmail_provider_scopes,
+                "salesforce": SALESFORCE_SCOPES,
+            }[kind]
             if not scopes.issubset(configured):
                 raise FlowError("invalid_request")
             scopes = configured
@@ -131,9 +134,11 @@ class Auth360:
         )
         extra: dict[str, str] = {"nonce": nonce}
         if kind != "login":
-            connector = (
-                self.config.gmail_connector if kind == "gmail" else self.config.calendar_connector
-            )
+            connector = {
+                "gmail": self.config.gmail_connector,
+                "calendar": self.config.calendar_connector,
+                "salesforce": self.config.salesforce_connector_id,
+            }[kind]
             extra.update(
                 connector_id=str(connector),
                 provider_scope=" ".join(sorted(scopes)),
