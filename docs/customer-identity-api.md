@@ -1,6 +1,6 @@
 # Customer identity API operation inventory
 
-The complete customer backend implements the 154 business operations below, plus
+The complete customer backend implements the 157 business operations below, plus
 two operational health endpoints. Generated `/openapi.json` and the customer-only
 TypeScript client cover this inventory. Capability configuration still applies:
 SMTP enables onboarding/recovery; signing custody enables protocol/federation;
@@ -41,6 +41,8 @@ OAuth/OIDC errors. Every security mutation includes atomic audit.
 | POST | /v1/identity-directories/{identity_directory_id}/auth/recovery | RecoveryStart | Accepted | Public, non-disclosing |
 | POST | /v1/identity-directories/{identity_directory_id}/auth/recovery/complete | RecoveryComplete | Completed | Purpose-bound challenge |
 | GET | /v1/identity-directories/{identity_directory_id}/me | — | Profile | customer session |
+| GET | /v1/identity-directories/{identity_directory_id}/me/access-history | HistoryQuery | DelegationHistory | Own directory customer; server-side application/service/outcome filters |
+| GET | /v1/admin/identity-directories/{identity_directory_id}/access-history | HistoryQuery | DelegationHistory | Current directory audit.read; administrator and customer actors remain distinct |
 | PATCH | /v1/identity-directories/{identity_directory_id}/me | UpdateProfile | Profile | customer session |
 | POST | /v1/identity-directories/{identity_directory_id}/me/password | ChangePassword | Completed | customer reauthentication |
 | GET | /v1/identity-directories/{identity_directory_id}/me/sessions | PageQuery | Page<Session> | customer session |
@@ -165,6 +167,7 @@ OAuth/OIDC errors. Every security mutation includes atomic audit.
 | POST | /v1/identity-directories/{identity_directory_id}/me/linked-identities/{provider_id}/start | ExternalLinkStart | ExternalRedirect | recent customer reauthentication |
 | DELETE | /v1/identity-directories/{identity_directory_id}/me/linked-identities/{link_id} | ExpectedRevision | Completed | customer reauthentication; preserve usable method |
 | GET | /v1/identity-directories/{identity_directory_id}/interactions/{interaction_id} | — | Interaction | opaque interaction binding |
+| POST | /v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication | — | InteractionAuthentication | Hosted origin, opaque proof and directory customer session; checks freshness before binding |
 | POST | /v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate | CompleteInteractionLogin | Interaction | bound customer session; origin/CSRF |
 | POST | /v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent | CompleteConsent | AuthorizationRedirect | bound customer session; origin/CSRF |
 | GET | /directories/{identity_directory_id}/.well-known/openid-configuration | — | Discovery | public; readiness |
@@ -254,3 +257,30 @@ and whether identity-only Google email confirmation is supported.
 identity confirmation; it cannot store business credentials or grant application
 authority. Default connection/reconnect behavior and scope restrictions remain
 unchanged. See [provider authorization](customer-provider-authorization.md#account-display-and-reconnect).
+
+
+## Provider approval duration and audit history
+
+`SelectedProvider.authorization_duration_seconds` is authorized developer configuration
+on the application/provider binding, default 3600 seconds and bounded by the API to
+1..86400. Editing an existing binding requires its `expected_revision`. Customer
+consent accepts/denies the frozen duration; its legacy `duration_seconds` field can
+only equal that registered value and cannot override it. A configured period that
+exceeds remaining customer-session authority fails with
+`authorization_duration_unavailable` before approval. Guided setup defaults to ten
+minutes; a raw default one-hour configuration may need shortening for an installation
+whose customer session itself lasts one hour. Sessions are never extended by consent.
+
+The hosted authentication eligibility operation returns `ready`, `duration_unavailable`,
+`reauthentication_required`, or an API-owned `restart_required` error redirect after
+consuming a stale bound interaction. Only unbound requests continue through fresh
+login; an already bound request is never reassigned to a different session.
+
+`/me/access-history` and the administrator directory history use bounded chronological
+keyset pages, default 25 and maximum 100. Supported filters are `client_id`,
+`connector_id` and fixed `outcome`; cursors must belong to the same authorized result
+set. Events expose verified actor/application/service references, approved permissions,
+registered duration and deadline when available. Already-issued provider access may
+outlive local approval. These records describe Auth360 authority and credential
+delivery, not provider API actions. Customer ownership or current `audit.read` is
+checked server-side; secrets and upstream payloads are never audit projections.

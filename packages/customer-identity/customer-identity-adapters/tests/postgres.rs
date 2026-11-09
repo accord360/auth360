@@ -181,7 +181,7 @@ async fn readiness_timeout_incompatibility_and_recovery() {
             .await
             .is_err()
     );
-    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',35)")
+    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',37)")
         .execute(&controller)
         .await
         .unwrap();
@@ -8379,6 +8379,78 @@ async fn connector_http_secret_replacement_and_directory_isolation() {
         .0,
         200
     );
+    let bindings_path =
+        format!("/v1/admin/identity-directories/{directory}/agents/{actor_id}/bindings");
+    let duration_update = json!({"connector_id":third["id"],"scopes":["openid"],"authorization_duration_seconds":600,"expected_revision":1});
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &bindings_path,
+            Some(token),
+            duration_update.clone()
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &bindings_path,
+            Some(token),
+            duration_update
+        )
+        .await
+        .0,
+        409
+    );
+    for invalid_duration in [
+        json!(0),
+        json!(-1),
+        json!(1.5),
+        json!(86401),
+        json!(4294967296_u64),
+        json!("600"),
+    ] {
+        let invalid = json!({"connector_id":third["id"],"scopes":["openid"],"authorization_duration_seconds":invalid_duration,"expected_revision":2});
+        assert_eq!(
+            business_request(&router, "POST", &bindings_path, Some(token), invalid)
+                .await
+                .0,
+            400
+        );
+    }
+    let bindings = business_request(&router, "GET", &bindings_path, Some(token), json!(null)).await;
+    assert_eq!(bindings.0, 200);
+    let configured = bindings.1["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["connector_id"] == third["id"])
+        .unwrap();
+    assert_eq!(configured["authorization_duration_seconds"], 600);
+    assert_eq!(configured["revision"], 2);
+    let duration_history = business_request(
+        &router,
+        "GET",
+        &format!(
+            "/v1/admin/identity-directories/{directory}/access-history?outcome=duration_configured"
+        ),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(duration_history.0, 200, "{duration_history:?}");
+    assert!(
+        duration_history.1["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["authorization_duration_seconds"] == 600)
+    );
+    assert_eq!(business_request(&router,"POST",&bindings_path,None,json!({"connector_id":third["id"],"scopes":["openid"],"authorization_duration_seconds":86400,"expected_revision":2})).await.0,401);
     // Agent registration requires pre-existing interactive-client scope configuration.
     let dir_id = Uuid::parse_str(directory).unwrap();
     let client = Uuid::new_v4();
@@ -8659,7 +8731,9 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
     use customer_identity_adapters::{
         connection_authorization::PgConnectionAuthorization, identity_store::PgIdentityStore,
     };
-    use customer_identity_application::connection::{ConnectionAuthorization, ConnectionCallback};
+    use customer_identity_application::connection::{
+        ConnectionAuthorization, ConnectionCallback, Connections,
+    };
     use identity_core_adapters::{
         envelope::LocalSecretEnvelope,
         vault_envelope::{ConnectionSecretKind, VaultEnvelope},
@@ -8677,6 +8751,7 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
         subject: Mutex<String>,
         missing_refresh: AtomicBool,
         missing_scope: AtomicBool,
+        combined_scope: AtomicBool,
     }
     impl ConnectionProvider for Provider {
         async fn connect(
@@ -8693,10 +8768,17 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
             assert!(!request.verifier.expose().is_empty());
             assert!(!request.nonce.is_empty());
             Ok(ConnectedCredentials {
-                account_email: Some("provider@example.test".into()),
+                account_email: (!self.combined_scope.load(Ordering::SeqCst))
+                    .then(|| "provider@example.test".into()),
                 subject: self.subject.lock().unwrap().clone(),
                 scopes: if self.missing_scope.load(Ordering::SeqCst) {
                     vec!["openid".into()]
+                } else if self.combined_scope.load(Ordering::SeqCst) {
+                    vec![
+                        "openid".into(),
+                        identity_core_adapters::google_calendar::FREEBUSY_SCOPE.into(),
+                        "https://www.googleapis.com/auth/calendar.readonly".into(),
+                    ]
                 } else {
                     vec![
                         "openid".into(),
@@ -8759,6 +8841,7 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
         .unwrap();
     sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,secret_ciphertext,enabled) VALUES($1,$2,'Calendar','google_calendar','client',$3,true)").bind(dir).bind(connector).bind(secret).execute(&pool).await.unwrap();
     let mut service = PgConnectionAuthorization {
+        reconnect_account: false,
         account_label_only: false,
         requested_scopes: None,
         identities: PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]),
@@ -8768,6 +8851,7 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
             subject: Mutex::new("google-owner".into()),
             missing_refresh: AtomicBool::new(false),
             missing_scope: AtomicBool::new(false),
+            combined_scope: AtomicBool::new(false),
         },
         deployment,
         ui_origin: "https://ui.example.test".into(),
@@ -9016,6 +9100,163 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
         .provider
         .missing_scope
         .store(false, Ordering::SeqCst);
+    // One account reconnect combines scopes once and retires old permission records
+    // atomically. No broad credential is stored under a narrow consent label.
+    let sibling = Uuid::new_v4();
+    sqlx::query("UPDATE customer_connector_registrations SET required_scopes=ARRAY['openid','https://www.googleapis.com/auth/calendar.freebusy','https://www.googleapis.com/auth/calendar.readonly'],revision=revision+1 WHERE identity_directory_id=$1 AND id=$2")
+        .bind(dir).bind(connector).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,consent_scopes,status) VALUES($1,$2,$3,$4,'google-owner',ARRAY['https://www.googleapis.com/auth/calendar.readonly','openid'],ARRAY['https://www.googleapis.com/auth/calendar.readonly','openid'],'ready')")
+        .bind(dir).bind(sibling).bind(owner).bind(connector).execute(&pool).await.unwrap();
+    service.reconnect_account = true;
+    assert!(
+        service
+            .start_connection(directory, connector_id, &other, Some(connection))
+            .await
+            .is_err()
+    );
+    assert!(
+        service
+            .start_connection(directory, connector_id, &session, None)
+            .await
+            .is_err()
+    );
+    for failure in [
+        "cancelled",
+        "wrong-account",
+        "partial-scopes",
+        "stale-generation",
+        "success",
+    ] {
+        service
+            .provider
+            .combined_scope
+            .store(failure != "partial-scopes", Ordering::SeqCst);
+        let pending = service
+            .start_connection(directory, connector_id, &session, Some(connection))
+            .await
+            .unwrap();
+        let scopes = url::Url::parse(&pending.authorization_url)
+            .unwrap()
+            .query_pairs()
+            .find(|(key, _)| key == "scope")
+            .unwrap()
+            .1
+            .into_owned();
+        assert!(scopes.contains("calendar.freebusy") && scopes.contains("calendar.readonly"));
+        let before: Vec<(Uuid,i64,String)> = sqlx::query_as("SELECT id,consent_generation,status FROM customer_connections WHERE identity_directory_id=$1 AND user_id=$2 ORDER BY id")
+            .bind(dir).bind(owner).fetch_all(&pool).await.unwrap();
+        if failure == "wrong-account" {
+            *service.provider.subject.lock().unwrap() = "another-provider-account".into();
+        }
+        if failure == "stale-generation" {
+            sqlx::query("UPDATE customer_connections SET revision=revision+1 WHERE identity_directory_id=$1 AND id=$2").bind(dir).bind(sibling).execute(&pool).await.unwrap();
+        }
+        let before_calls = service.provider.calls.load(Ordering::SeqCst);
+        let completed = service
+            .complete_connection(ConnectionCallback {
+                directory,
+                connector: connector_id,
+                session: &session,
+                state: &state(&pending.authorization_url),
+                browser_proof: &pending.browser_proof,
+                code: (failure != "cancelled").then_some("code"),
+            })
+            .await;
+        *service.provider.subject.lock().unwrap() = "google-owner".into();
+        assert_eq!(
+            service.provider.calls.load(Ordering::SeqCst) - before_calls,
+            usize::from(failure != "cancelled")
+        );
+        if failure == "success" {
+            let canonical = completed.unwrap().unwrap();
+            assert_ne!(canonical, connection);
+            let email: Option<String> = sqlx::query_scalar("SELECT account_email FROM customer_connections WHERE identity_directory_id=$1 AND id=$2")
+                .bind(dir).bind(canonical.as_uuid()).fetch_one(&pool).await.unwrap();
+            assert_eq!(email.as_deref(), Some("provider@example.test"));
+            // Previously combined records may already lack their display label.
+            // Recover only an unambiguous label for the exact owned provider account.
+            sqlx::query("UPDATE customer_connections SET account_email=NULL WHERE identity_directory_id=$1 AND id=$2")
+                .bind(dir).bind(canonical.as_uuid()).execute(&pool).await.unwrap();
+            let display = service
+                .identities
+                .connection(directory, &session, canonical)
+                .await
+                .unwrap();
+            assert_eq!(
+                display.account_email.as_deref(),
+                Some("provider@example.test")
+            );
+            sqlx::query("UPDATE customer_connections SET account_email='conflicting@example.test' WHERE identity_directory_id=$1 AND id=$2")
+                .bind(dir).bind(sibling).execute(&pool).await.unwrap();
+            let display = service
+                .identities
+                .connection(directory, &session, canonical)
+                .await
+                .unwrap();
+            assert_eq!(display.account_email, None);
+            sqlx::query("UPDATE customer_connections SET account_email='provider@example.test' WHERE identity_directory_id=$1 AND id=$2")
+                .bind(dir).bind(sibling).execute(&pool).await.unwrap();
+            let actual: (Vec<String>,Vec<String>) = sqlx::query_as("SELECT consent_scopes,granted_scopes FROM customer_connections WHERE identity_directory_id=$1 AND id=$2").bind(dir).bind(canonical.as_uuid()).fetch_one(&pool).await.unwrap();
+            let mut granted = actual.1.clone();
+            granted.sort();
+            assert_eq!(actual.0, granted);
+            assert_eq!(actual.0.len(), 3);
+            let (status,generation):(String,i64)=sqlx::query_as("SELECT status,consent_generation FROM customer_connections WHERE identity_directory_id=$1 AND id=$2").bind(dir).bind(sibling).fetch_one(&pool).await.unwrap();
+            assert_eq!(status, "disconnected");
+            assert_eq!(generation, 2);
+            let remaining:i64=sqlx::query_scalar("SELECT count(*) FROM customer_connection_credentials WHERE identity_directory_id=$1 AND user_id=$2").bind(dir).bind(owner).fetch_one(&pool).await.unwrap();
+            assert_eq!(remaining, 1);
+        } else {
+            if failure == "cancelled" {
+                assert_eq!(completed.unwrap(), None);
+            } else {
+                assert!(completed.is_err());
+            }
+            let after: Vec<(Uuid,i64,String)> = sqlx::query_as("SELECT id,consent_generation,status FROM customer_connections WHERE identity_directory_id=$1 AND user_id=$2 ORDER BY id")
+                .bind(dir).bind(owner).fetch_all(&pool).await.unwrap();
+            assert_eq!(before, after);
+        }
+        let calls = service.provider.calls.load(Ordering::SeqCst);
+        assert!(
+            service
+                .complete_connection(ConnectionCallback {
+                    directory,
+                    connector: connector_id,
+                    session: &session,
+                    state: &state(&pending.authorization_url),
+                    browser_proof: &pending.browser_proof,
+                    code: Some("replay")
+                })
+                .await
+                .is_err()
+        );
+        assert_eq!(service.provider.calls.load(Ordering::SeqCst), calls);
+    }
+    // A retired historical permission outside today's catalog must not be
+    // requested again when an active account profile is reconnected.
+    let legacy = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,consent_scopes,status) VALUES($1,$2,$3,$4,'google-owner',ARRAY['openid','retired.permission'],ARRAY['openid','retired.permission'],'disconnected')")
+        .bind(dir).bind(legacy).bind(owner).bind(connector).execute(&pool).await.unwrap();
+    let pending = service
+        .start_connection(directory, connector_id, &session, Some(connection))
+        .await
+        .unwrap();
+    assert!(!pending.authorization_url.contains("retired.permission"));
+    assert_eq!(
+        service
+            .complete_connection(ConnectionCallback {
+                directory,
+                connector: connector_id,
+                session: &session,
+                state: &state(&pending.authorization_url),
+                browser_proof: &pending.browser_proof,
+                code: None
+            })
+            .await
+            .unwrap(),
+        None
+    );
+    service.reconnect_account = false;
     let calls = service.provider.calls.load(Ordering::SeqCst);
     sqlx::query("UPDATE identity_directories SET allow_agent_delegation=false,revision=revision+1 WHERE id=$1").bind(dir).execute(&pool).await.unwrap();
     assert!(
@@ -9502,7 +9743,7 @@ async fn provider_connector_catalog_uses_upstream_scopes_without_local_resources
             .fetch_one(&pool)
             .await
             .unwrap(),
-        35
+        37
     );
     let config = json!({"authorization_url":"https://auth.custom.example.test/authorize","token_url":"https://auth.custom.example.test/token","identity_url":"https://auth.custom.example.test/userinfo","subject_pointer":"/sub","revocation_url":null,"scopes":["provider.documents.read","provider:mail.send"],"authentication":"client_secret_basic"});
     let (status,custom)=business_request(&router,"POST",&path,Some(admin),json!({"name":"Custom service","kind":"oauth2","client_id":"custom-client","client_secret":"custom-secret-canary","configuration":config.to_string(),"enabled":true})).await;
@@ -9510,6 +9751,96 @@ async fn provider_connector_catalog_uses_upstream_scopes_without_local_resources
     assert_eq!(
         custom["scopes"],
         json!(["provider.documents.read", "provider:mail.send"])
+    );
+    // Editing scopes must preserve immutable routing and omitted-scope updates.
+    let custom_path = format!("{path}/{}", custom["id"].as_str().unwrap());
+    let (status, edited) = business_request(
+        &router,
+        "PATCH",
+        &custom_path,
+        Some(admin),
+        json!({
+            "name":"Custom updated", "kind":"oauth2", "client_id":"custom-client",
+            "configuration":config.to_string(), "enabled":true,
+            "scopes":["provider.updated.read"], "expected_revision":custom["revision"]
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{edited}");
+    assert_eq!(edited["scopes"], json!(["provider.updated.read"]));
+    let (status, renamed) = business_request(
+        &router,
+        "PATCH",
+        &custom_path,
+        Some(admin),
+        json!({
+            "name":"Custom renamed", "kind":"oauth2", "client_id":"custom-client",
+            "configuration":config.to_string(), "enabled":true,
+            "expected_revision":edited["revision"]
+        }),
+    )
+    .await;
+    assert_eq!(status, 200, "{renamed}");
+    assert_eq!(renamed["scopes"], json!(["provider.updated.read"]));
+    let mut changed_routing = config.clone();
+    changed_routing["token_url"] = json!("https://different.example.test/token");
+    assert_eq!(
+        business_request(
+            &router,
+            "PATCH",
+            &custom_path,
+            Some(admin),
+            json!({
+                "name":"Custom renamed", "kind":"oauth2", "client_id":"custom-client",
+                "configuration":changed_routing.to_string(), "enabled":true,
+                "expected_revision":renamed["revision"]
+            })
+        )
+        .await
+        .0,
+        409
+    );
+    // Authorization must use the edited catalog, not the legacy JSON snapshot.
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let customer = seed_customer_session(
+        &pool,
+        directory,
+        Uuid::new_v4(),
+        "scope-editor@example.test",
+    )
+    .await;
+    let response = router
+        .clone()
+        .oneshot(
+            axum::http::Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/v1/identity-directories/{directory}/connections/{}/start",
+                    custom["id"].as_str().unwrap()
+                ))
+                .header("origin", "https://identity.example.test")
+                .header("authorization", format!("Bearer {customer}"))
+                .header("content-type", "application/json")
+                .extension(axum::extract::ConnectInfo(
+                    "127.0.0.1:44000".parse::<std::net::SocketAddr>().unwrap(),
+                ))
+                .body(axum::body::Body::from("{}"))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let body: serde_json::Value =
+        serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let authorization = url::Url::parse(body["authorization_url"].as_str().unwrap()).unwrap();
+    assert_eq!(
+        authorization
+            .query_pairs()
+            .find(|(key, _)| key == "scope")
+            .unwrap()
+            .1,
+        "provider.updated.read"
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
@@ -9565,3 +9896,309 @@ async fn broker_fixture_request(
 }
 
 include!("support/provider_broker_cases.rs");
+
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn connector_catalog_search_pages_beyond_one_hundred_and_isolates_directories() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_options(&fixture, false, true, None, true).await;
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"catalog owner password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"catalog owner password"}),
+    )
+    .await;
+    let token = login["access_token"].as_str().unwrap();
+    let (_, directory) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"Catalog A"}),
+    )
+    .await;
+    let (_, other) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/identity-directories",
+        Some(token),
+        json!({"name":"Catalog B"}),
+    )
+    .await;
+    let directory = Uuid::parse_str(directory["id"].as_str().unwrap()).unwrap();
+    let other = Uuid::parse_str(other["id"].as_str().unwrap()).unwrap();
+    let pool = probe.pool();
+    sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id) SELECT $1,gen_random_uuid(),'Production '||n,'google_calendar','catalog-'||n FROM generate_series(1,150) n").bind(directory).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id) SELECT $1,gen_random_uuid(),'Salesforce '||n,'salesforce','salesforce-'||n FROM generate_series(1,10) n").bind(directory).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id) VALUES($1,gen_random_uuid(),'MiXeD Target','google_calendar','other'),($2,gen_random_uuid(),'Retired target','google_calendar','retired')").bind(other).bind(directory).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE customer_connector_registrations SET retired=true WHERE identity_directory_id=$1 AND client_id='retired'").bind(directory).execute(&pool).await.unwrap();
+    let target:Uuid=sqlx::query_scalar("SELECT id FROM customer_connector_registrations WHERE identity_directory_id=$1 AND kind='google_calendar' AND NOT retired ORDER BY id DESC LIMIT 1").bind(directory).fetch_one(&pool).await.unwrap();
+    sqlx::query("UPDATE customer_connector_registrations SET name='MiXeD Target' WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(target).execute(&pool).await.unwrap();
+    let path = format!("/v1/admin/identity-directories/{directory}/connectors");
+    assert_eq!(
+        business_request(&router, "GET", &path, Some(token), json!(null))
+            .await
+            .0,
+        503
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{path}?limit=25&q={}", "x".repeat(129)),
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        400
+    );
+    let (status, first) = business_request(
+        &router,
+        "GET",
+        &format!("{path}?kind=google_calendar&limit=1"),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200, "{first}");
+    assert_ne!(first["items"][0]["id"], target.to_string());
+    assert_eq!(first["provider_counts"]["google_calendar"], 150);
+    assert_eq!(first["provider_counts"]["salesforce"], 10);
+    let parent = first["connected_apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|app| app["kind"] == "google_calendar")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap();
+    assert_eq!(first["items"][0]["connected_app_id"], parent);
+    let (status, found) = business_request(
+        &router,
+        "GET",
+        &format!("{path}?kind=google_calendar&q=mixed%20TARGET&limit=25"),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200, "{found}");
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    assert_eq!(found["items"][0]["id"], target.to_string());
+    assert!(found["items"][0].get("secret_ciphertext").is_none());
+    let (_, found) = business_request(
+        &router,
+        "GET",
+        &format!("{path}?q={target}&limit=25"),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    assert_eq!(found["items"][0]["id"], target.to_string());
+    let (_, empty) = business_request(
+        &router,
+        "GET",
+        &format!("{path}?q=%25&limit=25"),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert!(empty["items"].as_array().unwrap().is_empty());
+    let mut ids = std::collections::BTreeSet::new();
+    let mut cursor = String::new();
+    loop {
+        let (status, page) = business_request(
+            &router,
+            "GET",
+            &format!("{path}?connected_app_id={parent}&limit=17{cursor}"),
+            Some(token),
+            json!(null),
+        )
+        .await;
+        assert_eq!(status, 200, "{page}");
+        assert!(page["items"].as_array().unwrap().len() <= 17);
+        for item in page["items"].as_array().unwrap() {
+            assert!(ids.insert(item["id"].as_str().unwrap().to_owned()));
+        }
+        let Some(next) = page["next_cursor"].as_str() else {
+            break;
+        };
+        cursor = format!("&cursor={next}");
+    }
+    assert_eq!(ids.len(), 150);
+    for query in ["limit=0", "limit=101", "kind=untrusted", "cursor=invalid"] {
+        assert_eq!(
+            business_request(
+                &router,
+                "GET",
+                &format!("{path}?{query}"),
+                Some(token),
+                json!(null)
+            )
+            .await
+            .0,
+            400
+        );
+    }
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{path}?limit=25"),
+            None,
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    let (_, separate) = business_request(
+        &router,
+        "GET",
+        &format!("/v1/admin/identity-directories/{other}/connectors?limit=25&q=mixed"),
+        Some(token),
+        json!(null),
+    )
+    .await;
+    assert_eq!(separate["items"].as_array().unwrap().len(), 1);
+    assert_ne!(separate["items"][0]["id"], target.to_string());
+    let foreign_parent = separate["items"][0]["connected_app_id"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{path}?connected_app_id={foreign_parent}&limit=25"),
+            Some(token),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    probe.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL CREATEDB role"]
+async fn connected_app_parent_upgrade_preserves_retired_records_and_custody() {
+    let fixture = Fixture::new().await;
+    let pool = fixture.control().await;
+    let mut previous = sqlx::migrate!("./migrations");
+    previous.migrations = std::borrow::Cow::Owned(
+        previous
+            .iter()
+            .filter(|m| m.version < 20261109000200)
+            .cloned()
+            .collect(),
+    );
+    previous.run(&pool).await.unwrap();
+    let directory = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Upgrade parent','https://identity.example.test/parent','active','closed')").bind(directory).execute(&pool).await.unwrap();
+    let calendar = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,enabled,secret_ciphertext,required_scopes) VALUES($1,$2,'Calendar Production','google_calendar','upstream-client',true,decode('aabbcc','hex'),ARRAY['openid'])").bind(directory).bind(calendar).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,enabled,retired) VALUES($1,gen_random_uuid(),'Retired Gmail','google_gmail','retired',false,true),($1,gen_random_uuid(),'Custom','oauth2','custom',false,false)").bind(directory).execute(&pool).await.unwrap();
+    let user = Uuid::new_v4();
+    let _session =
+        seed_customer_session(&pool, directory, user, "parent-upgrade@example.test").await;
+    let connection = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,status) VALUES($1,$2,$3,$4,'upstream-account',ARRAY['openid'],'ready')").bind(directory).bind(connection).bind(user).bind(calendar).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connection_credentials(identity_directory_id,connection_id,user_id,generation,access_ciphertext,refresh_ciphertext,expires_at_seconds,state) VALUES($1,$2,$3,1,decode('112233','hex'),decode('445566','hex'),4102444800,'ready')").bind(directory).bind(connection).bind(user).execute(&pool).await.unwrap();
+    let before: String = sqlx::query_scalar(
+        "SELECT jsonb_agg(to_jsonb(c) ORDER BY id)::text FROM customer_connector_registrations c",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let custody_before:String=sqlx::query_scalar("SELECT jsonb_agg(to_jsonb(c) ORDER BY connection_id)::text FROM customer_connection_credentials c").fetch_one(&pool).await.unwrap();
+    let connection_before: String = sqlx::query_scalar(
+        "SELECT jsonb_agg(to_jsonb(c) ORDER BY id)::text FROM customer_connections c",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let after:String=sqlx::query_scalar("SELECT jsonb_agg(to_jsonb(c)-'connected_app_id' ORDER BY id)::text FROM customer_connector_registrations c").fetch_one(&pool).await.unwrap();
+    assert_eq!(before, after);
+    assert_eq!(custody_before,sqlx::query_scalar::<_,String>("SELECT jsonb_agg(to_jsonb(c) ORDER BY connection_id)::text FROM customer_connection_credentials c").fetch_one(&pool).await.unwrap());
+    assert_eq!(
+        connection_before,
+        sqlx::query_scalar::<_, String>(
+            "SELECT jsonb_agg(to_jsonb(c) ORDER BY id)::text FROM customer_connections c"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_connected_apps WHERE identity_directory_id=$1"
+        )
+        .bind(directory)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        4
+    );
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM customer_connector_registrations c JOIN customer_connected_apps a ON (a.identity_directory_id,a.id,a.kind)=(c.identity_directory_id,c.connected_app_id,c.kind)").fetch_one(&pool).await.unwrap(),3);
+    let parent:Uuid=sqlx::query_scalar("SELECT connected_app_id FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory).bind(calendar).fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id) VALUES($1,gen_random_uuid(),'Calendar Sandbox','google_calendar','sandbox')").bind(directory).execute(&pool).await.unwrap();
+    let same:bool=sqlx::query_scalar("SELECT bool_and(connected_app_id=$2) FROM customer_connector_registrations WHERE identity_directory_id=$1 AND kind='google_calendar'").bind(directory).bind(parent).fetch_one(&pool).await.unwrap();
+    assert!(same);
+    assert!(sqlx::query("UPDATE customer_connector_registrations SET name='Reactivated' WHERE identity_directory_id=$1 AND retired").bind(directory).execute(&pool).await.is_err());
+    assert!(sqlx::query("INSERT INTO customer_connected_apps(identity_directory_id,id,kind,name) VALUES($1,gen_random_uuid(),'google_calendar','Duplicate')").bind(directory).execute(&pool).await.is_err());
+    let other = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'New parent directory','https://identity.example.test/new-parent','active','closed')").bind(other).execute(&pool).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_connected_apps WHERE identity_directory_id=$1"
+        )
+        .bind(other)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        3
+    );
+    let cross=sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,connected_app_id) VALUES($1,gen_random_uuid(),'Cross directory','google_calendar','cross',$2)").bind(other).bind(parent).execute(&pool).await.unwrap_err();
+    assert_eq!(
+        cross.as_database_error().unwrap().constraint(),
+        Some("configuration_connected_app_fk")
+    );
+    let mismatch=sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,connected_app_id) VALUES($1,gen_random_uuid(),'Wrong kind','google_gmail','wrong',$2)").bind(directory).bind(parent).execute(&pool).await.unwrap_err();
+    assert_eq!(
+        mismatch.as_database_error().unwrap().constraint(),
+        Some("configuration_connected_app_fk")
+    );
+    let first=sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id) VALUES($1,gen_random_uuid(),'Custom one','oauth2','custom-one')").bind(other).execute(&pool);
+    let second=sqlx::query("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id) VALUES($1,gen_random_uuid(),'Custom two','oauth2','custom-two')").bind(other).execute(&pool);
+    let (first, second) = tokio::join!(first, second);
+    first.unwrap();
+    second.unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(DISTINCT connected_app_id) FROM customer_connector_registrations WHERE identity_directory_id=$1 AND kind='oauth2'").bind(other).fetch_one(&pool).await.unwrap(),1);
+    probe.close().await;
+}

@@ -68,6 +68,39 @@ class Config(BaseSettings):
     gemini_model: str = ""
     journal_path: Path = Path("data/operations.sqlite")
     session_seconds: int = Field(default=3600, ge=60, le=3600)
+    calendar_provider_scopes: frozenset[str] = frozenset(
+        {
+            "openid",
+            "https://www.googleapis.com/auth/calendar.freebusy",
+            "https://www.googleapis.com/auth/calendar.readonly",
+        }
+    )
+    gmail_provider_scopes: frozenset[str] = frozenset(
+        {
+            "openid",
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.compose",
+        }
+    )
+
+    @field_validator("calendar_provider_scopes", "gmail_provider_scopes")
+    @classmethod
+    def provider_permissions(cls, value: frozenset[str]) -> frozenset[str]:
+        if (
+            "openid" not in value
+            or len(value) > 20
+            or any(
+                not scope
+                or len(scope) > 256
+                or not scope.isascii()
+                or any(char.isspace() or ord(char) < 33 for char in scope)
+                for scope in value
+            )
+        ):
+            raise ValueError(
+                "Configure a bounded explicit provider permission set including openid"
+            )
+        return value
 
     @field_validator("client_secret", "gemini_api_key")
     @classmethod

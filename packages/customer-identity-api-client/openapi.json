@@ -306,6 +306,11 @@
       "AgentBindingView": {
         "description": "Safe configured provider permission binding.",
         "properties": {
+          "authorization_duration_seconds": {
+            "description": "Registered maximum approval period in seconds.",
+            "format": "int32",
+            "type": "integer"
+          },
           "connector_id": {
             "description": "Directory-local connected app.",
             "format": "uuid",
@@ -336,6 +341,7 @@
           "connector_id",
           "name",
           "scopes",
+          "authorization_duration_seconds",
           "enabled",
           "revision"
         ],
@@ -406,6 +412,12 @@
       "AgentConsent": {
         "description": "Credential-free hosted agent consent projection.",
         "properties": {
+          "authorization_duration_seconds": {
+            "description": "Frozen developer-configured approval duration.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "connections": {
             "description": "Current eligible owned accounts.",
             "items": {
@@ -418,6 +430,10 @@
             "format": "uuid",
             "type": "string"
           },
+          "is_agent": {
+            "description": "API-verified registered agent; never inferred from a display name.",
+            "type": "boolean"
+          },
           "name": {
             "description": "Registered agent display name.",
             "type": "string"
@@ -429,12 +445,19 @@
             },
             "type": "array"
           },
+          "retains_connection": {
+            "description": "Saved renewal custody lasts beyond an individual approval.",
+            "type": "boolean"
+          },
           "service": {
             "description": "Configured connected service.",
             "type": "string"
           }
         },
         "required": [
+          "is_agent",
+          "authorization_duration_seconds",
+          "retains_connection",
           "service",
           "provider_scopes",
           "name",
@@ -613,6 +636,16 @@
           "providers"
         ],
         "type": "object"
+      },
+      "AuthenticationStatus": {
+        "description": "Closed eligibility vocabulary; unknown statuses cannot imply permission.",
+        "enum": [
+          "ready",
+          "reauthentication_required",
+          "restart_required",
+          "duration_unavailable"
+        ],
+        "type": "string"
       },
       "AuthorityScope": {
         "description": "AuthorityScope safe metadata contract.",
@@ -943,7 +976,7 @@
             "type": "boolean"
           },
           "call_limit": {
-            "description": "Twenty admitted calls by default and at most twenty.",
+            "description": "Retired call budget; any supplied value is rejected.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -969,7 +1002,7 @@
             ]
           },
           "duration_seconds": {
-            "description": "One hour by default, at most twenty-four hours.",
+            "description": "Legacy equality assertion; cannot override registered duration.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -1098,6 +1131,37 @@
         ],
         "type": "object"
       },
+      "ConnectedAppView": {
+        "description": "Safe Connected app parent metadata; never includes OAuth credentials.",
+        "properties": {
+          "configuration_count": {
+            "description": "Complete non-retired OAuth configuration count.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable directory-owned Connected app key.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ConnectorKind",
+            "description": "Protocol adapter kind."
+          },
+          "name": {
+            "description": "Recognizable Connected app name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "configuration_count"
+        ],
+        "type": "object"
+      },
       "ConnectionPage": {
         "description": "Bounded owner-scoped connections page.",
         "properties": {
@@ -1143,6 +1207,10 @@
             "description": "Confirm the existing Google account email only, without replacing grants or credentials.",
             "type": "boolean"
           },
+          "reconnect_account": {
+            "description": "Reconnect all permission records for this owned account in one provider consent.",
+            "type": "boolean"
+          },
           "reconnect_id": {
             "description": "Omit for a new connection; reconnect must retain the verified upstream account.",
             "format": "uuid",
@@ -1167,6 +1235,12 @@
       "ConnectionView": {
         "description": "Owned metadata only; no tokens or encrypted credentials.",
         "properties": {
+          "access_deliveries": {
+            "description": "Recorded successful application deliveries; repeated deliveries may reuse one token.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "account_email": {
             "description": "Provider-returned email for display only, never an identity key.",
             "type": [
@@ -1198,9 +1272,23 @@
             "format": "uuid",
             "type": "string"
           },
+          "last_connected_at_seconds": {
+            "description": "Latest confirmed interactive connection/reconnection, Unix seconds; null if unknown.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "description": "Connected service name.",
             "type": "string"
+          },
+          "provider_tokens_obtained": {
+            "description": "Recorded successful provider access-token acquisitions, not a lifetime provider total.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
           },
           "revision": {
             "description": "Current mutation revision.",
@@ -1225,6 +1313,8 @@
           }
         },
         "required": [
+          "provider_tokens_obtained",
+          "access_deliveries",
           "account_label_supported",
           "scopes",
           "id",
@@ -1251,6 +1341,13 @@
       "ConnectorPage": {
         "description": "Bounded connector list.",
         "properties": {
+          "connected_apps": {
+            "description": "Persisted directory-owned Connected apps, including apps without configurations.",
+            "items": {
+              "$ref": "#/components/schemas/ConnectedAppView"
+            },
+            "type": "array"
+          },
           "items": {
             "description": "Configured connected apps.",
             "items": {
@@ -1259,15 +1356,29 @@
             "type": "array"
           },
           "next_cursor": {
-            "description": "This bounded setup catalog has no next page.",
+            "description": "Last immutable key; supply as cursor to continue the same search.",
             "type": [
               "string",
               "null"
             ]
+          },
+          "provider_counts": {
+            "additionalProperties": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "description": "Complete non-retired configuration counts by provider in the authorized directory.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "required": [
-          "items"
+          "connected_apps",
+          "items",
+          "provider_counts"
         ],
         "type": "object"
       },
@@ -1288,6 +1399,11 @@
               "string",
               "null"
             ]
+          },
+          "connected_app_id": {
+            "description": "Immutable directory-owned Connected app parent key.",
+            "format": "uuid",
+            "type": "string"
           },
           "enabled": {
             "description": "Whether customer connections are enabled.",
@@ -1325,6 +1441,7 @@
           }
         },
         "required": [
+          "connected_app_id",
           "scopes",
           "id",
           "name",
@@ -1339,6 +1456,13 @@
       "ConsentConnection": {
         "description": "Safe owned account selection with a checked generation.",
         "properties": {
+          "account_email": {
+            "description": "Provider-proved email, display metadata only.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "generation": {
             "description": "Generation displayed for approval.",
             "format": "int64",
@@ -1812,6 +1936,132 @@
         "required": [
           "has_password",
           "recent_authentication_required"
+        ],
+        "type": "object"
+      },
+      "DelegationEvent": {
+        "description": "Fixed safe event projection: no arbitrary audit payload or upstream response.",
+        "properties": {
+          "account_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "action": {
+            "type": "string"
+          },
+          "actor_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actor_kind": {
+            "type": "string"
+          },
+          "actor_name": {
+            "description": "Current display name; immutable actor reference remains separately available.",
+            "type": "string"
+          },
+          "application": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "authorization_duration_seconds": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "client_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connection_generation": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "connection_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "connector_id": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at_seconds": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "occurred_at_seconds": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "service": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "actor_kind",
+          "actor_name",
+          "action",
+          "scopes",
+          "occurred_at_seconds"
+        ],
+        "type": "object"
+      },
+      "DelegationHistory": {
+        "description": "A chronological page; expiration describes a deadline, not a fabricated event.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DelegationEvent"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -2540,6 +2790,26 @@
           "redirect_uri",
           "scopes",
           "authenticated"
+        ],
+        "type": "object"
+      },
+      "InteractionAuthentication": {
+        "description": "Nonbinding, API-owned authentication eligibility; restart may consume a stale bound request.",
+        "properties": {
+          "redirect_uri": {
+            "description": "Present only for a verified terminated application request.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/AuthenticationStatus",
+            "description": "API-owned authentication and duration eligibility."
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -3717,10 +3987,25 @@
         "additionalProperties": false,
         "description": "A selected provider and its exact permission allowance; never an Auth360 action.",
         "properties": {
+          "authorization_duration_seconds": {
+            "description": "Developer-configured approval duration, 1..=86400 seconds; never customer-editable.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "connector_id": {
             "description": "Directory-local connected app.",
             "format": "uuid",
             "type": "string"
+          },
+          "expected_revision": {
+            "description": "Required when changing an existing binding; absent for a new binding.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "scopes": {
             "description": "Exact provider-defined OAuth permissions, including required account-identity scopes.",
@@ -6953,6 +7238,103 @@
         ]
       }
     },
+    "/v1/admin/identity-directories/{identity_directory_id}/access-history": {
+      "get": {
+        "operationId": "delegation_audit_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most 100 events, default 25.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Last event from the same authorized result set.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Registered application filter.",
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Service filter.",
+            "in": "query",
+            "name": "connector_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Fixed outcome suffix, for example consented, denied or revoked.",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationHistory"
+                }
+              }
+            },
+            "description": "Authorized directory delegation history"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads exact-directory delegation history with current audit.read authority.",
+        "tags": [
+          "crate::delegation_history_http"
+        ]
+      }
+    },
     "/v1/admin/identity-directories/{identity_directory_id}/agent-options": {
       "get": {
         "operationId": "agent_options",
@@ -9407,6 +9789,55 @@
             "in": "path",
             "name": "identity_directory_id",
             "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Persisted Connected app parent in this directory.",
+            "in": "query",
+            "name": "connected_app_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Fixed provider kind: salesforce, google_gmail, google_calendar or oauth2.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Literal case-insensitive configuration label or immutable-key substring, at most 128 bytes.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Page size, one through one hundred; filtered requests default to twenty-five.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Last immutable key from the preceding matching page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
             "schema": {
               "format": "uuid",
               "type": "string"
@@ -20778,6 +21209,87 @@
         ]
       }
     },
+    "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication": {
+      "post": {
+        "operationId": "interaction_authentication",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "interaction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InteractionAuthentication"
+                }
+              }
+            },
+            "description": "Authentication eligibility"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing customer session"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Checks current customer authentication before binding a provider interaction.",
+        "tags": [
+          "crate::interaction_http"
+        ]
+      }
+    },
     "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent": {
       "post": {
         "operationId": "interaction_consent",
@@ -21048,6 +21560,113 @@
         "summary": "Customer update profile with trusted route scope.",
         "tags": [
           "crate::business_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/access-history": {
+      "get": {
+        "operationId": "delegation_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "At most 100 events, default 25.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Last event from the same authorized result set.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Registered application filter.",
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Service filter.",
+            "in": "query",
+            "name": "connector_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Fixed outcome suffix, for example consented, denied or revoked.",
+            "in": "query",
+            "name": "outcome",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegationHistory"
+                }
+              }
+            },
+            "description": "Owned delegation history"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid filters"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads only the signed-in customer's consent and delivery history.",
+        "tags": [
+          "crate::delegation_history_http"
         ]
       }
     },

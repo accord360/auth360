@@ -19,6 +19,12 @@ use uuid::Uuid;
 /// Owned metadata only; no tokens or encrypted credentials.
 #[derive(Serialize, ToSchema)]
 pub struct ConnectionView {
+    /// Latest confirmed interactive connection/reconnection, Unix seconds; null if unknown.
+    pub last_connected_at_seconds: Option<i64>,
+    /// Recorded successful provider access-token acquisitions, not a lifetime provider total.
+    pub provider_tokens_obtained: u64,
+    /// Recorded successful application deliveries; repeated deliveries may reuse one token.
+    pub access_deliveries: u64,
     /// Provider-returned email for display only, never an identity key.
     pub account_email: Option<String>,
     /// Supports an identity-only provider email confirmation on reconnect.
@@ -52,6 +58,9 @@ pub struct ConnectionPage {
 }
 fn dto(c: Connection) -> ConnectionView {
     ConnectionView {
+        last_connected_at_seconds: c.last_connected_at_seconds,
+        provider_tokens_obtained: c.provider_tokens_obtained,
+        access_deliveries: c.access_deliveries,
         account_email: c.account_email,
         account_label_supported: c.account_label_supported,
         scopes: c.scopes,
@@ -133,6 +142,9 @@ pub(crate) fn router() -> Router<Arc<BusinessState>> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionStart {
+    /// Reconnect all permission records for this owned account in one provider consent.
+    #[serde(default)]
+    pub reconnect_account: bool,
     /// Confirm the existing Google account email only, without replacing grants or credentials.
     #[serde(default)]
     pub account_label_only: bool,
@@ -172,6 +184,7 @@ async fn service(
         ))?;
     Ok(crate::connection_authorization::PgConnectionAuthorization {
         requested_scopes: None,
+        reconnect_account: false,
         account_label_only: false,
         identities: state.store.clone(),
         envelope: crate::vault_store::BorrowedEnvelope(custody),
@@ -230,6 +243,7 @@ pub(crate) async fn start(
         .await?;
     let mut service = service(&state, directory, Some(connector)).await?;
     service.requested_scopes = input.scopes;
+    service.reconnect_account = input.reconnect_account;
     service.account_label_only = input.account_label_only;
     let result = service
         .start_connection(

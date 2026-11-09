@@ -15,6 +15,8 @@ pub enum ProtocolError {
     InvalidScope,
     /// Proof is absent, malformed, stale, mismatched or replayed.
     InvalidProof,
+    /// Registered duration cannot fit current session authority.
+    DurationUnavailable,
     /// Persistent state or configured custody cannot complete.
     Unavailable,
 }

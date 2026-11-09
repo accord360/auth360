@@ -42,6 +42,8 @@ export function requireData<T>(result: { data?: T; error?: unknown; response: Re
   return result.data;
 }
 export function errorMessage(status: number, code?: string): string {
+  if (code === "authorization_duration_unavailable")
+    return "This application requests more time than your sign-in session permits. Ask the application developer to configure a shorter approval period. No access was granted.";
   if (status === 503 && code === "vault_unavailable")
     return "Connected apps require independent vault encryption. Ask the deployment operator to configure CUSTOMER_VAULT_BACKEND and its encryption key or KMS key, then restart the API. Enter Google client credentials here only after vault custody is available.";
   if (status === 503 && code === "delivery_unavailable")

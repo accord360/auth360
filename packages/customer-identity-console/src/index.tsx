@@ -1,3 +1,5 @@
+import { ProviderCatalog } from "./provider-catalog";
+import { IntegrationRelationships } from "./integration-relationships";
 import { SidebarAccount } from "@auth360/identity-core-ui/components/sidebar-account";
 import {
   label,
@@ -12,7 +14,7 @@ import {
 import { ProviderSetup } from "./provider-setup";
 import { AppearanceControls, DirectorySwitcher } from "./workspace-controls";
 import { actionDescription } from "./form";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowUpRight,
   ArrowRight,
@@ -68,6 +70,7 @@ const navIcon = (name: string) =>
     "Scope catalog": ScrollText,
     "Signing keys": KeyRound,
     "Audit log": ScrollText,
+    "Access history": ScrollText,
     "Directory settings": Settings2,
     Administrators: ShieldCheck,
     Account: Users,
@@ -79,7 +82,7 @@ const groupFor = (name: string) =>
       ? "Authorization"
       : ["Identity providers"].includes(name)
         ? "Authentication"
-        : ["Signing keys", "Audit log"].includes(name)
+        : ["Signing keys", "Audit log", "Access history"].includes(name)
           ? "Security"
           : ["Directory settings"].includes(name)
             ? "Configuration"
@@ -90,6 +93,7 @@ export function ManagementConsole({
   operations,
   submit,
   refresh,
+  content,
   routes = { admin: "/admin", customer: "/identity-directories", native: "/native" },
 }: {
   page: Page;
@@ -97,6 +101,7 @@ export function ManagementConsole({
   operations: Record<string, Operation>;
   submit: Submit;
   refresh: () => Promise<void>;
+  content?: ReactNode;
 }) {
   const workflow = workflows[page.operationId];
   const [search, setSearch] = useState(""),
@@ -108,6 +113,7 @@ export function ManagementConsole({
     : undefined;
   const overview = page.operationId === "read";
   const heading =
+    page.selectedProvider ||
     overview ||
     (!items &&
       !["settings", "admin_profile", "administrator_view", "admin_session"].includes(
@@ -135,6 +141,7 @@ export function ManagementConsole({
             "agents",
             "signing-keys",
             "audit-events",
+            "access-history",
             "settings",
             "scope-catalog",
           ].some((p) => l.href === `${base}/${p}`))),
@@ -231,7 +238,9 @@ export function ManagementConsole({
           <p className="page-description">
             {fullAction
               ? actionDescription(fullAction)
-              : (workflow?.description ?? "Manage your identity configuration.")}
+              : page.selectedProvider
+                ? "Manage this provider's credential configurations and application permissions."
+                : (workflow?.description ?? "Manage your identity configuration.")}
           </p>
         </div>
         <div className="heading-actions">
@@ -246,7 +255,11 @@ export function ManagementConsole({
               <ArrowUpRight size={15} />
             </a>
           )}
-          {!fullAction && items && items.length > 0 && primary.map((a) => actionControl(a))}
+          {!fullAction &&
+            page.operationId !== "connector_list" &&
+            items &&
+            items.length > 0 &&
+            primary.map((a) => actionControl(a))}
         </div>
       </div>
       {obj.retired === true && (
@@ -321,7 +334,7 @@ export function ManagementConsole({
               customerBase={routes.customer}
             />
           ) : null}
-          {page.filters.length > 0 && (
+          {!content && page.operationId !== "connector_list" && page.filters.length > 0 && (
             <form className="api-filter" method="get" action={page.path}>
               {page.filters.map((k) => (
                 <Field key={k}>
@@ -332,7 +345,12 @@ export function ManagementConsole({
               <Button>Apply filter</Button>
             </form>
           )}
-          {items ? (
+          <IntegrationRelationships page={page} />
+          {content ? (
+            content
+          ) : items && page.operationId === "connector_list" ? (
+            <ProviderCatalog page={page} items={items} nativeBase={routes.native} />
+          ) : items ? (
             <section className="console-table-panel" aria-label={heading}>
               <div className="table-toolbar">
                 <div>
@@ -398,51 +416,56 @@ export function ManagementConsole({
                 />
               )}
               {page.operationId === "agent_read" && obj.retired !== true && (
-                <Panel
-                  title="Set up this agent"
-                  description="Registration names the software actor; a customer must still approve every connected-service delegation."
-                >
-                  <a
-                    className="console-button mb-4"
-                    href={`${page.path.split("/agents")[0]}/clients/${obj.client_id}`}
+                <details className="mb-6 rounded-xl border p-5">
+                  <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
+                    Integration setup guide
+                  </summary>
+                  <Panel
+                    title="Setup reference"
+                    description="Registration names the software actor; a customer must still approve every connected-service delegation."
                   >
-                    View OAuth client and customer access
-                  </a>
-                  <ol className="list-decimal pl-5 space-y-2">
-                    <li>
-                      The guided creation flow provisions a confidential OAuth client with PKCE and
-                      your backend callbacks. Keep the one-time client secret in your agent server.
-                    </li>
-                    <li>
-                      Selected provider scopes become the application's allowance. Assign customers
-                      or groups to the application; each customer separately approves provider
-                      access.
-                    </li>
-                    <li>
-                      Enable the directory's connected-app policy and configure each connected
-                      service and its exact callback.
-                    </li>
-                    <li>
-                      Start Connect from the agent application. The customer connects their own
-                      service account, then separately approves the provider scopes, account and
-                      expiry. Test the application tools and credential revocation from that same
-                      session.
-                    </li>
-                  </ol>
-                  <p className="mt-3">
-                    Add multiple services to this agent. Each service requires separate customer
-                    consent; adding a service does not expand an existing approval.
-                    <a className="console-button mt-3" href={`${page.path}/bindings`}>
-                      Manage connected services
-                    </a>
-                  </p>
-                </Panel>
+                    <ol className="list-decimal pl-5 space-y-2">
+                      <li>
+                        The guided creation flow provisions a confidential OAuth client with PKCE
+                        and your backend callbacks. Keep the one-time client secret in your agent
+                        server.
+                      </li>
+                      <li>
+                        Selected provider scopes become the application's allowance. Assign
+                        customers or groups to the application; each customer separately approves
+                        provider access.
+                      </li>
+                      <li>
+                        Enable the directory's connected-app policy and configure each connected
+                        service and its exact callback.
+                      </li>
+                      <li>
+                        Start Connect from the agent application. The customer connects their own
+                        service account, then separately approves the provider scopes, account and
+                        expiry. Test the application tools and credential revocation from that same
+                        session.
+                      </li>
+                    </ol>
+                    <p className="mt-3">
+                      Add multiple services to this agent. Each service requires separate customer
+                      consent; adding a service does not expand an existing approval.
+                    </p>
+                  </Panel>
+                </details>
               )}
               {page.operationId === "connector_read" && obj.retired !== true && (
                 <Panel
                   title="Set up this connected service"
                   description="This connector configures provider OAuth authorization and the exact upstream scope catalog."
                 >
+                  {typeof obj.connected_app_id === "string" && (
+                    <a
+                      className="inline-flex mb-4 text-sm text-primary hover:underline"
+                      href={`${base}/connectors/apps/${obj.connected_app_id}`}
+                    >
+                      ← View Connected app configurations
+                    </a>
+                  )}
                   <p className="mb-4">
                     Provider scopes:{" "}
                     {Array.isArray(obj.scopes)

@@ -2,7 +2,8 @@
 use crate::signing_store::PgSigningStore;
 use customer_identity_application::{
     interaction::{
-        BeginAuthorization, BrowserInteractions, ConsentDecision, InteractionProof, InteractionView,
+        AuthenticationEligibility, BeginAuthorization, BrowserInteractions, ConsentDecision,
+        InteractionProof, InteractionView,
     },
     protocol::ProtocolError as Error,
 };
@@ -330,6 +331,67 @@ impl BrowserInteractions for PgSigningStore {
             authenticated: row.user_id.is_some(),
         })
     }
+    async fn authentication_eligibility(
+        &self,
+        proof: InteractionProof<'_>,
+        session: &SessionToken,
+    ) -> Result<AuthenticationEligibility, Error> {
+        let mut tx = self
+            .identities
+            .transaction()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let row = load(self, &mut tx, &proof).await?;
+        let actor = self
+            .identities
+            .actor(
+                &mut tx,
+                IdentityScope::Application {
+                    directory_id: proof.directory,
+                },
+                session,
+                false,
+            )
+            .await
+            .map_err(|_| Error::InvalidGrant)?;
+        if row.session_id.is_some_and(|id| id != actor.id)
+            || row.user_id.is_some_and(|id| id != actor.owner)
+        {
+            return Err(Error::InvalidRequest);
+        }
+        let result = if row.provider_snapshot.is_some()
+            && jiff::Timestamp::now().as_second() - actor.created > 300
+        {
+            if row.session_id.is_none() {
+                AuthenticationEligibility::ReauthenticationRequired
+            } else {
+                let mut redirect =
+                    url::Url::parse(&row.redirect_uri).map_err(|_| Error::Unavailable)?;
+                redirect
+                    .query_pairs_mut()
+                    .append_pair("error", "login_required");
+                if let Some(state) = &row.state {
+                    redirect.query_pairs_mut().append_pair("state", state);
+                }
+                sqlx::query("UPDATE customer_oauth_interactions SET consumed=true,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2")
+                  .bind(proof.directory.as_uuid()).bind(proof.id.as_uuid()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+                sqlx::query("INSERT INTO customer_protocol_audit(identity_directory_id,id,client_id,user_id,action,target_id) VALUES($1,$2,$3,$4,'interaction.authentication_expired',$5)")
+                  .bind(proof.directory.as_uuid()).bind(Uuid::new_v4()).bind(row.client_id).bind(actor.owner).bind(proof.id.as_uuid()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+                AuthenticationEligibility::RestartRequired {
+                    redirect_uri: redirect.into(),
+                }
+            }
+        } else if row.provider_snapshot.as_ref().is_some_and(|snapshot| {
+            jiff::Timestamp::now().as_second() + i64::from(snapshot.authorization_duration_seconds)
+                > actor.expires
+        }) {
+            AuthenticationEligibility::DurationUnavailable
+        } else {
+            AuthenticationEligibility::Ready
+        };
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
+        Ok(result)
+    }
     async fn authenticate_interaction(
         &self,
         proof: InteractionProof<'_>,
@@ -357,6 +419,11 @@ impl BrowserInteractions for PgSigningStore {
             || row.user_id.is_some_and(|id| id != actor.owner)
         {
             return Err(Error::InvalidRequest);
+        }
+        if row.provider_snapshot.is_some()
+            && jiff::Timestamp::now().as_second() - actor.created > 300
+        {
+            return Err(Error::InvalidGrant);
         }
         let binding = if let Some(org) = row.organization_id {
             Some(
@@ -459,13 +526,45 @@ impl BrowserInteractions for PgSigningStore {
             let grant = Uuid::new_v4();
             let code = IdentityId::from_uuid(Uuid::new_v4());
             let now = jiff::Timestamp::now().as_second();
-            let expires = actor.expires.min(
-                now + if row.provider_snapshot.is_some() {
-                    i64::from(crate::provider_consent::lifetime(&decision)?.0)
-                } else {
-                    2592000
-                },
-            );
+            let expires = if let Some(snapshot) = &row.provider_snapshot {
+                let duration = match crate::provider_consent::lifetime(snapshot, &decision) {
+                    Ok(duration) => duration,
+                    Err(error) => {
+                        crate::provider_consent::rejected(
+                            &mut tx,
+                            proof.directory,
+                            row.client_id,
+                            actor.owner,
+                            *proof.id.as_uuid(),
+                            snapshot,
+                            "invalid_duration",
+                        )
+                        .await?;
+                        tx.commit().await.map_err(|_| Error::Unavailable)?;
+                        return Err(error);
+                    }
+                };
+                let requested = now
+                    .checked_add(i64::from(duration))
+                    .ok_or(Error::InvalidRequest)?;
+                if requested > actor.expires {
+                    crate::provider_consent::rejected(
+                        &mut tx,
+                        proof.directory,
+                        row.client_id,
+                        actor.owner,
+                        *proof.id.as_uuid(),
+                        snapshot,
+                        "duration_exceeds_session",
+                    )
+                    .await?;
+                    tx.commit().await.map_err(|_| Error::Unavailable)?;
+                    return Err(Error::DurationUnavailable);
+                }
+                requested
+            } else {
+                actor.expires.min(now + 2592000)
+            };
             let protector = self.identities.protector(scope);
             let token = protector.generate().map_err(|_| Error::Unavailable)?;
             let verifier = protector.derive(
@@ -499,6 +598,12 @@ impl BrowserInteractions for PgSigningStore {
             redirect
                 .query_pairs_mut()
                 .append_pair("error", "access_denied");
+        }
+        if !approve && let Some(snapshot) = &row.provider_snapshot {
+            sqlx::query("INSERT INTO customer_protocol_audit(identity_directory_id,id,client_id,user_id,action,target_id,delegation_details) VALUES($1,$2,$3,$4,'provider_authorization.denied',$5,$6)")
+              .bind(proof.directory.as_uuid()).bind(Uuid::new_v4()).bind(row.client_id).bind(actor.owner).bind(proof.id.as_uuid())
+              .bind(serde_json::json!({"connector_id":snapshot.connector_id,"scopes":snapshot.provider_scopes,"authorization_duration_seconds":snapshot.authorization_duration_seconds,"outcome":"denied"}))
+              .execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         }
         if let Some(state) = &row.state {
             redirect.query_pairs_mut().append_pair("state", state);

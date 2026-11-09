@@ -9,6 +9,9 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentitySc
 use uuid::Uuid;
 #[derive(sqlx::FromRow)]
 struct Row {
+    last_connected_at_seconds: Option<i64>,
+    provider_tokens_obtained: i64,
+    access_deliveries: i64,
     account_email: Option<String>,
     kind: String,
     granted_scopes: Vec<String>,
@@ -24,6 +27,9 @@ struct Row {
 impl Row {
     fn dto(self) -> Connection {
         Connection {
+            last_connected_at_seconds: self.last_connected_at_seconds,
+            provider_tokens_obtained: self.provider_tokens_obtained as u64,
+            access_deliveries: self.access_deliveries as u64,
             account_email: self.account_email,
             account_label_supported: matches!(
                 self.kind.as_str(),
@@ -41,7 +47,7 @@ impl Row {
         }
     }
 }
-const PROJECTION: &str = "SELECT c.account_email,p.kind,c.granted_scopes,c.id,p.name,c.connector_id,c.upstream_subject,CASE WHEN c.status='disconnected' THEN c.status WHEN NOT p.enabled OR NOT d.allow_agent_delegation OR d.status<>'active' THEN 'disabled' ELSE c.status END AS status,c.upstream_revocation,c.consent_generation,c.revision FROM customer_connections c JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(c.identity_directory_id,c.connector_id) JOIN identity_directories d ON d.id=c.identity_directory_id";
+const PROJECTION: &str = "SELECT activity.last_connected_at_seconds,activity.provider_tokens_obtained,delivery.access_deliveries,coalesce(c.account_email,(SELECT CASE WHEN count(DISTINCT sibling.account_email)=1 THEN min(sibling.account_email) END FROM customer_connections sibling WHERE sibling.identity_directory_id=c.identity_directory_id AND sibling.user_id=c.user_id AND sibling.connector_id=c.connector_id AND sibling.upstream_subject=c.upstream_subject)) AS account_email,p.kind,c.granted_scopes,c.id,p.name,c.connector_id,c.upstream_subject,CASE WHEN c.status='disconnected' THEN c.status WHEN NOT p.enabled OR NOT d.allow_agent_delegation OR d.status<>'active' THEN 'disabled' ELSE c.status END AS status,c.upstream_revocation,c.consent_generation,c.revision FROM customer_connections c JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(c.identity_directory_id,c.connector_id) JOIN identity_directories d ON d.id=c.identity_directory_id LEFT JOIN LATERAL (SELECT max(floor(extract(epoch FROM a.created_at))::bigint) FILTER (WHERE a.action='connection.connected') AS last_connected_at_seconds,count(*) FILTER (WHERE a.action IN ('connection.connected','connection.refresh_finished')) AS provider_tokens_obtained FROM customer_identity_audit a WHERE a.identity_directory_id=c.identity_directory_id AND a.user_id=c.user_id AND a.target_id IN (SELECT sibling.id FROM customer_connections sibling WHERE sibling.identity_directory_id=c.identity_directory_id AND sibling.user_id=c.user_id AND sibling.connector_id=c.connector_id AND sibling.upstream_subject=c.upstream_subject)) activity ON true LEFT JOIN LATERAL (SELECT count(*) AS access_deliveries FROM customer_protocol_audit a JOIN customer_provider_authorizations g ON (g.identity_directory_id,g.id,g.user_id)=(a.identity_directory_id,a.target_id,a.user_id) WHERE a.identity_directory_id=c.identity_directory_id AND a.user_id=c.user_id AND g.connection_id IN (SELECT sibling.id FROM customer_connections sibling WHERE sibling.identity_directory_id=c.identity_directory_id AND sibling.user_id=c.user_id AND sibling.connector_id=c.connector_id AND sibling.upstream_subject=c.upstream_subject) AND a.action='provider_authorization.credential_delivered') delivery ON true";
 impl Connections for PgIdentityStore {
     async fn available_connectors(
         &self,

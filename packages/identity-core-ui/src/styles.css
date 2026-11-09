@@ -1406,7 +1406,32 @@
 }
 .connection-add-account button {
   font-size: 12px;
+}
+.connection-activity {
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.connection-activity > p:first-child {
   color: var(--text-muted);
+}
+.connection-activity-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-block: 10px 4px;
+}
+.connection-activity-counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.connection-activity-counts dt {
+  color: var(--text-muted);
+}
+.connection-activity-counts dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .connection-service-note {
   margin-top: 16px;

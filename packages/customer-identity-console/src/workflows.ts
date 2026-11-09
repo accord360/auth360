@@ -17,9 +17,9 @@ export const workflows: Record<string, Workflow> = {
   agent_binding_list: screen(
     "Connected services",
     "Each binding has provider-defined scopes and separate customer consent. Removing a binding blocks further credential delivery for that service.",
-    ["name", "scopes", "enabled"],
+    ["name", "scopes", "authorization_duration_seconds", "enabled"],
     ["agent_binding_create"],
-    ["agent_binding_remove"],
+    ["agent_binding_create", "agent_binding_remove"],
   ),
   agent_options: screen(
     "Agent setup choices",
@@ -371,6 +371,16 @@ export const workflows: Record<string, Workflow> = {
     "Review key metadata and manage its lifecycle.",
     [],
     ["signing_activate", "signing_retire"],
+  ),
+  delegation_history: screen(
+    "Access history",
+    "Review your approvals and credential-delivery events.",
+    ["application", "service", "action", "occurred_at_seconds"],
+  ),
+  delegation_audit_history: screen(
+    "Access history",
+    "Review directory-scoped delegation evidence.",
+    ["actor_name", "application", "service", "action", "occurred_at_seconds"],
   ),
   audit_events: screen("Audit log", "Review recorded administrative and authentication events.", [
     "action",

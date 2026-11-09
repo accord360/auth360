@@ -13,6 +13,7 @@
 **/.nitro/
 **/test-results/
 **/playwright-report/
+.playwright-mcp/
 
 # Claude Code runtime lock file
 **/.claude/scheduled_tasks.lock

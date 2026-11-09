@@ -120,10 +120,12 @@ No attachments, external links or HTML execute.
 Missing service access pauses the frozen task and displays **Connect Gmail** or
 **Connect Calendar**. Auth360 coordinates Google's consent, then the verified
 callback resumes that current task once. Cancel before changing a pending task.
-Connect requests a fresh Auth360 customer sign-in before provider consent because
-Auth360 requires recent authentication for that approval. Ordinary Sales Genie
-login can reuse customer SSO. The returning customer must still match the chat
-session. If an old consent page has already failed, return to chat, cancel the
+Connect reuses a sufficiently recent Auth360 customer session. Auth360 checks
+freshness before binding consent and asks for sign-in only when necessary.
+If a bound attempt becomes stale, Sales Genie permits one fresh authentication
+attempt with new state/PKCE within the original task deadline, retaining the
+question and request-specific sharing approval. The returning customer must
+still match the chat session. If an old consent page has already failed, return to chat, cancel the
 pending request and start Connect again; refreshing an old form cannot renew it.
 If app approval succeeds but Auth360 reports that the saved provider credentials
 need renewal, chat offers **Renew Gmail/Calendar** and keeps the original task.
@@ -218,3 +220,36 @@ or scope rejection after a completed connection attempt stops that request inste
 of repeating Connect. See [Google error categories](https://developers.google.com/workspace/gmail/api/guides/handle-errors).
 Only fixed error categories and HTTP status are logged, never upstream messages,
 tokens, URLs or email contents.
+
+
+## Approval duration and retained connections
+
+Configure each agent provider binding's `authorization_duration_seconds` through
+authorized Auth360 management, for example 600 seconds for ten minutes. Guided
+agent setup defaults to ten minutes. There is no customer-selected duration or
+public OAuth query override. The API caps configured duration at 24 hours and
+refuses approval that cannot fit the remaining customer session; existing one-hour
+bindings may need shortening before using this version with one-hour sessions.
+The native button states the frozen registered period. Each application approval
+has a deadline separate from the saved provider connection: Auth360 retains the
+encrypted renewal credential until disconnect/provider termination, but an expired
+approval cannot obtain new access. Already issued provider tokens follow provider
+expiry/revocation. Review consent, credential-delivery and revocation metadata in
+the customer's Access history; this does not report downstream tool actions.
+
+### Combined service permission profiles
+
+Connect explicitly requests one complete configured permission profile for the
+service. Defaults are Calendar availability plus event reading, and Gmail reading
+plus composing. Auth360's agent consent shows that full profile; broker delivery
+still requires matching actual token permissions. Per-operation email sharing and
+mutation reviews remain separate.
+
+Developers can set `SALES_GENIE_CALENDAR_PROVIDER_SCOPES` and
+`SALES_GENIE_GMAIL_PROVIDER_SCOPES` as JSON arrays of exact provider scope strings,
+including `openid`, to match the application's configured binding allowance. This
+supports deliberately narrow deployments. Unsupported operations fail rather than
+silently widening the configured profile. Adding email identity scopes requires
+matching provider catalog and application allowance configuration; it is not inferred
+from the Auth360 customer's email. Restarting this example replaces in-memory app
+sessions but retains Auth360 provider custody and the operation journal.

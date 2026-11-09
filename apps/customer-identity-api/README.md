@@ -4,7 +4,7 @@ Independent Rust executable (`customer-identity-api`, Cargo package
 `customer-identity-api-server`) with directory administration, customer accounts,
 organizations, application authorization, OAuth/OIDC, external OIDC login and
 method-aware sessions. SMTP delivery, cleanup, OpenTelemetry and self-hosted
-Scalar are included. The 154 business operations are listed in the
+Scalar are included. The 157 business operations are listed in the
 [operation inventory](../../docs/customer-identity-api.md); health adds two routes.
 
 Product administrators and application identities are separate. This deployment
@@ -565,3 +565,39 @@ must separately permit requested scopes, and customers must consent to any newly
 requested provider permissions. Updating a catalog alone grants no customer data
 access. Use read-only Calendar scope for event/holiday lookup; free/busy alone does
 not permit event reads.
+
+Account-level reconnect accepts `reconnect_account: true` with an owned
+`reconnect_id`. It freezes the account's permission records and requests their
+active scope union in one provider authorization. Callback validation commits one
+canonical combined credential and supersedes old scope records atomically; it never
+rewrites immutable scope identities or widens existing agent approvals. See
+[provider authorization](../../docs/customer-provider-authorization.md) for the
+combined-token approval boundary, failure behavior and compatibility.
+
+Administrator connector catalogs support `kind`, literal case-insensitive `q`
+(configuration name or immutable key), `limit` (1–100) and UUID `cursor` filters.
+Filtered calls default to 25 records and return `next_cursor` plus complete
+non-retired `provider_counts` for the authorized directory. No-query setup calls
+retain their bounded complete-catalog behavior and fail closed above 100 records.
+Search never inspects stored credentials. UI provider pages use server-side
+pagination, so a match need not be on the currently loaded page.
+
+## Persisted Connected app parents (schema 37)
+
+`customer_connected_apps` stores directory-owned Connected app records. The existing
+`customer_connector_registrations` table stores OAuth configurations and references
+its parent with `connected_app_id`. A composite directory/parent/kind foreign key
+prevents cross-directory or mismatched-adapter assignment. New directories get the
+supported built-ins automatically; compatible kind-based configuration creation
+assigns the canonical parent transactionally, including generic OAuth.
+
+Catalog responses include `connected_apps` summaries and each configuration's parent
+key. The optional `connected_app_id` filter validates parent ownership before
+searching configurations. Existing kind filters, configuration IDs, OAuth callback
+URLs and customer-delegated grants remain compatible. System-mode access is not added.
+
+Migration 37 attaches existing and retired configurations without rewriting their
+credentials, revisions, timestamps, customer connections or grants. Rehearse on an
+isolated restored copy and deploy API/UI together; a schema-36 binary must not be
+started against the upgraded database. Retain an access-restricted database and
+custody backup for recovery. Never reset customer data to repair deployment drift.

@@ -30,8 +30,8 @@ Missing provider authority SHALL pause the requested task and render a trusted C
 - **AND** untrusted read results cannot escalate the task into a draft or send
 
 #### Scenario: Existing customer session is too old for provider approval
-- **WHEN** a customer starts Connect Gmail or Calendar with an existing Auth360 SSO session
-- **THEN** Sales Genie requests fresh Auth360 customer authentication before consent binds to a session, satisfying the provider approval freshness requirement
+- **WHEN** a customer starts Connect Gmail or Calendar with an existing Auth360 SSO session that does not satisfy current API freshness policy
+- **THEN** Auth360 requests fresh customer authentication before consent binds to a session; sufficiently recent eligible sessions are reused as specified by streamline-provider-connection-journey
 - **AND** ordinary application login may retain SSO, the callback must still match the original customer, and no provider authority is silently granted
 
 #### Scenario: Email request without Gmail access

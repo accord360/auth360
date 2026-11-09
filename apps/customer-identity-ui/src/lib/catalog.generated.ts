@@ -403,6 +403,15 @@ export const catalog = [
     native: false,
   },
   {
+    id: "delegation_audit_history",
+    path: "/v1/admin/identity-directories/{identity_directory_id}/access-history",
+    method: "GET",
+    params: ["identity_directory_id"],
+    query: ["limit", "cursor", "client_id", "connector_id", "outcome"],
+    fields: [],
+    native: false,
+  },
+  {
     id: "agent_options",
     path: "/v1/admin/identity-directories/{identity_directory_id}/agent-options",
     method: "GET",
@@ -473,10 +482,23 @@ export const catalog = [
           description:
             "A selected provider and its exact permission allowance; never an Auth360 action.",
           properties: {
+            authorization_duration_seconds: {
+              description:
+                "Developer-configured approval duration, 1..=86400 seconds; never customer-editable.",
+              format: "int32",
+              minimum: 0,
+              type: "integer",
+            },
             connector_id: {
               description: "Directory-local connected app.",
               format: "uuid",
               type: "string",
+            },
+            expected_revision: {
+              description: "Required when changing an existing binding; absent for a new binding.",
+              format: "int64",
+              minimum: 0,
+              type: ["integer", "null"],
             },
             scopes: {
               description:
@@ -526,10 +548,23 @@ export const catalog = [
           description:
             "A selected provider and its exact permission allowance; never an Auth360 action.",
           properties: {
+            authorization_duration_seconds: {
+              description:
+                "Developer-configured approval duration, 1..=86400 seconds; never customer-editable.",
+              format: "int32",
+              minimum: 0,
+              type: "integer",
+            },
             connector_id: {
               description: "Directory-local connected app.",
               format: "uuid",
               type: "string",
+            },
+            expected_revision: {
+              description: "Required when changing an existing binding; absent for a new binding.",
+              format: "int64",
+              minimum: 0,
+              type: ["integer", "null"],
             },
             scopes: {
               description:
@@ -662,6 +697,18 @@ export const catalog = [
     query: [],
     fields: [
       {
+        name: "authorization_duration_seconds",
+        label: "Authorization duration seconds",
+        description:
+          "Developer-configured approval duration, 1..=86400 seconds; never customer-editable.",
+        type: "integer",
+        format: "int32",
+        options: null,
+        required: false,
+        items: {},
+        secret: false,
+      },
+      {
         name: "connector_id",
         label: "Connector id",
         description: "Directory-local connected app.",
@@ -669,6 +716,17 @@ export const catalog = [
         format: "uuid",
         options: null,
         required: true,
+        items: {},
+        secret: false,
+      },
+      {
+        name: "expected_revision",
+        label: "Expected revision",
+        description: "Required when changing an existing binding; absent for a new binding.",
+        type: ["integer", "null"],
+        format: "int64",
+        options: null,
+        required: false,
         items: {},
         secret: false,
       },
@@ -1277,7 +1335,7 @@ export const catalog = [
     path: "/v1/admin/identity-directories/{identity_directory_id}/connectors",
     method: "GET",
     params: ["identity_directory_id"],
-    query: [],
+    query: ["connected_app_id", "kind", "q", "limit", "cursor"],
     fields: [],
     native: false,
   },
@@ -3502,6 +3560,30 @@ export const catalog = [
     query: [],
     fields: [
       {
+        name: "account_label_only",
+        label: "Account label only",
+        description:
+          "Confirm the existing Google account email only, without replacing grants or credentials.",
+        type: "boolean",
+        format: null,
+        options: null,
+        required: false,
+        items: {},
+        secret: false,
+      },
+      {
+        name: "reconnect_account",
+        label: "Reconnect account",
+        description:
+          "Reconnect all permission records for this owned account in one provider consent.",
+        type: "boolean",
+        format: null,
+        options: null,
+        required: false,
+        items: {},
+        secret: false,
+      },
+      {
         name: "reconnect_id",
         label: "Reconnect id",
         description:
@@ -3548,6 +3630,15 @@ export const catalog = [
     native: true,
   },
   {
+    id: "interaction_authentication",
+    path: "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication",
+    method: "POST",
+    params: ["identity_directory_id", "interaction_id"],
+    query: [],
+    fields: [],
+    native: true,
+  },
+  {
     id: "interaction_consent",
     path: "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",
     method: "POST",
@@ -3568,7 +3659,7 @@ export const catalog = [
       {
         name: "call_limit",
         label: "Call limit",
-        description: "Twenty admitted calls by default and at most twenty.",
+        description: "Retired call budget; any supplied value is rejected.",
         type: ["integer", "null"],
         format: "int32",
         options: null,
@@ -3601,7 +3692,7 @@ export const catalog = [
       {
         name: "duration_seconds",
         label: "Duration seconds",
-        description: "One hour by default, at most twenty-four hours.",
+        description: "Legacy equality assertion; cannot override registered duration.",
         type: ["integer", "null"],
         format: "int32",
         options: null,
@@ -3651,6 +3742,15 @@ export const catalog = [
         secret: false,
       },
     ],
+    native: false,
+  },
+  {
+    id: "delegation_history",
+    path: "/v1/identity-directories/{identity_directory_id}/me/access-history",
+    method: "GET",
+    params: ["identity_directory_id"],
+    query: ["limit", "cursor", "client_id", "connector_id", "outcome"],
+    fields: [],
     native: false,
   },
   {

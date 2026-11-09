@@ -220,7 +220,7 @@ async def test_calendar_and_read_data_are_bounded(config, identity):
         service, scopes = permission(name)
         state, code = identity.authorize(await auth.start(session, service, scopes=scopes))
         pending, _, tokens = await auth.callback(session, state, code)
-        session.grants[service] = Grant(tokens, scopes)
+        session.grants[service] = Grant(tokens, pending.scopes)
 
     requests = []
 

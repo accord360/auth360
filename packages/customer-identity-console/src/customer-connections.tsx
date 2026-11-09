@@ -23,6 +23,11 @@ function accountLabel(connection: Connection) {
       ? `Account ending ${subject.slice(-4)}`
       : "Connected account";
 }
+function recordedCount(value: Json | undefined) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value.toLocaleString("en")
+    : "Unavailable";
+}
 
 function permissionLabel(connection: Connection, index: number) {
   const scopes = connectionScopes(connection);
@@ -100,7 +105,9 @@ export function CustomerConnections({
           );
           const accounts = accountGroups(owned);
           const available = connectors.some((item) => item.id === connector.id);
-          const ready = owned.length > 0 && owned.every((item) => item.status === "ready");
+          const ready =
+            accounts.length > 0 &&
+            accounts.every((group) => group.some((item) => item.status === "ready"));
           return (
             <article className="connection-service" key={connector.id}>
               <div className="connection-service-heading">
@@ -138,10 +145,22 @@ export function CustomerConnections({
                 )}
               </div>
               {accounts.map((permissions) => {
-                const connection = permissions.find((item) => item.account_email) ?? permissions[0];
+                const connection = [...permissions].sort(
+                  (a, b) =>
+                    Number(b.status === "ready") - Number(a.status === "ready") ||
+                    connectionScopes(b).length - connectionScopes(a).length,
+                )[0];
                 const renewable = permissions.find((item) =>
-                  ["ready", "reconnect_required"].includes(text(item.status)),
+                  ["ready", "reconnect_required", "disconnected"].includes(text(item.status)),
                 );
+                const combined = connectionScopes(connection);
+                const displayedPermissions = permissions.every((item) =>
+                  connectionScopes(item).every((scope) => combined.includes(scope)),
+                )
+                  ? [connection]
+                  : permissions.filter(
+                      (item) => item.status !== "disconnected" || connection.status !== "ready",
+                    );
                 const multiple = permissions.length > 1;
                 const reconnect = (item: Connection, label = "account") => (
                   <form method="post" action={`${base}/connections/${connector.id}/start`}>
@@ -158,16 +177,49 @@ export function CustomerConnections({
                       <span className="connection-account-label">{accountLabel(connection)}</span>
                       {available && renewable && reconnect(renewable)}
                     </div>
+                    <div className="connection-activity">
+                      <p>
+                        Last connected:{" "}
+                        {typeof connection.last_connected_at_seconds === "number" ? (
+                          <time
+                            dateTime={new Date(
+                              connection.last_connected_at_seconds * 1000,
+                            ).toISOString()}
+                          >
+                            {new Date(connection.last_connected_at_seconds * 1000).toLocaleString(
+                              "en",
+                              { timeZone: "UTC", timeZoneName: "short" },
+                            )}
+                          </time>
+                        ) : (
+                          "Unavailable"
+                        )}
+                      </p>
+                      <dl className="connection-activity-counts">
+                        <div>
+                          <dt>Provider tokens obtained</dt>
+                          <dd>{recordedCount(connection.provider_tokens_obtained)}</dd>
+                        </div>
+                        <div>
+                          <dt>Access supplied to apps</dt>
+                          <dd>{recordedCount(connection.access_deliveries)}</dd>
+                        </div>
+                      </dl>
+                      <p className="connection-service-muted">
+                        Recorded successful activity. Repeated access deliveries can use the same
+                        token.
+                      </p>
+                    </div>
                     {!text(connection.account_email) &&
                       connection.account_label_supported === true && (
                         <p className="connection-service-muted text-xs">
-                          Reconnect to show your account email.
+                          Account email is unavailable.
                         </p>
                       )}
                     {
                       <div className="connection-permissions" aria-label="Account permission sets">
                         <p className="connection-service-muted">Permissions</p>
-                        {permissions.map((item, index) => (
+                        {displayedPermissions.map((item, index) => (
                           <div className="connection-permission-row" key={text(item.id)}>
                             <span>
                               {permissionLabel(item, index)}
@@ -238,8 +290,9 @@ export function CustomerConnections({
         </p>
       )}
       <p className="connection-service-note">
-        Your credentials are stored securely. Each application needs your approval to use a
-        connection.
+        Auth360 securely saves the ability to renew these connections until you disconnect or the
+        service ends access. Connections remain saved after an application's approval expires. Each
+        application needs your current approval to obtain access.
       </p>
       {nextHref && (
         <a className="console-button" href={nextHref}>

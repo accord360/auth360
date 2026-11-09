@@ -27,6 +27,10 @@ function fieldSection(name: string): string {
   return "General";
 }
 const fieldCopy: Record<string, [string, string]> = {
+  authorization_duration_seconds: [
+    "Approval duration (seconds)",
+    "The customer accepts or declines this exact duration. Use 1–86,400 seconds, within the customer session's remaining lifetime. Saved service connections last separately.",
+  ],
   admission: [
     "Application admission",
     "Assigned only requires explicit user or group assignment. Verified directory members allows verified active customers to sign in to an OIDC-only application; it grants no API scopes or management permissions.",
@@ -166,6 +170,8 @@ export function submitLabel(action: Action): string {
   return /update|^update$/.test(action.id) ? "Save changes" : action.label;
 }
 export function actionDescription(action: Action): string {
+  if (action.id === "agent_binding_create" && action.defaults.expected_revision)
+    return "Update this service's requested approval period and permissions. Existing customer approval is not expanded; changed registration invalidates stale consent and credential delivery under the previous revision.";
   if (action.id === "agent_binding_create")
     return "Choose a connected service. Its supported action scope is linked automatically; customers must separately approve access.";
   if (action.id === "provider_create")

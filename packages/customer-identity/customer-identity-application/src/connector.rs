@@ -1,9 +1,47 @@
 //! Connected-app administration, separate from external sign-in providers.
 use crate::administration::{AdministrationError, AdministratorContext};
 use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+use std::collections::BTreeMap;
 use std::future::Future;
+/// Bounded public-metadata catalog search; credentials are never searchable.
+pub struct ConnectorSearch {
+    /// Optional persisted Connected app key in the same directory.
+    pub connected_app: Option<IdentityId>,
+    /// Optional fixed provider kind.
+    pub kind: Option<String>,
+    /// Literal case-insensitive label or immutable-key substring.
+    pub query: String,
+    /// Maximum records, from one through one hundred.
+    pub limit: u16,
+    /// Last observed immutable key in ascending order.
+    pub after: Option<IdentityId>,
+}
+/// One authorized catalog page and complete provider counts.
+pub struct ConnectorSearchPage {
+    /// Persisted parent apps in this directory, including apps without configurations.
+    pub connected_apps: Vec<ConnectedApp>,
+    /// Safe metadata in ascending key order.
+    pub items: Vec<Connector>,
+    /// Continuation key when more matching records exist.
+    pub next: Option<IdentityId>,
+    /// All non-retired configurations by provider in this directory.
+    pub provider_counts: BTreeMap<String, u64>,
+}
+/// Directory-owned Connected app; protocol kind does not imply a customer grant.
+pub struct ConnectedApp {
+    /// Immutable directory-local Connected app key.
+    pub id: IdentityId,
+    /// Fixed protocol adapter kind.
+    pub kind: String,
+    /// Recognizable Connected app name.
+    pub name: String,
+    /// All non-retired OAuth configurations beneath this app.
+    pub configuration_count: u64,
+}
 /// Safe connected-app metadata; never contains stored credentials.
 pub struct Connector {
+    /// Immutable parent Connected app key in the same directory.
+    pub connected_app_id: IdentityId,
     /// Exact provider-defined OAuth permission catalog.
     pub scopes: Vec<String>,
     /// Directory-local connector ID.
@@ -44,6 +82,13 @@ pub struct ConfigureConnector {
 }
 /// Narrow atomic administration capability.
 pub trait Connectors: Send + Sync {
+    /// Searches the full authorized catalog with bounded keyset pagination.
+    fn search_connectors(
+        &self,
+        actor: AdministratorContext,
+        directory: IdentityDirectoryId,
+        search: ConnectorSearch,
+    ) -> impl Future<Output = Result<ConnectorSearchPage, AdministrationError>> + Send;
     /// Lists bounded safe metadata in one authorized directory.
     fn connectors(
         &self,

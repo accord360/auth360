@@ -26,6 +26,8 @@ use uuid::Uuid;
 
 /// Product composition supplies immutable deployment identity, custody and provider transport.
 pub struct PgConnectionAuthorization<E, P> {
+    /// Explicit account-level reconnect combines existing permission sets once.
+    pub reconnect_account: bool,
     /// Separate Google identity-only email confirmation; never broadens stored access.
     pub account_label_only: bool,
     /// Optional exact provider-scope request selected before consent.
@@ -44,6 +46,8 @@ pub struct PgConnectionAuthorization<E, P> {
 #[derive(Serialize, Deserialize)]
 struct Proof {
     #[serde(default)]
+    account_targets: Vec<AccountTarget>,
+    #[serde(default)]
     account_label_only: bool,
     #[serde(default)]
     requested_scopes: Vec<String>,
@@ -53,6 +57,37 @@ struct Proof {
     reconnect: Option<Uuid>,
     generation: Option<i64>,
     directory_revision: i64,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow)]
+struct AccountTarget {
+    id: Uuid,
+    generation: i64,
+    revision: i64,
+    status: String,
+    scopes: Vec<String>,
+}
+async fn account_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    directory: IdentityDirectoryId,
+    owner: Uuid,
+    connector: IdentityId,
+    anchor: Uuid,
+) -> Result<Vec<AccountTarget>, Error> {
+    let rows: Vec<AccountTarget> = sqlx::query_as("SELECT c.id,c.consent_generation AS generation,c.revision,c.status,c.consent_scopes AS scopes FROM customer_connections c JOIN customer_connections selected ON selected.identity_directory_id=c.identity_directory_id AND selected.user_id=c.user_id AND selected.connector_id=c.connector_id AND selected.upstream_subject=c.upstream_subject WHERE c.identity_directory_id=$1 AND c.user_id=$2 AND c.connector_id=$3 AND selected.id=$4 ORDER BY c.id LIMIT 11 FOR UPDATE OF c")
+        .bind(directory.as_uuid()).bind(owner).bind(connector.as_uuid()).bind(anchor)
+        .fetch_all(&mut **tx).await.map_err(|_| Error::Unavailable)?;
+    if rows.is_empty()
+        || rows.len() > 10
+        || rows.iter().any(|r| {
+            !matches!(
+                r.status.as_str(),
+                "ready" | "reconnect_required" | "disconnected"
+            )
+        })
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(rows)
 }
 #[derive(sqlx::FromRow)]
 struct Pending {
@@ -99,7 +134,7 @@ async fn enabled(
     directory: IdentityDirectoryId,
     connector: IdentityId,
 ) -> Result<(String, Vec<u8>, i64, i64), Error> {
-    sqlx::query_as("SELECT c.client_id,c.secret_ciphertext,c.revision,d.revision FROM customer_connector_registrations c JOIN identity_directories d ON d.id=c.identity_directory_id WHERE c.identity_directory_id=$1 AND c.id=$2 AND c.enabled AND c.secret_ciphertext IS NOT NULL AND d.status='active' AND d.allow_agent_delegation")
+    sqlx::query_as("SELECT c.client_id,c.secret_ciphertext,c.revision,d.revision FROM customer_connector_registrations c JOIN identity_directories d ON d.id=c.identity_directory_id WHERE c.identity_directory_id=$1 AND c.id=$2 AND c.enabled AND c.secret_ciphertext IS NOT NULL AND d.status='active' AND d.allow_agent_delegation FOR UPDATE OF c,d")
         .bind(directory.as_uuid()).bind(connector.as_uuid()).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Forbidden)
 }
 impl<E: SecretEnvelope, P: ConnectionProvider> PgConnectionAuthorization<E, P> {
@@ -120,7 +155,7 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         directory: IdentityDirectoryId,
         connector: IdentityId,
         session: &SessionToken,
-        reconnect: Option<IdentityId>,
+        mut reconnect: Option<IdentityId>,
     ) -> Result<ConnectionRedirect, Error> {
         let scope = IdentityScope::Application {
             directory_id: directory,
@@ -140,6 +175,41 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         }
         let (client, _, revision, directory_revision) =
             enabled(&mut tx, directory, connector).await?;
+        let targets = if self.reconnect_account {
+            if self.account_label_only || self.requested_scopes.is_some() {
+                return Err(Error::Invalid);
+            }
+            account_targets(
+                &mut tx,
+                directory,
+                actor.owner,
+                connector,
+                *reconnect.ok_or(Error::Invalid)?.as_uuid(),
+            )
+            .await?
+        } else {
+            Vec::new()
+        };
+        let combined_scopes = if targets.is_empty() {
+            None
+        } else {
+            let has_active = targets.iter().any(|target| target.status != "disconnected");
+            let values: Vec<String> = targets
+                .iter()
+                .filter(|target| !has_active || target.status != "disconnected")
+                .flat_map(|r| r.scopes.clone())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let combined = identity_core_domain::provider_scope::ProviderScopes::new(values)
+                .map_err(|_| Error::Invalid)?
+                .values();
+            reconnect = targets
+                .iter()
+                .find(|r| r.scopes == combined)
+                .map(|existing| IdentityId::from_uuid(existing.id));
+            Some(combined)
+        };
         let generation = if let Some(id) = reconnect {
             Some(sqlx::query_scalar::<_,i64>("SELECT consent_generation FROM customer_connections WHERE identity_directory_id=$1 AND id=$2 AND user_id=$3 AND connector_id=$4")
                 .bind(directory.as_uuid()).bind(id.as_uuid()).bind(actor.owner).bind(connector.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?)
@@ -175,6 +245,7 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         let requested = self
             .requested_scopes
             .clone()
+            .or(combined_scopes)
             .or_else(|| reconnect_scopes.clone())
             .unwrap_or_else(|| catalog.clone());
         let requested = if self.account_label_only {
@@ -183,6 +254,7 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             requested
         };
         if !self.account_label_only
+            && !self.reconnect_account
             && reconnect_scopes
                 .as_ref()
                 .is_some_and(|scopes| scopes != &requested)
@@ -198,6 +270,7 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             return Err(Error::Invalid);
         }
         let payload = Proof {
+            account_targets: targets,
             account_label_only: self.account_label_only,
             requested_scopes: requested.values(),
             nonce: nonce.expose_secret().into(),
@@ -396,6 +469,28 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         {
             return Err(Error::Conflict);
         }
+        if !proof.account_targets.is_empty() {
+            let anchor = proof.account_targets[0].id;
+            let subject: String = sqlx::query_scalar("SELECT upstream_subject FROM customer_connections WHERE identity_directory_id=$1 AND id=$2 AND user_id=$3 AND connector_id=$4").bind(input.directory.as_uuid()).bind(anchor).bind(actor.owner).bind(input.connector.as_uuid()).fetch_one(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+            if subject != result.subject { return Err(Error::Conflict); }
+            let current_targets = account_targets(&mut tx, input.directory, actor.owner, input.connector, anchor).await?;
+            let actual = identity_core_domain::provider_scope::ProviderScopes::new(result.scopes.clone()).map_err(|_| Error::Invalid)?.values();
+            if current_targets != proof.account_targets || actual != proof.requested_scopes {
+                return Err(Error::Conflict);
+            }
+            for target in &proof.account_targets {
+                if target.generation == i64::MAX { return Err(Error::Conflict); }
+                if Some(target.id) == proof.reconnect { continue; }
+                sqlx::query("UPDATE customer_provider_authorizations SET revoked=true,delivery_ciphertext=NULL WHERE identity_directory_id=$1 AND connection_id=$2")
+                    .bind(input.directory.as_uuid()).bind(target.id).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+                sqlx::query("UPDATE customer_connections SET status='disconnected',consent_generation=consent_generation+1,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2")
+                    .bind(input.directory.as_uuid()).bind(target.id).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+                sqlx::query("DELETE FROM customer_connection_credentials WHERE identity_directory_id=$1 AND connection_id=$2")
+                    .bind(input.directory.as_uuid()).bind(target.id).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+                audit(&mut tx, scope, actor.owner, "connection.superseded", target.id, target.generation+1).await.map_err(|_| Error::Unavailable)?;
+            }
+
+        }
         if proof.account_label_only {
             let connection = proof.reconnect.ok_or(Error::Invalid)?;
             let email = result.account_email.as_deref().ok_or(Error::Unavailable)?;
@@ -436,6 +531,11 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
         if let Some(email) = &result.account_email {
             sqlx::query("UPDATE customer_connections SET account_email=$5 WHERE identity_directory_id=$1 AND user_id=$2 AND connector_id=$3 AND upstream_subject=$4")
                 .bind(input.directory.as_uuid()).bind(actor.owner).bind(input.connector.as_uuid()).bind(&result.subject).bind(email).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        } else {
+            // A combined consent can omit email claims. Retain only an unambiguous
+            // provider-confirmed label for this same owner/configuration/subject.
+            sqlx::query("UPDATE customer_connections c SET account_email=(SELECT CASE WHEN count(DISTINCT sibling.account_email)=1 THEN min(sibling.account_email) END FROM customer_connections sibling WHERE sibling.identity_directory_id=c.identity_directory_id AND sibling.user_id=c.user_id AND sibling.connector_id=c.connector_id AND sibling.upstream_subject=c.upstream_subject) WHERE c.identity_directory_id=$1 AND c.id=$2 AND c.account_email IS NULL")
+                .bind(input.directory.as_uuid()).bind(connection).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         }
         let ctx = context(
             self.deployment,

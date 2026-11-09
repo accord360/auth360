@@ -103,7 +103,7 @@ describe("personal service connections", () => {
     );
     expect(html).toContain('method="post"');
     expect(html).toContain('name="_csrf" value="csrf"');
-    expect(html).toContain("Each application needs your approval to use a connection.");
+    expect(html).toContain("Each application needs your current approval to obtain access.");
     expect(html).not.toContain("client_secret");
     expect(html).not.toContain("refresh_token");
   });
@@ -180,6 +180,9 @@ it("groups an exact provider account while preserving each permission-specific n
             connector_id: directory,
             account_subject: "same-provider-account-1110",
             account_email: "connected@example.test",
+            last_connected_at_seconds: 1700000500,
+            provider_tokens_obtained: 3,
+            access_deliveries: 8,
             status: "ready",
             scopes: [
               "openid",
@@ -199,6 +202,10 @@ it("groups an exact provider account while preserving each permission-specific n
   expect(html).toContain("Account connected");
   expect(html).not.toContain("2 accounts connected");
   expect(html.match(/aria-label="Reconnect account"/g)).toHaveLength(1);
+  expect(html.match(/Provider tokens obtained/g)).toHaveLength(1);
+  expect(html).toContain("<dd>3</dd>");
+  expect(html).toContain("<dd>8</dd>");
+  expect(html).toContain('dateTime="2023-11-14T22:21:40.000Z"');
   expect(html).toContain("Calendar availability");
   expect(html).toContain("Calendar events");
   for (const id of ids) {

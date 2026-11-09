@@ -5,10 +5,12 @@ import { EditForm, actionDescription, type Operation, type Submit } from "./form
 import { destructive } from "./workflows";
 import type { Action, Json } from "./models";
 export const label = (value: string) =>
-  value
-    .replaceAll("_", " ")
-    .replaceAll("-", " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+  value === "authorization_duration_seconds"
+    ? "Approval duration (seconds)"
+    : value
+        .replaceAll("_", " ")
+        .replaceAll("-", " ")
+        .replace(/\b\w/g, (c) => c.toUpperCase());
 export const text = (v: unknown): string =>
   v == null
     ? "—"
@@ -86,6 +88,7 @@ export function Value({ value }: { value: Json | undefined }) {
 }
 /** Creation workflows have an addressable page; short edits retain their dialog. */
 export function usesActionPage(action: Action): boolean {
+  if (action.id === "agent_binding_create" && action.defaults.expected_revision) return false;
   return (
     !action.native &&
     (/(^|_)create($|_)/.test(action.id) || /client_update|provider_update/.test(action.id))
@@ -228,7 +231,7 @@ export function Collection({
                   ) : (
                     <Value
                       value={
-                        k.endsWith("_seconds") && typeof r[k] === "number"
+                        k.endsWith("_at_seconds") && typeof r[k] === "number"
                           ? new Date(Number(r[k]) * 1000).toISOString()
                           : r[k]
                       }

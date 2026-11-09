@@ -1,6 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { connectionRoute } from "./connections.server";
 import { seal, sessionName } from "./security/cookies.server";
+function urlOf(input: Parameters<typeof fetch>[0]) {
+  return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+}
+function bodyOf(body: RequestInit["body"]) {
+  if (typeof body !== "string") throw new Error("Expected fixture JSON body");
+  return JSON.parse(body) as Record<string, unknown>;
+}
 const directory = "816da5da-72b7-498c-abcd-f1785106934b";
 const connector = "194a042c-178c-49ba-8d15-030b24f3c5de";
 const connection = "31b5dfc8-74e8-40a2-9b66-0fd04fb0d4ce";
@@ -22,8 +29,9 @@ afterEach(() => vi.restoreAllMocks());
 it("passes the explicitly selected reconnect and exact consent scopes, then returns to consent", async () => {
   const calls: { url: string; body?: Record<string, unknown> }[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = String(input);
-    calls.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    const url = urlOf(input);
+    if (url.endsWith("/authentication")) return Response.json({ status: "ready" });
+    calls.push({ url, body: init?.body ? bodyOf(init.body) : undefined });
     expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer customer-session");
     if (url.includes("/interactions/"))
       return Response.json({
@@ -90,8 +98,10 @@ for (const result of [
 ] as const) {
   it(`keeps the protected return destination for ${result}`, async () => {
     let callbackCalls = 0;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = String(input);
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = urlOf(input);
+      if (url.endsWith("/authentication")) return Response.json({ status: "ready" });
+      if (url.endsWith("/authentication")) return Response.json({ status: "ready" });
       if (url.includes("/interactions/"))
         return Response.json({
           delegation: { connector_id: connector, provider_scopes: ["openid"] },
@@ -167,7 +177,7 @@ it("routes stale account-origin Connect to fresh sign-in and returns to Connecti
   const { unseal } = await import("./security/cookies.server");
   let starts = 0;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const path = new URL(String(input)).pathname;
+    const path = new URL(urlOf(input)).pathname;
     if (path.endsWith("/start")) {
       starts++;
       return Response.json({ error: "unauthenticated" }, { status: 401 });
@@ -245,12 +255,104 @@ it("routes stale account-origin Connect to fresh sign-in and returns to Connecti
 
 it("does not replace the customer session bound to application consent on a 401", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    if (String(input).includes("/interactions/"))
+    if (urlOf(input).endsWith("/authentication")) return Response.json({ status: "ready" });
+    if (urlOf(input).includes("/interactions/"))
       return Response.json({
         delegation: { connector_id: connector, provider_scopes: ["openid"] },
       });
     return Response.json({ error: "unauthenticated" }, { status: 401 });
   });
+  const response = await connectionRoute(
+    new Request(
+      config.origin + `/identity-directories/${directory}/connections/${connector}/start`,
+      {
+        method: "POST",
+        headers: { cookie: cookies },
+        body: new URLSearchParams({ _csrf: "customer-csrf", return_to_consent: "true" }),
+      },
+    ),
+    config,
+  );
+  expect(response?.headers.get("location")).toBe(`/identity-directories/${directory}/authorize`);
+  expect(response?.headers.get("set-cookie")).toBeNull();
+});
+
+for (const outcome of [
+  "success",
+  "cancelled",
+  "changed-generation",
+  "wrong-account",
+  "partial-scopes",
+  "changed-session",
+] as const) {
+  it(`uses one account reconnect start and callback without a scope/email queue: ${outcome}`, async () => {
+    const starts: Record<string, unknown>[] = [];
+    let callbacks = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = urlOf(input);
+      if (url.endsWith("/start")) {
+        starts.push(bodyOf(init?.body));
+        return Response.json(
+          {
+            authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?state=${transaction}.state`,
+          },
+          {
+            headers: {
+              "Set-Cookie": `customer_connection_${transaction}=provider-proof; Path=${callback}; HttpOnly; SameSite=Lax`,
+            },
+          },
+        );
+      }
+      if (url.includes("/callback?")) {
+        callbacks++;
+        if (["changed-generation", "wrong-account", "partial-scopes"].includes(outcome))
+          return Response.json({ error: "conflict" }, { status: 409 });
+        return Response.json({ connection_id: outcome === "cancelled" ? null : connection });
+      }
+      throw new Error("Unexpected request: reconnect must not enumerate or queue grants in the UI");
+    });
+    const started = (await connectionRoute(
+      new Request(
+        config.origin + `/identity-directories/${directory}/connections/${connector}/start`,
+        {
+          method: "POST",
+          headers: { cookie: cookies },
+          body: new URLSearchParams({ _csrf: "customer-csrf", reconnect_account_id: connection }),
+        },
+      ),
+      config,
+    ))!;
+    expect(started.status).toBe(200);
+    expect(starts).toEqual([{ reconnect_id: connection, reconnect_account: true }]);
+    const continuationCookies = started.headers
+      .getSetCookie()
+      .map((c) => c.split(";")[0])
+      .join("; ");
+    const currentCookies =
+      outcome === "changed-session"
+        ? cookies.replace(/customer_ui_session_[^;]+/, "unused=unused")
+        : cookies;
+    const changed =
+      outcome === "changed-session"
+        ? `${sessionName(directory)}=${seal(config, sessionName(directory), { token: "changed", csrf: "changed" }, 600)}; customer_ui_browser=${seal(config, "browser", "browser-proof", 600)}`
+        : currentCookies;
+    const returned = (await connectionRoute(
+      new Request(config.origin + callback + `?state=${transaction}.state&code=one-use-code`, {
+        headers: { cookie: changed + "; " + continuationCookies },
+      }),
+      config,
+    ))!;
+    expect(starts).toHaveLength(1);
+    expect(callbacks).toBe(outcome === "changed-session" ? 0 : 1);
+    expect(returned.headers.get("location")).toBe(
+      `/identity-directories/${directory}/account/connections${outcome === "success" ? "" : `?connection_error=${outcome === "cancelled" ? "cancelled" : outcome === "changed-session" ? "invalid" : "changed"}`}`,
+    );
+    expect(returned.headers.getSetCookie().join(";")).toContain("Max-Age=0");
+  });
+}
+
+it("rejects retired reconnect queue continuations without starting another provider request", async () => {
+  const fetch = vi.spyOn(globalThis, "fetch");
   await expect(
     connectionRoute(
       new Request(
@@ -258,142 +360,14 @@ it("does not replace the customer session bound to application consent on a 401"
         {
           method: "POST",
           headers: { cookie: cookies },
-          body: new URLSearchParams({ _csrf: "customer-csrf", return_to_consent: "true" }),
+          body: new URLSearchParams({
+            _csrf: "customer-csrf",
+            reconnect_continue: "retired-queue",
+          }),
         },
       ),
       config,
     ),
-  ).rejects.toMatchObject({ status: 401 });
+  ).rejects.toMatchObject({ status: 400 });
+  expect(fetch).not.toHaveBeenCalled();
 });
-
-for (const outcome of [
-  "success",
-  "cancelled",
-  "changed-generation",
-  "wrong-result",
-  "changed-session",
-  "disconnected",
-] as const) {
-  it(`handles one account reconnect through exact-grant callbacks: ${outcome}`, async () => {
-    const second = "4c668020-de77-49d4-abdf-c7dc52a5f403";
-    const owned = [connection, second].map((id) => ({
-      id,
-      connector_id: connector,
-      account_subject: "provider-account",
-      generation: 1,
-      status: outcome === "disconnected" && id === second ? "disconnected" : "ready",
-      account_email: null,
-      account_label_supported: true,
-    }));
-    const starts: Record<string, unknown>[] = [];
-    const selectors = [
-      transaction,
-      "1df95d16-a834-464a-8369-92a7af55f0dc",
-      "b135a5e4-34de-4cb7-b238-64581ddbb778",
-    ];
-    let callbacks = 0;
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (url.includes("/me/connections?"))
-        return Response.json({ items: owned, next_cursor: null });
-      if (url.includes("/me/connections/"))
-        return Response.json(owned.find((item) => url.endsWith(item.id)));
-      if (url.endsWith("/start")) {
-        if (typeof init?.body !== "string") throw new Error("Expected fixture JSON body");
-        const step = JSON.parse(init.body) as Record<string, unknown>;
-        starts.push(step);
-        const selector = selectors[starts.length - 1];
-        return Response.json(
-          {
-            authorization_url: `https://accounts.google.com/o/oauth2/v2/auth?state=${selector}.state`,
-          },
-          {
-            headers: {
-              "Set-Cookie": `customer_connection_${selector}=provider-proof; Path=${callback}; HttpOnly; SameSite=Lax`,
-            },
-          },
-        );
-      }
-      if (url.includes("/callback?")) {
-        callbacks++;
-        if (outcome === "cancelled") return Response.json({ connection_id: null });
-        if (outcome === "changed-generation") owned[0].generation++;
-        return Response.json({
-          connection_id:
-            outcome === "wrong-result" ? second : starts[starts.length - 1].reconnect_id,
-        });
-      }
-      throw new Error("Unexpected fixture request");
-    });
-    const jar = new Map(cookies.split("; ").map((value) => value.split("=") as [string, string]));
-    const apply = (response: Response) => {
-      for (const value of response.headers.getSetCookie()) {
-        const pair = value.split(";")[0],
-          split = pair.indexOf("=");
-        if (value.includes("Max-Age=0")) jar.delete(pair.slice(0, split));
-        else jar.set(pair.slice(0, split), pair.slice(split + 1));
-      }
-    };
-    const cookieHeader = () => [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
-    let response = (await connectionRoute(
-      new Request(
-        config.origin + `/identity-directories/${directory}/connections/${connector}/start`,
-        {
-          method: "POST",
-          headers: { cookie: cookieHeader() },
-          body: new URLSearchParams({ _csrf: "customer-csrf", reconnect_account_id: connection }),
-        },
-      ),
-      config,
-    ))!;
-    expect(response.status).toBe(200);
-    apply(response);
-    expect(starts).toEqual([{ reconnect_id: connection, account_label_only: true }]);
-    if (outcome === "changed-session") {
-      jar.set(
-        sessionName(directory),
-        seal(
-          config,
-          sessionName(directory),
-          { token: "different-customer-session", csrf: "different-csrf" },
-          600,
-        ),
-      );
-    }
-    for (
-      let index = 0;
-      index < (outcome === "success" ? 3 : outcome === "disconnected" ? 2 : 1);
-      index++
-    ) {
-      response = (await connectionRoute(
-        new Request(
-          config.origin + callback + `?state=${selectors[index]}.state&code=one-use-code`,
-          {
-            headers: { cookie: cookieHeader() },
-          },
-        ),
-        config,
-      ))!;
-      apply(response);
-    }
-    if (outcome === "success" || outcome === "disconnected") {
-      expect(starts).toEqual([
-        { reconnect_id: connection, account_label_only: true },
-        { reconnect_id: connection },
-        ...(outcome === "success" ? [{ reconnect_id: second }] : []),
-      ]);
-      expect(callbacks).toBe(outcome === "success" ? 3 : 2);
-      expect(response.headers.get("location")).toBe(
-        `/identity-directories/${directory}/account/connections`,
-      );
-    } else {
-      expect(starts).toHaveLength(1);
-      expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toContain("connection_error=");
-      if (outcome === "changed-session") expect(callbacks).toBe(0);
-    }
-    expect(
-      [...jar.keys()].filter((name) => name.startsWith("customer_connection_flow_")),
-    ).toHaveLength(0);
-  });
-}

@@ -1,8 +1,6 @@
-# Google sign-in artwork
+# Provider artwork
 
-Unmodified Android + Web square, text, 4x PNG assets from Google’s official
-[branding bundle](https://developers.google.com/static/identity/images/signin-assets.zip).
-Rendered at 180 × 40 CSS pixels, preserving aspect ratio and built-in typography.
-Source: [Google branding guidelines](https://developers.google.com/identity/branding-guidelines).
-Google brand assets remain subject to Google’s brand usage guidelines.
-These local assets do not load Google scripts or alter the native OAuth flow.
+The Salesforce, Gmail and Google Calendar SVGs are bundled from Simple Icons
+14.15.0 (`https://www.npmjs.com/package/simple-icons/v/14.15.0`). Simple Icons
+artwork is distributed under CC0; provider names and marks remain their owners'
+trademarks. Files are local assets and cause no third-party browser image requests.

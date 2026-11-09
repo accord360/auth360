@@ -34,7 +34,7 @@ export function permission(op: Operation): string | undefined {
                       ? "providers"
                       : suffix.startsWith("/signing-keys")
                         ? "keys"
-                        : suffix.startsWith("/audit-events")
+                        : suffix.startsWith("/audit-events") || suffix.startsWith("/access-history")
                           ? "audit"
                           : "directory";
   return `${kind}.${op.method === "GET" ? "read" : "write"}`;

@@ -58,11 +58,19 @@ pub struct ConsentConnection {
     pub id: IdentityId,
     /// Verified upstream subject.
     pub subject: String,
+    /// Provider-proved email for display only, never identity matching.
+    pub account_email: Option<String>,
     /// Current generation shown to the customer and checked on submission.
     pub generation: u64,
 }
 /// Safe agent consent information; never includes credentials.
 pub struct AgentConsentView {
+    /// True only for an enabled registered agent, never inferred from its name.
+    pub is_agent: bool,
+    /// Frozen developer-owned approval lifetime.
+    pub authorization_duration_seconds: u32,
+    /// Whether this connection retains renewable provider access in custody.
+    pub retains_connection: bool,
     /// Configured service name.
     pub service: String,
     /// Exact upstream permissions approved for backend credential delivery.
@@ -83,10 +91,24 @@ pub struct ConsentDecision {
     pub connection: Option<IdentityId>,
     /// Generation displayed before approval.
     pub generation: Option<u64>,
-    /// Requested bounded lifetime; defaults to one hour.
+    /// Legacy equality assertion only; cannot override the registered duration.
     pub duration_seconds: Option<u32>,
-    /// Requested bounded use budget; defaults to twenty calls.
+    /// Retired use budget; any supplied value is rejected.
     pub call_limit: Option<u32>,
+}
+/// API-owned nonbinding authentication eligibility for a hosted provider request.
+pub enum AuthenticationEligibility {
+    /// Current session is eligible and can be bound.
+    Ready,
+    /// Unbound request requires a fresh directory customer authentication.
+    ReauthenticationRequired,
+    /// The registered duration cannot fit remaining customer-session authority.
+    DurationUnavailable,
+    /// Bound request cannot be transferred; a new attempt is necessary.
+    RestartRequired {
+        /// API-validated application error return.
+        redirect_uri: String,
+    },
 }
 /// Creates and completes bound interactions with current-state checks and atomic audit.
 pub trait BrowserInteractions: Send + Sync {
@@ -100,6 +122,12 @@ pub trait BrowserInteractions: Send + Sync {
         &self,
         proof: InteractionProof<'_>,
     ) -> impl Future<Output = Result<InteractionView, ProtocolError>> + Send;
+    /// Checks freshness before binding, using only verified server-side session evidence.
+    fn authentication_eligibility(
+        &self,
+        proof: InteractionProof<'_>,
+        session: &SessionToken,
+    ) -> impl Future<Output = Result<AuthenticationEligibility, ProtocolError>> + Send;
     /// Binds a currently authenticated customer session; never accepts an administrator session.
     fn authenticate_interaction(
         &self,

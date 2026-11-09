@@ -39,7 +39,7 @@ generated resource ID. Google scopes follow
 [Google's catalog](https://developers.google.com/workspace/gmail/api/auth/scopes).
 
 Guided agent registration accepts `providers`, each with a `connector_id` and
-an allowed subset of those exact scopes. It creates a confidential application,
+an allowed subset of those exact scopes and `authorization_duration_seconds`. It creates a confidential application,
 not a customer grant. For an existing eligible application, register the actor
 using its `client_id` and the same provider allowance structure. Application
 assignment and an explicit customer's consent are still required.
@@ -66,6 +66,76 @@ one-use code; the confidential backend exchanges it with its client credential
 and original PKCE verifier. Only a consented broker exchange returns
 `provider_authorization_id` in addition to standard local OAuth tokens. A Google
 identity-provider login alone never grants Gmail access.
+
+## Session reuse, registered duration and saved connections
+
+Connect reuses an eligible Customer Identity session authenticated within the API's
+five-minute window. Missing or older sessions authenticate before the interaction
+binds. Explicit `prompt=login` remains supported. A stale already-bound attempt is
+consumed and returns the registered app a fixed `login_required` outcome; Sales
+Genie permits one fresh attempt within the original pending task lifetime, with
+fresh state/PKCE and the same expected customer. An administrator session is never
+a customer session. Provider consent and application approval remain separate.
+
+The developer configures the approval period on the registered provider binding,
+not in a public OAuth URL or customer consent field.
+
+In the console, open the agent's **Connected services** and choose **Edit service
+approval**. The existing scopes and revision are prefilled; the API validates the
+new duration and records the configuration change in administrator Access history.
+
+For example, update a binding through its authorized management endpoint with the
+current revision:
+
+```json
+{
+  "connector_id": "CONFIGURED_CONNECTOR_UUID",
+  "scopes": ["openid", "https://www.googleapis.com/auth/gmail.readonly"],
+  "authorization_duration_seconds": 600,
+  "expected_revision": 1
+}
+```
+
+The API ceiling is 24 hours. The full requested duration must fit remaining
+customer-session authority; otherwise approval fails without a grant and the
+application developer must choose a supported shorter period. Ten hours is only
+issuable under a session policy that can support it. Guided setup defaults to ten
+minutes. Existing bindings migrate to their original one-hour configured default;
+review them before rollout when sessions themselves last only one hour.
+Changing a binding invalidates stale pending consent and current brokerage using
+its previous revision. Existing issued token deadlines are not increased.
+
+The native consent summary and button use the same frozen registered period,
+such as **Allow for 10 minutes**. Customers accept or decline; they cannot edit it.
+Consent visibly explains that Auth360 saves the ability to renew the provider
+connection beyond that approval until disconnect or provider termination. Expiry
+stops new credential delivery under the expired application approval, not the saved
+connection itself. A later explicit app approval can reuse a renewable connection.
+Already delivered provider access follows upstream expiry/revocation and may outlive
+local approval; Auth360 does not promise to cancel every dispatched request.
+
+Customers inspect their own **Access history** from Agent access or consent.
+Authorized directory audit readers can query the separate administrator history.
+Server-side application/service/outcome filters and chronological pagination retain
+ownership checks. Audit records include the actor, configured duration, actual
+approval deadline, permissions and generation references where applicable, never
+credentials, callback proofs or mailbox contents. Deadlines are not fabricated
+observations of provider calls or automatic expiry jobs.
+
+Connections shows **Last connected** from the latest recorded successful interactive
+connection/reconnection, independently of refresh and metadata updates. The two
+recorded activity counters distinguish confirmed provider tokens obtained during
+connection/refresh from successful credential deliveries to applications. Repeated
+deliveries can reuse one token. Counts cover audit evidence for the same owned
+provider account within its connector, including its separate permission records;
+they are not a provider's lifetime issuance total or downstream API usage.
+Unavailable historical connection times are shown explicitly.
+
+Access history remains inside the customer or administrator dashboard. Filter
+changes apply immediately and clear pagination; active chips and a count show the
+current selection, with individual removal and Reset filters. The no-JavaScript
+fallback submits the same native GET form. Choices use a bounded owner-scoped
+unfiltered metadata page; arbitrary selected selectors remain API-validated.
 
 ## Confidential backend credential delivery
 
@@ -160,12 +230,24 @@ resealing; it never reinterprets legacy ciphertext as consent. Revocation clears
 ciphertext and bounded cleanup purges expired copies. Refresh credentials remain connection-owned.
 
 
-Google connector scope catalogs can be maintained through authorized, audited,
+Connector scope catalogs can be maintained through authorized, audited,
 revision-checked connector updates. Such updates invalidate earlier connector-bound
 approvals; application allowances and new customer consent remain necessary. A
-saved connection's permission set is renewed only with exact matching scopes.
-Additional permissions use a separate connection flow, which may select the same
-provider account. Hosted consent distinguishes that flow from account renewal.
+saved connection's individual permission identity remains immutable. Account-level
+reconnect requests the validated union once and creates or renews a canonical
+combined connection, atomically superseding old permission records. Individual
+application consent remains exact to the actual token permissions.
+
+The configuration form offers public scope suggestions from fixed Google API
+Discovery and Salesforce OIDC URLs, plus manual entry. Fetches contain no
+credentials, reject redirects and enforce timeout/body bounds. Unavailable
+metadata leaves manual entry usable; generic OAuth URLs are not fetched.
+Suggestions never select newly discovered permissions automatically. The API's
+separate scope catalog is authoritative for authorization requests, including
+Salesforce/custom OAuth; immutable routing JSON retains its original snapshot.
+An update omitting scopes preserves the saved catalog. Endpoint/client identity
+changes remain prohibited, and configured scopes do not replace agent allowances
+or customer consent.
 
 ## Salesforce token expiry
 
@@ -190,11 +272,46 @@ API binaries do not accept version 35, so an image-pin backup is not a schema
 rollback. Rehearse migration and restart on a restored copy before live rollout. Older accounts show a fallback until the provider confirms
 the email; the Auth360 customer email is never inferred as the provider email.
 
-A customer account Reconnect action renews active permission grants sequentially
-using their original scope sets, rather than merging opaque tokens. Google can
-first run a separate `openid email` identity-only confirmation for the matching
-existing subject and generation. Its credentials are discarded; only the display
-email is retained. It neither broadens business tokens nor authorizes an app.
-Cancellation, session/account changes, stale generations or expiry stop the flow.
-Explicitly disconnected grants are excluded. Individual application consent is
-still required after ordinary grant reconnect invalidates old approvals.
+A customer account Reconnect action now requests the owned account's combined
+permission set in one provider authorization transaction. If active profiles exist,
+older disconnected profiles do not contribute permissions to the request. An entirely
+disconnected account needs a new explicit provider approval. The API freezes account,
+registration and permission-record generations, validates the complete returned
+scope set and subject, and commits one canonical credential while revoking affected
+agent approvals and superseding old records atomically. No narrow credential is
+relabeled as broad or broad credential presented as narrow. Denial, wrong account,
+partial scopes, stale membership or replay do not partially replace custody.
+Supported email identity claims can be included in that configured scope set;
+missing historical email no longer launches an additional email-only consent.
+Older explicitly requested identity-only API confirmation remains compatible.
+
+Connected apps groups configurations under fixed Salesforce, Gmail and Google
+Calendar identities with locally bundled artwork. Multiple credential configurations
+remain independent. Application and agent details show their existing relationship,
+service allowances and approval duration; provider configuration details show the
+agents/applications using that exact configuration. These are permission-checked
+read-only projections, not customer grants. A saved Salesforce account without an
+agent binding is correctly shown as not associated. Configuration names are editable independently of provider identity. Each configuration
+shows its existing immutable ID as a copyable key; renaming does not change credentials,
+account connections or application bindings.
+
+Provider administration uses searchable lists. Configuration pages use directory-
+and kind-scoped API search by public configuration label/key, bounded page sizes
+and UUID keyset continuation. Provider counts describe the complete non-retired
+catalog. Search never covers stored secrets or another directory. Existing native
+setup consumers retain bounded no-query behavior rather than silently accepting
+an incomplete catalog.
+
+### Persisted Connected apps
+
+Connected app entities are stored in `customer_connected_apps`, separately from
+OAuth credential configurations in `customer_connector_registrations`. A directory
+can own one built-in app record with multiple configurations. Configurations retain
+their old IDs and callbacks, and carry a same-directory, same-kind parent foreign
+key. Parent records are returned in authorized catalog metadata; artwork/protocol
+selection remains code-backed. Search can select a parent by its immutable key.
+
+Migration 37 backfills historical/retired configurations without changing their
+custody, permissions, revision or timestamps. Customer accounts and agent approvals
+remain attached to their existing configuration keys. No system-account capability
+is introduced; customer-delegated authorization remains required.

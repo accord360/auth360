@@ -89,3 +89,21 @@ revocation semantics. There are no Auth360-enforced budgets for downstream API c
 See the [provider authorization guide](../../docs/customer-provider-authorization.md) for the
 broker request/response contract, provider setup, limitations and breaking upgrade procedure.
 The old Node demo is incompatible; its Python Sales Genie replacement is a separate change.
+
+
+Provider binding approval duration is developer-owned registration, protected by
+current management permissions and revisions. Schema 36 adds its bounded value and
+safe audit metadata without changing provider credentials or existing deadlines.
+Hosted authentication checks freshness before binding; current customer sessions
+are reused when eligible. See the [provider guide](../../docs/customer-provider-authorization.md#session-reuse-registered-duration-and-saved-connections)
+for duration/session compatibility, customer disclosure and scoped audit history.
+
+## Connected apps and OAuth configurations
+
+Schema 37 introduces directory-owned `customer_connected_apps` parents. Existing
+OAuth configurations remain in `customer_connector_registrations`, linked by a
+composite directory/app/kind foreign key. Supported apps are seeded transactionally
+for new directories; compatible configuration creation reuses the canonical parent.
+The forward backfill retains retired records, original metadata and all credential/
+authorization identities. This is a configuration hierarchy, not a system-account
+mode or a new customer grant. See the API README for rollout and compatibility.

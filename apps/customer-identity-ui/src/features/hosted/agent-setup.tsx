@@ -61,6 +61,25 @@ export function AgentSetupForm({
           {available.map((service) => (
             <fieldset key={service.id} className="grid gap-3 rounded border p-4">
               <legend className="font-medium">{service.name}</legend>
+              <Field>
+                <FieldLabel htmlFor={`duration-${service.id}`}>
+                  Approval duration (minutes)
+                </FieldLabel>
+                <Input
+                  id={`duration-${service.id}`}
+                  name={`duration_${service.id}`}
+                  type="number"
+                  min={1}
+                  max={1440}
+                  step={1}
+                  defaultValue={10}
+                  required
+                />
+                <FieldDescription>
+                  Requested by your application, not chosen on customer consent. Maximum 24 hours;
+                  the customer session must support the full duration.
+                </FieldDescription>
+              </Field>
               {service.scopes.map((scope, index) => (
                 <Field key={scope}>
                   <FieldLabel htmlFor={`service-${service.id}-${index}`}>

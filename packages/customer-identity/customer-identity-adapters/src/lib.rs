@@ -144,6 +144,7 @@ mod provider_broker_http;
 mod provider_consent;
 
 mod agent_access_http;
+mod delegation_history_http;
 
 mod lifecycle_http;
 mod lifecycle_store;

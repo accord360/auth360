@@ -64,6 +64,10 @@ fn protocol_error(error: ProtocolError) -> Response {
         ProtocolError::InvalidRequest => (StatusCode::BAD_REQUEST, "invalid_request"),
         ProtocolError::InvalidClient => (StatusCode::UNAUTHORIZED, "invalid_client"),
         ProtocolError::InvalidGrant => (StatusCode::BAD_REQUEST, "invalid_grant"),
+        ProtocolError::DurationUnavailable => (
+            StatusCode::BAD_REQUEST,
+            "authorization_duration_unavailable",
+        ),
         ProtocolError::InvalidScope => (StatusCode::BAD_REQUEST, "invalid_scope"),
         ProtocolError::InvalidProof => (StatusCode::BAD_REQUEST, "invalid_dpop_proof"),
         ProtocolError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable"),

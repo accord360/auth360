@@ -52,6 +52,7 @@ class Session:
     active: bool = True
     login_tokens: Tokens | None = None
     pending_oauth: PendingOAuth | None = None
+    authentication_restarts: set[str] = field(default_factory=set)
     grants: dict[Service, Grant] = field(default_factory=dict)
     runner: Any = None
     notice: str = ""

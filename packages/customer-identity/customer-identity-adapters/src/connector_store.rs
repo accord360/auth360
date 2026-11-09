@@ -20,7 +20,15 @@ pub struct PgConnectorStore {
     pub(crate) custody: Arc<VaultCustody>,
 }
 #[derive(sqlx::FromRow)]
+struct ConnectedAppRow {
+    id: Uuid,
+    kind: String,
+    name: String,
+    configuration_count: i64,
+}
+#[derive(sqlx::FromRow)]
 struct Row {
+    connected_app_id: Uuid,
     required_scopes: Vec<String>,
     id: Uuid,
     name: String,
@@ -34,6 +42,7 @@ struct Row {
 impl Row {
     fn dto(self) -> Connector {
         Connector {
+            connected_app_id: IdentityId::from_uuid(self.connected_app_id),
             scopes: self.required_scopes,
             id: IdentityId::from_uuid(self.id),
             name: self.name,
@@ -47,6 +56,60 @@ impl Row {
     }
 }
 impl Connectors for PgConnectorStore {
+    async fn search_connectors(
+        &self,
+        actor: AdministratorContext,
+        directory: IdentityDirectoryId,
+        search: ConnectorSearch,
+    ) -> Result<ConnectorSearchPage, Error> {
+        if !(1..=100).contains(&search.limit)
+            || search.query.len() > 128
+            || search.kind.as_deref().is_some_and(|kind| {
+                !["google_calendar", "google_gmail", "salesforce", "oauth2"].contains(&kind)
+            })
+        {
+            return Err(Error::Invalid);
+        }
+        let mut tx = self
+            .identities
+            .transaction()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        authorize_directory(&mut tx, actor, *directory.as_uuid(), "connectors.read").await?;
+        if let Some(parent) = search.connected_app {
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_connected_apps WHERE identity_directory_id=$1 AND id=$2)").bind(directory.as_uuid()).bind(parent.as_uuid()).fetch_one(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+            if !exists {
+                return Err(Error::NotFound);
+            }
+        }
+        let mut rows: Vec<Row> = sqlx::query_as("SELECT connected_app_id,required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND NOT retired AND ($2::text IS NULL OR kind=$2) AND (strpos(lower(name),lower($3))>0 OR strpos(id::text,lower($3))>0) AND ($4::uuid IS NULL OR id>$4) AND ($6::uuid IS NULL OR connected_app_id=$6) ORDER BY id LIMIT $5")
+            .bind(directory.as_uuid()).bind(search.kind.as_deref()).bind(search.query.trim()).bind(search.after.map(|id| *id.as_uuid())).bind(i64::from(search.limit)+1).bind(search.connected_app.map(|id|*id.as_uuid())).fetch_all(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+        let next = if rows.len() > usize::from(search.limit) {
+            rows.truncate(usize::from(search.limit));
+            rows.last().map(|row| IdentityId::from_uuid(row.id))
+        } else {
+            None
+        };
+        let apps: Vec<ConnectedAppRow> = sqlx::query_as("SELECT a.id,a.kind,a.name,count(c.id) AS configuration_count FROM customer_connected_apps a LEFT JOIN customer_connector_registrations c ON c.identity_directory_id=a.identity_directory_id AND c.connected_app_id=a.id AND NOT c.retired WHERE a.identity_directory_id=$1 GROUP BY a.id,a.kind,a.name ORDER BY a.name,a.id").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
+        Ok(ConnectorSearchPage {
+            provider_counts: apps
+                .iter()
+                .map(|app| (app.kind.clone(), app.configuration_count as u64))
+                .collect(),
+            connected_apps: apps
+                .into_iter()
+                .map(|app| ConnectedApp {
+                    id: IdentityId::from_uuid(app.id),
+                    kind: app.kind,
+                    name: app.name,
+                    configuration_count: app.configuration_count as u64,
+                })
+                .collect(),
+            items: rows.into_iter().map(Row::dto).collect(),
+            next,
+        })
+    }
     async fn connectors(
         &self,
         actor: AdministratorContext,
@@ -58,7 +121,7 @@ impl Connectors for PgConnectorStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         authorize_directory(&mut tx, actor, *directory.as_uuid(), "connectors.read").await?;
-        let rows:Vec<Row>=sqlx::query_as("SELECT required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND NOT retired ORDER BY id LIMIT 101").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let rows:Vec<Row>=sqlx::query_as("SELECT connected_app_id,required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND NOT retired ORDER BY id LIMIT 101").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         if rows.len() > 100 {
             return Err(Error::Unavailable);
         }
@@ -77,7 +140,7 @@ impl Connectors for PgConnectorStore {
             .await
             .map_err(|_| Error::Unavailable)?;
         authorize_directory(&mut tx, actor, *directory.as_uuid(), "connectors.read").await?;
-        let row:Row=sqlx::query_as("SELECT required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
+        let row:Row=sqlx::query_as("SELECT connected_app_id,required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2").bind(directory.as_uuid()).bind(id.as_uuid()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(row.dto())
     }
@@ -136,7 +199,7 @@ impl Connectors for PgConnectorStore {
                         return Err(Error::Invalid);
                     }
                 }
-                config.scopes
+                input.scopes.clone().unwrap_or(config.scopes)
             }
             _ => return Err(Error::Invalid),
         };
@@ -198,12 +261,12 @@ impl Connectors for PgConnectorStore {
                 .expected_revision
                 .and_then(|v| i64::try_from(v).ok())
                 .ok_or(Error::Invalid)?;
-            sqlx::query_as("UPDATE customer_connector_registrations SET name=$3,secret_ciphertext=coalesce($4,secret_ciphertext),enabled=$5,required_scopes=$10,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2 AND revision=$6 AND client_id=$7 AND kind=$8 AND configuration IS NOT DISTINCT FROM $9 AND (NOT $5 OR coalesce($4,secret_ciphertext) IS NOT NULL) RETURNING required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(cipher).bind(input.enabled).bind(revision).bind(input.client_id).bind(input.kind).bind(input.configuration).bind(&scopes).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
+            sqlx::query_as("UPDATE customer_connector_registrations SET name=$3,secret_ciphertext=coalesce($4,secret_ciphertext),enabled=$5,required_scopes=CASE WHEN $11 THEN $10 ELSE required_scopes END,revision=revision+1 WHERE identity_directory_id=$1 AND id=$2 AND revision=$6 AND client_id=$7 AND kind=$8 AND configuration IS NOT DISTINCT FROM $9 AND (NOT $5 OR coalesce($4,secret_ciphertext) IS NOT NULL) RETURNING connected_app_id,required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(cipher).bind(input.enabled).bind(revision).bind(input.client_id).bind(input.kind).bind(input.configuration).bind(&scopes).bind(input.scopes.is_some()).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
         } else {
             if input.expected_revision.is_some() || (input.enabled && cipher.is_none()) {
                 return Err(Error::Invalid);
             }
-            sqlx::query_as("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,secret_ciphertext,enabled,configuration,required_scopes) VALUES($1,$2,$3,$7,$4,$5,$6,$8,$9) RETURNING required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(input.client_id).bind(cipher).bind(input.enabled).bind(input.kind).bind(input.configuration).bind(scopes).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
+            sqlx::query_as("INSERT INTO customer_connector_registrations(identity_directory_id,id,name,kind,client_id,secret_ciphertext,enabled,configuration,required_scopes) VALUES($1,$2,$3,$7,$4,$5,$6,$8,$9) RETURNING connected_app_id,required_scopes,id,name,kind,configuration,client_id,enabled,secret_ciphertext IS NOT NULL AS has_secret,revision").bind(directory.as_uuid()).bind(id.as_uuid()).bind(input.name.trim()).bind(input.client_id).bind(cipher).bind(input.enabled).bind(input.kind).bind(input.configuration).bind(scopes).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?
         };
         let row = row.ok_or(Error::Conflict)?;
         directory_audit(
@@ -251,9 +314,11 @@ pub(crate) async fn provider_configuration(
             OAuthConfiguration::google(scopes).map_err(|_| Error::Unavailable)
         }
         _ => {
-            let config: OAuthConfiguration =
+            let mut config: OAuthConfiguration =
                 serde_json::from_str(configuration.as_deref().ok_or(Error::Unavailable)?)
                     .map_err(|_| Error::Unavailable)?;
+            // Routing JSON is immutable; the editable scope catalog is authoritative.
+            config.scopes = scopes;
             config.validate().map_err(|_| Error::Unavailable)?;
             Ok(config)
         }

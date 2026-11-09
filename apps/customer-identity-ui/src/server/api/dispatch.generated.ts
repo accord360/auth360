@@ -91,6 +91,11 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "delegation_audit_history":
+      return client.GET("/v1/admin/identity-directories/{identity_directory_id}/access-history", {
+        params: { path: params, query },
+        body,
+      } as never);
     case "agent_options":
       return client.GET("/v1/admin/identity-directories/{identity_directory_id}/agent-options", {
         params: { path: params, query },
@@ -694,6 +699,11 @@ export function dispatch(
         "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",
         { params: { path: params, query }, body } as never,
       );
+    case "interaction_authentication":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication",
+        { params: { path: params, query }, body } as never,
+      );
     case "interaction_consent":
       return client.POST(
         "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",
@@ -706,6 +716,11 @@ export function dispatch(
       } as never);
     case "customer_update_profile":
       return client.PATCH("/v1/identity-directories/{identity_directory_id}/me", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "delegation_history":
+      return client.GET("/v1/identity-directories/{identity_directory_id}/me/access-history", {
         params: { path: params, query },
         body,
       } as never);

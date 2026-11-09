@@ -1,15 +1,12 @@
+import { AgentDelegationConsent } from "../features/hosted/agent-consent";
+import { loadScopeCatalog, mergeScopeSelection } from "./scope-catalog.server";
 import { ConsentAccount, ConsentPermissions } from "../features/hosted/consent";
 import { AgentSetupForm, type AgentServiceChoice } from "../features/hosted/agent-setup";
 import { connectorFields, connectorConfiguration } from "../features/hosted/connector-config";
-import {
-  Field,
-  FieldLabel,
-  FieldDescription,
-  ProviderSignInButton,
-} from "@auth360/identity-core-ui";
+import { ProviderSignInButton } from "@auth360/identity-core-ui";
 import { externalSignInError } from "../features/hosted/external-error";
 import { formText } from "../lib/operations";
-import { api, ApiError, requireData } from "./api/client.server";
+import { api, ApiError, requireData, errorMessage } from "./api/client.server";
 import { dispatch } from "./api/dispatch.generated";
 import type { Config } from "./config/config.server";
 import {
@@ -412,6 +409,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         );
       if (!["google_calendar", "google_gmail", "salesforce", "oauth2"].includes(kind))
         throw new ApiError(400);
+      const scopeCatalog = await loadScopeCatalog(kind);
       const providerName =
         kind === "google_calendar"
           ? "Google Calendar"
@@ -436,13 +434,27 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             creation; create a new connector to change them.
           </p>
           <NativeForm
+            scopeCatalog={scopeCatalog}
             op={{
               ...op,
               fields: [
-                ...op.fields.filter(
-                  (field) =>
-                    !["expected_revision", "kind", "configuration", "scopes"].includes(field.name),
-                ),
+                ...op.fields
+                  .filter(
+                    (field) =>
+                      !["expected_revision", "kind", "configuration", "scopes"].includes(
+                        field.name,
+                      ),
+                  )
+                  .map((field) =>
+                    field.name === "name"
+                      ? {
+                          ...field,
+                          label: "Configuration name",
+                          description:
+                            "A recognizable label, such as Salesforce Production. The provider and configuration key remain unchanged.",
+                        }
+                      : field,
+                  ),
                 ...connectorFields(kind).filter((field) => !current || field.name === "scopes"),
               ],
             }}
@@ -544,6 +556,13 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     const form = await request.formData();
     if (!sameSecret(formText(form, "_csrf"), ctx.current.csrf)) throw new ApiError(403);
     if (["connector_create", "connector_update"].includes(id)) {
+      if (form.has("_scope_picker") || form.has("scope_choice")) {
+        try {
+          form.set("scopes", mergeScopeSelection(form).join("\n"));
+        } catch {
+          throw new ApiError(400);
+        }
+      }
       if (id === "connector_update") {
         const stored = requireData(
           await dispatch(config, ctx.current.token, "connector_read", params),
@@ -589,6 +608,12 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         providers: [...providers].map(([connector_id, scopes]) => ({
           connector_id,
           scopes: [...scopes],
+          authorization_duration_seconds: (() => {
+            const minutes = Number(formText(form, `duration_${connector_id}`));
+            if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+              throw new ApiError(400);
+            return minutes * 60;
+          })(),
         })),
       };
     } else input = parseForm(op, form);
@@ -680,6 +705,19 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
   if (!flow || flow.browser !== b.id) throw new ApiError(400);
   const current = session(request, config, directory);
   if (!current) return redirect(`/identity-directories/${directory}/login`);
+  if (!["GET", "POST"].includes(request.method)) throw new ApiError(405);
+  const postedForm = request.method === "POST" ? await request.formData() : undefined;
+  if (postedForm && !sameSecret(formText(postedForm, "_csrf"), b.id)) throw new ApiError(403);
+  if (postedForm) {
+    const allowed = new Set(["_csrf", "_action", "approve", "connection", "duration_seconds"]);
+    for (const key of postedForm.keys())
+      if (!allowed.has(key) || postedForm.getAll(key).length !== 1) throw new ApiError(400);
+    if (postedForm.has("duration_seconds")) {
+      const value = formText(postedForm, "duration_seconds");
+      if (!/^[0-9]{1,5}$/.test(value) || Number(value) < 1 || Number(value) > 86400)
+        throw new ApiError(400);
+    }
+  }
   const client = api(config, current.token),
     params = {
       path: {
@@ -688,18 +726,41 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
       },
     },
     headers = { "X-Interaction-Proof": flow.handle };
-  if (request.method === "POST") {
-    const form = await request.formData();
-    if (!sameSecret(formText(form, "_csrf"), b.id)) throw new ApiError(403);
+  const readView = async () =>
+    requireData(
+      await client.GET(
+        "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
+        { params, headers },
+      ),
+    );
+  let view = await readView();
+  let durationUnavailable = false;
+  if (view.delegation) {
+    const eligibility = requireData(
+      await client.POST(
+        "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication",
+        { params, headers },
+      ),
+    );
+    if (eligibility.status === "reauthentication_required") {
+      const response = redirect(`/identity-directories/${directory}/login`);
+      response.headers.append("Set-Cookie", setCookie(config, sessionName(directory), "", 0));
+      return response;
+    }
+    if (eligibility.status === "restart_required" && eligibility.redirect_uri) {
+      const response = externalNavigation(eligibility.redirect_uri);
+      response.headers.append("Set-Cookie", setCookie(config, name, "", 0));
+      return response;
+    }
+    durationUnavailable = eligibility.status === "duration_unavailable";
+    if (eligibility.status !== "ready" && !durationUnavailable) throw new ApiError(400);
+  }
+  if (postedForm) {
+    const form = postedForm;
     const action = formText(form, "_action");
     if (action && action !== "switch_account") throw new ApiError(400);
     if (action === "switch_account") {
-      const existing = requireData(
-        await client.GET(
-          "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
-          { params, headers },
-        ),
-      );
+      const existing = view;
       let response: Response;
       if (existing.authenticated) {
         // A bound interaction must never be reassigned to another customer/session.
@@ -760,7 +821,9 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
               return {
                 connection_id: uuid.parse(id),
                 connection_generation: Number(generation),
-                duration_seconds: Number(formText(form, "duration_seconds") || 3600),
+                ...(form.has("duration_seconds")
+                  ? { duration_seconds: Number(formText(form, "duration_seconds")) }
+                  : {}),
               };
             })(),
           },
@@ -771,14 +834,6 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     response.headers.append("Set-Cookie", setCookie(config, name, "", 0));
     return response;
   }
-  const readView = async () =>
-    requireData(
-      await client.GET(
-        "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",
-        { params, headers },
-      ),
-    );
-  let view = await readView();
   const profile = requireData(
     await client.GET("/v1/identity-directories/{identity_directory_id}/me", {
       params: { path: { identity_directory_id: directory } },
@@ -820,6 +875,7 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
         reconnects.set(connection.id, {
           id: connection.id,
           subject: connection.account_subject,
+          account_email: connection.account_email,
           generation: connection.generation,
         });
     }
@@ -836,17 +892,36 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
         "The connection service is unavailable. Retry from this request; no application access has been approved.",
     } as Record<string, string>
   )[url.searchParams.get("connection_error") ?? ""];
+  if (view.delegation)
+    return document(
+      `${view.delegation.is_agent ? "Delegate access to" : "Allow access for"} ${view.delegation.name}`,
+      <AgentDelegationConsent
+        delegation={view.delegation}
+        loginScopes={view.scopes}
+        profile={profile}
+        directory={directory}
+        csrf={b.id}
+        connectionCsrf={current.csrf}
+        authenticated={view.authenticated}
+        reconnects={[...reconnects.values()]}
+        differentPermissions={differentPermissionConnection}
+        durationUnavailable={durationUnavailable}
+        error={
+          durationUnavailable
+            ? errorMessage(400, "authorization_duration_unavailable")
+            : connectionError
+        }
+      />,
+      200,
+      true,
+      true,
+    );
   return document(
     `${view.client_name} wants access to your account`,
     <>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
         Review what this application is requesting before you continue.
       </p>
-      {connectionError && (
-        <p role="alert" className="my-4 rounded border p-3 text-sm">
-          {connectionError}
-        </p>
-      )}
       <ConsentAccount
         displayName={profile.display_name}
         identifier={profile.identifier}
@@ -858,141 +933,28 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
         <p className="my-4 break-all text-sm">Organization: {view.organization_id}</p>
       )}
       <details className="my-4 rounded-lg border bg-muted/30 p-3 text-sm">
-        <summary className="cursor-pointer rounded font-medium focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-          Request details
-        </summary>
+        <summary className="cursor-pointer font-medium">Request details</summary>
         <dl className="mt-4 space-y-2">
-          <dt className="text-muted-foreground">Requested scopes</dt>
-          <dd className="break-words font-mono text-xs">{view.scopes.join(" ")}</dd>
-          <dt className="pt-2 text-muted-foreground">Return address</dt>
+          <dt>Requested scopes</dt>
+          <dd className="break-all font-mono text-xs">{view.scopes.join(" ")}</dd>
+          <dt>Return address</dt>
           <dd className="break-all">{view.redirect_uri}</dd>
         </dl>
       </details>
-      {view.delegation && (
-        <section className="my-6 space-y-3 rounded-lg border p-4">
-          <h2 className="font-semibold">
-            Allow {view.delegation.name} to use {view.delegation.service}?
-          </h2>
-          <p>
-            This application backend may receive a provider access token with the permissions below.
-            Your provider's token lifetime may extend beyond this local approval. The application
-            may share permitted data with its model.
-          </p>
-          <ConsentPermissions scopes={view.delegation.provider_scopes} />
-          <p>
-            Revocation blocks future credential delivery. Already delivered provider tokens and
-            already sent requests follow the provider's expiry and revocation behavior. Connecting a
-            service alone does not approve this application.
-          </p>
-          {view.delegation.connections.length === 0 && (
-            <p>
-              {reconnects.size
-                ? "Reconnect your saved service account, then approve this application's access."
-                : "Connect your service account first, then return here to decide whether to allow this agent."}
-            </p>
-          )}
-          {[...reconnects.values()].map((connection) => (
-            <form
-              key={connection.id}
-              method="post"
-              action={`/identity-directories/${directory}/connections/${view.delegation!.connector_id}/start`}
-            >
-              <input type="hidden" name="_csrf" value={current.csrf} />
-              <input type="hidden" name="return_to_consent" value="true" />
-              <input type="hidden" name="reconnect_id" value={connection.id} />
-              <p className="mb-2 text-sm break-all">Saved account: {connection.subject}</p>
-              <button className="rounded border px-4 py-2">
-                Reconnect {view.delegation!.service}
-              </button>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Renew this account's connection, then review access for this application again.
-              </p>
-            </form>
-          ))}
-          <form
-            method="post"
-            action={`/identity-directories/${directory}/connections/${view.delegation.connector_id}/start`}
-          >
-            <input type="hidden" name="_csrf" value={current.csrf} />
-            <input type="hidden" name="return_to_consent" value="true" />
-            <button className="rounded border px-4 py-2">
-              {differentPermissionConnection && !reconnects.size
-                ? "Connect with requested permissions"
-                : reconnects.size
-                  ? "Connect a different account"
-                  : `Connect ${view.delegation.service}`}
-            </button>
-            {differentPermissionConnection && !reconnects.size && (
-              <p className="mt-2 text-sm text-muted-foreground">
-                Your saved connection has different permissions. You can use the same service
-                account and approve a separate connection for this request's permissions.
-              </p>
-            )}
-          </form>
-        </section>
-      )}
-      <form method="post" className="space-y-4">
+      <form method="post" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <input type="hidden" name="_csrf" value={b.id} />
-        {view.delegation && (
-          <>
-            <Field>
-              <FieldLabel htmlFor="consent-connection">Connected account</FieldLabel>
-              <select
-                id="consent-connection"
-                name="connection"
-                required
-                className="mt-2 block w-full rounded border bg-background p-2"
-                defaultValue={
-                  view.delegation.connections.length === 1
-                    ? `${view.delegation.connections[0].id}:${view.delegation.connections[0].generation}`
-                    : ""
-                }
-              >
-                <option value="" disabled>
-                  Choose your connected account
-                </option>
-                {view.delegation.connections.map((c) => (
-                  <option key={c.id} value={`${c.id}:${c.generation}`}>
-                    {c.subject}
-                  </option>
-                ))}
-              </select>
-              <FieldDescription>Only this connected account can be used.</FieldDescription>
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="consent-duration">Access expires after</FieldLabel>
-              <select
-                id="consent-duration"
-                name="duration_seconds"
-                className="mt-2 block w-full rounded border bg-background p-2"
-                defaultValue="3600"
-              >
-                <option value="3600">1 hour (recommended)</option>
-                <option value="86400">24 hours</option>
-              </select>
-            </Field>
-          </>
-        )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <button
-            className="w-full rounded-lg border bg-background px-4 py-2.5 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-            name="approve"
-            value="false"
-            formNoValidate
-          >
-            Cancel
-          </button>
-          <button
-            disabled={!!view.delegation && view.delegation.connections.length === 0}
-            className="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring disabled:opacity-50"
-            name="approve"
-            value="true"
-          >
-            Allow access
-          </button>
-        </div>
+        <button className="rounded-lg border px-4 py-3" name="approve" value="false" formNoValidate>
+          Cancel
+        </button>
+        <button
+          className="rounded-lg bg-primary px-4 py-3 text-primary-foreground"
+          name="approve"
+          value="true"
+        >
+          Allow access
+        </button>
       </form>
-      <p className="mt-5 text-center text-xs leading-5 text-muted-foreground">
+      <p className="mt-5 text-center text-xs text-muted-foreground">
         Only continue if you trust this application with the access listed above.
       </p>
     </>,

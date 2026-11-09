@@ -1,4 +1,6 @@
+import { integrationRelationships } from "./integration-relationships";
 import { readAppearance } from "@auth360/identity-core-ui/lib/theme";
+import type { components } from "@auth360/customer-identity-api-client";
 import { readinessEvidence } from "./readiness-guidance";
 import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { randomUUID } from "node:crypto";
@@ -70,11 +72,18 @@ export async function loadPage(
   cursor?: string,
   filters: Record<string, string> = {},
 ): Promise<Page> {
+  const providerRoute = path.match(
+    /^(\/admin\/identity-directories\/[0-9a-f-]{36}\/connectors)\/providers\/(salesforce|google_gmail|google_calendar|oauth2)$/,
+  );
+  const connectedAppRoute = path.match(
+    /^(\/admin\/identity-directories\/[0-9a-f-]{36}\/connectors)\/apps\/([0-9a-f-]{36})$/,
+  );
+  const resourcePath = connectedAppRoute?.[1] ?? providerRoute?.[1] ?? path;
   const config = readConfig();
   const { mode, palette } = readAppearance((name) => cookie(request, name));
   const found = operations
     .filter((o) => o.method === "GET" && !o.native)
-    .map((o) => ({ op: o, params: matchPath(uiPath(o.path), path) }))
+    .map((o) => ({ op: o, params: matchPath(uiPath(o.path), resourcePath) }))
     .find((v) => v.params);
   if (!found?.params) throw new ApiError(404);
   const { op, params } = found;
@@ -98,17 +107,32 @@ export async function loadPage(
   const ctx = await context(request, config, op, params);
   const query: Record<string, string> = {};
   for (const key of op.query) {
+    if (op.id === "connector_list" && key === "q" && !providerRoute && !connectedAppRoute) continue;
     if (key === "limit") query.limit = "25";
     else if (key === "cursor" && cursor) query.cursor = cursor;
     else if (filters[key]) query[key] = filters[key];
   }
+  if (providerRoute) query.kind = providerRoute[2];
+  if (connectedAppRoute) query.connected_app_id = connectedAppRoute[2];
   const data =
-    op.query.includes("client_id") && !query.client_id
+    op.query.includes("client_id") && !query.client_id && !op.id.startsWith("delegation_")
       ? { message: "Choose a client to preview effective access." }
       : requireData(await dispatch(config, ctx.current.token, op.id, params, undefined, query));
   const admin = op.path.startsWith("/v1/admin/"),
     directory = params.identity_directory_id;
   const obj = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
+  const connectedApps = (Array.isArray(obj.connected_apps) ? obj.connected_apps : []) as {
+    id: string;
+    kind: string;
+    name: string;
+  }[];
+  const connectedApp =
+    connectedAppRoute || providerRoute
+      ? connectedApps.find((app) =>
+          connectedAppRoute ? app.id === connectedAppRoute[2] : app.kind === providerRoute![2],
+        )
+      : undefined;
+  if ((connectedAppRoute || providerRoute) && !connectedApp) throw new ApiError(404);
   let organizationRole: string | undefined;
   if (!admin && params.organization_id)
     organizationRole = (
@@ -142,7 +166,7 @@ export async function loadPage(
       return organizationRole !== "member";
     return organizationRole === "owner";
   };
-  let deletion: Record<string, Json> | undefined;
+  let deletion: components["schemas"]["DeletionView"] | undefined;
   if (["agent_read", "connector_read"].includes(op.id)) {
     const preview = await dispatch(
       config,
@@ -150,7 +174,8 @@ export async function loadPage(
       op.id === "agent_read" ? "agent_deletion_preview" : "connector_deletion_preview",
       params,
     );
-    if (preview.response.ok) deletion = preview.data as unknown as Record<string, Json>;
+    if (preview.response.ok)
+      deletion = preview.data as unknown as components["schemas"]["DeletionView"];
   }
   const profile = await dispatch(
     config,
@@ -308,6 +333,12 @@ export async function loadPage(
     }
   }
   const projected = safe(data) as Record<string, Json>;
+  if (["delegation_history", "delegation_audit_history"].includes(op.id)) {
+    const choices = requireData(
+      await dispatch(config, ctx.current.token, op.id, params, undefined, { limit: "100" }),
+    );
+    projected.filter_options = (safe(choices) as Record<string, Json>).items ?? [];
+  }
   if (Array.isArray(projected.items))
     projected.items = projected.items.map((raw) => {
       const row = raw as Record<string, Json>;
@@ -338,7 +369,10 @@ export async function loadPage(
         }
         rowActions.push({
           id: candidate.id,
-          label: actionLabel(candidate),
+          label:
+            candidate.id === "agent_binding_create"
+              ? "Edit service approval"
+              : actionLabel(candidate),
           params: bound,
           defaults,
           native: candidate.native,
@@ -376,6 +410,7 @@ export async function loadPage(
       ["agents", "Agents"],
       ["signing-keys", "Signing keys"],
       ["audit-events", "Audit log"],
+      ["access-history", "Access history"],
       ["settings", "Directory settings"],
     ]) {
       const href = `/admin/identity-directories/${directory}/${part}`;
@@ -501,7 +536,32 @@ export async function loadPage(
       }),
     );
   }
+  const integrations =
+    admin &&
+    directory &&
+    ["admin_client_read", "agent_read", "connector_read", "connector_list"].includes(op.id)
+      ? await integrationRelationships(
+          op.id,
+          String(obj.id),
+          permitted(operation("agent_list")),
+          async (id, extra = {}) =>
+            requireData(
+              await dispatch(
+                config,
+                ctx.current.token,
+                id,
+                { identity_directory_id: directory, ...extra },
+                undefined,
+                { limit: "100" },
+              ),
+            ),
+        )
+      : undefined;
   return {
+    ...(connectedApp
+      ? { selectedProvider: connectedApp.kind, connectedAppId: connectedApp.id }
+      : {}),
+    ...(integrations ? { integrations } : {}),
     ...(protocol ? { protocol } : {}),
     ...(op.id === "provider_read"
       ? {
@@ -514,11 +574,29 @@ export async function loadPage(
     directories,
     directoryName,
     ...(overview ? { overview } : {}),
-    title: (typeof obj.name === "string"
-      ? obj.name
-      : typeof obj.display_name === "string"
-        ? obj.display_name
-        : (path.split("/").at(-1) ?? "Overview")
+    title: (connectedApp
+      ? connectedApp.name + " configurations"
+      : op.id === "connector_read" &&
+          typeof obj.kind === "string" &&
+          (
+            {
+              salesforce: "Salesforce",
+              google_gmail: "Gmail",
+              google_calendar: "Google Calendar",
+            } as Record<string, string>
+          )[obj.kind]
+        ? (
+            {
+              salesforce: "Salesforce",
+              google_gmail: "Gmail",
+              google_calendar: "Google Calendar",
+            } as Record<string, string>
+          )[obj.kind]
+        : typeof obj.name === "string"
+          ? obj.name
+          : typeof obj.display_name === "string"
+            ? obj.display_name
+            : (path.split("/").at(-1) ?? "Overview")
     ).replaceAll("-", " "),
     path,
     directory,
@@ -544,6 +622,12 @@ export async function loadPage(
     filters: op.query.filter((key) => !["cursor", "limit"].includes(key)),
     query: {
       ...query,
+      ...(op.id === "connector_list" &&
+      !providerRoute &&
+      !connectedAppRoute &&
+      filters.provider_search
+        ? { provider_search: filters.provider_search }
+        : {}),
       ...(filters.action && actions.some((a) => a.id === filters.action)
         ? { action: filters.action }
         : {}),

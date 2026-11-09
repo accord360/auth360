@@ -46,7 +46,7 @@ async def test_native_browser_flow(config, identity, trust_hosted_ui):
     @app.get("/directories/{directory}/oauth/authorize")
     async def fixture_authorize(request: Request):
         if request.query_params.get("connector_id"):
-            assert request.query_params.get("prompt") == "login"
+            assert request.query_params.get("prompt") is None
         return RedirectResponse(hosted_origin + "/hosted/consent?" + request.url.query, 303)
 
     @app.get("/hosted/consent")
@@ -193,7 +193,7 @@ async def test_google_consent_returns_to_original_unicode_summary_without_extra_
     async def hosted(request: Request):
         if not request.query_params.get("connector_id"):
             return approval(request.url.query)
-        assert request.query_params.get("prompt") == "login"
+        assert request.query_params.get("prompt") is None
         state = secrets.token_urlsafe(24)
         flows[state] = request.url.query
         return HTMLResponse(

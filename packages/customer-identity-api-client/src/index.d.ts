@@ -398,6 +398,23 @@ export interface paths {
         patch: operations["update"];
         trace?: never;
     };
+    "/v1/admin/identity-directories/{identity_directory_id}/access-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads exact-directory delegation history with current audit.read authority. */
+        get: operations["delegation_audit_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/identity-directories/{identity_directory_id}/agent-options": {
         parameters: {
             query?: never;
@@ -1914,6 +1931,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Checks current customer authentication before binding a provider interaction. */
+        post: operations["interaction_authentication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent": {
         parameters: {
             query?: never;
@@ -1947,6 +1981,23 @@ export interface paths {
         head?: never;
         /** Customer update profile with trusted route scope. */
         patch: operations["customer_update_profile"];
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/access-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads only the signed-in customer's consent and delivery history. */
+        get: operations["delegation_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/identity-directories/{identity_directory_id}/me/agent-grants": {
@@ -2579,6 +2630,11 @@ export interface components {
         /** @description Safe configured provider permission binding. */
         AgentBindingView: {
             /**
+             * Format: int32
+             * @description Registered maximum approval period in seconds.
+             */
+            authorization_duration_seconds: number;
+            /**
              * Format: uuid
              * @description Directory-local connected app.
              */
@@ -2615,6 +2671,11 @@ export interface components {
         };
         /** @description Credential-free hosted agent consent projection. */
         AgentConsent: {
+            /**
+             * Format: int32
+             * @description Frozen developer-configured approval duration.
+             */
+            authorization_duration_seconds: number;
             /** @description Current eligible owned accounts. */
             connections: components["schemas"]["ConsentConnection"][];
             /**
@@ -2622,10 +2683,14 @@ export interface components {
              * @description Registered connector for optional separate provider consent.
              */
             connector_id: string;
+            /** @description API-verified registered agent; never inferred from a display name. */
+            is_agent: boolean;
             /** @description Registered agent display name. */
             name: string;
             /** @description Exact provider-defined permission strings for backend delivery. */
             provider_scopes: string[];
+            /** @description Saved renewal custody lasts beyond an individual approval. */
+            retains_connection: boolean;
             /** @description Configured connected service. */
             service: string;
         };
@@ -2713,6 +2778,11 @@ export interface components {
             /** @description Current signup policy. */
             signup_policy: string;
         };
+        /**
+         * @description Closed eligibility vocabulary; unknown statuses cannot imply permission.
+         * @enum {string}
+         */
+        AuthenticationStatus: "ready" | "reauthentication_required" | "restart_required" | "duration_unavailable";
         /** @description AuthorityScope safe metadata contract. */
         AuthorityScope: {
             /** @description Exact current resource audience. */
@@ -2861,7 +2931,7 @@ export interface components {
             approve: boolean;
             /**
              * Format: int32
-             * @description Twenty admitted calls by default and at most twenty.
+             * @description Retired call budget; any supplied value is rejected.
              */
             call_limit?: number | null;
             /**
@@ -2876,7 +2946,7 @@ export interface components {
             connection_id?: string | null;
             /**
              * Format: int32
-             * @description One hour by default, at most twenty-four hours.
+             * @description Legacy equality assertion; cannot override registered duration.
              */
             duration_seconds?: number | null;
         };
@@ -2927,6 +2997,23 @@ export interface components {
             /** @description Public-key thumbprint. */
             jkt: string;
         };
+        /** @description Safe Connected app parent metadata; never includes OAuth credentials. */
+        ConnectedAppView: {
+            /**
+             * Format: int64
+             * @description Complete non-retired OAuth configuration count.
+             */
+            configuration_count: number;
+            /**
+             * Format: uuid
+             * @description Immutable directory-owned Connected app key.
+             */
+            id: string;
+            /** @description Protocol adapter kind. */
+            kind: components["schemas"]["ConnectorKind"];
+            /** @description Recognizable Connected app name. */
+            name: string;
+        };
         /** @description Bounded owner-scoped connections page. */
         ConnectionPage: {
             /** @description Safe connection summaries. */
@@ -2946,6 +3033,8 @@ export interface components {
         ConnectionStart: {
             /** @description Confirm the existing Google account email only, without replacing grants or credentials. */
             account_label_only?: boolean;
+            /** @description Reconnect all permission records for this owned account in one provider consent. */
+            reconnect_account?: boolean;
             /**
              * Format: uuid
              * @description Omit for a new connection; reconnect must retain the verified upstream account.
@@ -2956,6 +3045,11 @@ export interface components {
         };
         /** @description Owned metadata only; no tokens or encrypted credentials. */
         ConnectionView: {
+            /**
+             * Format: int64
+             * @description Recorded successful application deliveries; repeated deliveries may reuse one token.
+             */
+            access_deliveries: number;
             /** @description Provider-returned email for display only, never an identity key. */
             account_email?: string | null;
             /** @description Supports an identity-only provider email confirmation on reconnect. */
@@ -2977,8 +3071,18 @@ export interface components {
              * @description Connection selector.
              */
             id: string;
+            /**
+             * Format: int64
+             * @description Latest confirmed interactive connection/reconnection, Unix seconds; null if unknown.
+             */
+            last_connected_at_seconds?: number | null;
             /** @description Connected service name. */
             name: string;
+            /**
+             * Format: int64
+             * @description Recorded successful provider access-token acquisitions, not a lifetime provider total.
+             */
+            provider_tokens_obtained: number;
             /**
              * Format: int64
              * @description Current mutation revision.
@@ -2998,10 +3102,16 @@ export interface components {
         ConnectorKind: "google_calendar" | "google_gmail" | "oauth2" | "salesforce";
         /** @description Bounded connector list. */
         ConnectorPage: {
+            /** @description Persisted directory-owned Connected apps, including apps without configurations. */
+            connected_apps: components["schemas"]["ConnectedAppView"][];
             /** @description Configured connected apps. */
             items: components["schemas"]["ConnectorView"][];
-            /** @description This bounded setup catalog has no next page. */
+            /** @description Last immutable key; supply as cursor to continue the same search. */
             next_cursor?: string | null;
+            /** @description Complete non-retired configuration counts by provider in the authorized directory. */
+            provider_counts: {
+                [key: string]: number;
+            };
         };
         /** @description Safe connector view; stored secrets never leave custody. */
         ConnectorView: {
@@ -3011,6 +3121,11 @@ export interface components {
             client_id: string;
             /** @description Non-secret fixed endpoint and scope configuration; absent for Google Calendar. */
             configuration?: string | null;
+            /**
+             * Format: uuid
+             * @description Immutable directory-owned Connected app parent key.
+             */
+            connected_app_id: string;
             /** @description Whether customer connections are enabled. */
             enabled: boolean;
             /** @description Secret existence only; replacement is write-only. */
@@ -3034,6 +3149,8 @@ export interface components {
         };
         /** @description Safe owned account selection with a checked generation. */
         ConsentConnection: {
+            /** @description Provider-proved email, display metadata only. */
+            account_email?: string | null;
             /**
              * Format: int64
              * @description Generation displayed for approval.
@@ -3230,6 +3347,40 @@ export interface components {
             has_password: boolean;
             /** @description Recent authentication must be renewed for protected changes. */
             recent_authentication_required: boolean;
+        };
+        /** @description Fixed safe event projection: no arbitrary audit payload or upstream response. */
+        DelegationEvent: {
+            account_email?: string | null;
+            action: string;
+            /** Format: uuid */
+            actor_id?: string | null;
+            actor_kind: string;
+            /** @description Current display name; immutable actor reference remains separately available. */
+            actor_name: string;
+            application?: string | null;
+            /** Format: int64 */
+            authorization_duration_seconds?: number | null;
+            /** Format: uuid */
+            client_id?: string | null;
+            /** Format: int64 */
+            connection_generation?: number | null;
+            /** Format: uuid */
+            connection_id?: string | null;
+            /** Format: uuid */
+            connector_id?: string | null;
+            /** Format: int64 */
+            expires_at_seconds?: number | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            occurred_at_seconds: number;
+            scopes: string[];
+            service?: string | null;
+        };
+        /** @description A chronological page; expiration describes a deadline, not a fabricated event. */
+        DelegationHistory: {
+            items: components["schemas"]["DelegationEvent"][];
+            next_cursor?: string | null;
         };
         /** @description Revision and dependency snapshot returned by the preview. */
         DeleteBody: {
@@ -3516,6 +3667,13 @@ export interface components {
             redirect_uri: string;
             /** @description Frozen requested permissions. */
             scopes: string[];
+        };
+        /** @description Nonbinding, API-owned authentication eligibility; restart may consume a stale bound request. */
+        InteractionAuthentication: {
+            /** @description Present only for a verified terminated application request. */
+            redirect_uri?: string | null;
+            /** @description API-owned authentication and duration eligibility. */
+            status: components["schemas"]["AuthenticationStatus"];
         };
         /** @description Inactive results contain only active=false, regardless of absence or foreign ownership. */
         Introspection: {
@@ -4049,10 +4207,20 @@ export interface components {
         /** @description A selected provider and its exact permission allowance; never an Auth360 action. */
         SelectedProvider: {
             /**
+             * Format: int32
+             * @description Developer-configured approval duration, 1..=86400 seconds; never customer-editable.
+             */
+            authorization_duration_seconds?: number;
+            /**
              * Format: uuid
              * @description Directory-local connected app.
              */
             connector_id: string;
+            /**
+             * Format: int64
+             * @description Required when changing an existing binding; absent for a new binding.
+             */
+            expected_revision?: number | null;
             /** @description Exact provider-defined OAuth permissions, including required account-identity scopes. */
             scopes: string[];
         };
@@ -6171,6 +6339,48 @@ export interface operations {
             };
         };
     };
+    delegation_audit_history: {
+        parameters: {
+            query?: {
+                /** @description At most 100 events, default 25. */
+                limit?: number;
+                /** @description Last event from the same authorized result set. */
+                cursor?: string;
+                /** @description Registered application filter. */
+                client_id?: string;
+                /** @description Service filter. */
+                connector_id?: string;
+                /** @description Fixed outcome suffix, for example consented, denied or revoked. */
+                outcome?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authorized directory delegation history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelegationHistory"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     agent_options: {
         parameters: {
             query?: never;
@@ -7823,7 +8033,18 @@ export interface operations {
     };
     connector_list: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Persisted Connected app parent in this directory. */
+                connected_app_id?: string;
+                /** @description Fixed provider kind: salesforce, google_gmail, google_calendar or oauth2. */
+                kind?: string;
+                /** @description Literal case-insensitive configuration label or immutable-key substring, at most 128 bytes. */
+                q?: string;
+                /** @description Page size, one through one hundred; filtered requests default to twenty-five. */
+                limit?: number;
+                /** @description Last immutable key from the preceding matching page. */
+                cursor?: string;
+            };
             header?: never;
             path: {
                 identity_directory_id: string;
@@ -16019,6 +16240,65 @@ export interface operations {
             };
         };
     };
+    interaction_authentication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+                interaction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Authentication eligibility */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InteractionAuthentication"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing customer session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     interaction_consent: {
         parameters: {
             query?: never;
@@ -16211,6 +16491,57 @@ export interface operations {
             };
             /** @description Unavailable */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delegation_history: {
+        parameters: {
+            query?: {
+                /** @description At most 100 events, default 25. */
+                limit?: number;
+                /** @description Last event from the same authorized result set. */
+                cursor?: string;
+                /** @description Registered application filter. */
+                client_id?: string;
+                /** @description Service filter. */
+                connector_id?: string;
+                /** @description Fixed outcome suffix, for example consented, denied or revoked. */
+                outcome?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Owned delegation history */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DelegationHistory"];
+                };
+            };
+            /** @description Invalid filters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

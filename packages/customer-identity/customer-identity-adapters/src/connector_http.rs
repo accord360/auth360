@@ -2,7 +2,7 @@
 use crate::{
     business_http::{BusinessState, bearer, no_store},
     connector_store::PgConnectorStore,
-    transport::{ApiError, SafeJson, SafePath as Path},
+    transport::{ApiError, SafeJson, SafePath as Path, SafeQuery as Query},
 };
 use axum::{
     Router,
@@ -11,11 +11,12 @@ use axum::{
     response::Response,
     routing::get,
 };
-use customer_identity_application::connector::{ConfigureConnector, Connectors};
+use customer_identity_application::connector::{ConfigureConnector, ConnectorSearch, Connectors};
 use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::Arc;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 /// Supported connected-service catalog.
 #[derive(ToSchema)]
@@ -30,6 +31,8 @@ pub enum ConnectorKind {
 /// Safe connector view; stored secrets never leave custody.
 #[derive(Serialize, ToSchema)]
 pub struct ConnectorView {
+    /// Immutable directory-owned Connected app parent key.
+    pub connected_app_id: Uuid,
     /// Exact provider-defined OAuth scope catalog; no local action aliases.
     pub scopes: Vec<String>,
     /// Connector identifier.
@@ -56,10 +59,43 @@ pub struct ConnectorView {
 /// Bounded connector list.
 #[derive(Serialize, ToSchema)]
 pub struct ConnectorPage {
+    /// Persisted directory-owned Connected apps, including apps without configurations.
+    pub connected_apps: Vec<ConnectedAppView>,
     /// Configured connected apps.
     pub items: Vec<ConnectorView>,
-    /// This bounded setup catalog has no next page.
+    /// Last immutable key; supply as cursor to continue the same search.
     pub next_cursor: Option<String>,
+    /// Complete non-retired configuration counts by provider in the authorized directory.
+    pub provider_counts: BTreeMap<String, u64>,
+}
+/// Safe Connected app parent metadata; never includes OAuth credentials.
+#[derive(Serialize, ToSchema)]
+pub struct ConnectedAppView {
+    /// Immutable directory-owned Connected app key.
+    pub id: Uuid,
+    /// Protocol adapter kind.
+    #[schema(value_type = ConnectorKind)]
+    pub kind: String,
+    /// Recognizable Connected app name.
+    pub name: String,
+    /// Complete non-retired OAuth configuration count.
+    pub configuration_count: u64,
+}
+/// Optional bounded catalog filters; an unfiltered no-query request retains setup compatibility.
+#[derive(Deserialize, IntoParams)]
+#[serde(deny_unknown_fields)]
+#[into_params(parameter_in=Query)]
+pub struct ConnectorListQuery {
+    /// Persisted Connected app parent in this directory.
+    pub connected_app_id: Option<Uuid>,
+    /// Fixed provider kind: salesforce, google_gmail, google_calendar or oauth2.
+    pub kind: Option<String>,
+    /// Literal case-insensitive configuration label or immutable-key substring, at most 128 bytes.
+    pub q: Option<String>,
+    /// Page size, one through one hundred; filtered requests default to twenty-five.
+    pub limit: Option<u16>,
+    /// Last immutable key from the preceding matching page.
+    pub cursor: Option<Uuid>,
 }
 /// Provider credentials are configured here, not through deployment environment variables.
 #[derive(Deserialize, ToSchema)]
@@ -109,6 +145,7 @@ fn dto(
         .and_then(|s| s.ui_origin())
         .unwrap_or(&state.public_origin);
     ConnectorView {
+        connected_app_id: *row.connected_app_id.as_uuid(),
         scopes: row.scopes,
         id: *row.id.as_uuid(),
         name: row.name,
@@ -125,26 +162,60 @@ fn dto(
     }
 }
 /// List connected-app configuration with directory-scoped authority.
-#[utoipa::path(get,operation_id="connector_list",path="/v1/admin/identity-directories/{identity_directory_id}/connectors",params(("identity_directory_id"=Uuid,Path)),responses((status=200,description="Completed",body=ConnectorPage),(status=400,description="Invalid configuration",body=crate::transport::ErrorBody),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody),(status=404,description="Not found",body=crate::transport::ErrorBody),(status=409,description="Conflict",body=crate::transport::ErrorBody),(status=503,description="Configure independent vault custody",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
+#[utoipa::path(get,operation_id="connector_list",path="/v1/admin/identity-directories/{identity_directory_id}/connectors",params(("identity_directory_id"=Uuid,Path),ConnectorListQuery),responses((status=200,description="Completed",body=ConnectorPage),(status=400,description="Invalid configuration",body=crate::transport::ErrorBody),(status=401,description="Unauthenticated",body=crate::transport::ErrorBody),(status=403,description="Forbidden",body=crate::transport::ErrorBody),(status=404,description="Not found",body=crate::transport::ErrorBody),(status=409,description="Conflict",body=crate::transport::ErrorBody),(status=503,description="Configure independent vault custody",body=crate::transport::ErrorBody)),security(("bearerAuth"=[])))]
 pub(crate) async fn list(
     State(state): State<Arc<BusinessState>>,
     headers: HeaderMap,
     Path(directory): Path<Uuid>,
+    Query(query): Query<ConnectorListQuery>,
 ) -> Result<Response, ApiError> {
     let actor = state
         .store
         .administrator_context(&bearer(&headers)?)
         .await?;
     let store = store(&state)?;
-    let items = store
-        .connectors(actor, IdentityDirectoryId::from_uuid(directory))
-        .await?
-        .into_iter()
-        .map(|r| dto(&state, directory, r))
-        .collect();
+    let complete = query.limit.is_none()
+        && query.kind.is_none()
+        && query.q.is_none()
+        && query.cursor.is_none()
+        && query.connected_app_id.is_none();
+    let page = store
+        .search_connectors(
+            actor,
+            IdentityDirectoryId::from_uuid(directory),
+            ConnectorSearch {
+                connected_app: query.connected_app_id.map(IdentityId::from_uuid),
+                kind: query.kind,
+                query: query.q.unwrap_or_default(),
+                limit: query.limit.unwrap_or(if complete { 100 } else { 25 }),
+                after: query.cursor.map(IdentityId::from_uuid),
+            },
+        )
+        .await?;
+    if complete && page.next.is_some() {
+        return Err(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "catalog_requires_pagination",
+        ));
+    }
     Ok(no_store(ConnectorPage {
-        items,
-        next_cursor: None,
+        items: page
+            .items
+            .into_iter()
+            .map(|row| dto(&state, directory, row))
+            .collect(),
+        next_cursor: page.next.map(|id| id.as_uuid().to_string()),
+        provider_counts: page.provider_counts,
+        connected_apps: page
+            .connected_apps
+            .into_iter()
+            .map(|app| ConnectedAppView {
+                id: *app.id.as_uuid(),
+                kind: app.kind,
+                name: app.name,
+                configuration_count: app.configuration_count,
+            })
+            .collect(),
     }))
 }
 /// Read connected-app configuration with directory-scoped authority.

@@ -5,6 +5,12 @@ use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
 use std::future::Future;
 /// Safe connection projection for the authenticated owner.
 pub struct Connection {
+    /// Last confirmed interactive provider connection; generic updates do not change it.
+    pub last_connected_at_seconds: Option<i64>,
+    /// Successful provider credentials recorded by connection/refresh audit events.
+    pub provider_tokens_obtained: u64,
+    /// Successful credential deliveries, which may reuse a provider credential.
+    pub access_deliveries: u64,
     /// Provider-returned email for display, not a subject key.
     pub account_email: Option<String>,
     /// Google supports a separate identity-only email label confirmation.

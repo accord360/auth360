@@ -1,5 +1,5 @@
 import { SidebarAccount } from "@auth360/identity-core-ui/components/sidebar-account";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   UserRound,
@@ -26,6 +26,7 @@ export function CustomerWorkspace({
   operations,
   submit,
   refresh,
+  content,
   routes = { customer: "/identity-directories", native: "/native" },
 }: {
   page: Page;
@@ -33,6 +34,7 @@ export function CustomerWorkspace({
   operations: Record<string, Operation>;
   submit: Submit;
   refresh: () => Promise<void>;
+  content?: ReactNode;
 }) {
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
@@ -107,6 +109,7 @@ export function CustomerWorkspace({
     ["Linked identities", "/account/linked-identities", Fingerprint],
     ["Connections", "/account/connections", Fingerprint],
     ["Agent access", "/account/agent-grants", ShieldCheck],
+    ["Access history", "/account/access-history", ShieldCheck],
     ["Security", "/account/security", ShieldCheck],
     ["Sessions", "/account/sessions", Monitor],
   ] as const;
@@ -329,7 +332,9 @@ export function CustomerWorkspace({
                 </p>
               </Panel>
             )}
-          {page.operationId === "connection_list" ? null : items ? (
+          {content ? (
+            content
+          ) : page.operationId === "connection_list" ? null : items ? (
             <section className="console-table-panel customer-table-panel">
               <div className="table-toolbar">
                 <div>

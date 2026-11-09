@@ -287,3 +287,15 @@ scope-set policy and renewable encrypted custody. Provider API tools execute in 
 application. No connector action resource or permission alias is generated. First-party API scope
 resolution remains independent. See [provider authorization](customer-provider-authorization.md)
 for custody, revocation and migration details.
+
+## Customer Connected app configuration hierarchy
+
+Customer Identity stores directory-owned Connected app parents in
+`customer_connected_apps`. OAuth credential configurations remain in
+`customer_connector_registrations`, with an immutable `connected_app_id` relationship
+enforced by a composite directory/parent/adapter-kind foreign key. The parent is a
+catalog/configuration entity, not a customer identity or grant. Protocol adapters
+and local artwork remain code-backed; the UI reads app entities and configuration
+counts from authorized API projections. Existing customer connections, custody,
+agent bindings and approvals continue to reference the unchanged configuration ID.
+System/workload-owned provider authorization is outside this customer-delegated model.

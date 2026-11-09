@@ -138,6 +138,12 @@ absence from logs and browser assets. External provider interoperability is veri
 with the controlled OIDC fixture; tenant-specific vendor configuration still needs
 an operator smoke test before production rollout.
 
+Native login marks the email/account as `autocomplete="username"` and the password
+as `autocomplete="current-password"` so browser-managed saved credentials can fill
+both. Signup retains new-password semantics. Auth360 never retrieves a stored
+password for display. Email identifier lookup already trims and lowercases input;
+passwords and provider subject identifiers remain exact.
+
 ## Management console
 
 Open `/admin/identity-directories` after administrator login. Use **Create directory**
@@ -348,3 +354,62 @@ stop it and disconnected grants stay disconnected. Provider-returned account ema
 are display metadata, never substitutes for provider subjects. Old Google accounts
 may first ask for identity-only email confirmation; those credentials are discarded
 and never replace the business tokens or create application approvals.
+
+
+### Conditional authentication and agent delegation consent
+
+Provider consent reuses an eligible recent directory customer session. The API
+projects authentication eligibility before binding; required fresh login preserves
+only an unbound browser/directory request. Stale bound attempts cannot switch
+sessions and return a fixed application retry outcome. See the
+[provider authorization guide](../../docs/customer-provider-authorization.md#session-reuse-registered-duration-and-saved-connections).
+
+Agent consent uses a two-column desktop layout stacked on mobile, with the
+API-verified agent, customer, provider email, readable permissions, configured
+duration and retained-connection disclosure. Essential custody/model-sharing and
+already-issued-access limits remain visible; raw protocol details are expandable.
+The customer only accepts or declines. The developer sets duration on provider
+registration, and both the summary and Allow button use that frozen value.
+Native forms work without JavaScript and never hydrate credentials.
+
+Customer **Access history** is an owner-only native page with server-side filters
+and pagination. Directory audit viewers have a separate authorized history route.
+The history contains authority/credential-delivery outcomes, not mailbox content
+or proof that the agent executed an external action. Schema 36 adds registered
+duration and safe audit metadata; deploy a compatible API/UI pair without
+resetting data, changing custody keys or running a schema-35 binary on the new database.
+
+## Connected app configuration navigation
+
+Connected apps uses fixed provider names and local artwork, with distinct OAuth
+credential configurations nested below each provider. Application and agent details
+show configured service permissions/duration and links to each other; provider
+configuration details show their associated agents. Source API permissions remain
+authoritative and missing/forbidden metadata is not shown as an empty configuration.
+Provider identity remains fixed. Administrators name each credential configuration
+independently; its existing immutable ID is shown as a copyable configuration key.
+The compact provider overview links to dedicated provider configuration pages in
+the dashboard; configurations never expand underneath the overview cards.
+
+The provider overview uses searchable rows and explicit View configurations links.
+Dedicated provider pages search all authorized configurations by label/key through
+the API, show active/reset/empty states and preserve search during keyset pagination.
+Provider counts cover the complete catalog. Search is a native GET form, with
+progressive automatic submission while JavaScript is available; changing the query
+resets the cursor. Provider identity and credential configuration remain separate.
+
+The overview now reads persisted Connected app summaries from the API rather than
+constructing entities from the artwork registry. Links use the saved parent key at
+`connectors/apps/<connected-app-id>`; old kind-based provider routes still resolve.
+Individual OAuth configuration keys, details and callback URLs remain unchanged.
+The UI artwork registry chooses icons only. Paired schema-37 API/UI deployment is
+required for this parent-model extension; older schema-36 API images cannot be used
+on the migrated database.
+
+OAuth configuration forms suggest scopes from fixed public Google Discovery and
+Salesforce OIDC metadata endpoints. Suggestions are cached and fetched without
+credentials, with bounded requests; unavailable metadata falls back to known
+suggestions. Custom OAuth remains manual-only. Native checkboxes and the
+Additional scopes field preserve saved selections, including custom values.
+Published scopes are suggestions, not proof of client enablement or customer
+consent. Saving a catalog does not grant an agent or customer more access.

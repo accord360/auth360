@@ -203,6 +203,11 @@ def create_app(
             pending = runner.pending() if runner else None
             digest = pending["operation"]["digest"] if pending else ""
             try:
+                if fields.get("error") == "login_required" and "code" not in fields:
+                    return RedirectResponse(
+                        await auth.restart_authentication(session, fields.get("state", ""), digest),
+                        status_code=303,
+                    )
                 oauth, subject, tokens = await auth.callback(
                     session,
                     fields.get("state", ""),

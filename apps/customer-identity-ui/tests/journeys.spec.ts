@@ -47,9 +47,17 @@ test.beforeAll(async ({ browser, request }) => {
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto(ui + "/admin/login");
+  await expect(page.getByLabel("Identifier", { exact: true })).toHaveAttribute(
+    "autocomplete",
+    "username",
+  );
+  await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute(
+    "autocomplete",
+    "current-password",
+  );
   await expect(page.locator("h1")).toHaveCSS("font-size", "30px");
   await expect(page).toHaveTitle("Administrator sign in · Customer Identity");
-  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Identifier", { exact: true }).fill("OWNER@EXAMPLE.TEST");
   await page.getByLabel("Password", { exact: true }).fill(" correct café ");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(/rotate-password/);
@@ -1590,7 +1598,9 @@ test("native agent consent requires an owned connection and customer can revoke 
   await call(request, base + "/agents", {
     name: "Calendar assistant",
     client_id: client.id,
-    providers: [{ connector_id: connector.id, scopes: connector.scopes }],
+    providers: [
+      { connector_id: connector.id, scopes: connector.scopes, authorization_duration_seconds: 600 },
+    ],
     enabled: true,
   });
   const { createHash, randomUUID } = await import("node:crypto");
@@ -1612,11 +1622,13 @@ test("native agent consent requires an owned connection and customer can revoke 
     connector_id: connector.id,
   }).toString();
   await page.goto(authorization.href);
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Identifier", { exact: true }).fill("SoLo@EXAMPLE.TEST");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Allow access", exact: true })).toBeDisabled();
-  await expect(page.getByText(/Connect your service account first/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Allow for 10 minutes", exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByText(/Connect your service account to review/)).toBeVisible();
   await request.post(control + "/seed-agent-connection", {
     data: { directory, user: user.id, connector: connector.id, connection },
   });
@@ -1627,21 +1639,68 @@ test("native agent consent requires an owned connection and customer can revoke 
   await expect(
     page.getByRole("button", { name: "Reconnect Calendar test", exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Allow access", exact: true })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Allow for 10 minutes", exact: true }),
+  ).toBeDisabled();
   await request.post(control + "/set-agent-connection-status", {
     data: { directory, connection, status: "ready" },
   });
   await page.reload();
+  await page.getByText("Manage service connection", { exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Reconnect Calendar test", exact: true }),
   ).toBeVisible();
   await expect(page.locator('input[name="reconnect_id"]')).toHaveValue(connection);
-  await page.getByLabel("Connected account", { exact: true }).selectOption(connection + ":1");
-  await page.getByLabel("Access expires after", { exact: true }).selectOption("3600");
+  await page.getByText("Manage service connection", { exact: true }).click();
+  await page.getByLabel("Service account", { exact: true }).selectOption(connection + ":1");
+  await expect(page.getByLabel("Access expires after", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Your connection stays saved.", { exact: true })).toBeVisible();
+  await expect(page.getByText("10 minutes", { exact: true })).toBeVisible();
+  await expect(page.locator('select[name="duration_seconds"]')).toHaveCount(0);
+  for (const [mode, width, height] of [
+    ["light", 1280, 720],
+    ["light", 1024, 768],
+    ["light", 657, 910],
+    ["dark", 390, 844],
+    ["dark", 640, 480],
+  ] as const) {
+    await ctx.addCookies([{ name: "auth360_appearance", value: `${mode}.emerald`, url: ui }]);
+    await page.setViewportSize({ width, height });
+    await page.reload();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+    await expect(page.locator('script[type="module"]')).toHaveCount(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1),
+    ).toBe(true);
+    for (const name of ["Allow for 10 minutes", "Cancel"]) {
+      const box = await page.getByRole("button", { name, exact: true }).boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.y).toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+    }
+    await expect(
+      page.getByText("The application may share permitted data with its model.", { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+    if (width >= 1024 && height >= 720) {
+      await expect(page.getByLabel("Service account", { exact: true })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(page.getByText(/After 10 minutes, Calendar assistant needs/)).toBeInViewport({
+        ratio: 1,
+      });
+    }
+    await page.screenshot({ path: `/tmp/agent-delegation-consent-${mode}.png`, fullPage: true });
+    await page.screenshot({
+      path: `/tmp/agent-delegation-consent-${width}-${height}-${mode}.png`,
+      fullPage: true,
+    });
+  }
   await page.route(process.env.CUSTOMER_UI_TEST_RP + "/callback**", (r) =>
     r.fulfill({ contentType: "text/html", body: "<h1>Returned to agent</h1>" }),
   );
-  await page.getByRole("button", { name: "Allow access", exact: true }).click();
+  await page.getByRole("button", { name: "Allow for 10 minutes", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Returned to agent" })).toBeVisible();
   await page.goto(ui + "/identity-directories/" + directory + "/account/agent-grants");
   await expect(page.getByRole("heading", { name: "Agent access", exact: true })).toBeVisible();
@@ -1649,12 +1708,43 @@ test("native agent consent requires an owned connection and customer can revoke 
   await expect(page.getByText("fixture-account", { exact: true })).toBeVisible();
   expect(await page.content()).not.toContain("connector-secret-canary");
   const detail = page.url();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(ui + `/identity-directories/${directory}/account/access-history`);
+  await expect(page.getByRole("heading", { name: "Access history", exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("list", { name: "Delegation audit events" })
+      .getByText("Access approved", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Configured approval: 10 minutes", { exact: true })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+  await page.screenshot({ path: "/tmp/agent-delegation-history.png", fullPage: true });
+  await page.goto(detail);
   const cookies = await ctx.cookies();
   await ctx.close();
   // Mutation dialogs hydrate only safe grant metadata, never protocol tokens.
   const hydrated = await browser.newContext();
   await hydrated.addCookies(cookies);
   const account = await hydrated.newPage();
+  await account.goto(ui + `/identity-directories/${directory}/account/access-history`);
+  await account.getByRole("combobox", { name: "Activity", exact: true }).click();
+  await account.getByRole("option", { name: "Access approved", exact: true }).click();
+  await expect.poll(() => new URL(account.url()).searchParams.get("outcome")).toBe("consented");
+  await expect(account.getByRole("status").filter({ hasText: "1 active filter" })).toBeVisible();
+  await expect(
+    account.getByRole("link", { name: "Remove activity filter", exact: true }),
+  ).toBeVisible();
+  const applicationFilter = account.getByRole("combobox", { name: "Application", exact: true });
+  await expect(applicationFilter).toHaveAttribute("data-slot", "select-trigger");
+  await applicationFilter.focus();
+  await account.keyboard.press("ArrowDown");
+  await expect(account.getByRole("listbox")).toBeVisible();
+  await account.keyboard.press("Escape");
+  await expect(applicationFilter).toBeFocused();
+  await expect(account.getByRole("button", { name: "Filter history", exact: true })).toHaveCount(0);
+  await account.getByRole("link", { name: "Reset filters", exact: true }).click();
+  await expect.poll(() => new URL(account.url()).search).toBe("");
+  await expect(account.getByText("Showing all activity", { exact: true })).toBeVisible();
   await account.goto(detail);
   await account.getByRole("button", { name: "Revoke agent access", exact: true }).click();
   await account
@@ -1765,16 +1855,10 @@ test("native agent consent requires an owned connection and customer can revoke 
   await expect(
     account.getByRole("heading", { name: "Provider reconnect", exact: true }),
   ).toBeVisible();
-  expect(providerScopes).toHaveLength(2);
+  expect(providerScopes).toHaveLength(3);
   expect(providerScopes).toContain("openid");
-  expect(
-    providerScopes.some((scope) =>
-      [
-        "https://www.googleapis.com/auth/calendar.freebusy",
-        "https://www.googleapis.com/auth/calendar.readonly",
-      ].includes(scope),
-    ),
-  ).toBe(true);
+  expect(providerScopes).toContain("https://www.googleapis.com/auth/calendar.freebusy");
+  expect(providerScopes).toContain("https://www.googleapis.com/auth/calendar.readonly");
   await hydrated.close();
 });
 
@@ -1797,28 +1881,51 @@ test("connector catalog offers Salesforce and custom OAuth setup as native pages
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.goto(path);
   await page.getByRole("link", { name: "Custom OAuth 2.0 service", exact: true }).click();
-  await expect(page.getByLabel("Provider scopes", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Additional scopes (manual)", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Read action URL", { exact: true })).toHaveCount(0);
   await expect(page.getByLabel("Token endpoint authentication", { exact: true })).toHaveValue(
     "client_secret_post",
   );
   await page.goto(path);
   await page.getByRole("link", { name: "Gmail", exact: true }).click();
-  const scopeInput = page.getByLabel("Provider scopes", { exact: true });
+  const scopeInput = page.getByLabel("Additional scopes (manual)", { exact: true });
   await expect(scopeInput).toHaveJSProperty("tagName", "TEXTAREA");
-  await expect(scopeInput).toHaveValue(
-    "openid\nhttps://www.googleapis.com/auth/gmail.readonly\nhttps://www.googleapis.com/auth/gmail.compose",
-  );
-  await page.locator('input[name="name"]').fill("Native Gmail setup");
+  await expect(scopeInput).toHaveValue("");
+  await expect(page.locator('input[name="scope_choice"][value="openid"]')).toBeChecked();
+  await expect(
+    page.locator(
+      'input[name="scope_choice"][value="https://www.googleapis.com/auth/gmail.readonly"]',
+    ),
+  ).toBeChecked();
+  await expect(
+    page.locator(
+      'input[name="scope_choice"][value="https://www.googleapis.com/auth/gmail.compose"]',
+    ),
+  ).toBeChecked();
+  await scopeInput.fill("provider.custom.read");
+  await page.getByLabel("Configuration name", { exact: true }).fill("Gmail Production");
   await page.locator('input[name="client_id"]').fill("gmail-native-client");
   await page.locator('input[name="client_secret"]').fill("gmail-client-secret-canary");
   await page.getByRole("button", { name: "Create connector", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "Native Gmail setup", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Gmail", exact: true })).toBeVisible();
+  await expect(page.getByText("Gmail Production", { exact: true })).toBeVisible();
   await expect(page.getByText(/Provider scopes:/)).toContainText(
     "https://www.googleapis.com/auth/gmail.compose",
   );
+  expect(await page.content()).not.toContain("gmail-client-secret-canary");
+  await expect(page.getByText(/Provider scopes:/)).toContainText("provider.custom.read");
+  const configurationUrl = page.url();
+  await page.locator('a[href*="connector_update"]').click();
+  await expect(page.getByLabel("Configuration name", { exact: true })).toHaveValue(
+    "Gmail Production",
+  );
+  await expect(page.getByLabel("Additional scopes (manual)", { exact: true })).toHaveValue(
+    "provider.custom.read",
+  );
+  await page.getByLabel("Configuration name", { exact: true }).fill("Gmail Main Workspace");
+  await page.locator('button[type="submit"]').click();
+  await expect(page).toHaveURL(configurationUrl);
+  await expect(page.getByText("Gmail Main Workspace", { exact: true })).toBeVisible();
   expect(await page.content()).not.toContain("gmail-client-secret-canary");
   await context.close();
 });
@@ -1871,11 +1978,122 @@ test("guided agent creation provisions multiple services without manual scopes o
   await page.getByRole("link", { name: "Continue to agent setup" }).click();
   expect(await page.content()).not.toContain(secret);
   await expect(
-    page.getByRole("link", { name: "View OAuth client and customer access" }),
+    page
+      .locator("details")
+      .filter({ has: page.getByText("Integration setup guide", { exact: true }) }),
+  ).not.toHaveAttribute("open", "");
+  await expect(
+    page.getByRole("link", { name: "Manage connected services", exact: true }),
+  ).toHaveCount(1);
+  await expect(page.getByRole("link", { name: "View application", exact: true })).toBeVisible();
+  const applicationHref = await page
+    .getByRole("link", { name: "View application", exact: true })
+    .getAttribute("href");
+  await page.goto(ui + applicationHref);
+  await expect(
+    page.getByRole("region", { name: "Application and connected services" }),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Manage connected services" }).click();
+  await expect(page.getByRole("link", { name: "Guided actor", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Setup Calendar", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Setup Calendar", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Used by applications", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Guided actor", exact: true })).toBeVisible();
+  await page.goto(ui + `/admin/identity-directories/${directory}/connectors`);
+  await expect(page.getByRole("region", { name: "Connected app providers" })).toBeVisible();
+  await expect(page.locator("#provider-configurations")).toHaveCount(0);
+  await page.getByLabel("Search connected apps", { exact: true }).fill("gMa");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "View Gmail configurations", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "View Google Calendar configurations", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("Search active: gMa");
+  await page.getByRole("link", { name: "Reset search", exact: true }).click();
+  await page.screenshot({
+    path: "/private/tmp/customer-provider-search-overview.png",
+    fullPage: true,
+  });
+  await page
+    .getByRole("link", { name: "View Google Calendar configurations", exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(`/connectors/apps/${String(first.connected_app_id)}$`));
+  expect(first.connected_app_id).toBe(second.connected_app_id);
+  await expect(page.getByRole("group", { name: "Choose provider" })).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Google Calendar configurations", exact: true, level: 1 }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Manage configuration", exact: true })).toHaveCount(
+    0,
+  );
+  const configurationLinks = page.getByRole("link", { name: "View configuration", exact: true });
+  const configurationTargets = await configurationLinks.evaluateAll((links) =>
+    links.map((link) => link.getAttribute("href")),
+  );
+  expect(configurationTargets.length).toBeGreaterThanOrEqual(2);
+  expect(new Set(configurationTargets).size).toBe(configurationTargets.length);
+  await page.screenshot({
+    path: "/private/tmp/customer-provider-configuration-list.png",
+    fullPage: true,
+  });
+  await page.getByLabel("Search OAuth configurations", { exact: true }).fill("setup CALENDAR two");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(page.getByRole("link", { name: "View configuration", exact: true })).toHaveCount(1);
+  await expect(
+    page.getByRole("heading", { name: "Setup Calendar Two", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Setup Calendar", exact: true })).toHaveCount(0);
+  await expect(page).not.toHaveURL(/cursor=/);
+  await page.getByRole("link", { name: "Reset search", exact: true }).click();
+  await page.getByRole("link", { name: "All connected apps" }).click();
+  await expect(page.locator("#provider-configurations")).toHaveCount(0);
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Google Calendar configurations", level: 1 }),
+  ).toBeVisible();
+  await page.goto(ui + applicationHref);
+  await page.getByRole("link", { name: "Manage connected services", exact: true }).first().click();
   await expect(page.getByText("Setup Calendar", { exact: true })).toBeVisible();
   await expect(page.getByText("Setup Calendar Two", { exact: true })).toBeVisible();
+  const bindingsUrl = page.url();
+  const bindingsPath = bindingsUrl.replace(ui, "/v1");
+  const before = (await call(request, bindingsPath)).items.find(
+    (binding: { connector_id: string }) => binding.connector_id === first.id,
+  );
+  expect(before.authorization_duration_seconds).toBe(600);
+  const editorContext = await browser.newContext({ storageState: await context.storageState() });
+  const editor = await editorContext.newPage();
+  await editor.goto(bindingsUrl);
+  const row = editor.getByRole("row").filter({ hasText: "Setup Calendar" }).filter({
+    hasNotText: "Setup Calendar Two",
+  });
+  await expect(row.getByRole("cell", { name: "600", exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Edit service approval", exact: true }).click();
+  const edit = editor.getByRole("dialog");
+  await edit.getByLabel("Approval duration (seconds)", { exact: true }).fill("900");
+  await edit.getByRole("button", { name: "Edit service approval", exact: true }).click();
+  await expect(edit).toBeHidden();
+  const after = (await call(request, bindingsPath)).items.find(
+    (binding: { connector_id: string }) => binding.connector_id === first.id,
+  );
+  expect(after.authorization_duration_seconds).toBe(900);
+  expect(after.revision).toBe(before.revision + 1);
+  expect(after.scopes).toEqual(before.scopes);
+  await editor.goto(ui + `/admin/identity-directories/${directory}/access-history`);
+  await expect(editor.getByRole("heading", { name: "Access history", exact: true })).toBeVisible();
+  await expect(editor.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
+  await editor.getByRole("combobox", { name: "Activity", exact: true }).click();
+  await editor.getByRole("option", { name: "Approval duration configured", exact: true }).click();
+  await expect
+    .poll(() => new URL(editor.url()).searchParams.get("outcome"))
+    .toBe("duration_configured");
+  await expect(editor.getByRole("list", { name: "Active filters" })).toContainText(
+    "Approval duration configured",
+  );
+  await editorContext.close();
   await page.goto(ui + `/admin/identity-directories/${directory}/connectors/${first.id}`);
   await expect(page.getByText(/Provider scopes:/)).toBeVisible();
   await expect(page.getByRole("link", { name: "View linked resource and scopes" })).toHaveCount(0);

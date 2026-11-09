@@ -11,7 +11,10 @@ use axum::{
     routing::{get, post},
 };
 use customer_identity_application::{
-    interaction::{BeginAuthorization, BrowserInteractions, ConsentDecision, InteractionProof},
+    interaction::{
+        AuthenticationEligibility, BeginAuthorization, BrowserInteractions, ConsentDecision,
+        InteractionProof,
+    },
     protocol::ProtocolError,
 };
 use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
@@ -70,6 +73,12 @@ pub struct Interaction {
 /// Credential-free hosted agent consent projection.
 #[derive(Serialize, ToSchema)]
 pub struct AgentConsent {
+    /// API-verified registered agent; never inferred from a display name.
+    pub is_agent: bool,
+    /// Frozen developer-configured approval duration.
+    pub authorization_duration_seconds: u32,
+    /// Saved renewal custody lasts beyond an individual approval.
+    pub retains_connection: bool,
     /// Configured connected service.
     pub service: String,
     /// Exact provider-defined permission strings for backend delivery.
@@ -88,6 +97,8 @@ pub struct ConsentConnection {
     pub id: Uuid,
     /// Verified provider subject.
     pub subject: String,
+    /// Provider-proved email, display metadata only.
+    pub account_email: Option<String>,
     /// Generation displayed for approval.
     pub generation: u64,
 }
@@ -101,9 +112,9 @@ pub struct CompleteConsent {
     pub connection_id: Option<Uuid>,
     /// Displayed connection generation; stale selections are rejected.
     pub connection_generation: Option<u64>,
-    /// One hour by default, at most twenty-four hours.
+    /// Legacy equality assertion; cannot override registered duration.
     pub duration_seconds: Option<u32>,
-    /// Twenty admitted calls by default and at most twenty.
+    /// Retired call budget; any supplied value is rejected.
     pub call_limit: Option<u32>,
 }
 /// Safe return target, consumed only by the hosted UI server's native redirect.
@@ -118,6 +129,10 @@ fn error(value: ProtocolError) -> ApiError {
         ProtocolError::Unavailable => {
             ApiError(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable")
         }
+        ProtocolError::DurationUnavailable => ApiError(
+            StatusCode::BAD_REQUEST,
+            "authorization_duration_unavailable",
+        ),
         ProtocolError::InvalidScope => ApiError(StatusCode::BAD_REQUEST, "invalid_scope"),
         _ => ApiError(StatusCode::BAD_REQUEST, "invalid_request"),
     }
@@ -233,6 +248,9 @@ pub(crate) async fn read(
         scopes: result.scopes,
         authenticated: result.authenticated,
         delegation: result.delegation.map(|d| AgentConsent {
+            is_agent: d.is_agent,
+            authorization_duration_seconds: d.authorization_duration_seconds,
+            retains_connection: d.retains_connection,
             name: d.name,
             service: d.service,
             provider_scopes: d.provider_scopes,
@@ -243,10 +261,68 @@ pub(crate) async fn read(
                 .map(|c| ConsentConnection {
                     id: *c.id.as_uuid(),
                     subject: c.subject,
+                    account_email: c.account_email,
                     generation: c.generation,
                 })
                 .collect(),
         }),
+    }))
+}
+/// Closed eligibility vocabulary; unknown statuses cannot imply permission.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthenticationStatus {
+    /// The current session is eligible.
+    Ready,
+    /// An unbound request needs fresh customer login.
+    ReauthenticationRequired,
+    /// A bound stale attempt was terminated.
+    RestartRequired,
+    /// Registered approval period cannot fit remaining session authority.
+    DurationUnavailable,
+}
+/// Nonbinding, API-owned authentication eligibility; restart may consume a stale bound request.
+#[derive(Serialize, ToSchema)]
+pub struct InteractionAuthentication {
+    /// API-owned authentication and duration eligibility.
+    pub status: AuthenticationStatus,
+    /// Present only for a verified terminated application request.
+    pub redirect_uri: Option<String>,
+}
+/// Checks current customer authentication before binding a provider interaction.
+#[utoipa::path(post,operation_id="interaction_authentication",path="/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication",params(("identity_directory_id"=Uuid,Path),("interaction_id"=Uuid,Path)),responses((status=200,description="Authentication eligibility",body=InteractionAuthentication),(status=400,description="Invalid request",body=crate::transport::ErrorBody),(status=401,description="Missing customer session",body=crate::transport::ErrorBody),(status=403,description="Invalid origin",body=crate::transport::ErrorBody),(status=503,description="Unavailable",body=crate::transport::ErrorBody)))]
+pub(crate) async fn authentication(
+    State(state): State<Arc<BusinessState>>,
+    Path((directory, id)): Path<(Uuid, Uuid)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let proof = proof(&state, directory, id, &headers)?;
+    let session = bearer(&headers)?;
+    let eligibility = state
+        .signing
+        .as_ref()
+        .ok_or(ApiError(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "signing_unavailable",
+        ))?
+        .authentication_eligibility(proof, &session)
+        .await
+        .map_err(error)?;
+    let (status, redirect_uri) = match eligibility {
+        AuthenticationEligibility::Ready => (AuthenticationStatus::Ready, None),
+        AuthenticationEligibility::ReauthenticationRequired => {
+            (AuthenticationStatus::ReauthenticationRequired, None)
+        }
+        AuthenticationEligibility::DurationUnavailable => {
+            (AuthenticationStatus::DurationUnavailable, None)
+        }
+        AuthenticationEligibility::RestartRequired { redirect_uri } => {
+            (AuthenticationStatus::RestartRequired, Some(redirect_uri))
+        }
+    };
+    Ok(no_store(InteractionAuthentication {
+        status,
+        redirect_uri,
     }))
 }
 /// Binds the customer session supplied by the native-form UI server.
@@ -310,6 +386,7 @@ pub(crate) async fn consent(
 pub(crate) fn router() -> Router<Arc<BusinessState>> {
     Router::new().route("/directories/{identity_directory_id}/oauth/authorize",get(authorize))
     .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}",get(read))
+    .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication",post(authentication))
     .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authenticate",post(authenticate))
     .route("/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/consent",post(consent))
 }

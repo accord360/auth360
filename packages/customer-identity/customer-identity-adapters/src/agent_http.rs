@@ -35,6 +35,11 @@ pub struct SelectedProvider {
     pub connector_id: Uuid,
     /// Exact provider-defined OAuth permissions, including required account-identity scopes.
     pub scopes: Vec<String>,
+    /// Developer-configured approval duration, 1..=86400 seconds; never customer-editable.
+    #[serde(default = "default_authorization_duration")]
+    pub authorization_duration_seconds: u32,
+    /// Required when changing an existing binding; absent for a new binding.
+    pub expected_revision: Option<u64>,
 }
 /// Safe configured provider permission binding.
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
@@ -45,6 +50,8 @@ pub struct AgentBindingView {
     pub name: String,
     /// Exact upstream permissions this client may request.
     pub scopes: Vec<String>,
+    /// Registered maximum approval period in seconds.
+    pub authorization_duration_seconds: i32,
     /// Whether new authorization may use this binding.
     pub enabled: bool,
     /// Current revision for safe mutation.
@@ -145,6 +152,10 @@ pub struct AgentChoicesView {
     pub connectors: Vec<AgentBindingView>,
 }
 
+fn default_authorization_duration() -> u32 {
+    3600
+}
+
 const FIELDS: &str = "id,name,client_id,enabled,revision,mapping_revision";
 async fn actor(
     state: &BusinessState,
@@ -161,7 +172,16 @@ async fn binding(
     d: Uuid,
     client: Uuid,
     selected: &SelectedProvider,
+    actor: AdministratorContext,
 ) -> Result<(), Error> {
+    if !(1..=86400).contains(&selected.authorization_duration_seconds) {
+        return Err(Error::Invalid);
+    }
+    let previous: Option<i64> = sqlx::query_scalar("SELECT revision FROM customer_provider_bindings WHERE identity_directory_id=$1 AND client_id=$2 AND connector_id=$3 FOR UPDATE")
+        .bind(d).bind(client).bind(selected.connector_id).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    if previous.map(|r| r as u64) != selected.expected_revision {
+        return Err(Error::Conflict);
+    }
     let requested = ProviderScopes::new(selected.scopes.clone()).map_err(|_| Error::Invalid)?;
     let configured:Option<Vec<String>>=sqlx::query_scalar("SELECT required_scopes FROM customer_connector_registrations WHERE identity_directory_id=$1 AND id=$2 AND enabled AND NOT retired AND secret_ciphertext IS NOT NULL")
         .bind(d).bind(selected.connector_id).fetch_optional(&mut **tx).await.map_err(|_|Error::Unavailable)?;
@@ -176,8 +196,12 @@ async fn binding(
     if !requested.is_subset_of(&configured) {
         return Err(Error::Invalid);
     }
-    sqlx::query("INSERT INTO customer_provider_bindings(identity_directory_id,client_id,connector_id,allowed_scopes,enabled) VALUES($1,$2,$3,$4,true) ON CONFLICT(identity_directory_id,client_id,connector_id) DO UPDATE SET allowed_scopes=excluded.allowed_scopes,enabled=true,revision=customer_provider_bindings.revision+1")
-        .bind(d).bind(client).bind(selected.connector_id).bind(requested.values()).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    sqlx::query("INSERT INTO customer_provider_bindings(identity_directory_id,client_id,connector_id,allowed_scopes,enabled,authorization_duration_seconds) VALUES($1,$2,$3,$4,true,$5) ON CONFLICT(identity_directory_id,client_id,connector_id) DO UPDATE SET allowed_scopes=excluded.allowed_scopes,authorization_duration_seconds=excluded.authorization_duration_seconds,enabled=true,revision=customer_provider_bindings.revision+1")
+        .bind(d).bind(client).bind(selected.connector_id).bind(requested.values()).bind(selected.authorization_duration_seconds as i32).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    sqlx::query("INSERT INTO customer_administration_audit(identity_directory_id,id,administrator_id,actor_kind,action,target_id,revision,delegation_details) VALUES($1,$2,$3,'administrator','agent.duration_configured',$4,$5,$6)")
+      .bind(d).bind(Uuid::new_v4()).bind(actor.actor.id().as_uuid()).bind(client).bind(previous.unwrap_or(0)+1)
+      .bind(serde_json::json!({"client_id":client,"connector_id":selected.connector_id,"authorization_duration_seconds":selected.authorization_duration_seconds,"scopes":selected.scopes}))
+      .execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     Ok(())
 }
 fn selections(providers: &[SelectedProvider]) -> Result<(), Error> {
@@ -283,7 +307,7 @@ pub(crate) async fn create(
     }
     sqlx::query("INSERT INTO customer_agents(identity_directory_id,id,client_id,name,enabled) VALUES($1,$2,$3,$4,$5)").bind(d).bind(id).bind(input.client_id).bind(input.name.trim()).bind(input.enabled).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     for selected in &input.providers {
-        binding(&mut tx, d, input.client_id, selected).await?;
+        binding(&mut tx, d, input.client_id, selected, a).await?;
     }
     directory_audit(&mut tx, a, d, "agent.registered", id, 1).await?;
     let row = view(&mut tx, d, id).await?;
@@ -343,7 +367,7 @@ pub(crate) async fn provision(
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO customer_agents(identity_directory_id,id,client_id,name,enabled,owns_client) VALUES($1,$2,$3,$4,true,true)").bind(d).bind(id).bind(client.as_uuid()).bind(settings.name.trim()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     for selected in &input.providers {
-        binding(&mut tx, d, *client.as_uuid(), selected).await?;
+        binding(&mut tx, d, *client.as_uuid(), selected, a).await?;
     }
     directory_audit(
         &mut tx,
@@ -408,7 +432,7 @@ pub(crate) async fn bindings(
         .map_err(|_| Error::Unavailable)?;
     authorize_directory(&mut tx, a, d, "agents.read").await?;
     let agent = view(&mut tx, d, id).await?;
-    let items=sqlx::query_as("SELECT b.connector_id,p.name,b.allowed_scopes AS scopes,b.enabled,b.revision FROM customer_provider_bindings b JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(b.identity_directory_id,b.connector_id) WHERE b.identity_directory_id=$1 AND b.client_id=$2 ORDER BY b.connector_id LIMIT 100").bind(d).bind(agent.client_id).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    let items=sqlx::query_as("SELECT b.connector_id,p.name,b.allowed_scopes AS scopes,b.authorization_duration_seconds,b.enabled,b.revision FROM customer_provider_bindings b JOIN customer_connector_registrations p ON (p.identity_directory_id,p.id)=(b.identity_directory_id,b.connector_id) WHERE b.identity_directory_id=$1 AND b.client_id=$2 ORDER BY b.connector_id LIMIT 100").bind(d).bind(agent.client_id).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     tx.commit().await.map_err(|_| Error::Unavailable)?;
     Ok(no_store(AgentBindingsView {
         items,
@@ -431,7 +455,7 @@ pub(crate) async fn add_binding(
         .map_err(|_| Error::Unavailable)?;
     write_permissions(&mut tx, a, d).await?;
     let agent = view(&mut tx, d, id).await?;
-    binding(&mut tx, d, agent.client_id, &input).await?;
+    binding(&mut tx, d, agent.client_id, &input, a).await?;
     directory_audit(&mut tx, a, d, "agent.provider_bound", id, agent.revision).await?;
     tx.commit().await.map_err(|_| Error::Unavailable)?;
     Ok(no_store(crate::transport::Completed {
@@ -484,7 +508,7 @@ pub(crate) async fn options(
         .into_iter()
         .map(|(id, name)| AgentChoice { id, name })
         .collect();
-    let connectors=sqlx::query_as("SELECT id AS connector_id,name,required_scopes AS scopes,enabled,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND enabled AND NOT retired AND secret_ciphertext IS NOT NULL ORDER BY id LIMIT 100").bind(d).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    let connectors=sqlx::query_as("SELECT id AS connector_id,name,required_scopes AS scopes,3600 AS authorization_duration_seconds,enabled,revision FROM customer_connector_registrations WHERE identity_directory_id=$1 AND enabled AND NOT retired AND secret_ciphertext IS NOT NULL ORDER BY id LIMIT 100").bind(d).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     tx.commit().await.map_err(|_| Error::Unavailable)?;
     Ok(no_store(AgentChoicesView {
         clients,

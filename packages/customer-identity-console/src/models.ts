@@ -11,6 +11,8 @@ export interface Action {
   choices?: Record<string, { id: string; name: string }[]>;
 }
 export interface Page {
+  connectedAppId?: string;
+  selectedProvider?: string;
   title: string;
   accountName?: string;
   operationId: string;
@@ -26,6 +28,16 @@ export interface Page {
     tokenEndpoint?: string;
     authorizationEndpoint?: string;
     checks?: { title: string; message: string; href?: string }[];
+  };
+  integrations?: {
+    state: "available" | "forbidden" | "unavailable";
+    agents: {
+      id: string;
+      name: string;
+      clientId: string;
+      enabled: boolean;
+      services: { id: string; name: string; scopes: string[]; seconds: number; enabled: boolean }[];
+    }[];
   };
   overview?: {
     label: string;

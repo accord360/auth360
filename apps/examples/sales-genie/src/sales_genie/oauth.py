@@ -86,6 +86,7 @@ class Auth360:
         scopes: frozenset[str] = frozenset(),
         expires: float | None = None,
         share_email: bool = False,
+        force_login: bool = False,
     ) -> str:
         session.require_current()
         if kind not in {"login", "gmail", "calendar"}:
@@ -94,6 +95,17 @@ class Auth360:
             raise FlowError("invalid_request")
         if share_email and (kind != "gmail" or GMAIL_READ not in scopes):
             raise FlowError("invalid_request")
+        if kind != "login":
+            configured = (
+                self.config.calendar_provider_scopes
+                if kind == "calendar"
+                else self.config.gmail_provider_scopes
+            )
+            if not scopes.issubset(configured):
+                raise FlowError("invalid_request")
+            scopes = configured
+        # The agent explicitly requests and discloses the complete service token
+        # permission set. Broker delivery still checks the token's actual scopes.
         await self.discovery()
         session.require_current()
         state, verifier, nonce = (secrets.token_urlsafe(32) for _ in range(3))
@@ -123,14 +135,12 @@ class Auth360:
                 self.config.gmail_connector if kind == "gmail" else self.config.calendar_connector
             )
             extra.update(
-                # Provider approval requires a recently authenticated directory session.
-                # Ordinary application login may reuse SSO, but Connect must reauthenticate
-                # before the interaction is bound; a bound session cannot be substituted.
-                prompt="login",
                 connector_id=str(connector),
                 provider_scope=" ".join(sorted(scopes)),
                 resource=self.config.broker_audience,
             )
+        if force_login:
+            extra["prompt"] = "login"
         url, returned_state = client.create_authorization_url(
             self.config.issuer + "/oauth/authorize",
             state=state,
@@ -265,6 +275,32 @@ class Auth360:
         except FlowError:
             await self.revoke_response(response)
             raise
+
+    async def restart_authentication(self, session: Session, state: str, digest: str) -> str:
+        session.require_current()
+        pending = session.pending_oauth
+        if (
+            pending is None
+            or pending.kind == "login"
+            or not hmac.compare_digest(pending.state, state)
+            or pending.expires <= time.time()
+            or pending.subject != session.subject
+            or pending.conversation != session.conversation
+            or pending.digest != digest
+            or digest in session.authentication_restarts
+        ):
+            raise FlowError("invalid_callback")
+        session.pending_oauth = None
+        session.authentication_restarts.add(digest)
+        return await self.start(
+            session,
+            pending.kind,
+            digest=digest,
+            scopes=pending.scopes,
+            expires=pending.expires,
+            share_email=pending.share_email,
+            force_login=True,
+        )
 
     async def revoke_response(self, response: dict[str, Any]) -> None:
         for key in ("refresh_token", "access_token"):

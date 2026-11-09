@@ -17,7 +17,7 @@ export const Route = createFileRoute("/$")({
     const page = loaderData?.page;
     const name = page
       ? (page.query.action && actionNames[page.query.action]) ||
-        workflows[page.operationId]?.title ||
+        (page.selectedProvider ? page.title : workflows[page.operationId]?.title) ||
         page.title
       : "Page unavailable";
     return {
