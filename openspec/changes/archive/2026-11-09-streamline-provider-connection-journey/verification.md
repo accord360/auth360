@@ -227,3 +227,52 @@ also required fresh Google permission consent, returned through agent approval a
 automatically answered the original summary. Both results were observed live in
 the browser. No draft creation or email send was performed; Salesforce acceptance
 remains unverified.
+
+## Platform sign-in deployment alignment
+
+The platform's dedicated identity UI was still serving an older build with
+autocomplete disabled for identifier and new-password on its login password.
+The shared source already provided username/current-password pairing. An isolated
+restore of the platform_auth schema passed upgrade from schema 32 to 37 with
+unchanged user identifiers, password credentials, administrator credentials, OAuth
+clients/assignments/scopes, signing custody and external identities. The tested
+API/UI pair was deployed with a private schema backup and preserved fingerprints
+(platform-autofill-backup-03b39d0f22). All local services are healthy. A direct live
+HTTP/HTML check confirmed email type=email, autocomplete=username, capitalization
+disabled, and password autocomplete=current-password. The user also confirmed
+autofill works in the live browser. Browser-managed saved values were not read.
+
+## Complete built-browser security matrix
+
+All 28 production browser journeys passed (1.1 minutes), followed by runtime
+restart/replica cookies, collector/API outage recovery, missing production key,
+asset and secret-log checks. The native agent case now explicitly posts forged
+86401-second and 36000-second durations against the frozen ten-minute policy;
+both fail with 400 and the valid consent remains usable. Rejected attempts are
+audited, accounting for multiple policy summaries in history. The same case
+verifies ordinary approval, customer revocation, native agent denial with the
+registered access_denied callback/state, and real one-second configured approval
+expiry rendered in the customer dashboard. Immutable deadlines were not bypassed.
+Fresh/recent/stale sessions, provider allow/deny, callback/browser binding and
+secret-free storage/log boundaries are covered across the complete suite; API
+expiry/revocation and broker refusal coverage remains recorded with the 48-case
+PostgreSQL run. Reviewed desktop light and mobile dark consent screenshots and
+the expired-delegation screenshot retained privately. Keyboard focus, all themes
+and JavaScript-disabled consent also passed.
+
+Live Salesforce acceptance is still pending customer reauthentication. A filled
+saved credential pair was rejected once; no stored password was read or replayed.
+
+## Final live Salesforce acceptance and scope-spelling correction (2026-11-09)
+
+- A real Salesforce reconnect returned `connection_error=changed`. The saved request used `openid profile refresh_token`, while Salesforce returned `id refresh_token openid`. Salesforce documents `profile` and `id` as synonymous identity permissions. Literal equality in combined-account reconnect rejected that response.
+- The fixed Salesforce My Domain endpoint preset now recognizes only this documented alias for reconnect comparison. Google/custom endpoints retain literal matching; missing/additional permissions fail. Actual returned permissions remain unchanged in custody, and exact agent/broker delivery checks are unchanged. No Salesforce business tools were added to Sales Genie.
+- Focused provider tests cover the alias, missing permission, extra API permission, and custom/Google refusal. The PostgreSQL reconnect regression verifies preserved requested/actual permissions and generation advancement, alongside existing account/generation/partial-scope rejection checks. Both passed. Workspace Clippy and formatting passed.
+- The 48-case database run had 47 passes and one catalog availability failure while the workspace suite was also using PostgreSQL; the catalog test passed independently on retry. Initial restricted-network test attempts were not successful checks.
+- Candidate image built successfully and passed readiness/restart plus unchanged custody/authority checks on an isolated restored copy. Local deployment applied the reviewed API pin with the existing UI. Preservation verification detected completion of an already-pending Salesforce disconnect revocation, from pending to confirmed; comparison of all five custody/configuration/approval tables confirmed this was the only difference. The worker was resumed after that check.
+- Live account-origin Salesforce Reconnect then completed using the existing provider session, returned to Customer Identity Connections without an error, and displayed Account connected with the confirmed email. Read-only metadata verified ready encrypted custody, generation 3, the actual returned scope set, and an attributable `connection.connected` event at 15:08 UTC. This was real provider evidence, not a fixture. No email or Salesforce business action was performed.
+- Google Calendar and Gmail fresh-connection, provider-consent, original-query return and automatic-answer evidence remains recorded above. Task 6.4 is complete for shared Salesforce connection consent; no Salesforce agent tool delivery is claimed.
+
+Final workspace rerun with the required disposable PostgreSQL role and local-network access: 441 passed, 0 failed, 53 explicitly ignored across 62 result groups. All 66 main OpenSpec capabilities validate; all changed requirement/scenario bodies match their archived deltas. Provider Connection Journey is archived after live Salesforce success, with no active changes remaining at that checkpoint.
+
+Final bounded-concurrency Customer Identity PostgreSQL rerun: 48 passed, 0 failed, 0 ignored (28.42 seconds). This replaces the earlier concurrent-run availability limitation as final database evidence.

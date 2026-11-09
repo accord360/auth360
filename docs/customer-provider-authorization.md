@@ -19,6 +19,13 @@ scope catalog and authorization/token/account-identity endpoints. No universal
 scope discovery mechanism is assumed. Scope metadata advertised by a provider
 can inform configuration but never grants an application permission by itself.
 
+Account reconnect recognizes Salesforce's documented `profile`/`id` identity-scope
+synonym only for the fixed Salesforce My Domain endpoint preset. Other providers
+and custom endpoints still require literal scope equality. Missing or extra
+permissions reject the reconnect. Custody retains the actual returned scopes;
+this comparison never rewrites a token's authority or relaxes agent delivery checks.
+See [Salesforce OAuth scopes](https://developer.salesforce.com/docs/atlas.en-us.mobile_sdk.meta/pages/oauth_scope_parameter_values.htm).
+
 For example, a Gmail connector configuration can request:
 
 ```json

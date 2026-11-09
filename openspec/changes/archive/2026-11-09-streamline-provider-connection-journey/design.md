@@ -125,6 +125,13 @@ broader token and must obtain a matching approval. Email claims join the single 
 only when included in the configured permission set; no separate email-only queue is
 started when historical email is unavailable. Generic proxy execution remains out of scope.
 
+Live Salesforce acceptance exposed a provider spelling difference: the fixed
+Salesforce preset requests `profile`, but the verified token returns its documented
+synonym `id`. Reconnect compares those two spellings equivalently only for the
+fixed Salesforce endpoint tuple, without accepting a subset or additional scopes.
+Persist the actual returned scopes unchanged; agent/broker delivery remains exact.
+Custom endpoints and Google do not inherit Salesforce alias handling.
+
 Provider-first setup and administrator relationship navigation are specified separately in `clarify-connected-app-configurations`.
 
 ## Confirmed account-label continuity and handoff presentation

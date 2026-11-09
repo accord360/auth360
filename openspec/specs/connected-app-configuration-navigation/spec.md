@@ -1,4 +1,9 @@
-## ADDED Requirements
+# connected-app-configuration-navigation Specification
+
+## Purpose
+Make directory-owned Connected apps and their OAuth configurations discoverable, with explicit application relationships, readable permissions and safe configuration management.
+
+## Requirements
 
 ### Requirement: Recognizable provider configurations
 

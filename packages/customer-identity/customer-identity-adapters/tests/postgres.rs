@@ -8752,8 +8752,23 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
         missing_refresh: AtomicBool,
         missing_scope: AtomicBool,
         combined_scope: AtomicBool,
+        salesforce_scope: AtomicBool,
     }
     impl ConnectionProvider for Provider {
+        fn reconnect_scopes_match(&self, requested: &[String], actual: &[String]) -> bool {
+            if self.salesforce_scope.load(Ordering::SeqCst) {
+                identity_core_adapters::oauth_connector::OAuthConnector::new(Some(
+                    identity_core_adapters::oauth_connector::OAuthConfiguration::salesforce(
+                        "https://fixture.my.salesforce.com",
+                    )
+                    .unwrap(),
+                ))
+                .unwrap()
+                .reconnect_scopes_match(requested, actual)
+            } else {
+                requested == actual
+            }
+        }
         async fn connect(
             &self,
             request: ConnectExchange,
@@ -8771,7 +8786,9 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
                 account_email: (!self.combined_scope.load(Ordering::SeqCst))
                     .then(|| "provider@example.test".into()),
                 subject: self.subject.lock().unwrap().clone(),
-                scopes: if self.missing_scope.load(Ordering::SeqCst) {
+                scopes: if self.salesforce_scope.load(Ordering::SeqCst) {
+                    vec!["id".into(), "openid".into(), "refresh_token".into()]
+                } else if self.missing_scope.load(Ordering::SeqCst) {
                     vec!["openid".into()]
                 } else if self.combined_scope.load(Ordering::SeqCst) {
                     vec![
@@ -8852,6 +8869,7 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
             missing_refresh: AtomicBool::new(false),
             missing_scope: AtomicBool::new(false),
             combined_scope: AtomicBool::new(false),
+            salesforce_scope: AtomicBool::new(false),
         },
         deployment,
         ui_origin: "https://ui.example.test".into(),
@@ -9256,6 +9274,53 @@ async fn personal_connection_callback_is_owned_one_use_and_generation_bound() {
             .unwrap(),
         None
     );
+    // Salesforce returns id for a requested profile scope. Preserve both the
+    // frozen request and actual grant without relaxing account/generation checks.
+    let salesforce = Uuid::new_v4();
+    sqlx::query("UPDATE customer_connector_registrations SET required_scopes=ARRAY['openid','profile','refresh_token'],revision=revision+1 WHERE identity_directory_id=$1 AND id=$2")
+        .bind(dir).bind(connector).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE customer_connections SET status='disconnected' WHERE identity_directory_id=$1 AND connector_id=$2")
+        .bind(dir).bind(connector).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_connections(identity_directory_id,id,user_id,connector_id,upstream_subject,granted_scopes,consent_scopes,status) VALUES($1,$2,$3,$4,'google-owner',ARRAY['id','openid','refresh_token'],ARRAY['openid','profile','refresh_token'],'ready')")
+        .bind(dir).bind(salesforce).bind(owner).bind(connector).execute(&pool).await.unwrap();
+    service
+        .provider
+        .salesforce_scope
+        .store(true, Ordering::SeqCst);
+    let pending = service
+        .start_connection(
+            directory,
+            connector_id,
+            &session,
+            Some(IdentityId::from_uuid(salesforce)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        service
+            .complete_connection(ConnectionCallback {
+                directory,
+                connector: connector_id,
+                session: &session,
+                state: &state(&pending.authorization_url),
+                browser_proof: &pending.browser_proof,
+                code: Some("code"),
+            })
+            .await
+            .unwrap(),
+        Some(IdentityId::from_uuid(salesforce))
+    );
+    let (actual,requested,generation):(Vec<String>,Vec<String>,i64)=sqlx::query_as("SELECT granted_scopes,consent_scopes,consent_generation FROM customer_connections WHERE identity_directory_id=$1 AND id=$2")
+        .bind(dir).bind(salesforce).fetch_one(&pool).await.unwrap();
+    assert_eq!(actual, vec!["id", "openid", "refresh_token"]);
+    assert_eq!(requested, vec!["openid", "profile", "refresh_token"]);
+    assert_eq!(generation, 2);
+    service
+        .provider
+        .salesforce_scope
+        .store(false, Ordering::SeqCst);
+    sqlx::query("UPDATE customer_connector_registrations SET required_scopes=ARRAY['openid','https://www.googleapis.com/auth/calendar.freebusy','https://www.googleapis.com/auth/calendar.readonly'],revision=revision+1 WHERE identity_directory_id=$1 AND id=$2")
+        .bind(dir).bind(connector).execute(&pool).await.unwrap();
     service.reconnect_account = false;
     let calls = service.provider.calls.load(Ordering::SeqCst);
     sqlx::query("UPDATE identity_directories SET allow_agent_delegation=false,revision=revision+1 WHERE id=$1").bind(dir).execute(&pool).await.unwrap();

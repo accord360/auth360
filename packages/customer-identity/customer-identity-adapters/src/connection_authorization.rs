@@ -475,7 +475,7 @@ impl<E: SecretEnvelope, P: ConnectionProvider> ConnectionAuthorization
             if subject != result.subject { return Err(Error::Conflict); }
             let current_targets = account_targets(&mut tx, input.directory, actor.owner, input.connector, anchor).await?;
             let actual = identity_core_domain::provider_scope::ProviderScopes::new(result.scopes.clone()).map_err(|_| Error::Invalid)?.values();
-            if current_targets != proof.account_targets || actual != proof.requested_scopes {
+            if current_targets != proof.account_targets || !self.provider.reconnect_scopes_match(&proof.requested_scopes, &actual) {
                 return Err(Error::Conflict);
             }
             for target in &proof.account_targets {

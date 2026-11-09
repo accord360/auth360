@@ -1700,6 +1700,29 @@ test("native agent consent requires an owned connection and customer can revoke 
   await page.route(process.env.CUSTOMER_UI_TEST_RP + "/callback**", (r) =>
     r.fulfill({ contentType: "text/html", body: "<h1>Returned to agent</h1>" }),
   );
+  // A forged native duration cannot override the developer's frozen policy.
+  const consentCsrf = await page.locator('input[name="_csrf"]').first().inputValue();
+  for (const duration of ["86401", "36000"]) {
+    const forged = await ctx.request.post(page.url(), {
+      headers: { Origin: ui },
+      form: {
+        _csrf: consentCsrf,
+        approve: "true",
+        connection: connection + ":1",
+        duration_seconds: duration,
+      },
+      maxRedirects: 0,
+    });
+    expect(forged.status()).toBe(400);
+  }
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Allow for 10 minutes", exact: true }),
+  ).toBeEnabled();
+  await page.getByRole("button", { name: "Allow for 10 minutes", exact: true }).focus();
+  await expect(
+    page.getByRole("button", { name: "Allow for 10 minutes", exact: true }),
+  ).toBeFocused();
   await page.getByRole("button", { name: "Allow for 10 minutes", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Returned to agent" })).toBeVisible();
   await page.goto(ui + "/identity-directories/" + directory + "/account/agent-grants");
@@ -1716,7 +1739,10 @@ test("native agent consent requires an owned connection and customer can revoke 
       .getByRole("list", { name: "Delegation audit events" })
       .getByText("Access approved", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Configured approval: 10 minutes", { exact: true })).toBeVisible();
+  // Rejected tampering attempts also carry the configured policy in audit history.
+  await expect(
+    page.getByText("Configured approval: 10 minutes", { exact: true }).first(),
+  ).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main navigation" })).toBeVisible();
   await page.screenshot({ path: "/tmp/agent-delegation-history.png", fullPage: true });
   await page.goto(detail);
@@ -1859,6 +1885,48 @@ test("native agent consent requires an owned connection and customer can revoke 
   expect(providerScopes).toContain("openid");
   expect(providerScopes).toContain("https://www.googleapis.com/auth/calendar.freebusy");
   expect(providerScopes).toContain("https://www.googleapis.com/auth/calendar.readonly");
+  await account.route(process.env.CUSTOMER_UI_TEST_RP + "/callback**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Delegation cancelled</h1>" }),
+  );
+  await account.goto(authorization.href);
+  await expect(
+    account.getByRole("heading", { name: "Delegate access to Calendar assistant" }),
+  ).toBeVisible();
+  await account.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(account.getByRole("heading", { name: "Delegation cancelled" })).toBeVisible();
+  expect(new URL(account.url()).searchParams.get("error")).toBe("access_denied");
+  expect(new URL(account.url()).searchParams.get("state")).toBe("agent-fixture");
+  // Exercise real expiration with a short developer-configured approval, without
+  // bypassing the database's immutable authorization deadline.
+  const expiry = await call(request, base + "/agents/provision", {
+    name: "Expiry test agent",
+    redirect_uris: [process.env.CUSTOMER_UI_TEST_RP + "/callback"],
+    providers: [
+      { connector_id: connector.id, scopes: connector.scopes, authorization_duration_seconds: 1 },
+    ],
+  });
+  await call(request, base + "/clients/" + expiry.agent.client_id + "/users", {
+    subject_id: user.id,
+  });
+  const shortAuthorization = new URL(authorization.href);
+  shortAuthorization.searchParams.set("client_id", expiry.agent.client_id);
+  shortAuthorization.searchParams.set("state", "expiry-fixture");
+  shortAuthorization.searchParams.set("nonce", "expiry-nonce");
+  await account.route(process.env.CUSTOMER_UI_TEST_RP + "/callback**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<h1>Expiry test returned</h1>" }),
+  );
+  await account.goto(shortAuthorization.href);
+  await account.getByRole("button", { name: "Allow for 1 second", exact: true }).click();
+  await expect(account.getByRole("heading", { name: "Expiry test returned" })).toBeVisible();
+  await account.goto(ui + "/identity-directories/" + directory + "/account/agent-grants");
+  await account.getByRole("link", { name: "Expiry test agent View details" }).click();
+  await expect
+    .poll(async () => {
+      await account.reload();
+      return account.getByText("expired", { exact: true }).isVisible();
+    })
+    .toBe(true);
+  await account.screenshot({ path: "/tmp/agent-expired-delegation.png", fullPage: true });
   await hydrated.close();
 });
 

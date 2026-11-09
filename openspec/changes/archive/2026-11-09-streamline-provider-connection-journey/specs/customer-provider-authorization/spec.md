@@ -1,5 +1,16 @@
 ## MODIFIED Requirements
 
+### Requirement: Provider-defined permission vocabulary
+Auth360 SHALL configure and request exact provider-defined OAuth scopes, record actual grants, and authorize only scopes permitted by connector policy, registered application policy and explicit customer consent. It SHALL NOT create connector action definitions, generated action resource servers, local scope aliases or application tool implementations. Existing first-party API scopes and standard OIDC claims SHALL remain distinct and unchanged. Reconnect MAY recognize documented synonymous upstream scope spellings only within the fixed provider endpoint preset, without accepting missing or additional permissions; actual returned token scopes and exact application delivery ceilings SHALL remain unchanged.
+
+#### Scenario: Configure a standard OAuth service
+- **WHEN** an authorized administrator configures a provider's validated endpoints and supported scopes
+- **THEN** applications can request an allowed subset without registering Auth360 actions or implementing provider API operations in Auth360
+
+#### Scenario: Unsupported permission
+- **WHEN** a request contains a scope outside the configured provider/application allowance
+- **THEN** authorization fails before provider consent or credential delivery without silently substituting a local permission
+
 ### Requirement: Hosted customer and application authorization
 
 An eligible application SHALL initiate customer login and provider connection through Auth360-hosted flows. Provider authorization SHALL remain separate from sign-in. Consent SHALL bind the exact directory, customer, registered client, connector revision, verified provider account, provider scopes, callback, expiry and browser transaction. State, S256 PKCE, recent authentication and one-use code exchange SHALL prevent account substitution and replay. Administrator authority SHALL NOT substitute for customer consent. Auth360 SHALL reuse a current directory customer session that satisfies its five-minute freshness policy without requiring another sign-in solely because provider authorization starts. Missing, expired or insufficiently recent authentication SHALL be resolved before binding the provider interaction; an already bound interaction SHALL NOT be reassigned to another session or customer. Explicit forced-login requests SHALL remain supported.

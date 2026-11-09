@@ -432,6 +432,30 @@ async fn token_request(
         .map_err(|_| Error::Unavailable)
 }
 impl ConnectionProvider for OAuthConnector {
+    fn reconnect_scopes_match(&self, requested: &[String], actual: &[String]) -> bool {
+        let Self::Custom(c) = self else {
+            return requested == actual;
+        };
+        if c.salesforce_introspection_url().is_err() {
+            return requested == actual;
+        }
+        // Salesforce documents profile and id as synonymous identity scopes and
+        // returns id even when profile was requested. This is not subset matching:
+        // missing or additional permissions must still reject the reconnect.
+        let canonical = |scopes: &[String]| {
+            scopes
+                .iter()
+                .map(|scope| {
+                    if scope == "profile" {
+                        "id".to_owned()
+                    } else {
+                        scope.clone()
+                    }
+                })
+                .collect::<std::collections::BTreeSet<_>>()
+        };
+        canonical(requested) == canonical(actual)
+    }
     async fn connect(&self, r: ConnectExchange) -> Result<ConnectedCredentials, Error> {
         let Self::Custom(c) = self else {
             if let Self::Google(g) = self {
@@ -618,6 +642,32 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn salesforce_reconnect_accepts_only_documented_identity_alias() {
+        let config = OAuthConfiguration::salesforce("https://fixture.my.salesforce.com").unwrap();
+        let provider = OAuthConnector::new(Some(config.clone())).unwrap();
+        let scopes = |values: &[&str]| {
+            values
+                .iter()
+                .map(|value| (*value).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let requested = scopes(&["openid", "profile", "refresh_token"]);
+        let actual = scopes(&["id", "openid", "refresh_token"]);
+        assert!(provider.reconnect_scopes_match(&requested, &actual));
+        assert!(!provider.reconnect_scopes_match(&requested, &scopes(&["id", "openid"])));
+        assert!(!provider.reconnect_scopes_match(
+            &requested,
+            &scopes(&["api", "id", "openid", "refresh_token"])
+        ));
+        let mut custom = config;
+        custom.identity_url = "https://example.com/userinfo".into();
+        let custom = OAuthConnector::new(Some(custom)).unwrap();
+        assert!(!custom.reconnect_scopes_match(&requested, &actual));
+        assert!(custom.reconnect_scopes_match(&requested, &requested));
+        let google = OAuthConnector::new(None).unwrap();
+        assert!(!google.reconnect_scopes_match(&requested, &actual));
     }
     #[test]
     fn configuration_and_authorization_are_bounded() {

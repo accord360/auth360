@@ -33,9 +33,9 @@
 ## 6. Acceptance, documentation and rollout
 
 - [x] 6.1 Run focused Rust/PostgreSQL, hosted UI and Sales Genie tests plus relevant formatting/lint/type/contract checks from the validation skill; record actual results and explicitly distinguish ignored and unrun checks.
-- [ ] 6.2 Run built browser journeys for fresh/recent/stale sessions, provider allow/deny, same-task answer, revoked/expired authority, duration tampering and native consent across desktop/mobile, light/dark, keyboard and no-JavaScript; save reviewed screenshots and verify no hydration/storage/log secret exposure.
+- [x] 6.2 Run built browser journeys for fresh/recent/stale sessions, provider allow/deny, same-task answer, revoked/expired authority, duration tampering and native consent across desktop/mobile, light/dark, keyboard and no-JavaScript; save reviewed screenshots and verify no hydration/storage/log secret exposure.
 - [x] 6.3 Update affected application/setup/provider-authorization documentation with developer configuration, session-duration prerequisites, saved-custody limits, audit access, compatibility and paired data-preserving rollout/rollback; verify the documented setup and migration rehearsal without changing live credentials.
-- [ ] 6.4 After implementation, separately rehearse authorized live Google/Calendar and shared Salesforce connection consent with real accounts, recording safe metadata and callback/history outcomes; do not report fixtures as live-provider evidence or send mail without explicit instruction.
+- [x] 6.4 After implementation, separately rehearse authorized live Google/Calendar and shared Salesforce connection consent with real accounts, recording safe metadata and callback/history outcomes; do not report fixtures as live-provider evidence or send mail without explicit instruction.
 - [x] 6.5 Strict-validate final OpenSpec artifacts and review the delivered behavior against every scenario before syncing/archiving; record implementation and validation evidence without marking unverified live behavior complete.
 
 ## 7. Follow-up display refinements

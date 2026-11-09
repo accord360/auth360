@@ -197,6 +197,11 @@ pub struct ConnectedCredentials {
 
 /// Initial connection and revocation transport, independent of customer storage.
 pub trait ConnectionProvider: Send + Sync {
+    /// Compares verified permissions for reconnect. Providers may recognize only
+    /// documented equivalent spellings; custody retains the actual returned set.
+    fn reconnect_scopes_match(&self, requested: &[String], actual: &[String]) -> bool {
+        requested == actual
+    }
     /// Exchanges once, validating provider identity, nonce, granted scopes and durable access.
     fn connect(
         &self,
