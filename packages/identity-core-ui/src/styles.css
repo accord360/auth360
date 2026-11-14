@@ -1590,3 +1590,22 @@
     overflow: visible !important;
   }
 }
+
+/* Native documents keep strict CSP and never hydrate panel sizing. CSS must size
+   the panel wrappers too; inline React panel styles are unavailable there.
+   Hydrated panels retain their inline, measured sizes for normal resizing. */
+.console-panels > [data-panel] {
+  min-width: 0;
+}
+.console-workspace-panel {
+  width: 100%;
+  min-width: 0;
+}
+@media (min-width: 761px) {
+  .console-panels > [data-panel]:first-child {
+    flex: 0 0 240px;
+  }
+  .console-panels > [data-panel]:last-child {
+    flex: 1 1 0;
+  }
+}
