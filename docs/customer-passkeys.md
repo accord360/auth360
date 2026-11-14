@@ -1,6 +1,6 @@
 # Customer Identity passkeys
 
-Customer Identity supports password-free signup, existing password/external-account enrollment, passkey sign-in, backup authenticators, naming/removal, recovery-code rotation and code-plus-email lost-all recovery. Shared identity-core owns WebAuthn verification; the product owns policy, persistence and the hosted UI. See the [implementation and evidence](../openspec/changes/add-shared-core-passkeys/verification.md) for executed checks and device coverage limits.
+Customer Identity supports password-free signup, existing password/external-account enrollment, passkey sign-in, backup authenticators, naming/removal, recovery-code rotation and code-plus-email lost-all recovery. Shared identity-core owns WebAuthn verification; the product owns policy, persistence and the hosted UI. See the [implementation and evidence](../openspec/changes/archive/2026-11-14-add-shared-core-passkeys/verification.md) for executed checks and device coverage limits.
 
 ## Credential custody
 
@@ -44,7 +44,7 @@ Signed fixtures cover registration and authentication, exact origin/RP, type/cha
 
 Identifier-first login pads public credential descriptors with stable keyed decoys and returns no account-existence status. This mitigates obvious response/count differences; it is not a guarantee of perfect timing or metadata indistinguishability.
 
-See [the change's verification record](../openspec/changes/add-shared-core-passkeys/verification.md) for commands actually run and outstanding acceptance work.
+See [the archived verification record](../openspec/changes/archive/2026-11-14-add-shared-core-passkeys/verification.md) for commands actually run, completed acceptance and remaining device-coverage limits.
 
 ## Hosted routes and troubleshooting
 

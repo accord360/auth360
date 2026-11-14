@@ -226,7 +226,7 @@ No main specs were synced and neither active change was moved or falsely closed.
 
 The user authorized the related implementation commits and archival of both this
 change and its shared-core passkey foundation. The previous dependency and
-formatting blockers are resolved. The [passkey closure record](../add-shared-core-passkeys/verification.md#final-closure--2026-11-14)
+formatting blockers are resolved. The [passkey closure record](../2026-11-14-add-shared-core-passkeys/verification.md#final-closure--2026-11-14)
 contains fresh evidence: warning-free `vp check`, three application typechecks,
 106 UI tests, production build, 33 full browser journeys, two mounted methods/
 enrollment journeys, the native existing-application regression, workspace Rust
@@ -246,3 +246,13 @@ from the setup UI upgrades were retained outside the source tree. No reset,
 credential rotation, new application, push or additional live policy change was
 performed. Both accepted deltas are ready to sync and archive with their coherent
 implementation rather than archiving ahead of uncommitted dependencies.
+
+### Archive outcome
+
+Implementation and closure evidence committed as `8e1388b`; the formatting-only
+cleanup is `5788ada` and the earlier layout fix remains `42ca3b4`. All six affected
+main capabilities were synced and compared requirement-by-requirement, preserving
+unrelated requirements and scenarios. Strict validation passed for all 69 main
+specifications. Both completed changes were archived on November 14, 2026;
+`openspec list` reports no active changes. No push or additional runtime change
+was performed.

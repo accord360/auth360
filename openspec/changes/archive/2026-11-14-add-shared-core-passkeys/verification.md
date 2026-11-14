@@ -172,7 +172,7 @@ preview/apply, revisions and lockout checks remain authoritative. External sign-
 configuration retains its existing page with contextual navigation. Only supported
 methods appear, and effective settings govern hosted signup/login.
 
-The linked [plan](../add-directory-authentication-methods/proposal.md), design,
+The linked [plan](../2026-11-14-add-directory-authentication-methods/proposal.md), design,
 spec and tasks cover this pending implementation, including password allowance
 through the existing policy owner. No feature implementation, migration or
 service update for that page is claimed in this planning follow-up. The original
@@ -184,7 +184,7 @@ administrator password must be preserved; no further resets or extra stacks.
 
 ## Authentication methods delivery and preview refinement — 2026-11-14
 
-The linked [implementation/verification record](../add-directory-authentication-methods/verification.md)
+The linked [implementation/verification record](../2026-11-14-add-directory-authentication-methods/verification.md)
 now records the completed dedicated sidebar page, schema-39 password allowance,
 API/hosted enforcement, existing safe policy owner, scoped read/edit permissions
 and data-preserving main rollout. Follow-up tasks 8.3–8.6 are complete; task 7.3
@@ -205,7 +205,7 @@ remain deferred.
 
 ## Actionable application blockers and drafts — 2026-11-14
 
-The linked [follow-up evidence](../add-directory-authentication-methods/verification.md#actionable-blockers-and-unsaved-state-correction--2026-11-14)
+The linked [follow-up evidence](../2026-11-14-add-directory-authentication-methods/verification.md#actionable-blockers-and-unsaved-state-correction--2026-11-14)
 records actual named/scoped application dependencies, prominent disabled Apply,
 an application requirement editor using existing policy preview/apply, and explicit
 saved versus unsaved state. New PostgreSQL, UI and mounted gateway regressions
@@ -315,3 +315,13 @@ verified Gmail token exchange or downstream provider execution. Current customer
 UI pin is `sha256:be0acdba048b4e93ba8ee573529d92efc42e8a4b8f04ecbdabc57c7af5cd0ecf`;
 the API pin is unchanged from the preceding rollout. No further deployment or
 live policy/credential change was needed for closure.
+
+### Archive outcome
+
+Implementation and closure evidence committed as `8e1388b`; the formatting-only
+cleanup is `5788ada` and the earlier layout fix remains `42ca3b4`. All six affected
+main capabilities were synced and compared requirement-by-requirement, preserving
+unrelated requirements and scenarios. Strict validation passed for all 69 main
+specifications. Both completed changes were archived on November 14, 2026;
+`openspec list` reports no active changes. No push or additional runtime change
+was performed.
