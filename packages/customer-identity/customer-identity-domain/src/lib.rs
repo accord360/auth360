@@ -5,6 +5,7 @@ pub mod customer;
 pub mod directory;
 
 pub mod challenge;
+pub mod passkey;
 
 pub mod group;
 pub mod resource;

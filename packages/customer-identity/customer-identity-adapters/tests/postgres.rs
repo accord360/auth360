@@ -7,6 +7,2089 @@ use opentelemetry::metrics::MeterProvider;
 use sqlx::{ConnectOptions, PgPool};
 use uuid::Uuid;
 
+// Shared signed fixtures also supply assertion cases for the core verifier tests.
+#[allow(dead_code)]
+#[path = "../../../identity-core/identity-core-adapters/tests/support/passkey.rs"]
+mod passkey_fixture;
+
+/// Exercises the actual router, dedicated proof headers and public serialization
+/// from password-free admission to login and policy no-stranding decisions.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn passkey_http_password_free_journey_and_policy_guards() {
+    use customer_identity_adapters::challenge_store::{ChallengeDelivery, challenge_context};
+    use customer_identity_domain::challenge::ChallengePurpose;
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use identity_core_application::{
+        passkey::{ServerData, StartedCeremony},
+        ports::envelope::SecretEnvelope,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+    use serde_json::{Value, json};
+    async fn call(
+        router: &axum::Router,
+        path: &str,
+        body: Value,
+        session: Option<&str>,
+        grant: Option<&str>,
+        browser: &str,
+        origin: &str,
+    ) -> (u16, Value) {
+        use http_body_util::BodyExt;
+        use tower::ServiceExt;
+        let mut request = axum::http::Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("content-type", "application/json")
+            .header("origin", origin)
+            .header("x-customer-browser", browser)
+            .extension(axum::extract::ConnectInfo(
+                "127.0.0.1:4567".parse::<std::net::SocketAddr>().unwrap(),
+            ));
+        if let Some(value) = session {
+            request = request.header("authorization", format!("Bearer {value}"));
+        }
+        if let Some(value) = grant {
+            request = request.header("x-passkey-grant", value);
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                request
+                    .body(axum::body::Body::from(body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let status = response.status().as_u16();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap())
+    }
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_options(&fixture, true, true, None, false, true).await;
+    let pool = probe.pool();
+    let directory = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,passkeys_allowed) VALUES($1,'HTTP passkeys',$2,'active','open',true)").bind(directory).bind(format!("https://identity.example.test/directories/{directory}")).execute(&pool).await.unwrap();
+    let path =
+        |suffix: &str| format!("/v1/identity-directories/{directory}/auth/passkeys/{suffix}");
+    let browser = "http-passkey-browser";
+    let origin = "http://localhost:3000";
+    let input = json!({"identifier":"http-passkey@example.test","display_name":"HTTP passkey"});
+    assert_eq!(
+        call(
+            &router,
+            &path("signup"),
+            input.clone(),
+            None,
+            None,
+            browser,
+            "https://attacker.example"
+        )
+        .await
+        .0,
+        403
+    );
+    let mut password_input = input.clone();
+    password_input["password"] = "must-not-create-a-password".into();
+    assert_eq!(
+        call(
+            &router,
+            &path("signup"),
+            password_input,
+            None,
+            None,
+            browser,
+            origin
+        )
+        .await
+        .0,
+        400
+    );
+    assert_eq!(
+        call(&router, &path("signup"), input, None, None, browser, origin)
+            .await
+            .0,
+        200
+    );
+    let (email,user,encrypted):(Uuid,Uuid,Vec<u8>)=sqlx::query_as("SELECT id,user_id,encrypted_payload FROM customer_delivery_outbox WHERE identity_directory_id=$1 AND purpose='passkey_signup' AND status='pending'").bind(directory).fetch_one(&pool).await.unwrap();
+    let payload: ChallengeDelivery = serde_json::from_slice(
+        &LocalSecretEnvelope::new(&[4; 32])
+            .unwrap()
+            .open(
+                challenge_context(
+                    IdentityDirectoryId::from_uuid(directory),
+                    IdentityId::from_uuid(user),
+                    ChallengePurpose::PasskeySignup,
+                    IdentityId::from_uuid(email),
+                ),
+                &encrypted,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let verified = call(
+        &router,
+        &path("signup/verify"),
+        json!({"token":payload.token}),
+        None,
+        None,
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(verified.0, 200, "{}", verified.1);
+    let grant = verified.1["enrollment_grant"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &router,
+            &path("registration/begin"),
+            json!({"name":"Device"}),
+            None,
+            Some(grant),
+            "other-browser",
+            origin
+        )
+        .await
+        .0,
+        401
+    );
+    let started = call(
+        &router,
+        &path("registration/begin"),
+        json!({"name":"Device"}),
+        None,
+        Some(grant),
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(started.0, 200, "{}", started.1);
+    assert!(!started.1.to_string().contains("server_state"));
+    assert!(!started.1.to_string().contains(grant));
+    let mut key = passkey_fixture::Authenticator::new();
+    let handle: Uuid =
+        sqlx::query_scalar("SELECT user_handle FROM customer_passkey_users WHERE user_id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    key.handle = *handle.as_bytes();
+    let signed = key.registration(
+        &StartedCeremony {
+            public_options: serde_json::to_vec(&started.1["public_options"]).unwrap(),
+            state: ServerData::new(vec![1]).unwrap(),
+        },
+        "localhost",
+        origin,
+        5,
+    );
+    let finished = call(
+        &router,
+        &path("registration/finish"),
+        json!({"ceremony_id":started.1["ceremony_id"],"response":signed}),
+        None,
+        Some(grant),
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(finished.0, 200, "{}", finished.1);
+    assert_eq!(finished.1["recovery_codes"].as_array().unwrap().len(), 8);
+    let grant = finished.1["grant"]["enrollment_grant"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &router,
+            &path("registration/confirm"),
+            json!({"saved":true}),
+            None,
+            Some(grant),
+            browser,
+            origin
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_user_credentials WHERE user_id=$1"
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    let started = call(
+        &router,
+        &path("login/begin"),
+        json!({"identifier":"http-passkey@example.test"}),
+        None,
+        None,
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(started.0, 200, "{}", started.1);
+    let signed = key.assertion(
+        &StartedCeremony {
+            public_options: serde_json::to_vec(&started.1["public_options"]).unwrap(),
+            state: ServerData::new(vec![1]).unwrap(),
+        },
+        "localhost",
+        origin,
+        5,
+        1,
+    );
+    let logged = call(
+        &router,
+        &path("login/finish"),
+        json!({"ceremony_id":started.1["ceremony_id"],"response":signed}),
+        None,
+        None,
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(logged.0, 200, "{}", logged.1);
+    let session = logged.1["access_token"].as_str().unwrap();
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{directory}/me"),
+            Some(session),
+            json!(null)
+        )
+        .await
+        .0,
+        200
+    );
+    let admin = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(business_request(&router,"POST","/v1/admin/me/password",admin.1["access_token"].as_str(),json!({"current_password":" correct café ","new_password":"new admin passkey policy password"})).await.0,200);
+    let admin = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"new admin passkey policy password"}),
+    )
+    .await;
+    let admin = admin.1["access_token"].as_str().unwrap();
+    let policy =
+        |kind: &str| format!("/v1/admin/identity-directories/{directory}/passkey-policy/{kind}");
+    let unsafe_change =
+        json!({"expected_revision":1,"allow_passkeys":false,"require_passkey":false});
+    let preview = business_request(
+        &router,
+        "POST",
+        &policy("preview"),
+        Some(admin),
+        unsafe_change.clone(),
+    )
+    .await;
+    assert_eq!(preview.0, 200, "{}", preview.1);
+    assert_eq!(preview.1["passkey_only_users"], 1);
+    assert!(
+        preview.1["blockers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v == "passkey_only_users_would_lose_access")
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &policy("apply"),
+            Some(admin),
+            unsafe_change
+        )
+        .await
+        .0,
+        409
+    );
+    // A scoped customer session has no policy authority.
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &policy("apply"),
+            Some(session),
+            json!({"expected_revision":1,"allow_passkeys":true,"require_passkey":true})
+        )
+        .await
+        .0,
+        401
+    );
+    let applied = business_request(
+        &router,
+        "POST",
+        &policy("apply"),
+        Some(admin),
+        json!({"expected_revision":1,"allow_passkeys":true,"require_passkey":true}),
+    )
+    .await;
+    assert_eq!(applied.0, 200, "{}", applied.1);
+    assert_eq!(applied.1["revision"], 2);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("/v1/identity-directories/{directory}/me"),
+            Some(session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    // Explicit invitations remain password-free even under a directory-wide
+    // passkey requirement; the email proof may authorize only its pending owner.
+    let invited = business_request(
+        &router,
+        "POST",
+        &format!("/v1/admin/identity-directories/{directory}/users/invitations"),
+        Some(admin),
+        json!({"identifier":"invited-passkey@example.test","display_name":"Invited passkey"}),
+    )
+    .await;
+    assert_eq!(invited.0, 200, "{}", invited.1);
+    let invited_user = Uuid::parse_str(invited.1["user_id"].as_str().unwrap()).unwrap();
+    let (email,encrypted):(Uuid,Vec<u8>)=sqlx::query_as("SELECT id,encrypted_payload FROM customer_delivery_outbox WHERE identity_directory_id=$1 AND user_id=$2 AND purpose='invitation' AND status='pending'").bind(directory).bind(invited_user).fetch_one(&pool).await.unwrap();
+    let proof: ChallengeDelivery = serde_json::from_slice(
+        &LocalSecretEnvelope::new(&[4; 32])
+            .unwrap()
+            .open(
+                challenge_context(
+                    IdentityDirectoryId::from_uuid(directory),
+                    IdentityId::from_uuid(invited_user),
+                    ChallengePurpose::Invitation,
+                    IdentityId::from_uuid(email),
+                ),
+                &encrypted,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let verified = call(
+        &router,
+        &path("invitation/verify"),
+        json!({"token":proof.token}),
+        None,
+        None,
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(verified.0, 200, "{}", verified.1);
+    let grant = verified.1["enrollment_grant"].as_str().unwrap();
+    let started = call(
+        &router,
+        &path("registration/begin"),
+        json!({"name":"Invited authenticator"}),
+        None,
+        Some(grant),
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(started.0, 200, "{}", started.1);
+    let handle:Uuid=sqlx::query_scalar("SELECT user_handle FROM customer_passkey_users WHERE identity_directory_id=$1 AND user_id=$2").bind(directory).bind(invited_user).fetch_one(&pool).await.unwrap();
+    let mut key = passkey_fixture::Authenticator::new();
+    key.id = vec![48; 32];
+    key.handle = *handle.as_bytes();
+    let signed = key.registration(
+        &StartedCeremony {
+            public_options: serde_json::to_vec(&started.1["public_options"]).unwrap(),
+            state: ServerData::new(vec![1]).unwrap(),
+        },
+        "localhost",
+        origin,
+        5,
+    );
+    let staged = call(
+        &router,
+        &path("registration/finish"),
+        json!({"ceremony_id":started.1["ceremony_id"],"response":signed}),
+        None,
+        Some(grant),
+        browser,
+        origin,
+    )
+    .await;
+    assert_eq!(staged.0, 200, "{}", staged.1);
+    let grant = staged.1["grant"]["enrollment_grant"].as_str().unwrap();
+    assert_eq!(
+        call(
+            &router,
+            &path("registration/confirm"),
+            json!({"saved":true}),
+            None,
+            Some(grant),
+            browser,
+            origin
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM customer_users WHERE identity_directory_id=$1 AND id=$2"
+        )
+        .bind(directory)
+        .bind(invited_user)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "active"
+    );
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2").bind(directory).bind(invited_user).fetch_one(&pool).await.unwrap(),0);
+    probe.close().await;
+    pool.close().await;
+    fixture.cleanup().await;
+}
+
+/// Existing password owners need their current password, with current session and
+/// credential checks repeated after verification; cancellation leaves methods intact.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn passkey_existing_password_enrollment_preserves_current_methods() {
+    use customer_identity_adapters::{
+        challenge_store::PgChallengeStore, identity_store::PgIdentityStore,
+        passkey_enrollment::PgPasskeyPasswordEnrollment,
+        passkey_registration::PgPasskeyRegistration,
+    };
+    use customer_identity_application::passkey::{
+        CustomerPasskeyError, CustomerPasskeyPasswordEnrollment, CustomerPasskeyRegistration,
+    };
+    use customer_identity_domain::passkey::PasskeyName;
+    use identity_core_adapters::{
+        envelope::LocalSecretEnvelope, passkey::WebauthnPasskeys, password::Argon2PasswordVerifier,
+    };
+    use identity_core_application::{
+        authentication::input::{AttemptSource, Password},
+        passkey::{CredentialResponse, ServerData, StartedCeremony},
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::IdentityDirectoryId;
+    use std::sync::Arc;
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = probe.pool();
+    let directory = IdentityDirectoryId::from_uuid(Uuid::new_v4());
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,passkeys_allowed) VALUES($1,'Existing passkeys',$2,'active','closed',true)").bind(directory.as_uuid()).bind(format!("https://example.test/{}",directory.as_uuid())).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_rp(singleton,rp_id,allowed_origins,proof_key_binding) VALUES(true,'id.example.test','[\"https://id.example.test\"]',decode(repeat('11',32),'hex'))").execute(&pool).await.unwrap();
+    let user = Uuid::new_v4();
+    let session = SessionToken::new(
+        seed_customer_session(
+            &pool,
+            *directory.as_uuid(),
+            user,
+            "existing-passkey@example.test",
+        )
+        .await,
+    )
+    .unwrap();
+    let passwords = Arc::new(
+        Argon2PasswordVerifier::new(Default::default())
+            .await
+            .unwrap(),
+    );
+    let hash = customer_identity_application::enrollment::enroll_password(
+        passwords.as_ref(),
+        "a deliberately separate existing password".into(),
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES($1,$2,$3)").bind(directory.as_uuid()).bind(user).bind(hash.expose_secret()).execute(&pool).await.unwrap();
+    let identities = PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]);
+    let challenges = PgChallengeStore::new(
+        identities,
+        &[3; 32],
+        LocalSecretEnvelope::new(&[4; 32]).unwrap(),
+        passwords.clone(),
+    );
+    let browser = SessionToken::new("existing-enrollment-browser".into()).unwrap();
+    let source = AttemptSource::new("existing-enrollment-fixture".into()).unwrap();
+    let port = PgPasskeyPasswordEnrollment {
+        challenges: &challenges,
+        passwords: passwords.as_ref(),
+        directory,
+        session: &session,
+        browser: &browser,
+        source: &source,
+        configuration_revision: 1,
+    };
+    assert_eq!(
+        port.authorize(Password::new("wrong-password".into()).unwrap())
+            .await
+            .unwrap_err(),
+        CustomerPasskeyError::Unauthenticated
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_passkey_flows")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let grant = port
+        .authorize(Password::new("a deliberately separate existing password".into()).unwrap())
+        .await
+        .unwrap();
+    let verifier = WebauthnPasskeys::new(
+        "id.example.test",
+        &["https://id.example.test".into()],
+        false,
+    )
+    .unwrap();
+    let deployment = sqlx::query_scalar("SELECT deployment_id FROM customer_installation")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let register = PgPasskeyRegistration {
+        challenges: &challenges,
+        directory,
+        grant: &grant.token,
+        browser: &browser,
+        source: &source,
+        verifier: &verifier,
+        deployment,
+        configuration_revision: 1,
+    };
+    let options = register
+        .begin(PasskeyName::new("My first passkey".into()).unwrap())
+        .await
+        .unwrap();
+    let mut key = passkey_fixture::Authenticator::new();
+    let handle: Uuid =
+        sqlx::query_scalar("SELECT user_handle FROM customer_passkey_users WHERE user_id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    key.handle = *handle.as_bytes();
+    let response = key.registration(
+        &StartedCeremony {
+            public_options: options.public_options,
+            state: ServerData::new(vec![1]).unwrap(),
+        },
+        "id.example.test",
+        "https://id.example.test",
+        5,
+    );
+    let staged = register
+        .complete(
+            options.ceremony_id,
+            CredentialResponse::new(serde_json::to_vec(&response).unwrap()).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT password_hash FROM customer_user_credentials WHERE user_id=$1"
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        hash.expose_secret()
+    );
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT revoked FROM customer_user_sessions WHERE user_id=$1"
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+    // Revoking the source actor after staging must prevent final activation.
+    sqlx::query("UPDATE customer_user_sessions SET revoked=true WHERE user_id=$1")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let confirm = PgPasskeyRegistration {
+        grant: &staged.grant.token,
+        ..register
+    };
+    assert!(confirm.confirm(true).await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkeys WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_user_credentials WHERE user_id=$1"
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    probe.close().await;
+    pool.close().await;
+    fixture.cleanup().await;
+}
+
+/// Password-free admission yields only restricted enrollment authority after a
+/// single-use, browser-bound email proof; audit failure rolls the transition back.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn passkey_signup_email_is_restricted_bound_and_atomic() {
+    use customer_identity_adapters::{
+        challenge_store::{ChallengeDelivery, PgChallengeStore, challenge_context},
+        identity_store::PgIdentityStore,
+        passkey_signup::PgPasskeySignup,
+    };
+    use customer_identity_application::{
+        challenge::{CompleteChallenge, CustomerChallenges},
+        passkey::*,
+    };
+    use customer_identity_domain::challenge::ChallengePurpose;
+    use identity_core_adapters::{envelope::LocalSecretEnvelope, password::Argon2PasswordVerifier};
+    use identity_core_application::{
+        authentication::input::AttemptSource,
+        ports::{envelope::SecretEnvelope, session::SessionReader},
+        session::token::SessionToken,
+    };
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
+    use std::sync::Arc;
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = fixture.control().await;
+    let directory = IdentityDirectoryId::from_uuid(Uuid::new_v4());
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,passkeys_allowed) VALUES($1,'Passkey signup',$2,'active','open',true)").bind(directory.as_uuid()).bind(format!("https://example.test/{}",directory.as_uuid())).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_rp(singleton,rp_id,allowed_origins,proof_key_binding) VALUES(true,'id.example.test','[\"https://id.example.test\"]',decode(repeat('11',32),'hex'))").execute(&pool).await.unwrap();
+    let identities = PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]);
+    let challenges = PgChallengeStore::new(
+        identities.clone(),
+        &[3; 32],
+        LocalSecretEnvelope::new(&[4; 32]).unwrap(),
+        Arc::new(
+            Argon2PasswordVerifier::new(Default::default())
+                .await
+                .unwrap(),
+        ),
+    );
+    let source = AttemptSource::new("passkey-signup-fixture".into()).unwrap();
+    let port = PgPasskeySignup {
+        challenges: &challenges,
+        source: &source,
+        configuration_revision: 1,
+    };
+    let signup = || RequestPasskeySignup {
+        directory,
+        identifier: "new-passkey@example.test".into(),
+        display_name: "New customer".into(),
+        browser: SessionToken::new("initiating-browser-proof".into()).unwrap(),
+    };
+    port.request(signup()).await.unwrap();
+    port.request(signup()).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_users")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_user_credentials")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let (id,user,encrypted):(Uuid,Uuid,Vec<u8>)=sqlx::query_as("SELECT id,user_id,encrypted_payload FROM customer_delivery_outbox WHERE purpose='passkey_signup' AND status='pending'").fetch_one(&pool).await.unwrap();
+    let envelope = LocalSecretEnvelope::new(&[4; 32]).unwrap();
+    let payload: ChallengeDelivery = serde_json::from_slice(
+        &envelope
+            .open(
+                challenge_context(
+                    directory,
+                    IdentityId::from_uuid(user),
+                    ChallengePurpose::PasskeySignup,
+                    IdentityId::from_uuid(id),
+                ),
+                &encrypted,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let verify = |kind, browser: &str| VerifyPasskeySignup {
+        directory,
+        kind,
+        token: SessionToken::new(payload.token.clone()).unwrap(),
+        browser: SessionToken::new(browser.into()).unwrap(),
+    };
+    assert!(
+        port.verify(verify(PasskeySignupProof::Signup, "foreign-browser"))
+            .await
+            .is_err()
+    );
+    assert!(
+        port.verify(verify(
+            PasskeySignupProof::Invitation,
+            "initiating-browser-proof"
+        ))
+        .await
+        .is_err()
+    );
+    assert!(
+        challenges
+            .complete(CompleteChallenge {
+                directory,
+                purpose: ChallengePurpose::PasskeySignup,
+                token: SessionToken::new(payload.token.clone()).unwrap(),
+                password: None
+            })
+            .await
+            .is_err()
+    );
+    sqlx::raw_sql("CREATE FUNCTION fixture_passkey_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='passkey.signup_verified' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_passkey_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION fixture_passkey_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        port.verify(verify(
+            PasskeySignupProof::Signup,
+            "initiating-browser-proof"
+        ))
+        .await
+        .unwrap_err(),
+        CustomerPasskeyError::Unavailable
+    );
+    assert!(
+        !sqlx::query_scalar::<_, bool>("SELECT consumed FROM customer_user_challenges WHERE id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    );
+    sqlx::query("DROP TRIGGER fixture_passkey_audit_failure ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let grant = port
+        .verify(verify(
+            PasskeySignupProof::Signup,
+            "initiating-browser-proof",
+        ))
+        .await
+        .unwrap();
+    assert!(
+        port.verify(verify(
+            PasskeySignupProof::Signup,
+            "initiating-browser-proof"
+        ))
+        .await
+        .is_err()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_users WHERE id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "pending"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_user_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(
+        identities
+            .find_session(
+                IdentityScope::Application {
+                    directory_id: directory
+                },
+                &grant.token
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(!format!("{grant:?}").contains(grant.token.expose_secret()));
+    // Continue through real signed registration, staging and kit acknowledgment.
+    use customer_identity_adapters::passkey_registration::PgPasskeyRegistration;
+    use customer_identity_domain::passkey::PasskeyName;
+    use identity_core_application::passkey::{
+        CredentialResponse, PasskeyError, ServerData, StartedCeremony,
+    };
+    let verifier = identity_core_adapters::passkey::WebauthnPasskeys::new(
+        "id.example.test",
+        &["https://id.example.test".into()],
+        false,
+    )
+    .unwrap();
+    let deployment: Uuid =
+        sqlx::query_scalar("SELECT deployment_id FROM customer_installation WHERE singleton")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let browser = SessionToken::new("initiating-browser-proof".into()).unwrap();
+    let registration = PgPasskeyRegistration {
+        challenges: &challenges,
+        directory,
+        grant: &grant.token,
+        browser: &browser,
+        source: &source,
+        verifier: &verifier,
+        deployment,
+        configuration_revision: 1,
+    };
+    let options = registration
+        .begin(PasskeyName::new("My passkey".into()).unwrap())
+        .await
+        .unwrap();
+    let started = StartedCeremony {
+        public_options: options.public_options,
+        state: ServerData::new(vec![1]).unwrap(),
+    };
+    let mut authenticator = passkey_fixture::Authenticator::new();
+    let signed =
+        authenticator.registration(&started, "id.example.test", "https://id.example.test", 5);
+    let response = || CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap();
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION fixture_passkey_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='passkey.registration_staged' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_passkey_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION fixture_passkey_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        registration
+            .complete(options.ceremony_id, response())
+            .await
+            .unwrap_err(),
+        PasskeyError::Unavailable
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_passkeys")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_passkey_recovery_codes")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("DROP TRIGGER fixture_passkey_audit_failure ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let staged = registration
+        .complete(options.ceremony_id, response())
+        .await
+        .unwrap();
+    assert_eq!(staged.recovery_codes.len(), 8);
+    assert!(
+        registration
+            .complete(options.ceremony_id, response())
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_users WHERE id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "pending"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_passkeys")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "staged"
+    );
+    let confirm = PgPasskeyRegistration {
+        grant: &staged.grant.token,
+        ..registration
+    };
+    assert!(confirm.confirm(false).await.is_err());
+    sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES($1,$2,'untrusted pending credential')").bind(directory.as_uuid()).bind(user).execute(&pool).await.unwrap();
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION fixture_passkey_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='passkey.signup_activated' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_passkey_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION fixture_passkey_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        confirm.confirm(true).await.unwrap_err(),
+        PasskeyError::Unavailable
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_users WHERE id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "pending"
+    );
+    sqlx::query("DROP TRIGGER fixture_passkey_audit_failure ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    confirm.confirm(true).await.unwrap();
+    assert!(confirm.confirm(true).await.is_err());
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_users WHERE id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "active"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_passkeys")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "active"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_user_credentials")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_user_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    use customer_identity_adapters::passkey_authentication::PgPasskeyAuthentication;
+    use identity_core_domain::session::AuthenticationEvidence;
+    let handle:Uuid=sqlx::query_scalar("SELECT user_handle FROM customer_passkey_users WHERE identity_directory_id=$1 AND user_id=$2").bind(directory.as_uuid()).bind(user).fetch_one(&pool).await.unwrap();
+    authenticator.handle = *handle.as_bytes();
+    let authentication = PgPasskeyAuthentication {
+        management: None,
+        challenges: &challenges,
+        directory,
+        browser: &browser,
+        source: &source,
+        verifier: &verifier,
+        deployment,
+        configuration_revision: 1,
+    };
+    let unknown = authentication
+        .begin("unknown@example.test".into())
+        .await
+        .unwrap();
+    let again = authentication
+        .begin("UNKNOWN@example.test".into())
+        .await
+        .unwrap();
+    let unknown_options: serde_json::Value =
+        serde_json::from_slice(&unknown.public_options).unwrap();
+    let again_options: serde_json::Value = serde_json::from_slice(&again.public_options).unwrap();
+    assert_eq!(
+        unknown_options["publicKey"]["allowCredentials"],
+        again_options["publicKey"]["allowCredentials"]
+    );
+    assert_ne!(
+        unknown_options["publicKey"]["challenge"],
+        again_options["publicKey"]["challenge"]
+    );
+    let login_options = authentication
+        .begin(" NEW-PASSKEY@example.test ".into())
+        .await
+        .unwrap();
+    let known: serde_json::Value = serde_json::from_slice(&login_options.public_options).unwrap();
+    assert_eq!(
+        known["publicKey"]["allowCredentials"]
+            .as_array()
+            .unwrap()
+            .len(),
+        20
+    );
+    assert_eq!(
+        unknown_options["publicKey"]["allowCredentials"]
+            .as_array()
+            .unwrap()
+            .len(),
+        20
+    );
+    assert_eq!(
+        known["publicKey"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        unknown_options["publicKey"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>()
+    );
+    let started = StartedCeremony {
+        public_options: login_options.public_options,
+        state: ServerData::new(vec![1]).unwrap(),
+    };
+    let signed =
+        authenticator.assertion(&started, "id.example.test", "https://id.example.test", 5, 1);
+    let response = || CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap();
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION fixture_passkey_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='passkey.authenticated' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_passkey_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION fixture_passkey_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        authentication
+            .complete(
+                login_options.ceremony_id,
+                authenticator.id.clone(),
+                response()
+            )
+            .await
+            .unwrap_err(),
+        PasskeyError::Unavailable
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_user_sessions")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT counter FROM customer_passkeys")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("DROP TRIGGER fixture_passkey_audit_failure ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let login = authentication
+        .complete(
+            login_options.ceremony_id,
+            authenticator.id.clone(),
+            response(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        authentication
+            .complete(
+                login_options.ceremony_id,
+                authenticator.id.clone(),
+                response()
+            )
+            .await
+            .is_err()
+    );
+    let snapshot = identities
+        .find_session(
+            IdentityScope::Application {
+                directory_id: directory,
+            },
+            &login.token,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(snapshot.identity.eligible);
+    assert_eq!(*snapshot.session.owner().id().as_uuid(), user);
+    assert!(matches!(
+        snapshot.session.evidence(),
+        AuthenticationEvidence::Passkey { .. }
+    ));
+    assert!(
+        identities
+            .find_session(IdentityScope::Management, &login.token)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    // Existing email-only password recovery cannot create a fallback credential.
+    use customer_identity_application::enrollment::CustomerEnrollment;
+    challenges
+        .resend(directory, "new-passkey@example.test".into(), true)
+        .await
+        .unwrap();
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM customer_delivery_outbox WHERE purpose='recovery' AND status='pending'").fetch_one(&pool).await.unwrap(),0);
+    use identity_core_application::ports::opaque_token::OpaqueTokenProtector;
+    let old_proof = Uuid::new_v4();
+    let secret = SessionToken::new("fixture-old-password-recovery".into()).unwrap();
+    let protector = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[3; 32]);
+    let recovery_verifier = protector.derive(
+        challenge_context(
+            directory,
+            IdentityId::from_uuid(user),
+            ChallengePurpose::Recovery,
+            IdentityId::from_uuid(old_proof),
+        )
+        .token,
+        &secret,
+    );
+    let security: i64 =
+        sqlx::query_scalar("SELECT security_revision FROM customer_users WHERE id=$1")
+            .bind(user)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO customer_user_challenges(identity_directory_id,id,user_id,purpose,token_verifier,security_revision,expires_at_seconds) VALUES($1,$2,$3,'recovery',$4,$5,$6)").bind(directory.as_uuid()).bind(old_proof).bind(user).bind(recovery_verifier.expose_bytes().as_slice()).bind(security).bind(jiff::Timestamp::now().as_second()+1800).execute(&pool).await.unwrap();
+    let hashes = Argon2PasswordVerifier::new(Default::default())
+        .await
+        .unwrap();
+    let password = customer_identity_application::enrollment::enroll_password(
+        &hashes,
+        "would create an unsafe fallback".into(),
+    )
+    .await
+    .unwrap();
+    assert!(
+        challenges
+            .complete(CompleteChallenge {
+                directory,
+                purpose: ChallengePurpose::Recovery,
+                token: SessionToken::new(format!("{old_proof}.{}", secret.expose_secret()))
+                    .unwrap(),
+                password: Some(password)
+            })
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_user_credentials")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+    // Start an independent recovery window after deliberate negative attempts.
+    sqlx::query("UPDATE customer_authentication_attempts SET window_start=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    use customer_identity_adapters::passkey_recovery::PgPasskeyRecovery;
+    let recovery = PgPasskeyRecovery {
+        challenges: &challenges,
+        source: &source,
+        configuration_revision: 1,
+    };
+    let recover = |code: &str| RequestPasskeyRecovery {
+        directory,
+        identifier: "new-passkey@example.test".into(),
+        code: SessionToken::new(code.into()).unwrap(),
+        browser: SessionToken::new("recovery-browser-proof".into()).unwrap(),
+    };
+    recovery
+        .request(recover("wrong-offline-code"))
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_delivery_outbox WHERE purpose='passkey_recovery'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    recovery
+        .request(recover(staged.recovery_codes[0].expose_secret()))
+        .await
+        .unwrap();
+    let (email,encrypted):(Uuid,Vec<u8>)=sqlx::query_as("SELECT id,encrypted_payload FROM customer_delivery_outbox WHERE purpose='passkey_recovery' AND status='pending'").fetch_one(&pool).await.unwrap();
+    let payload: ChallengeDelivery = serde_json::from_slice(
+        &envelope
+            .open(
+                challenge_context(
+                    directory,
+                    IdentityId::from_uuid(user),
+                    ChallengePurpose::PasskeyRecovery,
+                    IdentityId::from_uuid(email),
+                ),
+                &encrypted,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let confirm_email = |browser: &str| VerifyPasskeyRecovery {
+        directory,
+        token: SessionToken::new(payload.token.clone()).unwrap(),
+        browser: SessionToken::new(browser.into()).unwrap(),
+    };
+    assert!(
+        recovery
+            .verify(confirm_email("wrong-browser"))
+            .await
+            .is_err()
+    );
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION fixture_passkey_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='passkey.recovery_verified' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_passkey_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION fixture_passkey_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        recovery
+            .verify(confirm_email("recovery-browser-proof"))
+            .await
+            .unwrap_err(),
+        CustomerPasskeyError::Unavailable
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkey_recovery_codes WHERE consumed"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0
+    );
+    sqlx::query("DROP TRIGGER fixture_passkey_audit_failure ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        recovery.verify(confirm_email("recovery-browser-proof")),
+        recovery.verify(confirm_email("recovery-browser-proof"))
+    );
+    let recovered = match (a, b) {
+        (Ok(grant), Err(_)) | (Err(_), Ok(grant)) => grant,
+        _ => panic!("exactly one recovery completion must commit"),
+    };
+    assert!(
+        recovery
+            .verify(confirm_email("recovery-browser-proof"))
+            .await
+            .is_err()
+    );
+    assert!(
+        identities
+            .find_session(
+                IdentityScope::Application {
+                    directory_id: directory
+                },
+                &recovered.token
+            )
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        identities
+            .find_session(
+                IdentityScope::Application {
+                    directory_id: directory
+                },
+                &login.token
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .identity
+            .eligible
+    );
+    let recovery_browser = SessionToken::new("recovery-browser-proof".into()).unwrap();
+    let replacement = PgPasskeyRegistration {
+        challenges: &challenges,
+        directory,
+        grant: &recovered.token,
+        browser: &recovery_browser,
+        source: &source,
+        verifier: &verifier,
+        deployment,
+        configuration_revision: 1,
+    };
+    let options = replacement
+        .begin(PasskeyName::new("Replacement passkey".into()).unwrap())
+        .await
+        .unwrap();
+    let started = StartedCeremony {
+        public_options: options.public_options,
+        state: ServerData::new(vec![1]).unwrap(),
+    };
+    let mut new_key = passkey_fixture::Authenticator::new();
+    new_key.id = vec![43; 32];
+    new_key.handle = *handle.as_bytes();
+    let signed = new_key.registration(&started, "id.example.test", "https://id.example.test", 5);
+    let replaced = replacement
+        .complete(
+            options.ceremony_id,
+            CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        identities
+            .find_session(
+                IdentityScope::Application {
+                    directory_id: directory
+                },
+                &login.token
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .identity
+            .eligible
+    );
+    let confirm = PgPasskeyRegistration {
+        grant: &replaced.grant.token,
+        ..replacement
+    };
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION fixture_passkey_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='passkey.recovered' THEN RAISE EXCEPTION 'fixture audit failure'; END IF; RETURN NEW; END $$; CREATE TRIGGER fixture_passkey_audit_failure BEFORE INSERT ON customer_identity_audit FOR EACH ROW EXECUTE FUNCTION fixture_passkey_audit_failure()").execute(&pool).await.unwrap();
+    assert_eq!(
+        confirm.confirm(true).await.unwrap_err(),
+        identity_core_application::passkey::PasskeyError::Unavailable
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkeys WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM customer_notification_outbox WHERE purpose='passkey_security_notice'").fetch_one(&pool).await.unwrap(),0);
+    sqlx::query("DROP TRIGGER fixture_passkey_audit_failure ON customer_identity_audit")
+        .execute(&pool)
+        .await
+        .unwrap();
+    confirm.confirm(true).await.unwrap();
+    let old = identities
+        .find_session(
+            IdentityScope::Application {
+                directory_id: directory,
+            },
+            &login.token,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(old.session.is_revoked() && !old.identity.eligible);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkeys WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkey_recovery_kits WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT passkey_reauthentication_required FROM customer_users WHERE id=$1"
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+    let fresh = PgPasskeyAuthentication {
+        browser: &recovery_browser,
+        ..authentication
+    };
+    let options = fresh
+        .begin("new-passkey@example.test".into())
+        .await
+        .unwrap();
+    let started = StartedCeremony {
+        public_options: options.public_options,
+        state: ServerData::new(vec![1]).unwrap(),
+    };
+    let signed = new_key.assertion(&started, "id.example.test", "https://id.example.test", 5, 1);
+    let new_login = fresh
+        .complete(
+            options.ceremony_id,
+            new_key.id.clone(),
+            CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(
+        identities
+            .find_session(
+                IdentityScope::Application {
+                    directory_id: directory
+                },
+                &new_login.token
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .identity
+            .eligible
+    );
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "SELECT passkey_reauthentication_required FROM customer_users WHERE id=$1"
+        )
+        .bind(user)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+    use customer_identity_application::delivery::{DeliverMessage, DeliveryPurpose, DeliveryQueue};
+    let queue =
+        customer_identity_adapters::delivery_store::PgDeliveryQueue::new(identities.clone());
+    let notice = queue.claim().await.unwrap().unwrap();
+    assert_eq!(notice.purpose, DeliveryPurpose::PasskeySecurityNotice);
+    let capture = customer_identity_adapters::mail::LocalMailCapture::default();
+    let deliver = customer_identity_adapters::mail::EncryptedMailDelivery::new(
+        LocalSecretEnvelope::new(&[4; 32]).unwrap(),
+        capture.clone(),
+    );
+    deliver.deliver(&notice).await.unwrap();
+    queue.finish(&notice, true).await.unwrap();
+    assert_eq!(capture.take().unwrap().len(), 1);
+    // Management proofs bind the original action, target and current actor.
+    use customer_identity_adapters::passkey_management::PgPasskeyManagement;
+    async fn manage(
+        manager: &PgPasskeyManagement<'_, LocalSecretEnvelope>,
+        pool: &PgPool,
+        key: &passkey_fixture::Authenticator,
+        action: PasskeyAction,
+        counter: u32,
+    ) -> Result<PasskeyManagementResult, identity_core_application::passkey::PasskeyError> {
+        sqlx::query("UPDATE customer_authentication_attempts SET window_start=0")
+            .execute(pool)
+            .await
+            .unwrap();
+        let pending = manager.begin(action).await?;
+        let signed = key.assertion(
+            &StartedCeremony {
+                public_options: pending.options.public_options,
+                state: ServerData::new(vec![1]).unwrap(),
+            },
+            "id.example.test",
+            "https://id.example.test",
+            5,
+            counter,
+        );
+        manager
+            .complete(
+                &pending.grant.token,
+                pending.options.ceremony_id,
+                key.id.clone(),
+                CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap(),
+            )
+            .await
+    }
+    async fn sign_in(
+        base: &PgPasskeyAuthentication<'_, LocalSecretEnvelope>,
+        pool: &PgPool,
+        key: &passkey_fixture::Authenticator,
+        counter: u32,
+    ) -> PasskeyLogin {
+        sqlx::query("UPDATE customer_authentication_attempts SET window_start=0")
+            .execute(pool)
+            .await
+            .unwrap();
+        let pending = base.begin("new-passkey@example.test".into()).await.unwrap();
+        let signed = key.assertion(
+            &StartedCeremony {
+                public_options: pending.public_options,
+                state: ServerData::new(vec![1]).unwrap(),
+            },
+            "id.example.test",
+            "https://id.example.test",
+            5,
+            counter,
+        );
+        base.complete(
+            pending.ceremony_id,
+            key.id.clone(),
+            CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap(),
+        )
+        .await
+        .unwrap()
+    }
+    let manager = PgPasskeyManagement {
+        authentication: fresh,
+        session: &new_login.token,
+    };
+    let owned = manager.list().await.unwrap();
+    assert_eq!(owned.len(), 1);
+    assert!(matches!(
+        manage(
+            &manager,
+            &pool,
+            &new_key,
+            PasskeyAction::Remove {
+                id: owned[0].id,
+                revision: owned[0].revision
+            },
+            2
+        )
+        .await,
+        Err(identity_core_application::passkey::PasskeyError::StateChanged)
+    ));
+    assert_eq!(manager.list().await.unwrap().len(), 1);
+    let backup = match manage(&manager, &pool, &new_key, PasskeyAction::AddBackup, 2)
+        .await
+        .unwrap()
+    {
+        PasskeyManagementResult::Enrollment(grant) => grant,
+        _ => panic!("backup must grant enrollment only"),
+    };
+    let backup_registration = PgPasskeyRegistration {
+        challenges: &challenges,
+        directory,
+        grant: &backup.token,
+        browser: &recovery_browser,
+        source: &source,
+        verifier: &verifier,
+        deployment,
+        configuration_revision: 1,
+    };
+    let pending = backup_registration
+        .begin(PasskeyName::new("Backup authenticator".into()).unwrap())
+        .await
+        .unwrap();
+    let mut backup_key = passkey_fixture::Authenticator::new();
+    backup_key.id = vec![44; 32];
+    backup_key.handle = *handle.as_bytes();
+    let signed = backup_key.registration(
+        &StartedCeremony {
+            public_options: pending.public_options,
+            state: ServerData::new(vec![1]).unwrap(),
+        },
+        "id.example.test",
+        "https://id.example.test",
+        5,
+    );
+    let staged_backup = backup_registration
+        .complete(
+            pending.ceremony_id,
+            CredentialResponse::new(serde_json::to_vec(&signed).unwrap()).unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(staged_backup.recovery_codes.is_empty());
+    let confirm_backup = PgPasskeyRegistration {
+        grant: &staged_backup.grant.token,
+        ..backup_registration
+    };
+    confirm_backup.confirm(true).await.unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkeys WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        2
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkey_recovery_kits WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    let next = sign_in(&manager.authentication, &pool, &new_key, 3).await;
+    let manager = PgPasskeyManagement {
+        session: &next.token,
+        ..manager
+    };
+    let owned = manager.list().await.unwrap();
+    let backup = owned
+        .iter()
+        .find(|key| key.name == "Backup authenticator")
+        .unwrap();
+    let backup_id = backup.id;
+    assert!(matches!(
+        manage(
+            &manager,
+            &pool,
+            &new_key,
+            PasskeyAction::Rename {
+                id: backup_id,
+                revision: backup.revision,
+                name: PasskeyName::new("Renamed backup".into()).unwrap()
+            },
+            4
+        )
+        .await
+        .unwrap(),
+        PasskeyManagementResult::Completed
+    ));
+    let next = sign_in(&manager.authentication, &pool, &new_key, 5).await;
+    let manager = PgPasskeyManagement {
+        session: &next.token,
+        ..manager
+    };
+    let old_kit: Uuid =
+        sqlx::query_scalar("SELECT id FROM customer_passkey_recovery_kits WHERE status='active'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let rotated = match manage(
+        &manager,
+        &pool,
+        &new_key,
+        PasskeyAction::RotateRecoveryKit,
+        6,
+    )
+    .await
+    .unwrap()
+    {
+        PasskeyManagementResult::RecoveryCodes(codes) => codes,
+        _ => panic!("rotation must return codes only"),
+    };
+    assert_eq!(rotated.len(), 8);
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM customer_passkey_recovery_kits WHERE id=$1"
+        )
+        .bind(old_kit)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "revoked"
+    );
+    let next = sign_in(&manager.authentication, &pool, &new_key, 7).await;
+    let manager = PgPasskeyManagement {
+        session: &next.token,
+        ..manager
+    };
+    let owned = manager.list().await.unwrap();
+    let backup = owned.iter().find(|key| key.id == backup_id).unwrap();
+    assert_eq!(backup.name, "Renamed backup");
+    sqlx::query("UPDATE customer_authentication_attempts SET window_start=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let primary = owned.iter().find(|key| key.id != backup_id).unwrap();
+    let first = manager
+        .begin(PasskeyAction::Remove {
+            id: backup_id,
+            revision: backup.revision,
+        })
+        .await
+        .unwrap();
+    let second = manager
+        .begin(PasskeyAction::Remove {
+            id: primary.id,
+            revision: primary.revision,
+        })
+        .await
+        .unwrap();
+    let signed = |options: PasskeyRegistrationOptions, counter| {
+        CredentialResponse::new(
+            serde_json::to_vec(&new_key.assertion(
+                &StartedCeremony {
+                    public_options: options.public_options,
+                    state: ServerData::new(vec![1]).unwrap(),
+                },
+                "id.example.test",
+                "https://id.example.test",
+                5,
+                counter,
+            ))
+            .unwrap(),
+        )
+        .unwrap()
+    };
+    let (a, b) = tokio::join!(
+        manager.complete(
+            &first.grant.token,
+            first.options.ceremony_id,
+            new_key.id.clone(),
+            signed(first.options, 8)
+        ),
+        manager.complete(
+            &second.grant.token,
+            second.options.ceremony_id,
+            new_key.id.clone(),
+            signed(second.options, 9)
+        )
+    );
+    assert_eq!(
+        usize::from(a.is_ok()) + usize::from(b.is_ok()),
+        1,
+        "concurrent removals must preserve one usable key"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM customer_passkeys WHERE status='active'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        1
+    );
+    pool.close().await;
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Rejects false-positive security tests caused by malformed SQL or wire types.
+fn assert_passkey_constraint(result: Result<sqlx::postgres::PgQueryResult, sqlx::Error>) {
+    let error = result.expect_err("unsafe write must be rejected by a storage invariant");
+    let code = error
+        .as_database_error()
+        .and_then(|error| error.code())
+        .expect("database constraint error");
+    assert!(
+        ["23503", "23505", "23514", "P0001"].contains(&code.as_ref()),
+        "unexpected error category: {code}"
+    );
+}
+
+/// RP-wide credential uniqueness, ownership, immutable backup state and complete
+/// session evidence are enforced by PostgreSQL, including direct mistaken writes.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn passkey_storage_ownership_and_state_constraints() {
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = fixture.control().await;
+    let directories = [Uuid::new_v4(), Uuid::new_v4()];
+    let users = [Uuid::new_v4(), Uuid::new_v4()];
+    for (directory, user) in directories.iter().zip(users) {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Passkey fixture',$2,'active','open')").bind(directory).bind(format!("https://example.test/{directory}")).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'Fixture','active')").bind(directory).bind(user).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_passkey_users(identity_directory_id,user_id,user_handle) VALUES($1,$2,$3)").bind(directory).bind(user).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+    }
+    let key = Uuid::new_v4();
+    let insert = "INSERT INTO customer_passkeys(identity_directory_id,id,user_id,credential_id,public_credential,name,status,counter,backup_eligible,backup_state) VALUES($1,$2,$3,$4,$5,'Fixture key','active',1,true,true)";
+    sqlx::query(insert)
+        .bind(directories[0])
+        .bind(key)
+        .bind(users[0])
+        .bind(vec![1u8; 32])
+        .bind(vec![2u8; 32])
+        .execute(&pool)
+        .await
+        .unwrap();
+    // The same credential cannot be duplicated into another directory/account.
+    assert_passkey_constraint(
+        sqlx::query(insert)
+            .bind(directories[1])
+            .bind(Uuid::new_v4())
+            .bind(users[1])
+            .bind(vec![1u8; 32])
+            .bind(vec![2u8; 32])
+            .execute(&pool)
+            .await,
+    );
+    // A foreign owner cannot be referred to through an otherwise valid directory.
+    assert_passkey_constraint(
+        sqlx::query(insert)
+            .bind(directories[0])
+            .bind(Uuid::new_v4())
+            .bind(users[1])
+            .bind(vec![3u8; 32])
+            .bind(vec![2u8; 32])
+            .execute(&pool)
+            .await,
+    );
+    for statement in [
+        "UPDATE customer_passkeys SET backup_eligible=false WHERE id=$1",
+        "UPDATE customer_passkeys SET counter=0 WHERE id=$1",
+        "UPDATE customer_passkeys SET credential_id=decode('1234','hex') WHERE id=$1",
+    ] {
+        assert_passkey_constraint(sqlx::query(statement).bind(key).execute(&pool).await);
+    }
+    let insert_session = "INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds,passkey_credential_id,passkey_revision,passkey_policy_revision) VALUES($1,$2,$3,$4,1,1000,1300,$5,$6,$7)";
+    for (owner, credential, revision, policy) in [
+        (users[0], Some(key), None::<i64>, Some(1i64)),
+        (users[0], None, Some(1), Some(1)),
+        (users[1], Some(key), Some(1), Some(1)),
+    ] {
+        assert_passkey_constraint(
+            sqlx::query(insert_session)
+                .bind(directories[0])
+                .bind(Uuid::new_v4())
+                .bind(owner)
+                .bind(vec![5u8; 32])
+                .bind(credential)
+                .bind(revision)
+                .bind(policy)
+                .execute(&pool)
+                .await,
+        );
+    }
+    sqlx::query(insert_session)
+        .bind(directories[0])
+        .bind(Uuid::new_v4())
+        .bind(users[0])
+        .bind(vec![5u8; 32])
+        .bind(Some(key))
+        .bind(Some(1i64))
+        .bind(Some(1i64))
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE customer_passkeys SET status='revoked' WHERE id=$1")
+        .bind(key)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_passkey_constraint(
+        sqlx::query("UPDATE customer_passkeys SET status='active' WHERE id=$1")
+            .bind(key)
+            .execute(&pool)
+            .await,
+    );
+    let unsafe_policy =
+        sqlx::query("UPDATE identity_directories SET passkey_required=true WHERE id=$1")
+            .bind(directories[0])
+            .execute(&pool)
+            .await;
+    assert_passkey_constraint(unsafe_policy);
+    // Expired abandoned setup loses its usable state and releases only the
+    // reservation; cleanup cannot activate it or erase audit history.
+    let abandoned = Uuid::new_v4();
+    let staged_key = Uuid::new_v4();
+    let kit = Uuid::new_v4();
+    let code = Uuid::new_v4();
+    let ceremony = Uuid::new_v4();
+    let now = jiff::Timestamp::now().as_second();
+    sqlx::query(insert)
+        .bind(directories[0])
+        .bind(staged_key)
+        .bind(users[0])
+        .bind(vec![7u8; 32])
+        .bind(vec![8u8; 32])
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE customer_passkeys SET status='staged' WHERE id=$1")
+        .bind(staged_key)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO customer_passkey_recovery_kits(identity_directory_id,id,user_id,status) VALUES($1,$2,$3,'staged')").bind(directories[0]).bind(kit).bind(users[0]).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_flows(identity_directory_id,id,user_id,purpose,target_id,token_verifier,browser_verifier,security_revision,policy_revision,configuration_revision,phase,staged_passkey_id,recovery_kit_id,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,'enrollment',$4,$5,$5,1,1,1,'credential_staged',$4,$6,$7,$8)").bind(directories[0]).bind(abandoned).bind(users[0]).bind(staged_key).bind(vec![9u8;32]).bind(kit).bind(now-700).bind(now-100).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_recovery_codes(identity_directory_id,id,user_id,kit_id,code_verifier,reserved_flow_id,reserved_until_seconds) VALUES($1,$2,$3,$4,$5,$6,$7)").bind(directories[0]).bind(code).bind(users[0]).bind(kit).bind(vec![10u8;32]).bind(abandoned).bind(now-100).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_ceremonies(identity_directory_id,id,user_id,purpose,target_id,browser_verifier,security_revision,policy_revision,configuration_revision,credential_revisions,server_state,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,'enrollment',$4,$5,1,1,1,'{}',$6,$7,$8)").bind(directories[0]).bind(ceremony).bind(users[0]).bind(abandoned).bind(vec![11u8;32]).bind(vec![12u8]).bind(now-350).bind(now-100).execute(&pool).await.unwrap();
+    use customer_identity_application::maintenance::Cleanup;
+    let identities = customer_identity_adapters::identity_store::PgIdentityStore::new(
+        pool.clone(),
+        &[1; 32],
+        &[2; 32],
+    );
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM customer_identity_audit")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    identities.cleanup().await.unwrap();
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT consumed AND server_state IS NULL FROM customer_passkey_ceremonies WHERE id=$1"
+        )
+        .bind(ceremony)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT phase FROM customer_passkey_flows WHERE id=$1")
+            .bind(abandoned)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "expired"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT status FROM customer_passkeys WHERE id=$1")
+            .bind(staged_key)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        "revoked"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>(
+            "SELECT status FROM customer_passkey_recovery_kits WHERE id=$1"
+        )
+        .bind(kit)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "revoked"
+    );
+    assert!(sqlx::query_scalar::<_,bool>("SELECT reserved_flow_id IS NULL AND reserved_until_seconds IS NULL AND NOT consumed FROM customer_passkey_recovery_codes WHERE id=$1").bind(code).fetch_one(&pool).await.unwrap());
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM customer_identity_audit")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        before
+    );
+
+    pool.close().await;
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Passkey evidence remains distinct from passwords and becomes ineligible when
+/// its credential, directory policy or accepted generation stops being current.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn passkey_session_evidence_and_rp_pinning() {
+    use customer_identity_adapters::passkey_config::PasskeyConfig;
+    use identity_core_application::{
+        ports::{
+            opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose},
+            session::SessionReader,
+        },
+        session::token::SessionToken,
+    };
+    use identity_core_domain::{
+        identity::{IdentityDirectoryId, IdentityId, IdentityScope},
+        session::AuthenticationEvidence,
+    };
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let pool = fixture.control().await;
+    assert_eq!(PasskeyConfig::pin(&pool, None, None).await.unwrap(), None);
+    let settings = PasskeyConfig::parse(&|key| match key {
+        "CUSTOMER_PASSKEY_RP_ID" => Some("id.example.test".into()),
+        "CUSTOMER_PASSKEY_ALLOWED_ORIGINS" => Some("https://id.example.test".into()),
+        "CUSTOMER_AUTH_UI_ORIGIN" => Some("https://id.example.test".into()),
+        _ => None,
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        PasskeyConfig::pin(&pool, Some(&settings), Some([55; 32]))
+            .await
+            .unwrap(),
+        Some(1)
+    );
+    assert_eq!(
+        PasskeyConfig::pin(&pool, Some(&settings), Some([55; 32]))
+            .await
+            .unwrap(),
+        Some(1)
+    );
+    assert!(PasskeyConfig::pin(&pool, None, None).await.is_err());
+    assert!(
+        PasskeyConfig::pin(&pool, Some(&settings), Some([56; 32]))
+            .await
+            .is_err()
+    );
+    let changed = PasskeyConfig::parse(&|key| match key {
+        "CUSTOMER_PASSKEY_RP_ID" => Some("example.test".into()),
+        "CUSTOMER_PASSKEY_ALLOWED_ORIGINS" => Some("https://id.example.test".into()),
+        "CUSTOMER_AUTH_UI_ORIGIN" => Some("https://id.example.test".into()),
+        _ => None,
+    })
+    .unwrap()
+    .unwrap();
+    assert!(
+        PasskeyConfig::pin(&pool, Some(&changed), Some([55; 32]))
+            .await
+            .is_err()
+    );
+    let directory = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    let key = Uuid::new_v4();
+    let session = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,passkeys_allowed) VALUES($1,'Passkey fixture',$2,'active','open',true)").bind(directory).bind(format!("https://example.test/{directory}")).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_users(identity_directory_id,id,display_name,status) VALUES($1,$2,'Fixture','active')").bind(directory).bind(user).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_user_identifiers(identity_directory_id,user_id,normalized_identifier,verified) VALUES($1,$2,'passkey@example.test',true)").bind(directory).bind(user).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_users(identity_directory_id,user_id,user_handle) VALUES($1,$2,$3)").bind(directory).bind(user).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkeys(identity_directory_id,id,user_id,credential_id,public_credential,name,status,counter,backup_eligible,backup_state) VALUES($1,$2,$3,$4,$5,'Fixture','active',0,true,true)").bind(directory).bind(key).bind(user).bind(vec![7u8;32]).bind(vec![8u8;32]).execute(&pool).await.unwrap();
+    let scope = IdentityScope::Application {
+        directory_id: IdentityDirectoryId::from_uuid(directory),
+    };
+    let secret = SessionToken::new("passkey-session-fixture".into()).unwrap();
+    let protector = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[12; 32]);
+    let verifier = protector.derive(
+        TokenContext {
+            scope,
+            subject: IdentityId::from_uuid(user),
+            purpose: TokenPurpose::Session,
+        },
+        &secret,
+    );
+    let now = jiff::Timestamp::now().as_second();
+    sqlx::query("INSERT INTO customer_user_sessions(identity_directory_id,id,user_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds,passkey_credential_id,passkey_revision,passkey_policy_revision) VALUES($1,$2,$3,$4,1,$5,$6,$7,1,1)").bind(directory).bind(session).bind(user).bind(verifier.expose_bytes().as_slice()).bind(now-1).bind(now+3600).bind(key).execute(&pool).await.unwrap();
+    let store = customer_identity_adapters::identity_store::PgIdentityStore::new(
+        pool.clone(),
+        &[11; 32],
+        &[12; 32],
+    );
+    let token = SessionToken::new(format!("{session}.{}", secret.expose_secret())).unwrap();
+    let snapshot = store.find_session(scope, &token).await.unwrap().unwrap();
+    assert!(snapshot.identity.eligible);
+    assert_eq!(
+        snapshot.session.evidence(),
+        AuthenticationEvidence::Passkey {
+            credential_id: key,
+            credential_revision: 1,
+            policy_revision: 1
+        }
+    );
+    sqlx::query("UPDATE identity_directories SET passkeys_allowed=false WHERE id=$1")
+        .bind(directory)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        !store
+            .find_session(scope, &token)
+            .await
+            .unwrap()
+            .unwrap()
+            .identity
+            .eligible
+    );
+    sqlx::query("UPDATE identity_directories SET passkeys_allowed=true WHERE id=$1")
+        .bind(directory)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE customer_passkeys SET status='revoked',revision=revision+1 WHERE id=$1")
+        .bind(key)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        !store
+            .find_session(scope, &token)
+            .await
+            .unwrap()
+            .unwrap()
+            .identity
+            .eligible
+    );
+    pool.close().await;
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
 /// Isolated randomly named database; never drops an operator-provided database.
 struct Fixture {
     /// Administrative fixture connection.
@@ -181,7 +2264,7 @@ async fn readiness_timeout_incompatibility_and_recovery() {
             .await
             .is_err()
     );
-    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',37)")
+    sqlx::query("INSERT INTO customer_installation(singleton,product,schema_version) VALUES (true,'customer',39)")
         .execute(&controller)
         .await
         .unwrap();
@@ -472,7 +2555,7 @@ async fn business_router_provider(
     signing: bool,
     provider_origin: Option<&str>,
 ) -> (PostgresProbe, axum::Router) {
-    business_router_options(fixture, delivery, signing, provider_origin, false).await
+    business_router_options(fixture, delivery, signing, provider_origin, false, false).await
 }
 async fn business_router_options(
     fixture: &Fixture,
@@ -480,10 +2563,14 @@ async fn business_router_options(
     signing: bool,
     provider_origin: Option<&str>,
     vault: bool,
+    passkeys: bool,
 ) -> (PostgresProbe, axum::Router) {
     use base64::Engine;
     let config=Config::parse(|key|match key {
         "CUSTOMER_DATABASE_URL"=>Some(fixture.url.clone()),
+        "CUSTOMER_PASSKEY_RP_ID" if passkeys=>Some("localhost".into()),
+        "CUSTOMER_PASSKEY_ALLOWED_ORIGINS" if passkeys=>Some("http://localhost:3000".into()),
+        "CUSTOMER_AUTH_UI_ORIGIN" if passkeys=>Some("http://localhost:3000".into()),
         "CUSTOMER_PROVIDER_FIXTURE_ORIGIN"=>provider_origin.map(str::to_owned),
         "CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER"=>Some("owner@example.test".into()),
         "CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER"=>Some("$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q".into()),
@@ -519,6 +2606,10 @@ async fn business_router_options(
     )
     .await
     .unwrap();
+    let state = state
+        .configure_passkeys(config.passkeys.as_ref())
+        .await
+        .unwrap();
     (
         probe,
         customer_identity_adapters::business_http::router(state),
@@ -7134,6 +9225,181 @@ async fn external_only_login_linking_and_method_revocation() {
     .await
     .unwrap();
     assert_eq!(credentials, 0);
+    // First-passkey enrollment needs an action-bound fresh upstream proof;
+    // ordinary recent external sessions cannot silently authorize it.
+    {
+        use customer_identity_adapters::{
+            challenge_store::PgChallengeStore, custody::Custody, identity_store::PgIdentityStore,
+            passkey_enrollment::PgPasskeyExternalEnrollment,
+            passkey_registration::PgPasskeyRegistration, provider_network::ProviderNetwork,
+            provider_store::PgFederationStore,
+        };
+        use customer_identity_application::{
+            federation::{ExternalCallback, ExternalIdentity},
+            passkey::{CustomerPasskeyExternalEnrollment, CustomerPasskeyRegistration},
+        };
+        use identity_core_adapters::{
+            envelope::LocalSecretEnvelope, passkey::WebauthnPasskeys,
+            password::Argon2PasswordVerifier, signing::LocalEs256Signer,
+        };
+        use identity_core_application::authentication::input::AttemptSource;
+        use std::sync::Arc;
+        sqlx::query("UPDATE identity_directories SET passkeys_allowed=true WHERE id=$1")
+            .bind(directory)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO customer_passkey_rp(singleton,rp_id,allowed_origins,proof_key_binding) VALUES(true,'id.example.test','[\"https://id.example.test\"]',decode(repeat('11',32),'hex'))").execute(&pool).await.unwrap();
+        let identities = PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32]);
+        let passwords = Arc::new(
+            Argon2PasswordVerifier::new(Default::default())
+                .await
+                .unwrap(),
+        );
+        let challenges = PgChallengeStore::new(
+            identities.clone(),
+            &[3; 32],
+            LocalSecretEnvelope::new(&[4; 32]).unwrap(),
+            passwords.clone(),
+        );
+        let custody = Arc::new(Custody::Local {
+            signer: Box::new(LocalEs256Signer::new(
+                LocalSecretEnvelope::new(&[5; 32]).unwrap(),
+            )),
+            envelope: Box::new(LocalSecretEnvelope::new(&[5; 32]).unwrap()),
+        });
+        let federation = PgFederationStore::new(
+            identities,
+            custody,
+            ProviderNetwork::local_fixture(upstream.origin.clone()).unwrap(),
+            "https://identity.example.test".into(),
+            Some("http://127.0.0.1:3000".into()),
+            passwords,
+        );
+        let directory_id =
+            identity_core_domain::identity::IdentityDirectoryId::from_uuid(directory);
+        let provider_id =
+            identity_core_domain::identity::IdentityId::from_uuid(Uuid::parse_str(id).unwrap());
+        let actor =
+            identity_core_application::session::token::SessionToken::new(session.into()).unwrap();
+        let browser = identity_core_application::session::token::SessionToken::new(
+            "external-enrollment-browser".into(),
+        )
+        .unwrap();
+        let source = AttemptSource::new("external-enrollment-fixture".into()).unwrap();
+        let enroll = PgPasskeyExternalEnrollment {
+            challenges: &challenges,
+            federation: &federation,
+            directory: directory_id,
+            session: &actor,
+            browser: &browser,
+            source: &source,
+            configuration_revision: 1,
+        };
+        let verifier = WebauthnPasskeys::new(
+            "id.example.test",
+            &["https://id.example.test".into()],
+            false,
+        )
+        .unwrap();
+        let deployment = sqlx::query_scalar("SELECT deployment_id FROM customer_installation")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        for (age, subject, success) in [
+            (None, "upstream-subject", false),
+            (Some(600), "upstream-subject", false),
+            (Some(0), "foreign-subject", false),
+            (Some(0), "upstream-subject", true),
+        ] {
+            upstream.auth_age(age);
+            upstream.subject(subject);
+            let pending = enroll.start(provider_id).await.unwrap();
+            let params: std::collections::HashMap<_, _> =
+                url::Url::parse(&pending.redirect.authorization_url)
+                    .unwrap()
+                    .query_pairs()
+                    .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                    .collect();
+            assert_eq!(params["max_age"], "0");
+            assert_eq!(params["prompt"], "login");
+            let register = PgPasskeyRegistration {
+                challenges: &challenges,
+                directory: directory_id,
+                grant: &pending.grant.token,
+                browser: &browser,
+                source: &source,
+                verifier: &verifier,
+                deployment,
+                configuration_revision: 1,
+            };
+            assert!(
+                register
+                    .begin(
+                        customer_identity_domain::passkey::PasskeyName::new(
+                            "External first passkey".into()
+                        )
+                        .unwrap()
+                    )
+                    .await
+                    .is_err()
+            );
+            let callback = upstream
+                .authorize(&pending.redirect.authorization_url)
+                .await;
+            let params: std::collections::HashMap<_, _> = callback
+                .query_pairs()
+                .map(|(k, v)| (k.into_owned(), v.into_owned()))
+                .collect();
+            let input = || ExternalCallback {
+                directory: directory_id,
+                provider: provider_id,
+                state: &params["state"],
+                browser_proof: &pending.redirect.browser_proof,
+                code: &params["code"],
+            };
+            let result = federation.complete_external(input()).await;
+            assert_eq!(result.is_ok(), success);
+            if success {
+                assert!(result.unwrap().session.is_none());
+                register
+                    .begin(
+                        customer_identity_domain::passkey::PasskeyName::new(
+                            "External first passkey".into(),
+                        )
+                        .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert!(federation.complete_external(input()).await.is_err());
+            }
+        }
+        upstream.subject("upstream-subject");
+        upstream.auth_age(Some(0));
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM customer_user_credentials WHERE identity_directory_id=$1"
+            )
+            .bind(directory)
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+            0
+        );
+        // No enrollment confirmation occurred; existing external access survives.
+        assert_eq!(
+            business_request(
+                &router,
+                "GET",
+                &format!("/v1/identity-directories/{dir}/me"),
+                Some(session),
+                json!(null)
+            )
+            .await
+            .0,
+            200
+        );
+    }
     let organization = business_request(
         &router,
         "POST",
@@ -7812,7 +10078,7 @@ async fn ui_presentation_rotation_and_directory_isolation() {
     assert_eq!(status, 200);
     assert_eq!(
         options,
-        json!({"name":"Public methods","signup_policy":"closed","allow_organization_creation":false,"providers":[]})
+        json!({"name":"Public methods","signup_policy":"closed","allow_organization_creation":false,"passwords_allowed":true,"passkeys_allowed":false,"passkey_required":false,"providers":[]})
     );
     assert_eq!(
         business_request(
@@ -8151,7 +10417,7 @@ async fn vault_refresh_fencing_disconnect_and_owner_isolation() {
 async fn connector_http_secret_replacement_and_directory_isolation() {
     use serde_json::json;
     let fixture = Fixture::new().await;
-    let (probe, router) = business_router_options(&fixture, false, true, None, true).await;
+    let (probe, router) = business_router_options(&fixture, false, true, None, true, false).await;
     let (_, login) = business_request(
         &router,
         "POST",
@@ -9374,7 +11640,7 @@ async fn connection_http_requires_customer_origin_and_browser_proof() {
     use serde_json::json;
     use tower::ServiceExt;
     let fixture = Fixture::new().await;
-    let (probe, router) = business_router_options(&fixture, false, true, None, true).await;
+    let (probe, router) = business_router_options(&fixture, false, true, None, true, false).await;
     let pool = probe.pool();
     let directory = Uuid::new_v4();
     let connector = Uuid::new_v4();
@@ -9722,7 +11988,7 @@ async fn admission_upgrade_preserves_existing_clients() {
 async fn provider_connector_catalog_uses_upstream_scopes_without_local_resources() {
     use serde_json::json;
     let fixture = Fixture::new().await;
-    let (probe, router) = business_router_options(&fixture, false, true, None, true).await;
+    let (probe, router) = business_router_options(&fixture, false, true, None, true, false).await;
     let pool = probe.pool();
     sqlx::query("UPDATE customer_administrators SET must_rotate_credential=false")
         .execute(&pool)
@@ -9808,7 +12074,7 @@ async fn provider_connector_catalog_uses_upstream_scopes_without_local_resources
             .fetch_one(&pool)
             .await
             .unwrap(),
-        37
+        39
     );
     let config = json!({"authorization_url":"https://auth.custom.example.test/authorize","token_url":"https://auth.custom.example.test/token","identity_url":"https://auth.custom.example.test/userinfo","subject_pointer":"/sub","revocation_url":null,"scopes":["provider.documents.read","provider:mail.send"],"authentication":"client_secret_basic"});
     let (status,custom)=business_request(&router,"POST",&path,Some(admin),json!({"name":"Custom service","kind":"oauth2","client_id":"custom-client","client_secret":"custom-secret-canary","configuration":config.to_string(),"enabled":true})).await;
@@ -9967,7 +12233,7 @@ include!("support/provider_broker_cases.rs");
 async fn connector_catalog_search_pages_beyond_one_hundred_and_isolates_directories() {
     use serde_json::json;
     let fixture = Fixture::new().await;
-    let (probe, router) = business_router_options(&fixture, false, true, None, true).await;
+    let (probe, router) = business_router_options(&fixture, false, true, None, true, false).await;
     let (_, login) = business_request(
         &router,
         "POST",
@@ -10266,4 +12532,528 @@ async fn connected_app_parent_upgrade_preserves_retired_records_and_custody() {
     second.unwrap();
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(DISTINCT connected_app_id) FROM customer_connector_registrations WHERE identity_directory_id=$1 AND kind='oauth2'").bind(other).fetch_one(&pool).await.unwrap(),1);
     probe.close().await;
+}
+
+/// Directory controls are safe policy changes, not merely hidden password forms.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn authentication_methods_password_policy_enforces_api_and_no_lockout() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_options(&fixture, true, false, None, false, true).await;
+    let pool = probe.pool();
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(business_request(&router,"POST","/v1/admin/me/password",login["access_token"].as_str(),json!({"current_password":" correct café ","new_password":"methods fixture owner password"})).await.0,200);
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"methods fixture owner password"}),
+    )
+    .await;
+    let admin = login["access_token"].as_str().unwrap();
+    let directory = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy) VALUES($1,'Methods',$2,'active','open')").bind(directory).bind(format!("https://identity.example.test/{directory}")).execute(&pool).await.unwrap();
+    let base = format!("/v1/admin/identity-directories/{directory}");
+    let public = format!("/v1/identity-directories/{directory}");
+    let state = business_request(
+        &router,
+        "GET",
+        &format!("{base}/authentication-methods"),
+        Some(admin),
+        json!(null),
+    )
+    .await;
+    assert_eq!(state.0, 200);
+    assert_eq!(state.1["passwords_allowed"], true);
+    assert_eq!(state.1["passkeys_configured"], true);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{base}/authentication-methods"),
+            None,
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    // A read-only directory delegate can inspect policy but cannot submit proposals.
+    {
+        use identity_core_application::ports::opaque_token::{
+            OpaqueTokenProtector, TokenContext, TokenPurpose,
+        };
+        use identity_core_application::session::token::SessionToken;
+        use identity_core_domain::identity::{IdentityId, IdentityScope};
+        let delegate = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let secret = "read-only-methods-fixture";
+        sqlx::query("INSERT INTO customer_administrators(id,normalized_identifier,display_name,status,must_rotate_credential) VALUES($1,'reader@example.test','Reader','active',false)").bind(delegate).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,permissions) VALUES($1,$2,$3,ARRAY['directory.read'])").bind(Uuid::new_v4()).bind(delegate).bind(directory).execute(&pool).await.unwrap();
+        let verifier = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[1; 32])
+            .derive(
+                TokenContext {
+                    scope: IdentityScope::Management,
+                    subject: IdentityId::from_uuid(delegate),
+                    purpose: TokenPurpose::Session,
+                },
+                &SessionToken::new(secret.into()).unwrap(),
+            );
+        let now = jiff::Timestamp::now().as_second();
+        sqlx::query("INSERT INTO customer_administrator_sessions(id,administrator_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,1,$4,$5)").bind(session).bind(delegate).bind(verifier.expose_bytes().as_slice()).bind(now-1).bind(now+3600).execute(&pool).await.unwrap();
+        let token = format!("{session}.{secret}");
+        assert_eq!(
+            business_request(
+                &router,
+                "GET",
+                &format!("{base}/authentication-methods"),
+                Some(&token),
+                json!(null)
+            )
+            .await
+            .0,
+            200
+        );
+        assert_eq!(
+            business_request(
+                &router,
+                "POST",
+                &format!("{base}/passkey-policy/preview"),
+                Some(&token),
+                json!({"expected_revision":1,"allow_passkeys":true,"require_passkey":false})
+            )
+            .await
+            .0,
+            403
+        );
+        assert_eq!(
+            business_request(
+                &router,
+                "GET",
+                &format!(
+                    "/v1/admin/identity-directories/{}/authentication-methods",
+                    Uuid::new_v4()
+                ),
+                Some(&token),
+                json!(null)
+            )
+            .await
+            .0,
+            404
+        );
+    }
+    // Even an empty directory cannot disable every configured method.
+    let disable_all = json!({"expected_revision":1,"allow_passwords":false,"allow_passkeys":false,"require_passkey":false});
+    let preview = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/preview"),
+        Some(admin),
+        disable_all.clone(),
+    )
+    .await;
+    assert_eq!(preview.0, 200);
+    assert!(
+        preview.1["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("no_authentication_methods"))
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{base}/passkey-policy/apply"),
+            Some(admin),
+            disable_all
+        )
+        .await
+        .0,
+        409
+    );
+    let user = Uuid::new_v4();
+    let old_session = seed_customer_session(&pool, directory, user, "methods@example.test").await;
+    let phc = "$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q";
+    sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES($1,$2,$3)").bind(directory).bind(user).bind(phc).execute(&pool).await.unwrap();
+    // A configured passkey route alone cannot replace this customer's password.
+    let proposal = json!({"expected_revision":1,"allow_passwords":false,"allow_passkeys":true,"require_passkey":false});
+    let preview = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/preview"),
+        Some(admin),
+        proposal.clone(),
+    )
+    .await;
+    assert!(
+        preview.1["blockers"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("customers_would_lose_access"))
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{base}/passkey-policy/apply"),
+            Some(admin),
+            proposal.clone()
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{base}/authentication-methods"),
+            Some(&old_session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    // Seed only public credential metadata for policy accounting; crypto has separate signed tests.
+    sqlx::query("INSERT INTO customer_passkey_users(identity_directory_id,user_id,user_handle) VALUES($1,$2,$3)").bind(directory).bind(user).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkeys(identity_directory_id,id,user_id,credential_id,public_credential,name,status,counter,backup_eligible,backup_state) VALUES($1,$2,$3,$4,$5,'Policy key','active',1,true,true)").bind(directory).bind(Uuid::new_v4()).bind(user).bind(vec![7u8;32]).bind(vec![8u8;32]).execute(&pool).await.unwrap();
+    let preview = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/preview"),
+        Some(admin),
+        proposal.clone(),
+    )
+    .await;
+    assert_eq!(preview.1["blockers"], json!([]), "{}", preview.1);
+    let applied = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/apply"),
+        Some(admin),
+        proposal.clone(),
+    )
+    .await;
+    assert_eq!(applied.0, 200, "{}", applied.1);
+    assert_eq!(applied.1["passwords_allowed"], false);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{base}/passkey-policy/apply"),
+            Some(admin),
+            proposal
+        )
+        .await
+        .0,
+        409
+    );
+    let options = business_request(
+        &router,
+        "GET",
+        &format!("{public}/auth/options"),
+        None,
+        json!(null),
+    )
+    .await;
+    assert_eq!(options.1["passwords_allowed"], false);
+    assert_eq!(options.1["passkeys_allowed"], true);
+    assert_eq!(options.1["passkey_required"], false);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/auth/login"),
+            None,
+            json!({"identifier":"methods@example.test","password":" correct café "})
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{public}/me"),
+            Some(&old_session),
+            json!(null)
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(business_request(&router,"POST",&format!("{public}/auth/signup"),None,json!({"identifier":"forbidden-methods@example.test","display_name":"Blocked","password":"new fixture password"})).await.0,200);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM customer_user_identifiers WHERE identity_directory_id=$1 AND normalized_identifier='forbidden-methods@example.test'").bind(directory).fetch_one(&pool).await.unwrap(),0);
+    assert_eq!(sqlx::query_scalar::<_,String>("SELECT password_hash FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2").bind(directory).bind(user).fetch_one(&pool).await.unwrap(),phc);
+    // Re-enable passwords without replacing credentials or weakening the passkey flag.
+    let restored = business_request(&router,"POST",&format!("{base}/passkey-policy/apply"),Some(admin),json!({"expected_revision":2,"allow_passwords":true,"allow_passkeys":true,"require_passkey":false})).await;
+    assert_eq!(restored.0, 200, "{}", restored.1);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{public}/auth/login"),
+            None,
+            json!({"identifier":"methods@example.test","password":" correct café "})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/login",
+            None,
+            json!({"identifier":"owner@example.test","password":"methods fixture owner password"})
+        )
+        .await
+        .0,
+        200
+    );
+    probe.close().await;
+    fixture.cleanup().await;
+}
+
+/// Upgrading an adopted passkey directory preserves credentials and policy defaults.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn authentication_methods_upgrade_preserves_adopted_credentials() {
+    let fixture = Fixture::new().await;
+    let pool = fixture.control().await;
+    let mut old = sqlx::migrate!("./migrations");
+    old.migrations = std::borrow::Cow::Owned(
+        old.iter()
+            .filter(|migration| migration.version < 20261114000100)
+            .cloned()
+            .collect(),
+    );
+    old.run(&pool).await.unwrap();
+    let directory = Uuid::new_v4();
+    let user = Uuid::new_v4();
+    sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,passkeys_allowed,passkey_required) VALUES($1,'Adopted','https://existing.example.test','active','open',true,true)").bind(directory).execute(&pool).await.unwrap();
+    seed_customer_session(&pool, directory, user, "adopted@example.test").await;
+    sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash,revision) VALUES($1,$2,'preserved-fixture-phc',3)").bind(directory).bind(user).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO customer_passkey_users(identity_directory_id,user_id,user_handle) VALUES($1,$2,$3)").bind(directory).bind(user).bind(Uuid::new_v4()).execute(&pool).await.unwrap();
+    let key = Uuid::new_v4();
+    sqlx::query("INSERT INTO customer_passkeys(identity_directory_id,id,user_id,credential_id,public_credential,name,status,counter,backup_eligible,backup_state) VALUES($1,$2,$3,$4,$5,'Existing key','active',1,true,true)").bind(directory).bind(key).bind(user).bind(vec![5u8;32]).bind(vec![6u8;32]).execute(&pool).await.unwrap();
+    let checksums: Vec<Vec<u8>> =
+        sqlx::query_scalar("SELECT checksum FROM _sqlx_migrations ORDER BY version")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let policy: (bool,bool,bool,i64) = sqlx::query_as("SELECT passwords_allowed,passkeys_allowed,passkey_required,revision FROM identity_directories WHERE id=$1").bind(directory).fetch_one(&pool).await.unwrap();
+    assert_eq!(policy, (true, true, true, 1));
+    let password: (String,i64) = sqlx::query_as("SELECT password_hash,revision FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2").bind(directory).bind(user).fetch_one(&pool).await.unwrap();
+    assert_eq!(password, ("preserved-fixture-phc".into(), 3));
+    let key_data: Vec<u8> = sqlx::query_scalar("SELECT public_credential FROM customer_passkeys WHERE identity_directory_id=$1 AND id=$2 AND status='active'").bind(directory).bind(key).fetch_one(&pool).await.unwrap();
+    assert_eq!(key_data, vec![6u8; 32]);
+    let after: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT checksum FROM _sqlx_migrations WHERE version<20261114000100 ORDER BY version",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(checksums, after);
+    pool.close().await;
+    fixture.cleanup().await;
+}
+
+/// Dependency identities are directory scoped and preview never commits policy.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn authentication_methods_application_blockers_are_scoped_and_actionable() {
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_options(&fixture, true, false, None, false, true).await;
+    let pool = probe.pool();
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/me/password",
+            login["access_token"].as_str(),
+            json!({"current_password":" correct café ","new_password":"blockers fixture password"})
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, login) = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"blockers fixture password"}),
+    )
+    .await;
+    let admin = login["access_token"].as_str().unwrap();
+    let directory = Uuid::new_v4();
+    let foreign = Uuid::new_v4();
+    for id in [directory, foreign] {
+        sqlx::query("INSERT INTO identity_directories(id,name,issuer,status,signup_policy,passkeys_allowed) VALUES($1,'Blockers',$2,'active','open',true)").bind(id).bind(format!("https://identity.example.test/{id}")).execute(&pool).await.unwrap();
+    }
+    let app = Uuid::new_v4();
+    let foreign_app = Uuid::new_v4();
+    for (dir, client, name, required, retired) in [
+        (directory, app, "Sales Genie", true, false),
+        (foreign, foreign_app, "Foreign private app", true, false),
+        (directory, Uuid::new_v4(), "Retired app", true, true),
+        (directory, Uuid::new_v4(), "Optional app", false, false),
+    ] {
+        sqlx::query("INSERT INTO customer_clients(identity_directory_id,id,name,authentication,authorization_code,refresh_token,client_credentials,require_pkce,require_dpop,redirect_uris,post_logout_redirect_uris,oidc_scopes,passkey_required,retired) VALUES($1,$2,$3,'none',true,true,false,true,false,ARRAY['https://rp.example.test/callback'],'{}',ARRAY['openid'],$4,$5)").bind(dir).bind(client).bind(name).bind(required).bind(retired).execute(&pool).await.unwrap();
+    }
+    let base = format!("/v1/admin/identity-directories/{directory}");
+    let proposal = json!({"expected_revision":1,"allow_passwords":true,"allow_passkeys":false,"require_passkey":false});
+    let (status, preview) = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/preview"),
+        Some(admin),
+        proposal.clone(),
+    )
+    .await;
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["blocking_application_count"], 1);
+    assert_eq!(
+        preview["blocking_applications"],
+        json!([{"id":app,"name":"Sales Genie"}])
+    );
+    assert_eq!(preview["can_read_applications"], true);
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            &format!("{base}/passkey-policy/apply"),
+            Some(admin),
+            proposal
+        )
+        .await
+        .0,
+        409
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, (bool, i64)>(
+            "SELECT (passkeys_allowed,revision) FROM identity_directories WHERE id=$1"
+        )
+        .bind(directory)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        (true, 1)
+    );
+    let (status, policy) = business_request(
+        &router,
+        "GET",
+        &format!("{base}/authentication-methods?client_id={app}"),
+        Some(admin),
+        json!(null),
+    )
+    .await;
+    assert_eq!(status, 200, "{policy}");
+    assert_eq!(policy["passkey_required"], true);
+    assert_eq!(policy["revision"], 1);
+    assert_eq!(
+        business_request(
+            &router,
+            "GET",
+            &format!("{base}/authentication-methods?client_id={foreign_app}"),
+            Some(admin),
+            json!(null)
+        )
+        .await
+        .0,
+        404
+    );
+    // A directory-only delegate still sees the blocker count, not unauthorized app names.
+    {
+        use identity_core_application::{
+            ports::opaque_token::{OpaqueTokenProtector, TokenContext, TokenPurpose},
+            session::token::SessionToken,
+        };
+        use identity_core_domain::identity::{IdentityId, IdentityScope};
+        let delegate = Uuid::new_v4();
+        let session = Uuid::new_v4();
+        let secret = "blockers-delegate-fixture";
+        sqlx::query("INSERT INTO customer_administrators(id,normalized_identifier,display_name,status,must_rotate_credential) VALUES($1,'blocker-reader@example.test','Reader','active',false)").bind(delegate).execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO customer_administrator_grants(id,administrator_id,identity_directory_id,permissions) VALUES($1,$2,$3,ARRAY['directory.read','directory.write'])").bind(Uuid::new_v4()).bind(delegate).bind(directory).execute(&pool).await.unwrap();
+        let verifier = identity_core_adapters::opaque_token::HmacTokenProtector::new(&[1; 32])
+            .derive(
+                TokenContext {
+                    scope: IdentityScope::Management,
+                    subject: IdentityId::from_uuid(delegate),
+                    purpose: TokenPurpose::Session,
+                },
+                &SessionToken::new(secret.into()).unwrap(),
+            );
+        let now = jiff::Timestamp::now().as_second();
+        sqlx::query("INSERT INTO customer_administrator_sessions(id,administrator_id,token_verifier,security_revision,issued_at_seconds,expires_at_seconds) VALUES($1,$2,$3,1,$4,$5)").bind(session).bind(delegate).bind(verifier.expose_bytes().as_slice()).bind(now-1).bind(now+3600).execute(&pool).await.unwrap();
+        let token = format!("{session}.{secret}");
+        let (status, redacted) = business_request(
+            &router,
+            "POST",
+            &format!("{base}/passkey-policy/preview"),
+            Some(&token),
+            json!({"expected_revision":1,"allow_passkeys":false,"require_passkey":false}),
+        )
+        .await;
+        assert_eq!(status, 200, "{redacted}");
+        assert_eq!(redacted["can_read_applications"], false);
+        assert_eq!(redacted["blocking_applications"], json!([]));
+        assert_eq!(redacted["blocking_application_count"], 1);
+        assert_eq!(
+            business_request(
+                &router,
+                "GET",
+                &format!("{base}/authentication-methods?client_id={app}"),
+                Some(&token),
+                json!(null)
+            )
+            .await
+            .0,
+            403
+        );
+    }
+    let applied = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/apply"),
+        Some(admin),
+        json!({"client_id":app,"expected_revision":1,"require_passkey":false}),
+    )
+    .await;
+    assert_eq!(applied.0, 200, "{}", applied.1);
+    let (_, review) = business_request(
+        &router,
+        "POST",
+        &format!("{base}/passkey-policy/preview"),
+        Some(admin),
+        json!({"expected_revision":1,"allow_passkeys":false,"require_passkey":false}),
+    )
+    .await;
+    assert_eq!(review["blocking_applications"], json!([]));
+    assert_eq!(review["blocking_application_count"], 0);
+    probe.close().await;
+    fixture.cleanup().await;
 }

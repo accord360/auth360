@@ -64,6 +64,12 @@ async fn run(
     )
     .await
     .map_err(|_| ())?;
+    let business = business
+        .configure_passkeys(config.passkeys.as_ref())
+        .await
+        .map_err(|error| {
+            tracing::error!(error=%error,"passkey startup validation failed");
+        })?;
     let delivery = config
         .delivery
         .map(|settings| {

@@ -572,6 +572,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/identity-directories/{identity_directory_id}/authentication-methods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads policy after current directory read authorization. */
+        get: operations["authentication_methods"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/identity-directories/{identity_directory_id}/clients": {
         parameters: {
             query?: never;
@@ -1113,6 +1130,40 @@ export interface paths {
         put?: never;
         /** Admin organization transfer with transactionally current authority. */
         post: operations["organization_admin_transfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/passkey-policy/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply method policy after current scoped administrator authorization. */
+        post: operations["passkey_policy_apply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/identity-directories/{identity_directory_id}/passkey-policy/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview method policy after current scoped administrator authorization. */
+        post: operations["passkey_policy_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1778,6 +1829,176 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/invitation/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Invitation verify with current policy, browser and atomic proof checks. */
+        post: operations["passkey_invitation_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/login/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login begin with current policy, browser and atomic proof checks. */
+        post: operations["passkey_login_begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/login/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login finish with current policy, browser and atomic proof checks. */
+        post: operations["passkey_login_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recovery with current policy, browser and atomic proof checks. */
+        post: operations["passkey_recovery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recovery verify with current policy, browser and atomic proof checks. */
+        post: operations["passkey_recovery_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Registration begin with current policy, browser and atomic proof checks. */
+        post: operations["passkey_registration_begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Registration confirm with current policy, browser and atomic proof checks. */
+        post: operations["passkey_registration_confirm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Registration finish with current policy, browser and atomic proof checks. */
+        post: operations["passkey_registration_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/signup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signup with current policy, browser and atomic proof checks. */
+        post: operations["passkey_signup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/signup/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Signup verify with current policy, browser and atomic proof checks. */
+        post: operations["passkey_signup_verify"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identity-directories/{identity_directory_id}/auth/recovery": {
         parameters: {
             query?: never;
@@ -2187,6 +2408,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inventory with current policy, browser and atomic proof checks. */
+        get: operations["passkey_inventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/actions/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Management begin with current policy, browser and atomic proof checks. */
+        post: operations["passkey_management_begin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/actions/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Management finish with current policy, browser and atomic proof checks. */
+        post: operations["passkey_management_finish"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/external/{provider_id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Starts fresh upstream proof for exactly one existing linked customer account. */
+        post: operations["passkey_external_enrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Password enrollment with current policy, browser and atomic proof checks. */
+        post: operations["passkey_password_enrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/identity-directories/{identity_directory_id}/me/password": {
         parameters: {
             query?: never;
@@ -2518,6 +2824,42 @@ export interface components {
             /** @description Fixed non-disclosing response. */
             status: string;
         };
+        /** @description Immutable operation selected before fresh passkey verification. */
+        Action: {
+            /** @enum {string} */
+            action: "add_backup";
+        } | {
+            /** @enum {string} */
+            action: "rotate_recovery_kit";
+        } | {
+            /** @enum {string} */
+            action: "rename";
+            /**
+             * Format: uuid
+             * @description Scoped credential selector.
+             */
+            id: string;
+            /** @description Bounded safe display name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Expected security generation.
+             */
+            revision: number;
+        } | {
+            /** @enum {string} */
+            action: "remove";
+            /**
+             * Format: uuid
+             * @description Scoped credential selector.
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description Expected security generation.
+             */
+            revision: number;
+        };
         /** @description Non-secret management identity metadata. */
         Administrator: {
             /** @description Display profile. */
@@ -2767,12 +3109,34 @@ export interface components {
          * @enum {string}
          */
         Authentication: "none" | "client_secret_basic";
+        /** @description Safe current directory method policy, without executing a proposal. */
+        AuthenticationMethods: {
+            /** @description Normal customer access requires a passkey. */
+            passkey_required: boolean;
+            /** @description Saved passkey allowance. */
+            passkeys_allowed: boolean;
+            /** @description Operator has configured a usable verifier. */
+            passkeys_configured: boolean;
+            /** @description Saved password allowance, independent of the stricter requirement. */
+            passwords_allowed: boolean;
+            /**
+             * Format: int64
+             * @description Current directory revision for preview/apply.
+             */
+            revision: number;
+        };
         /** @description Public active directory options without private registration metadata. */
         AuthenticationOptions: {
             /** @description Whether customers may create their own organizations. */
             allow_organization_creation: boolean;
             /** @description Display name. */
             name: string;
+            /** @description Normal access requires a verified passkey assertion. */
+            passkey_required: boolean;
+            /** @description True only when current policy and operator configuration permit passkeys. */
+            passkeys_allowed: boolean;
+            /** @description Effective password authentication availability under current directory policy. */
+            passwords_allowed: boolean;
             /** @description Eligible external options. */
             providers: components["schemas"]["ProviderOption"][];
             /** @description Current signup policy. */
@@ -2782,7 +3146,7 @@ export interface components {
          * @description Closed eligibility vocabulary; unknown statuses cannot imply permission.
          * @enum {string}
          */
-        AuthenticationStatus: "ready" | "reauthentication_required" | "restart_required" | "duration_unavailable";
+        AuthenticationStatus: "passkey_required" | "ready" | "reauthentication_required" | "restart_required" | "duration_unavailable";
         /** @description AuthorityScope safe metadata contract. */
         AuthorityScope: {
             /** @description Exact current resource audience. */
@@ -2821,6 +3185,16 @@ export interface components {
         AvailableConnectors: {
             /** @description Current directory policy may make this empty. */
             items: components["schemas"]["AvailableConnectorView"][];
+        };
+        /** @description Safe application dependency metadata, disclosed only with client read permission. */
+        BlockingApplication: {
+            /**
+             * Format: uuid
+             * @description Same-directory application identifier.
+             */
+            id: string;
+            /** @description Administrator-configured display name. */
+            name: string;
         };
         /**
          * @description Closed callback selection; arbitrary redirect URLs are not accepted.
@@ -2991,6 +3365,11 @@ export interface components {
             name: string;
             /** @description Exact provider-defined OAuth scopes, never Auth360 action names. */
             scopes?: string[] | null;
+        };
+        /** @description Explicit acknowledgment required before staged activation. */
+        Confirm: {
+            /** @description User confirms the newly displayed kit was saved, or backup activation. */
+            saved: boolean;
         };
         /** @description Public proof binding for resource-server enforcement. */
         Confirmation: {
@@ -3293,6 +3672,30 @@ export interface components {
              */
             role_id: string;
         };
+        /** @description Safe owned credential metadata. */
+        Credential: {
+            /** @description Latest signed backup state. */
+            backed_up: boolean;
+            /** @description Signed backup capability. */
+            backup_eligible: boolean;
+            /**
+             * Format: uuid
+             * @description Scoped selector.
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description Last accepted assertion time.
+             */
+            last_used_at_seconds?: number | null;
+            /** @description Safe label. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Optimistic generation.
+             */
+            revision: number;
+        };
         /** @description Current authenticated metadata without authorization grants. */
         CurrentSession: {
             /** @description Exclusive expiry in UTC. */
@@ -3345,8 +3748,18 @@ export interface components {
         CustomerSecurity: {
             /** @description Local password presence only. */
             has_password: boolean;
+            /**
+             * Format: int32
+             * @description Active owned passkeys.
+             */
+            passkey_count: number;
             /** @description Recent authentication must be renewed for protected changes. */
             recent_authentication_required: boolean;
+            /**
+             * Format: int32
+             * @description Unspent offline codes in the active kit; codes cannot be retrieved.
+             */
+            remaining_recovery_codes: number;
         };
         /** @description Fixed safe event projection: no arbitrary audit payload or upstream response. */
         DelegationEvent: {
@@ -3481,6 +3894,11 @@ export interface components {
             /** @description Bounded user entitlement page with separate client permission flags. */
             scopes: components["schemas"]["AuthorityScope"][];
         };
+        /** @description Dedicated confirmed POST email proof; never consumed by GET. */
+        EmailProof: {
+            /** @description Single-use proof delivered to the stored email. */
+            token: string;
+        };
         /** @description First password enrollment requires a recently authenticated external session. */
         EnrollPassword: {
             /** @description New password satisfying normal enrollment policy. */
@@ -3498,6 +3916,13 @@ export interface components {
              * @description Revision last observed by the caller.
              */
             expected_revision: number;
+        };
+        /** @description Upstream fresh proof start with a retained local enrollment grant. */
+        ExternalEnrollment: {
+            /** @description Trusted provider authorization URL. */
+            authorization_url: string;
+            /** @description BFF-only enrollment transaction. */
+            grant: components["schemas"]["Grant"];
         };
         /** @description Server-consumed local session result; upstream credentials are never returned. */
         ExternalLoginResult: {
@@ -3517,6 +3942,26 @@ export interface components {
         /** @description No redirect or account selector can be supplied by the initiating browser. */
         ExternalStart: {
             callback_mode?: components["schemas"]["CallbackMode"] | null;
+        };
+        /** @description Public authenticator response only; no caller-supplied verifier state is accepted. */
+        Finish: {
+            /**
+             * Format: uuid
+             * @description Public ceremony selector.
+             */
+            ceremony_id: string;
+            /** @description Browser authenticator response, bounded by the HTTP body limit. */
+            response: unknown;
+        };
+        /** @description Restricted BFF-only authority, never accepted as a normal session. */
+        Grant: {
+            /** @description BFF must retain in an HttpOnly encrypted cookie or server state. */
+            enrollment_grant: string;
+            /**
+             * Format: int64
+             * @description Exclusive expiry.
+             */
+            expires_at_seconds: number;
         };
         /** @description Bounded visible delegation page. */
         GrantPage: {
@@ -3663,6 +4108,8 @@ export interface components {
              * @description Frozen organization selector, never selected by consent submission.
              */
             organization_id?: string | null;
+            /** @description Current application requires verified passkey authentication. */
+            passkey_required: boolean;
             /** @description Validated RP redirect for display. */
             redirect_uri: string;
             /** @description Frozen requested permissions. */
@@ -3698,6 +4145,11 @@ export interface components {
             scope?: string | null;
             /** @description Subject, only for active tokens. */
             sub?: string | null;
+        };
+        /** @description Bounded own-account inventory. */
+        Inventory: {
+            /** @description Active credentials only, at most twenty. */
+            items: components["schemas"]["Credential"][];
         };
         /** @description Safe administrator delivery receipt; the bearer is sent only to its recipient. */
         Invitation: {
@@ -3821,6 +4273,21 @@ export interface components {
             /** @description Keyset continuation. */
             next_cursor?: string | null;
         };
+        /** @description Identifier-first authentication start. */
+        Login: {
+            /** @description Directory-local email identifier. */
+            identifier: string;
+        };
+        /** @description Fresh passkey session is returned only after its audit transaction commits. */
+        LoginResult: {
+            /** @description BFF-only bearer; set an HttpOnly cookie. */
+            access_token: string;
+            /**
+             * Format: int64
+             * @description Exclusive expiry.
+             */
+            expires_at_seconds: number;
+        };
         /** @description RP logout accepts signed evidence and exact registered optional return destinations. */
         LogoutForm: {
             /** @description Previously issued OIDC ID token. */
@@ -3834,6 +4301,38 @@ export interface components {
         LogoutResult: {
             /** @description Optional registered return destination with RP state. */
             redirect_uri?: string | null;
+        };
+        /** @description Separate action capability and public options, consumed by the trusted BFF. */
+        ManagementOptions: {
+            /** @description BFF-only action capability. */
+            grant: components["schemas"]["Grant"];
+            /** @description Public options for a target-bound UV assertion. */
+            options: components["schemas"]["Options"];
+        };
+        /** @description Committed management outcome, never an authenticated session. */
+        ManagementResult: {
+            /** @enum {string} */
+            outcome: "completed";
+        } | {
+            /** @description BFF-only restricted authority. */
+            grant: components["schemas"]["Grant"];
+            /** @enum {string} */
+            outcome: "enrollment";
+        } | {
+            /** @enum {string} */
+            outcome: "recovery_codes";
+            /** @description One-time offline codes. */
+            recovery_codes: string[];
+        };
+        /** @description Public options contain no authority or serialized server verification state. */
+        Options: {
+            /**
+             * Format: uuid
+             * @description Public ceremony selector.
+             */
+            ceremony_id: string;
+            /** @description Standard WebAuthn public options only. */
+            public_options: unknown;
         };
         /** @description Safe organization metadata. */
         Organization: {
@@ -3939,6 +4438,70 @@ export interface components {
              */
             password: string;
         };
+        /** @description Existing password proof; never enrolled or stored by this endpoint. */
+        PasswordProof: {
+            /**
+             * Format: password
+             * @description Current password entered in a native server form.
+             */
+            password: string;
+        };
+        /** @description Exact proposed method policy; no identity authority or scope assignment is changed. */
+        PolicyChange: {
+            /** @description Required for directory policy and forbidden for an application policy. */
+            allow_passkeys?: boolean | null;
+            /** @description Directory passwords; omission preserves current state. Forbidden for application policy. */
+            allow_passwords?: boolean | null;
+            /**
+             * Format: uuid
+             * @description Omit for directory policy; otherwise selects a same-directory application.
+             */
+            client_id?: string | null;
+            /**
+             * Format: int64
+             * @description Directory or selected application's current optimistic revision.
+             */
+            expected_revision: number;
+            /** @description Require verified passkey evidence for the selected boundary. */
+            require_passkey: boolean;
+        };
+        /** @description Truthful current readiness and proposed-policy blockers, never account identifiers. */
+        PolicyPreview: {
+            /** @description Whether the proposed policy committed. */
+            applied: boolean;
+            /** @description Fixed machine-readable reasons preventing the proposal. */
+            blockers: string[];
+            /**
+             * Format: int64
+             * @description Total dependencies; may exceed the bounded named list.
+             */
+            blocking_application_count: number;
+            /** @description Bounded current blocking applications, only for authorized client readers. */
+            blocking_applications: components["schemas"]["BlockingApplication"][];
+            /** @description Whether the caller can view the blocking application names/settings. */
+            can_read_applications: boolean;
+            /**
+             * Format: int64
+             * @description Active passkey users without another usable method.
+             */
+            passkey_only_users: number;
+            /** @description Current requirement at the selected directory/application boundary. */
+            passkey_required: boolean;
+            /** @description Current directory feature availability. */
+            passkeys_allowed: boolean;
+            /** @description Current persisted password allowance. */
+            passwords_allowed: boolean;
+            /**
+             * Format: int64
+             * @description Selected boundary's current revision, or committed new revision.
+             */
+            revision: number;
+            /**
+             * Format: int64
+             * @description Active users without a passkey, requiring setup before directory enforcement.
+             */
+            unenrolled_users: number;
+        };
         /** @description Safe own-profile representation, distinct from persisted account rows. */
         Profile: {
             /** @description Human-readable display name. */
@@ -4018,6 +4581,13 @@ export interface components {
             /** @description One-time backend client secret. */
             client_secret: string;
         };
+        /** @description Two-proof lost-all recovery start. */
+        Recovery: {
+            /** @description Existing account identifier. */
+            identifier: string;
+            /** @description One saved offline code, never a URL parameter. */
+            recovery_code: string;
+        };
         /** @description Recipient-controlled replacement credential after a recovery proof. */
         RecoveryComplete: {
             /** @description New password satisfying the current enrollment policy. */
@@ -4029,6 +4599,11 @@ export interface components {
         RecoveryStart: {
             /** @description Recipient identifier; no account existence is disclosed. */
             identifier: string;
+        };
+        /** @description Credential display name chosen before the registration challenge. */
+        Register: {
+            /** @description Safe user-chosen name, maximum eighty characters. */
+            name: string;
         };
         /** @description Registers an actor on an existing eligible confidential application. */
         RegisterAgentBody: {
@@ -4330,6 +4905,13 @@ export interface components {
         StageSigningKey: {
             /** @description Allowlisted immutable KMS key ARN; omit for local development. */
             kms_key_arn?: string | null;
+        };
+        /** @description One-time code display or backup confirmation step, with no normal session. */
+        Staged: {
+            /** @description Rotated restricted acknowledgment authority. */
+            grant: components["schemas"]["Grant"];
+            /** @description New offline codes shown once; empty for backup enrollment. */
+            recovery_codes: string[];
         };
         /** @description Form-encoded token request. Unsupported grants fail explicitly. */
         TokenForm: {
@@ -6912,6 +7494,67 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    authentication_methods: {
+        parameters: {
+            query?: {
+                /** @description Same-directory application policy; requires clients.read */
+                client_id?: string;
+            };
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current directory or application authentication methods */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthenticationMethods"];
                 };
             };
             /** @description Unauthenticated */
@@ -11278,6 +11921,166 @@ export interface operations {
             };
         };
     };
+    passkey_policy_apply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyChange"];
+            };
+        };
+        responses: {
+            /** @description Policy decision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyPreview"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsafe policy or stale revision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_policy_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyChange"];
+            };
+        };
+        responses: {
+            /** @description Policy decision */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PolicyPreview"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsafe policy or stale revision */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     admin_resource_list: {
         parameters: {
             query?: {
@@ -15508,6 +16311,932 @@ export interface operations {
             };
         };
     };
+    passkey_invitation_verify: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailProof"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_login_begin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Options"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_login_finish: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Finish"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResult"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_recovery: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Recovery"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accepted"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_recovery_verify: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailProof"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_registration_begin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+                /** @description Restricted BFF-only authority, never a normal session */
+                "x-passkey-grant": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Register"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Options"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_registration_confirm: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+                /** @description Restricted BFF-only authority, never a normal session */
+                "x-passkey-grant": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Confirm"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Completed"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_registration_finish: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+                /** @description Restricted BFF-only authority, never a normal session */
+                "x-passkey-grant": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Finish"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Staged"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_signup: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Signup"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Accepted"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_signup_verify: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailProof"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     customer_recovery_start: {
         parameters: {
             query?: never;
@@ -17168,6 +18897,451 @@ export interface operations {
             };
             /** @description Initial credential rotation required */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_inventory: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inventory"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_management_begin: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Action"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementOptions"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_management_finish: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+                /** @description Restricted BFF-only authority, never a normal session */
+                "x-passkey-grant": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Finish"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementResult"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_external_enrollment: {
+        parameters: {
+            query?: never;
+            header: {
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+                provider_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending fresh proof */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalEnrollment"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    passkey_password_enrollment: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Independent BFF-held browser proof */
+                "x-customer-browser": string;
+            };
+            path: {
+                identity_directory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordProof"];
+            };
+        };
+        responses: {
+            /** @description Completed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid proof */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Invalid origin or permission */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Current state changed */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

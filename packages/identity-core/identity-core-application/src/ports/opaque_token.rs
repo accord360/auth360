@@ -46,6 +46,22 @@ pub enum TokenPurpose {
     ConnectorSecret,
     /// Browser-bound connected-service authorization transaction.
     ConnectionState,
+    /// Email proof for password-free passkey onboarding only.
+    PasskeySignup,
+    /// Email proof paired with a saved offline recovery code only.
+    PasskeyRecovery,
+    /// Restricted enrollment/management/replacement authority, never a session.
+    PasskeyFlow,
+    /// Offline code bound to its directory and recovery-kit generation.
+    PasskeyRecoveryCode,
+    /// Initiating browser binding specific to passkey ceremonies.
+    PasskeyBrowser,
+    /// Stable fake-credential privacy seed; never disclosed to a browser.
+    PasskeyDecoy,
+    /// Installation check binding persistent passkey proof custody to its key.
+    PasskeyKeyBinding,
+    /// Encrypted informational security notice; never an authentication proof.
+    PasskeySecurityNotice,
 }
 /// Trusted context reconstructed by the store, never accepted as token authority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

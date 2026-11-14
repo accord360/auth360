@@ -316,6 +316,9 @@ through the gateway. Workforce is catalog-only.
 The gateway remains available independently of platform API/UI/worker processes,
 uses an installation-owned routing inventory, and strips platform credentials from
 product requests. Unknown and retired products return a safe unavailable response.
+The product cookie allowlist includes mounted `customer_passkey_*` enrollment and
+recovery flows in both request and response directions. Product response cookies
+must retain their deployment path and cannot set a Domain attribute.
 
 Customer UI `CUSTOMER_UI_BASE_PATH` and API `CUSTOMER_AUTH_UI_BASE_PATH` accept an
 empty standalone prefix or `/customer-identity/<canonical UUID>` (also the reserved
@@ -351,3 +354,17 @@ destructive full reset, including routing inventory and retained product data.
 A failed Docker port bind can leave an owned container with incomplete network attachments. Explicit Retry, Start and subsequent worker attempts recreate the owned runtime containers after ownership/image checks; named data and secret volumes remain attached and are never purged.
 
 Worker fault rehearsal: `python3 scripts/test-platform-worker-recovery.py` uses a disposable root Compose installation and removes it in finally. It seeds trusted job intent directly; authorization/idempotency are covered separately by PostgreSQL/API tests. Run it without concurrent container rebuilds so the unrelated-container identity assertion remains meaningful.
+
+## Customer passkeys in the local managed template
+
+Generated Customer Identity API services configure RP ID `localhost` and the
+exact gateway browser origin `http://localhost:3000`. The UI's per-deployment
+mount path remains separate from the WebAuthn origin. Directory passkeys remain
+disabled until a Customer Identity administrator previews and enables their
+policy. Product passkeys never grant platform or product-administrator authority.
+The independent standalone template passes the API's optional RP settings from
+its existing environment file. See [Customer passkey setup](../../docs/customer-passkeys.md)
+for HTTPS deployment settings, persistent proof-key custody and recovery.
+This source change does not rewrite a running deployment's environment or data;
+use the normal reviewed API/UI release procedure. Once configured, preserve the
+pinned RP/origin and proof-key identity on every restart.

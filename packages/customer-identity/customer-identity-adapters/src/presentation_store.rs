@@ -51,8 +51,11 @@ impl PresentationReader for PgIdentityStore {
             )
             .await?;
         let has_password:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2)").bind(directory.as_uuid()).bind(actor.owner).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let (passkeys,codes):(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM customer_passkeys WHERE identity_directory_id=$1 AND user_id=$2 AND status='active'),(SELECT count(*) FROM customer_passkey_recovery_codes c JOIN customer_passkey_recovery_kits k ON (k.identity_directory_id,k.id,k.user_id)=(c.identity_directory_id,c.kit_id,c.user_id) WHERE c.identity_directory_id=$1 AND c.user_id=$2 AND k.status='active' AND NOT c.consumed)").bind(directory.as_uuid()).bind(actor.owner).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(CustomerSecurity {
+            passkey_count: passkeys as u32,
+            remaining_recovery_codes: codes as u32,
             has_password,
             recent_authentication_required: actor.created
                 < jiff::Timestamp::now().as_second() - 300,
@@ -63,8 +66,8 @@ impl PresentationReader for PgIdentityStore {
         directory: IdentityDirectoryId,
     ) -> Result<AuthenticationOptions, Error> {
         let mut tx = self.transaction().await.map_err(|_| Error::Unavailable)?;
-        let (name, signup_policy, allow_organization_creation): (String, String, bool) = sqlx::query_as(
-            "SELECT name,signup_policy,allow_organization_creation FROM identity_directories WHERE id=$1 AND status='active'",
+        let (name, signup_policy, allow_organization_creation, passkeys_allowed,passkey_required,passwords_allowed): (String, String, bool,bool,bool,bool) = sqlx::query_as(
+            "SELECT name,signup_policy,allow_organization_creation,passkeys_allowed,passkey_required,passwords_allowed FROM identity_directories WHERE id=$1 AND status='active'",
         )
         .bind(directory.as_uuid())
         .fetch_optional(&mut *tx)
@@ -74,6 +77,9 @@ impl PresentationReader for PgIdentityStore {
         let providers:Vec<(Uuid,String,String)>=sqlx::query_as("SELECT id,name,kind FROM customer_identity_providers WHERE identity_directory_id=$1 AND enabled AND NOT retired AND encrypted_secret IS NOT NULL ORDER BY name,id LIMIT 100").bind(directory.as_uuid()).fetch_all(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(AuthenticationOptions {
+            passwords_allowed: passwords_allowed && !passkey_required,
+            passkeys_allowed,
+            passkey_required,
             name,
             signup_policy,
             allow_organization_creation,

@@ -13,18 +13,21 @@ export function AgentSetupForm({
   csrf,
   action,
   cancel,
+  existingApplication = false,
 }: {
   services: AgentServiceChoice[];
   csrf: string;
   action: string;
   cancel: string;
+  existingApplication?: boolean;
 }) {
   const available = services.filter((service) => service.enabled && service.has_secret);
   return (
     <>
       <p>
-        Create a software actor and choose the services it may request. We create its OAuth client
-        and provider permission allowances automatically.
+        {existingApplication
+          ? "Register a software actor on an existing confidential application and choose the services it may request. Its credentials and callbacks stay the same."
+          : "Create a software actor and choose the services it may request. We create its OAuth client and provider permission allowances automatically."}
       </p>
       <form method="post" action={action} className="my-6 grid gap-6">
         <input type="hidden" name="_csrf" value={csrf} />
@@ -35,22 +38,32 @@ export function AgentSetupForm({
             A name customers recognize on the consent screen.
           </FieldDescription>
         </Field>
-        <Field>
-          <FieldLabel htmlFor="redirect_uris">Backend callback URLs</FieldLabel>
-          <textarea
-            className="rounded border p-3"
-            id="redirect_uris"
-            name="redirect_uris"
-            required
-            maxLength={40960}
-            rows={3}
-            aria-describedby="callback-help"
-          />
-          <FieldDescription id="callback-help">
-            One exact URL per line. Use HTTPS, or localhost HTTP for development. Your agent backend
-            exchanges the authorization code here using PKCE.
-          </FieldDescription>
-        </Field>
+        {existingApplication ? (
+          <Field>
+            <FieldLabel htmlFor="client_id">Existing application ID</FieldLabel>
+            <Input id="client_id" name="client_id" required aria-describedby="client-help" />
+            <FieldDescription id="client-help">
+              The enabled confidential authorization-code application with PKCE to register.
+            </FieldDescription>
+          </Field>
+        ) : (
+          <Field>
+            <FieldLabel htmlFor="redirect_uris">Backend callback URLs</FieldLabel>
+            <textarea
+              className="rounded border p-3"
+              id="redirect_uris"
+              name="redirect_uris"
+              required
+              maxLength={40960}
+              rows={3}
+              aria-describedby="callback-help"
+            />
+            <FieldDescription id="callback-help">
+              One exact URL per line. Use HTTPS, or localhost HTTP for development. Your agent
+              backend exchanges the authorization code here using PKCE.
+            </FieldDescription>
+          </Field>
+        )}
         <fieldset className="grid gap-4">
           <legend className="mb-3 font-semibold">Connected apps and provider scopes</legend>
           <p className="text-sm text-muted-foreground">
@@ -104,11 +117,12 @@ export function AgentSetupForm({
         </fieldset>
         <p className="text-sm text-muted-foreground">
           Creation does not grant access to customer accounts. Application assignments and customer
-          access policy still applies. Save the generated client secret in your agent backend when
-          shown.
+          access policy still applies.
+          {!existingApplication &&
+            " Save the generated client secret in your agent backend when shown."}
         </p>
         <Button type="submit" disabled={!available.length}>
-          Create agent
+          {existingApplication ? "Register existing agent" : "Create agent"}
         </Button>
         <a href={cancel}>Cancel and return to agents</a>
       </form>

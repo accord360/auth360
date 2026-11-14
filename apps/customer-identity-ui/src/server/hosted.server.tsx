@@ -1,3 +1,8 @@
+import { PolicyReview } from "../features/hosted/policy-review";
+import { ManagementConsole } from "@auth360/customer-identity-console";
+import { mountPage } from "../lib/mount-page";
+import { publicPath } from "../lib/base-path";
+import type { ReactNode } from "react";
 import { AgentDelegationConsent } from "../features/hosted/agent-consent";
 import { loadScopeCatalog, mergeScopeSelection } from "./scope-catalog.server";
 import { ConsentAccount, ConsentPermissions } from "../features/hosted/consent";
@@ -23,6 +28,53 @@ import {
 import { context } from "./security/context.server";
 import { document, NativeForm, externalNavigation } from "../features/hosted/document";
 import { operation, parseForm, uuid } from "../lib/operations";
+
+async function policyDocument(
+  request: Request,
+  directory: string,
+  title: string,
+  content: ReactNode,
+  client?: string,
+): Promise<Response> {
+  const { loadPage } = await import("./console.server");
+  const page = mountPage(
+    await loadPage(
+      request,
+      client
+        ? `/admin/identity-directories/${directory}/clients/${client}`
+        : `/admin/identity-directories/${directory}/authentication-methods`,
+    ),
+  );
+  return document(
+    title,
+    <ManagementConsole
+      readOnlyShell
+      page={{
+        ...page,
+        title,
+        operationId: "authentication_policy_review",
+        actions: [],
+        query: {},
+        filters: [],
+      }}
+      content={content}
+      operations={{}}
+      submit={async () => ({ ok: false })}
+      refresh={async () => {}}
+      routes={{
+        admin: publicPath("/admin"),
+        customer: publicPath("/identity-directories"),
+        native: publicPath("/native"),
+      }}
+    />,
+    200,
+    false,
+    false,
+    false,
+    false,
+    true,
+  );
+}
 
 export function redirect(location: string): Response {
   return new Response(null, { status: 303, headers: { Location: location } });
@@ -122,6 +174,9 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       | {
           name: string;
           signup_policy: string;
+          passwords_allowed: boolean;
+          passkeys_allowed: boolean;
+          passkey_required: boolean;
           providers: { id: string; name: string; kind: string }[];
         }
       | undefined;
@@ -170,9 +225,11 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             {admin
               ? "Manage this customer identity deployment."
               : kind === "signup"
-                ? options?.providers.length
-                  ? "Create an account with your email or use a sign-in provider below."
-                  : "Create an account with your email address."
+                ? options?.passwords_allowed === false
+                  ? "Choose an available sign-in method to create your account."
+                  : options?.providers.length
+                    ? "Create an account with your email or use a sign-in provider below."
+                    : "Create an account with your email address."
                 : "Your account belongs to this identity directory."}
           </p>
           {connectionReturn?.browser === b.id &&
@@ -185,50 +242,75 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
           {kind === "login" &&
             !admin &&
             externalSignInError(url.searchParams.get("external_error"), options?.signup_policy)}
-          <NativeForm
-            op={op}
-            action={path}
-            csrf={b.id}
-            hidden={validProof ? { token: "" } : {}}
-            submit={kind === "signup" ? "Create account" : "Continue"}
-            fieldCopy={
-              kind === "signup"
-                ? {
-                    display_name: {
-                      label: "Display name",
-                      description: "The name shown on your profile.",
-                    },
-                    identifier: {
-                      label: "Email address",
-                      description: "Use an email address you can access to verify your account.",
-                    },
-                    password: {
-                      label: "Password",
-                      description: "Choose a strong, unique password for this account.",
-                    },
-                  }
-                : undefined
-            }
-          />
+          {!(
+            !admin &&
+            ["login", "signup"].includes(kind) &&
+            (options?.passwords_allowed === false || options?.passkey_required)
+          ) && (
+            <NativeForm
+              op={op}
+              action={path}
+              csrf={b.id}
+              hidden={validProof ? { token: "" } : {}}
+              submit={kind === "signup" ? "Create account" : "Continue"}
+              fieldCopy={
+                kind === "signup"
+                  ? {
+                      display_name: {
+                        label: "Display name",
+                        description: "The name shown on your profile.",
+                      },
+                      identifier: {
+                        label: "Email address",
+                        description: "Use an email address you can access to verify your account.",
+                      },
+                      password: {
+                        label: "Password",
+                        description: "Choose a strong, unique password for this account.",
+                      },
+                    }
+                  : undefined
+              }
+            />
+          )}
+          {kind === "invitation" && !admin && (
+            <a href={`/identity-directories/${directory}/passkeys/invitation`}>
+              Accept with a passkey instead of a password
+            </a>
+          )}
           {["login", "signup"].includes(kind) && (
             <nav className="grid gap-3">
-              {kind === "login" && <a href={`/${entry[1]}/recovery`}>Forgot password?</a>}
+              {options?.passkeys_allowed && (
+                <a href={`/identity-directories/${directory}/passkeys/${kind}`}>
+                  {kind === "signup" ? "Create account with a passkey" : "Sign in with a passkey"}
+                </a>
+              )}
+              {options?.passkeys_allowed && kind === "login" && (
+                <a href={`/identity-directories/${directory}/passkeys/recovery`}>
+                  Lost all your passkeys? Recover with a saved code
+                </a>
+              )}
+              {kind === "login" &&
+                (admin || (options?.passwords_allowed !== false && !options?.passkey_required)) && (
+                  <a href={`/${entry[1]}/recovery`}>Forgot password?</a>
+                )}
               {kind === "signup" && (
                 <a href={`/${entry[1]}/login`}>Already have an account? Sign in</a>
               )}
               {kind === "login" && options?.signup_policy === "open" && (
                 <a href={`/${entry[1]}/signup`}>Create an account</a>
               )}
-              {options?.providers.map((p) => (
-                <form
-                  key={p.id}
-                  method="post"
-                  action={`/identity-directories/${directory}/external/${p.id}/start`}
-                >
-                  <input type="hidden" name="_csrf" value={b.id} />
-                  <ProviderSignInButton kind={p.kind} name={p.name} />
-                </form>
-              ))}
+              {!options?.passkey_required &&
+                options?.providers.map((p) => (
+                  <form
+                    key={p.id}
+                    method="post"
+                    action={`/identity-directories/${directory}/external/${p.id}/start`}
+                  >
+                    <input type="hidden" name="_csrf" value={b.id} />
+                    <ProviderSignInButton kind={p.kind} name={p.name} />
+                  </form>
+                ))}
             </nav>
           )}
         </>,
@@ -337,7 +419,8 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     const id = path.slice("/native/".length),
       op = operation(id);
     if (
-      !op.native ||
+      (!op.native && id !== "agent_create") ||
+      (op.id.startsWith("passkey_") && !op.id.startsWith("passkey_policy_")) ||
       publicOperation(id) ||
       op.method === "GET" ||
       op.path.includes("/interactions/") ||
@@ -349,19 +432,29 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       throw new ApiError(404);
     const params: Record<string, string> = {};
     for (const key of op.params) params[key] = uuid.parse(url.searchParams.get(key));
-    const ctx = await context(request, config, op, params);
+    const policyScope =
+      id.startsWith("passkey_policy_") && url.searchParams.has("client_id")
+        ? uuid.parse(url.searchParams.get("client_id"))
+        : undefined;
+    const ctx = await context(
+      request,
+      config,
+      policyScope ? operation("admin_client_update") : op,
+      policyScope ? { ...params, client_id: policyScope } : params,
+    );
     const providerPath =
       id === "provider_secret"
         ? `/admin/identity-directories/${params.identity_directory_id}/identity-providers/${params.provider_id}`
         : undefined;
     const connectorPath = `/admin/identity-directories/${params.identity_directory_id}/connectors`;
-    if (id === "agent_provision" && request.method === "GET") {
+    if (["agent_provision", "agent_create"].includes(id) && request.method === "GET") {
       const catalog = requireData(
         await dispatch(config, ctx.current.token, "connector_list", params),
       ) as { items: AgentServiceChoice[] };
       return document(
-        "Create agent",
+        id === "agent_create" ? "Register existing agent" : "Create agent",
         <AgentSetupForm
+          existingApplication={id === "agent_create"}
           services={catalog.items}
           csrf={ctx.current.csrf}
           action={path + url.search}
@@ -537,6 +630,15 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
           <a href={providerPath}>Back to provider setup</a>
         </>,
       );
+    if (request.method === "GET" && id === "passkey_policy_apply")
+      return redirect(`/native/passkey_policy_preview${url.search}`);
+    if (request.method === "GET" && id === "passkey_policy_preview") {
+      return redirect(
+        policyScope
+          ? `/admin/identity-directories/${params.identity_directory_id}/clients/${policyScope}#authentication`
+          : `/admin/identity-directories/${params.identity_directory_id}/authentication-methods`,
+      );
+    }
     if (request.method === "GET")
       return document(
         op.id.includes("secret") ? "Issue or replace credential" : "Account security",
@@ -581,7 +683,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       }
     }
     let input: Record<string, unknown>;
-    if (id === "agent_provision") {
+    if (["agent_provision", "agent_create"].includes(id)) {
       const selections = form.getAll("provider_scopes");
       if (!selections.length || selections.length > 100) throw new ApiError(400);
       const providers = new Map<string, Set<string>>();
@@ -601,10 +703,14 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       }
       input = {
         name: formText(form, "name"),
-        redirect_uris: formText(form, "redirect_uris")
-          .split(/\r?\n/)
-          .map((v) => v.trim())
-          .filter(Boolean),
+        ...(id === "agent_create"
+          ? { client_id: uuid.parse(formText(form, "client_id")), enabled: true }
+          : {
+              redirect_uris: formText(form, "redirect_uris")
+                .split(/\r?\n/)
+                .map((v) => v.trim())
+                .filter(Boolean),
+            }),
         providers: [...providers].map(([connector_id, scopes]) => ({
           connector_id,
           scopes: [...scopes],
@@ -617,9 +723,114 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         })),
       };
     } else input = parseForm(op, form);
+    if (id.startsWith("passkey_policy_") && input.client_id !== policyScope)
+      throw new ApiError(400);
     const result = requireData(
       await dispatch(config, ctx.current.token, id, params, input),
     ) as Record<string, unknown>;
+    if (id === "passkey_policy_preview") {
+      const blockers = Array.isArray(result.blockers) ? (result.blockers as string[]) : [];
+      const messages: Record<string, string> = {
+        no_authentication_methods: "Keep at least one configured sign-in method enabled.",
+        customers_would_lose_access:
+          "Some active customers would have no permitted sign-in method. Help them enroll an alternative before disabling their current method.",
+        passkeys_disabled: "Enable directory passkeys before requiring them.",
+        operator_configuration_missing:
+          "The operator must configure the passkey relying-party identity and origins first.",
+        users_need_passkey_enrollment:
+          "Some active customers need to enroll a passkey before a directory-wide requirement can be enabled.",
+        passkey_only_users_would_lose_access:
+          "Disabling passkeys would lock out customers who have no other usable sign-in method.",
+        applications_require_passkeys: "One or more applications still require passkeys.",
+        directory_passkeys_disabled:
+          "This directory must allow passkeys before an application can require them.",
+      };
+      const apply = operation("passkey_policy_apply");
+      const application = typeof input.client_id === "string";
+      const hidden = {
+        client_id: application ? String(input.client_id) : "",
+        expected_revision: String(input.expected_revision),
+        allow_passwords:
+          typeof input.allow_passwords === "boolean" ? String(input.allow_passwords) : "",
+        allow_passkeys:
+          typeof input.allow_passkeys === "boolean" ? String(input.allow_passkeys) : "",
+        require_passkey: String(input.require_passkey),
+      };
+      const draft = new URLSearchParams();
+      for (const key of ["allow_passwords", "allow_passkeys", "require_passkey"])
+        if (typeof input[key] === "boolean") draft.set(key, String(input[key]));
+      const back = application
+        ? `/admin/identity-directories/${params.identity_directory_id}/clients/${String(input.client_id)}`
+        : `/admin/identity-directories/${params.identity_directory_id}/authentication-methods?${draft}`;
+      return policyDocument(
+        request,
+        params.identity_directory_id,
+        "Authentication policy preview",
+        <PolicyReview
+          current={result}
+          proposed={input}
+          blockers={blockers.map(
+            (reason) =>
+              messages[reason] ?? "The current configuration does not permit this change.",
+          )}
+          back={back}
+          blockingApplications={
+            Array.isArray(result.blocking_applications)
+              ? result.blocking_applications.map((raw) => {
+                  const app = raw as { id: string; name: string };
+                  return {
+                    id: uuid.parse(app.id),
+                    name: app.name,
+                    href: `/admin/identity-directories/${params.identity_directory_id}/clients/${uuid.parse(app.id)}#authentication`,
+                  };
+                })
+              : []
+          }
+          blockingApplicationCount={Number(result.blocking_application_count ?? 0)}
+          canReadApplications={result.can_read_applications === true}
+          applicationsHref={`/admin/identity-directories/${params.identity_directory_id}/clients`}
+          actions={
+            !blockers.length && (
+              <NativeForm
+                op={apply}
+                action={`/native/passkey_policy_apply${url.search}`}
+                csrf={ctx.current.csrf}
+                params={params}
+                hidden={hidden}
+                submit="Apply changes"
+              />
+            )
+          }
+        />,
+        policyScope,
+      );
+    }
+    if (id === "passkey_policy_apply")
+      return policyDocument(
+        request,
+        params.identity_directory_id,
+        "Authentication policy applied",
+        <>
+          <p>
+            The reviewed requirement is active. Existing permissions and assignments still control
+            access.
+          </p>
+          <a
+            href={
+              policyScope
+                ? `/admin/identity-directories/${params.identity_directory_id}/clients/${policyScope}#authentication`
+                : `/admin/identity-directories/${params.identity_directory_id}/authentication-methods`
+            }
+          >
+            {policyScope ? "Return to application" : "Return to authentication methods"}
+          </a>
+        </>,
+        policyScope,
+      );
+    if (id === "agent_create")
+      return redirect(
+        `/admin/identity-directories/${params.identity_directory_id}/agents/${uuid.parse(result.id)}`,
+      );
     if (id === "agent_provision") {
       const agent = result.agent as { id: string; client_id: string };
       return document(
@@ -735,13 +946,32 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     );
   let view = await readView();
   let durationUnavailable = false;
-  if (view.delegation) {
+  if (view.delegation || view.passkey_required) {
     const eligibility = requireData(
       await client.POST(
         "/v1/identity-directories/{identity_directory_id}/interactions/{interaction_id}/authentication",
         { params, headers },
       ),
     );
+    if (eligibility.status === "passkey_required")
+      return document(
+        "This application requires a passkey",
+        <>
+          <p>
+            Sign in with a passkey for this customer account. If you have not enrolled one yet,
+            verify your existing sign-in method and set up your first passkey before returning to
+            this request.
+          </p>
+          <nav className="my-6 grid gap-3">
+            <a href={`/identity-directories/${directory}/passkeys/login`}>Sign in with a passkey</a>
+            <a href={`/identity-directories/${directory}/passkeys/enroll`}>Set up a passkey</a>
+          </nav>
+          <p>
+            Existing permissions, organization membership and application assignments still apply.
+            An expired or already-bound request must be restarted from the application.
+          </p>
+        </>,
+      );
     if (eligibility.status === "reauthentication_required") {
       const response = redirect(`/identity-directories/${directory}/login`);
       response.headers.append("Set-Cookie", setCookie(config, sessionName(directory), "", 0));

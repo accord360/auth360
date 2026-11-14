@@ -47,6 +47,102 @@
         ],
         "type": "object"
       },
+      "Action": {
+        "description": "Immutable operation selected before fresh passkey verification.",
+        "oneOf": [
+          {
+            "description": "Add a backup passkey.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "add_backup"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Replace all recovery codes.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "rotate_recovery_kit"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Rename an owned credential.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "id": {
+                "description": "Scoped credential selector.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "description": "Bounded safe display name.",
+                "type": "string"
+              },
+              "revision": {
+                "description": "Expected security generation.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "name",
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Remove an owned credential.",
+            "properties": {
+              "action": {
+                "enum": [
+                  "remove"
+                ],
+                "type": "string"
+              },
+              "id": {
+                "description": "Scoped credential selector.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "revision": {
+                "description": "Expected security generation.",
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "revision",
+              "action"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Administrator": {
         "description": "Non-secret management identity metadata.",
         "properties": {
@@ -606,6 +702,40 @@
         ],
         "type": "string"
       },
+      "AuthenticationMethods": {
+        "description": "Safe current directory method policy, without executing a proposal.",
+        "properties": {
+          "passkey_required": {
+            "description": "Normal customer access requires a passkey.",
+            "type": "boolean"
+          },
+          "passkeys_allowed": {
+            "description": "Saved passkey allowance.",
+            "type": "boolean"
+          },
+          "passkeys_configured": {
+            "description": "Operator has configured a usable verifier.",
+            "type": "boolean"
+          },
+          "passwords_allowed": {
+            "description": "Saved password allowance, independent of the stricter requirement.",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Current directory revision for preview/apply.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passwords_allowed",
+          "passkeys_allowed",
+          "passkey_required",
+          "passkeys_configured",
+          "revision"
+        ],
+        "type": "object"
+      },
       "AuthenticationOptions": {
         "description": "Public active directory options without private registration metadata.",
         "properties": {
@@ -616,6 +746,18 @@
           "name": {
             "description": "Display name.",
             "type": "string"
+          },
+          "passkey_required": {
+            "description": "Normal access requires a verified passkey assertion.",
+            "type": "boolean"
+          },
+          "passkeys_allowed": {
+            "description": "True only when current policy and operator configuration permit passkeys.",
+            "type": "boolean"
+          },
+          "passwords_allowed": {
+            "description": "Effective password authentication availability under current directory policy.",
+            "type": "boolean"
           },
           "providers": {
             "description": "Eligible external options.",
@@ -630,6 +772,9 @@
           }
         },
         "required": [
+          "passwords_allowed",
+          "passkeys_allowed",
+          "passkey_required",
           "name",
           "signup_policy",
           "allow_organization_creation",
@@ -640,6 +785,7 @@
       "AuthenticationStatus": {
         "description": "Closed eligibility vocabulary; unknown statuses cannot imply permission.",
         "enum": [
+          "passkey_required",
           "ready",
           "reauthentication_required",
           "restart_required",
@@ -727,6 +873,25 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "BlockingApplication": {
+        "description": "Safe application dependency metadata, disclosed only with client read permission.",
+        "properties": {
+          "id": {
+            "description": "Same-directory application identifier.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Administrator-configured display name.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
         ],
         "type": "object"
       },
@@ -1115,6 +1280,20 @@
           "name",
           "client_id",
           "enabled"
+        ],
+        "type": "object"
+      },
+      "Confirm": {
+        "additionalProperties": false,
+        "description": "Explicit acknowledgment required before staged activation.",
+        "properties": {
+          "saved": {
+            "description": "User confirms the newly displayed kit was saved, or backup activation.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "saved"
         ],
         "type": "object"
       },
@@ -1826,6 +2005,50 @@
         ],
         "type": "object"
       },
+      "Credential": {
+        "description": "Safe owned credential metadata.",
+        "properties": {
+          "backed_up": {
+            "description": "Latest signed backup state.",
+            "type": "boolean"
+          },
+          "backup_eligible": {
+            "description": "Signed backup capability.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Scoped selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_used_at_seconds": {
+            "description": "Last accepted assertion time.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Safe label.",
+            "type": "string"
+          },
+          "revision": {
+            "description": "Optimistic generation.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "name",
+          "backup_eligible",
+          "backed_up"
+        ],
+        "type": "object"
+      },
       "CurrentSession": {
         "description": "Current authenticated metadata without authorization grants.",
         "properties": {
@@ -1928,12 +2151,26 @@
             "description": "Local password presence only.",
             "type": "boolean"
           },
+          "passkey_count": {
+            "description": "Active owned passkeys.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "recent_authentication_required": {
             "description": "Recent authentication must be renewed for protected changes.",
             "type": "boolean"
+          },
+          "remaining_recovery_codes": {
+            "description": "Unspent offline codes in the active kit; codes cannot be retrieved.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [
+          "passkey_count",
+          "remaining_recovery_codes",
           "has_password",
           "recent_authentication_required"
         ],
@@ -2370,6 +2607,21 @@
         ],
         "type": "object"
       },
+      "EmailProof": {
+        "additionalProperties": false,
+        "description": "Dedicated confirmed POST email proof; never consumed by GET.",
+        "properties": {
+          "token": {
+            "description": "Single-use proof delivered to the stored email.",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
       "EnrollPassword": {
         "additionalProperties": false,
         "description": "First password enrollment requires a recently authenticated external session.",
@@ -2410,6 +2662,24 @@
         },
         "required": [
           "expected_revision"
+        ],
+        "type": "object"
+      },
+      "ExternalEnrollment": {
+        "description": "Upstream fresh proof start with a retained local enrollment grant.",
+        "properties": {
+          "authorization_url": {
+            "description": "Trusted provider authorization URL.",
+            "type": "string"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/Grant",
+            "description": "BFF-only enrollment transaction."
+          }
+        },
+        "required": [
+          "grant",
+          "authorization_url"
         ],
         "type": "object"
       },
@@ -2464,6 +2734,44 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "Finish": {
+        "additionalProperties": false,
+        "description": "Public authenticator response only; no caller-supplied verifier state is accepted.",
+        "properties": {
+          "ceremony_id": {
+            "description": "Public ceremony selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "response": {
+            "description": "Browser authenticator response, bounded by the HTTP body limit."
+          }
+        },
+        "required": [
+          "ceremony_id",
+          "response"
+        ],
+        "type": "object"
+      },
+      "Grant": {
+        "description": "Restricted BFF-only authority, never accepted as a normal session.",
+        "properties": {
+          "enrollment_grant": {
+            "description": "BFF must retain in an HttpOnly encrypted cookie or server state.",
+            "type": "string"
+          },
+          "expires_at_seconds": {
+            "description": "Exclusive expiry.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enrollment_grant",
+          "expires_at_seconds"
+        ],
         "type": "object"
       },
       "GrantPage": {
@@ -2773,6 +3081,10 @@
               "null"
             ]
           },
+          "passkey_required": {
+            "description": "Current application requires verified passkey authentication.",
+            "type": "boolean"
+          },
           "redirect_uri": {
             "description": "Validated RP redirect for display.",
             "type": "string"
@@ -2786,6 +3098,7 @@
           }
         },
         "required": [
+          "passkey_required",
           "client_name",
           "redirect_uri",
           "scopes",
@@ -2881,6 +3194,22 @@
         },
         "required": [
           "active"
+        ],
+        "type": "object"
+      },
+      "Inventory": {
+        "description": "Bounded own-account inventory.",
+        "properties": {
+          "items": {
+            "description": "Active credentials only, at most twenty.",
+            "items": {
+              "$ref": "#/components/schemas/Credential"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
         ],
         "type": "object"
       },
@@ -3150,6 +3479,39 @@
         ],
         "type": "object"
       },
+      "Login": {
+        "additionalProperties": false,
+        "description": "Identifier-first authentication start.",
+        "properties": {
+          "identifier": {
+            "description": "Directory-local email identifier.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "identifier"
+        ],
+        "type": "object"
+      },
+      "LoginResult": {
+        "description": "Fresh passkey session is returned only after its audit transaction commits.",
+        "properties": {
+          "access_token": {
+            "description": "BFF-only bearer; set an HttpOnly cookie.",
+            "type": "string"
+          },
+          "expires_at_seconds": {
+            "description": "Exclusive expiry.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_at_seconds"
+        ],
+        "type": "object"
+      },
       "LogoutForm": {
         "additionalProperties": false,
         "description": "RP logout accepts signed evidence and exact registered optional return destinations.",
@@ -3189,6 +3551,105 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "ManagementOptions": {
+        "description": "Separate action capability and public options, consumed by the trusted BFF.",
+        "properties": {
+          "grant": {
+            "$ref": "#/components/schemas/Grant",
+            "description": "BFF-only action capability."
+          },
+          "options": {
+            "$ref": "#/components/schemas/Options",
+            "description": "Public options for a target-bound UV assertion."
+          }
+        },
+        "required": [
+          "grant",
+          "options"
+        ],
+        "type": "object"
+      },
+      "ManagementResult": {
+        "description": "Committed management outcome, never an authenticated session.",
+        "oneOf": [
+          {
+            "description": "Mutation committed; existing sessions were revoked.",
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "completed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Existing passkey authorized a restricted backup registration.",
+            "properties": {
+              "grant": {
+                "$ref": "#/components/schemas/Grant",
+                "description": "BFF-only restricted authority."
+              },
+              "outcome": {
+                "enum": [
+                  "enrollment"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "grant",
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "Previous codes are revoked; new plaintext appears once.",
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "recovery_codes"
+                ],
+                "type": "string"
+              },
+              "recovery_codes": {
+                "description": "One-time offline codes.",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "recovery_codes",
+              "outcome"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "Options": {
+        "description": "Public options contain no authority or serialized server verification state.",
+        "properties": {
+          "ceremony_id": {
+            "description": "Public ceremony selector.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "public_options": {
+            "description": "Standard WebAuthn public options only."
+          }
+        },
+        "required": [
+          "ceremony_id",
+          "public_options"
+        ],
         "type": "object"
       },
       "Organization": {
@@ -3405,6 +3866,139 @@
         ],
         "type": "object"
       },
+      "PasswordProof": {
+        "additionalProperties": false,
+        "description": "Existing password proof; never enrolled or stored by this endpoint.",
+        "properties": {
+          "password": {
+            "description": "Current password entered in a native server form.",
+            "format": "password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "PolicyChange": {
+        "additionalProperties": false,
+        "description": "Exact proposed method policy; no identity authority or scope assignment is changed.",
+        "properties": {
+          "allow_passkeys": {
+            "description": "Required for directory policy and forbidden for an application policy.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "allow_passwords": {
+            "description": "Directory passwords; omission preserves current state. Forbidden for application policy.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "client_id": {
+            "description": "Omit for directory policy; otherwise selects a same-directory application.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_revision": {
+            "description": "Directory or selected application's current optimistic revision.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "require_passkey": {
+            "description": "Require verified passkey evidence for the selected boundary.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "require_passkey"
+        ],
+        "type": "object"
+      },
+      "PolicyPreview": {
+        "description": "Truthful current readiness and proposed-policy blockers, never account identifiers.",
+        "properties": {
+          "applied": {
+            "description": "Whether the proposed policy committed.",
+            "type": "boolean"
+          },
+          "blockers": {
+            "description": "Fixed machine-readable reasons preventing the proposal.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "blocking_application_count": {
+            "description": "Total dependencies; may exceed the bounded named list.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "blocking_applications": {
+            "description": "Bounded current blocking applications, only for authorized client readers.",
+            "items": {
+              "$ref": "#/components/schemas/BlockingApplication"
+            },
+            "type": "array"
+          },
+          "can_read_applications": {
+            "description": "Whether the caller can view the blocking application names/settings.",
+            "type": "boolean"
+          },
+          "passkey_only_users": {
+            "description": "Active passkey users without another usable method.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "passkey_required": {
+            "description": "Current requirement at the selected directory/application boundary.",
+            "type": "boolean"
+          },
+          "passkeys_allowed": {
+            "description": "Current directory feature availability.",
+            "type": "boolean"
+          },
+          "passwords_allowed": {
+            "description": "Current persisted password allowance.",
+            "type": "boolean"
+          },
+          "revision": {
+            "description": "Selected boundary's current revision, or committed new revision.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unenrolled_users": {
+            "description": "Active users without a passkey, requiring setup before directory enforcement.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passkeys_allowed",
+          "passwords_allowed",
+          "passkey_required",
+          "revision",
+          "unenrolled_users",
+          "passkey_only_users",
+          "blockers",
+          "blocking_applications",
+          "blocking_application_count",
+          "can_read_applications",
+          "applied"
+        ],
+        "type": "object"
+      },
       "Profile": {
         "description": "Safe own-profile representation, distinct from persisted account rows.",
         "properties": {
@@ -3584,6 +4178,26 @@
         ],
         "type": "object"
       },
+      "Recovery": {
+        "additionalProperties": false,
+        "description": "Two-proof lost-all recovery start.",
+        "properties": {
+          "identifier": {
+            "description": "Existing account identifier.",
+            "type": "string"
+          },
+          "recovery_code": {
+            "description": "One saved offline code, never a URL parameter.",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "identifier",
+          "recovery_code"
+        ],
+        "type": "object"
+      },
       "RecoveryComplete": {
         "additionalProperties": false,
         "description": "Recipient-controlled replacement credential after a recovery proof.",
@@ -3614,6 +4228,20 @@
         },
         "required": [
           "identifier"
+        ],
+        "type": "object"
+      },
+      "Register": {
+        "additionalProperties": false,
+        "description": "Credential display name chosen before the registration challenge.",
+        "properties": {
+          "name": {
+            "description": "Safe user-chosen name, maximum eighty characters.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -4275,6 +4903,27 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "Staged": {
+        "description": "One-time code display or backup confirmation step, with no normal session.",
+        "properties": {
+          "grant": {
+            "$ref": "#/components/schemas/Grant",
+            "description": "Rotated restricted acknowledgment authority."
+          },
+          "recovery_codes": {
+            "description": "New offline codes shown once; empty for backup enrollment.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "grant",
+          "recovery_codes"
+        ],
         "type": "object"
       },
       "TokenForm": {
@@ -8247,6 +8896,93 @@
         "summary": "Reads only the selected directory's safe event metadata.",
         "tags": [
           "crate::audit_http"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/authentication-methods": {
+      "get": {
+        "operationId": "authentication_methods",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Same-directory application policy; requires clients.read",
+            "in": "query",
+            "name": "client_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationMethods"
+                }
+              }
+            },
+            "description": "Current directory or application authentication methods"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reads policy after current directory read authorization.",
+        "tags": [
+          "crate::passkey_policy"
         ]
       }
     },
@@ -14418,6 +15154,220 @@
         ]
       }
     },
+    "/v1/admin/identity-directories/{identity_directory_id}/passkey-policy/apply": {
+      "post": {
+        "operationId": "passkey_policy_apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreview"
+                }
+              }
+            },
+            "description": "Policy decision"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsafe policy or stale revision"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Apply method policy after current scoped administrator authorization.",
+        "tags": [
+          "crate::passkey_policy"
+        ]
+      }
+    },
+    "/v1/admin/identity-directories/{identity_directory_id}/passkey-policy/preview": {
+      "post": {
+        "operationId": "passkey_policy_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreview"
+                }
+              }
+            },
+            "description": "Policy decision"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsafe policy or stale revision"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Preview method policy after current scoped administrator authorization.",
+        "tags": [
+          "crate::passkey_policy"
+        ]
+      }
+    },
     "/v1/admin/identity-directories/{identity_directory_id}/resource-servers": {
       "get": {
         "operationId": "admin_resource_list",
@@ -20220,6 +21170,1243 @@
         ]
       }
     },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/invitation/verify": {
+      "post": {
+        "operationId": "passkey_invitation_verify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Invitation verify with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/login/begin": {
+      "post": {
+        "operationId": "passkey_login_begin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Options"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Login begin with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/login/finish": {
+      "post": {
+        "operationId": "passkey_login_finish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Login finish with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery": {
+      "post": {
+        "operationId": "passkey_recovery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Recovery"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Recovery with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery/verify": {
+      "post": {
+        "operationId": "passkey_recovery_verify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Recovery verify with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/begin": {
+      "post": {
+        "operationId": "passkey_registration_begin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restricted BFF-only authority, never a normal session",
+            "in": "header",
+            "name": "x-passkey-grant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Register"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Options"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Registration begin with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/confirm": {
+      "post": {
+        "operationId": "passkey_registration_confirm",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restricted BFF-only authority, never a normal session",
+            "in": "header",
+            "name": "x-passkey-grant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Completed"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Registration confirm with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/finish": {
+      "post": {
+        "operationId": "passkey_registration_finish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restricted BFF-only authority, never a normal session",
+            "in": "header",
+            "name": "x-passkey-grant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Staged"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Registration finish with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/signup": {
+      "post": {
+        "operationId": "passkey_signup",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Signup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Signup with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/auth/passkeys/signup/verify": {
+      "post": {
+        "operationId": "passkey_signup_verify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "summary": "Signup verify with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
     "/v1/identity-directories/{identity_directory_id}/auth/recovery": {
       "post": {
         "operationId": "customer_recovery_start",
@@ -22627,6 +24814,623 @@
         "summary": "Customer logout with trusted route scope.",
         "tags": [
           "crate::business_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys": {
+      "get": {
+        "operationId": "passkey_inventory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inventory"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Inventory with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/actions/begin": {
+      "post": {
+        "operationId": "passkey_management_begin",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Action"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementOptions"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Management begin with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/actions/finish": {
+      "post": {
+        "operationId": "passkey_management_finish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Restricted BFF-only authority, never a normal session",
+            "in": "header",
+            "name": "x-passkey-grant",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Finish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementResult"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Management finish with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/external/{provider_id}/start": {
+      "post": {
+        "operationId": "passkey_external_enrollment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "provider_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExternalEnrollment"
+                }
+              }
+            },
+            "description": "Pending fresh proof"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Starts fresh upstream proof for exactly one existing linked customer account.",
+        "tags": [
+          "crate::passkey_http"
+        ]
+      }
+    },
+    "/v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/password": {
+      "post": {
+        "operationId": "passkey_password_enrollment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identity_directory_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Independent BFF-held browser proof",
+            "in": "header",
+            "name": "x-customer-browser",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordProof"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Grant"
+                }
+              }
+            },
+            "description": "Completed"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid proof"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid origin or permission"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Current state changed"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body too large"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Password enrollment with current policy, browser and atomic proof checks.",
+        "tags": [
+          "crate::passkey_http"
         ]
       }
     },

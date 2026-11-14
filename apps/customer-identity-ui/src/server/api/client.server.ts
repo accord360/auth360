@@ -10,10 +10,14 @@ export class ApiError extends Error {
     super(code);
   }
 }
-export function api(config: Config, token?: string) {
+export function api(config: Config, token?: string, headers: Record<string, string> = {}) {
   return createClient<paths>({
     baseUrl: config.apiUrl,
-    headers: { Origin: config.origin, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      ...headers,
+      Origin: config.origin,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     fetch: async (request: Request) => {
       const trace = traceHeader();
       if (trace) request.headers.set("traceparent", trace);

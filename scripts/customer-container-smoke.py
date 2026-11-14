@@ -323,7 +323,7 @@ def main():
                 assert directory["issuer"].startswith(
                     f"http://127.0.0.1:{port}/directories/"
                 )
-                assert sql("SELECT schema_version FROM customer_installation") == "37"
+                assert sql("SELECT schema_version FROM customer_installation") == "39"
                 if checksum:
                     assert (
                         sql(

@@ -57,6 +57,8 @@ pub struct AuthorizeQuery {
 /// Safe native consent page data, never a bearer token response.
 #[derive(Serialize, ToSchema)]
 pub struct Interaction {
+    /// Current application requires verified passkey authentication.
+    pub passkey_required: bool,
     /// Frozen organization selector, never selected by consent submission.
     pub organization_id: Option<Uuid>,
     /// Registered client display name.
@@ -242,6 +244,7 @@ pub(crate) async fn read(
         .await
         .map_err(error)?;
     Ok(no_store(Interaction {
+        passkey_required: result.passkey_required,
         organization_id: result.organization_id.map(|id| *id.as_uuid()),
         client_name: result.client_name,
         redirect_uri: result.redirect_uri,
@@ -272,6 +275,8 @@ pub(crate) async fn read(
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum AuthenticationStatus {
+    /// Current session needs passkey enrollment or sign-in.
+    PasskeyRequired,
     /// The current session is eligible.
     Ready,
     /// An unbound request needs fresh customer login.
@@ -309,6 +314,7 @@ pub(crate) async fn authentication(
         .await
         .map_err(error)?;
     let (status, redirect_uri) = match eligibility {
+        AuthenticationEligibility::PasskeyRequired => (AuthenticationStatus::PasskeyRequired, None),
         AuthenticationEligibility::Ready => (AuthenticationStatus::Ready, None),
         AuthenticationEligibility::ReauthenticationRequired => {
             (AuthenticationStatus::ReauthenticationRequired, None)

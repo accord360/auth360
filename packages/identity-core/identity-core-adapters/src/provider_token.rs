@@ -41,6 +41,8 @@ pub struct Claims {
     nbf: Option<i64>,
     /// Exact transaction nonce.
     nonce: String,
+    /// Signed upstream authentication time, mandatory for explicit fresh-proof workflows.
+    pub auth_time: Option<i64>,
     /// Optional email; only verified values may enroll new local identities.
     pub email: Option<String>,
     /// No missing/unverified email is treated as owned.

@@ -409,11 +409,25 @@ export function CustomerWorkspace({
                 </Panel>
               )}
               <Panel
+                title="Passkeys"
+                description="Use your device screen lock, PIN or biometrics without sharing them with Auth360."
+              >
+                <p>
+                  {Number(object.passkey_count ?? 0)} active passkeys.{" "}
+                  {Number(object.remaining_recovery_codes ?? 0)} unspent recovery codes.
+                </p>
+                <a className="console-button" href={base + "/passkeys/manage"}>
+                  Manage passkeys and recovery
+                </a>
+              </Panel>
+              <Panel
                 title="Password"
                 description={
                   object.has_password === true
                     ? "A password is configured for this account. Use the secure form to change it."
-                    : "You do not have a password configured. You can add one as another way to sign in."
+                    : Number(object.passkey_count ?? 0) > 0
+                      ? "No password is configured. Your passkeys and saved recovery kit protect access."
+                      : "You do not have a password configured. You can add one as another way to sign in."
                 }
               >
                 <div className="heading-actions">{regular.map((a) => control(a))}</div>

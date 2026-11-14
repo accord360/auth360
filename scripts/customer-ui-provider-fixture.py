@@ -102,6 +102,7 @@ def handler(origin):
                 "aud": saved["client_id"],
                 "exp": int(time.time()) + 300,
                 "iat": int(time.time()),
+                "auth_time": int(time.time()),
                 "nonce": saved["nonce"],
                 "email": "external@example.test",
                 "email_verified": True,

@@ -75,3 +75,12 @@ assert "vault-key" not in str(
     m.render(installation, [{**ready_record, "retired": True}], images)
 )
 print("Managed vault opt-in and isolation checks passed")
+
+# Local managed deployments share the exact gateway browser origin. Configuring
+# the verifier does not enable directory policy or grant platform authority.
+assert result["services"][api]["environment"]["CUSTOMER_PASSKEY_RP_ID"] == "localhost"
+assert (
+    result["services"][api]["environment"]["CUSTOMER_PASSKEY_ALLOWED_ORIGINS"]
+    == result["services"][api]["environment"]["CUSTOMER_AUTH_UI_ORIGIN"]
+)
+print("Managed local passkey origin template checks passed")

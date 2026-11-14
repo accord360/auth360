@@ -39,6 +39,8 @@ pub struct InteractionProof<'a> {
 }
 /// Safe consent projection without bearer sessions or credentials.
 pub struct InteractionView {
+    /// Current application requires verified passkey evidence.
+    pub passkey_required: bool,
     /// Frozen organization selector, if the client requires one.
     pub organization_id: Option<IdentityId>,
     /// Display name of the registered client.
@@ -98,6 +100,8 @@ pub struct ConsentDecision {
 }
 /// API-owned nonbinding authentication eligibility for a hosted provider request.
 pub enum AuthenticationEligibility {
+    /// Current permitted session must enroll/use a passkey for this application.
+    PasskeyRequired,
     /// Current session is eligible and can be bound.
     Ready,
     /// Unbound request requires a fresh directory customer authentication.

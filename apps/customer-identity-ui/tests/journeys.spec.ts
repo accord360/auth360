@@ -1,6 +1,6 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
 const api = process.env.CUSTOMER_UI_TEST_API!,
-  ui = process.env.CUSTOMER_UI_TEST_ORIGIN!,
+  ui = process.env.CUSTOMER_UI_TEST_ORIGIN! + (process.env.CUSTOMER_UI_TEST_MOUNT ?? ""),
   control = process.env.CUSTOMER_UI_TEST_CONTROL!;
 test.describe.configure({ mode: "serial" });
 let admin: string, directory: string, other: string;
@@ -2273,4 +2273,77 @@ test("native service connection freshness returns through sign-in without replay
   await page.getByRole("button", { name: "Connect Calendar test", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Provider authorization reached" })).toBeVisible();
   await ctx.close();
+});
+
+test("native registration links an existing application without replacing its credentials", async ({
+  browser,
+  request,
+}) => {
+  const base = `/v1/admin/identity-directories/${directory}`;
+  const scopes = [
+    "https://www.googleapis.com/auth/calendar.freebusy",
+    "https://www.googleapis.com/auth/calendar.readonly",
+    "openid",
+  ];
+  const connector = await call(request, base + "/connectors", {
+    name: "Existing app Calendar",
+    kind: "google_calendar",
+    client_id: "existing-provider-client",
+    client_secret: "fixture-provider-secret",
+    enabled: true,
+    scopes,
+  });
+  const client = await call(request, base + "/clients", {
+    name: "Existing application",
+    enabled: true,
+    token_endpoint_auth_method: "client_secret_basic",
+    authorization_code: true,
+    refresh_token: false,
+    client_credentials: false,
+    require_pkce: true,
+    require_dpop: false,
+    redirect_uris: ["https://existing.example.test/callback"],
+    post_logout_redirect_uris: [],
+    oidc_scopes: ["openid"],
+    scope_ids: [],
+  });
+  await call(request, base + `/clients/${client.id}/secret`, {
+    expected_revision: client.revision,
+  });
+  const before = await call(request, base + `/clients/${client.id}`);
+  const inventory = await call(request, base + "/clients");
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const page = await context.newPage();
+  await page.goto(ui + "/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.goto(ui + `/admin/identity-directories/${directory}/agents`);
+  await page.getByRole("link", { name: "Register existing agent", exact: true }).click();
+  await page.getByLabel("Agent name", { exact: true }).fill("Existing app agent");
+  await page.getByLabel("Existing application ID", { exact: true }).fill(client.id);
+  await expect(page.getByLabel("Backend callback URLs", { exact: true })).toHaveCount(0);
+  await expect(page.locator('script[type="module"]')).toHaveCount(0);
+  await page.locator(`[id="duration-${connector.id}"]`).fill("10");
+  for (let index = 0; index < scopes.length; index++)
+    await page.locator(`[id="service-${connector.id}-${index}"]`).check();
+  await page.getByRole("button", { name: "Register existing agent", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Existing app agent", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Allowed · Approval: 10 minutes", { exact: false })).toBeVisible();
+  expect(await call(request, base + `/clients/${client.id}`)).toEqual(before);
+  expect(await call(request, base + "/clients")).toEqual(inventory);
+  const agents = await call(request, base + "/agents");
+  const agent = agents.items.find((entry: { client_id: string }) => entry.client_id === client.id);
+  const bindings = await call(request, base + `/agents/${agent.id}/bindings`);
+  expect(bindings.items).toEqual([
+    expect.objectContaining({
+      connector_id: connector.id,
+      scopes,
+      authorization_duration_seconds: 600,
+      enabled: true,
+    }),
+  ]);
+  await context.close();
 });

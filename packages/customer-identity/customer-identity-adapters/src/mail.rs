@@ -196,12 +196,18 @@ impl SmtpMailTransport {
             .parse::<Mailbox>()
             .map_err(|_| DeliveryUnavailable)?;
         let mut link = self.ui_origin.clone();
+        let notice = message.purpose
+            == customer_identity_application::delivery::DeliveryPurpose::PasskeySecurityNotice;
         let path = match message.scope {
             IdentityScope::Management => format!("/admin/{}", message.purpose.as_str()),
             IdentityScope::Application { directory_id } => format!(
                 "/identity-directories/{}/{}",
                 directory_id.as_uuid(),
-                message.purpose.as_str()
+                if notice {
+                    "login"
+                } else {
+                    message.purpose.as_str()
+                }
             ),
         };
         if !message.purpose.accepts_scope(message.scope) {
@@ -212,14 +218,36 @@ impl SmtpMailTransport {
             self.ui_origin.path().trim_end_matches('/'),
             path
         ));
-        link.query_pairs_mut()
-            .append_pair("token", message.token.expose_secret());
-        Message::builder().from(self.from.clone()).to(recipient)
-            .message_id(Some(format!("<{}@customer-identity.invalid>",message.id.as_uuid())))
-            .subject("Complete your identity request")
+        let (subject, body) = if notice {
+            (
+                "Your passkey security settings changed",
+                format!(
+                    "Your Auth360 passkeys or recovery settings changed. If you recovered access, previous passkeys, recovery codes and sessions were revoked. Sign in with your current passkey:\n\n{link}\n\nIf you did not authorize this change, contact the service operator to suspend access. This message cannot grant access or override recovery policy.\n"
+                ),
+            )
+        } else {
+            link.query_pairs_mut()
+                .append_pair("token", message.token.expose_secret());
+            (
+                "Complete your identity request",
+                format!(
+                    "Use this single-use link to complete your {} request:\n\n{}\n\nIf you did not request this, ignore this message.\n",
+                    message.purpose.as_str(),
+                    link
+                ),
+            )
+        };
+        Message::builder()
+            .from(self.from.clone())
+            .to(recipient)
+            .message_id(Some(format!(
+                "<{}@customer-identity.invalid>",
+                message.id.as_uuid()
+            )))
+            .subject(subject)
             .header(lettre::message::header::ContentType::TEXT_PLAIN)
-            .body(format!("Use this single-use link to complete your {} request:\n\n{}\n\nIf you did not request this, ignore this message.\n",message.purpose.as_str(),link))
-            .map_err(|_|DeliveryUnavailable)
+            .body(body)
+            .map_err(|_| DeliveryUnavailable)
     }
 }
 impl MailTransport for SmtpMailTransport {
@@ -257,5 +285,55 @@ impl MailTransport for LocalMailCapture {
         }
         messages.push(message);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use customer_identity_application::delivery::DeliveryPurpose;
+    use identity_core_domain::identity::{IdentityDirectoryId, IdentityId};
+    use uuid::Uuid;
+
+    /// Informational security mail cannot carry a recovery or session capability.
+    #[test]
+    fn passkey_notice_has_only_a_non_authorizing_login_link() {
+        let transport = SmtpMailTransport::new(SmtpSettings {
+            host: "localhost".into(),
+            port: 2525,
+            security: SmtpSecurity::LocalFixture("127.0.0.1:2525".parse().unwrap()),
+            credentials: None,
+            from: "identity@example.test".into(),
+            ui_origin: "https://id.example.test".into(),
+        })
+        .unwrap();
+        let directory = Uuid::new_v4();
+        let message = |scope| MailMessage {
+            id: IdentityId::from_uuid(Uuid::new_v4()),
+            scope,
+            recipient: "owner@example.test".into(),
+            purpose: DeliveryPurpose::PasskeySecurityNotice,
+            token: SessionToken::new("never-send-this-nonce".into()).unwrap(),
+        };
+        let rendered = String::from_utf8(
+            transport
+                .message(message(IdentityScope::Application {
+                    directory_id: IdentityDirectoryId::from_uuid(directory),
+                }))
+                .unwrap()
+                .formatted(),
+        )
+        .unwrap()
+        .replace("=\r\n", "");
+        assert!(!rendered.contains("never-send-this-nonce"));
+        assert!(!rendered.contains("?token="));
+        assert!(rendered.contains(&format!(
+            "https://id.example.test/identity-directories/{directory}/login"
+        )));
+        assert!(
+            transport
+                .message(message(IdentityScope::Management))
+                .is_err()
+        );
     }
 }

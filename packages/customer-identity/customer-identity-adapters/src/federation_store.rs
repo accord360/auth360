@@ -24,6 +24,9 @@ use uuid::Uuid;
 /// Encrypted transient nonce/PKCE material; never stored or logged in plaintext.
 #[derive(Serialize, Deserialize)]
 struct Payload {
+    /// Optional action-bound fresh proof; ordinary external login cannot set it.
+    #[serde(default)]
+    passkey_enrollment: Option<PasskeyReauthentication>,
     /// Independent ID-token replay binding.
     nonce: String,
     /// Proof for the upstream code exchange.
@@ -34,6 +37,16 @@ struct Payload {
     /// Whether the trusted UI origin was selected.
     #[serde(default)]
     hosted: bool,
+}
+/// Product-issued action binding, encrypted with the upstream transaction.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct PasskeyReauthentication {
+    /// Existing local owner; never resolved from an email claim.
+    pub(crate) owner: Uuid,
+    /// Pending browser-bound enrollment transaction.
+    pub(crate) flow: Uuid,
+    /// Lower freshness boundary requested with max_age=0.
+    pub(crate) started: i64,
 }
 /// Trusted transaction projection; lookup never authenticates without both proofs.
 #[derive(sqlx::FromRow)]
@@ -117,7 +130,7 @@ impl ExternalIdentity for PgFederationStore {
         provider: IdentityId,
         link: Option<&SessionToken>,
     ) -> Result<ExternalRedirect, Error> {
-        self.start_external_mode(directory, provider, link, false)
+        self.start_external_mode(directory, provider, link, false, None)
             .await
     }
     async fn start_external_hosted(
@@ -126,7 +139,7 @@ impl ExternalIdentity for PgFederationStore {
         provider: IdentityId,
         link: Option<&SessionToken>,
     ) -> Result<ExternalRedirect, Error> {
-        self.start_external_mode(directory, provider, link, true)
+        self.start_external_mode(directory, provider, link, true, None)
             .await
     }
     async fn complete_external(
@@ -207,7 +220,7 @@ impl ExternalIdentity for PgFederationStore {
         if stored as u64 != revision || revision >= i64::MAX as u64 || !active {
             return Err(Error::Conflict);
         }
-        let alternative:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2) OR EXISTS(SELECT 1 FROM customer_external_links l JOIN customer_identity_providers p ON (p.identity_directory_id,p.id)=(l.identity_directory_id,l.provider_id) WHERE l.identity_directory_id=$1 AND l.user_id=$2 AND l.id<>$3 AND l.active AND p.enabled AND NOT p.retired AND p.encrypted_secret IS NOT NULL AND l.issuer=p.issuer)").bind(directory.as_uuid()).bind(actor.owner).bind(link.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let alternative:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_credentials c JOIN identity_directories d ON d.id=c.identity_directory_id WHERE c.identity_directory_id=$1 AND c.user_id=$2 AND d.passwords_allowed AND NOT d.passkey_required) OR EXISTS(SELECT 1 FROM customer_external_links l JOIN customer_identity_providers p ON (p.identity_directory_id,p.id)=(l.identity_directory_id,l.provider_id) WHERE l.identity_directory_id=$1 AND l.user_id=$2 AND l.id<>$3 AND l.active AND p.enabled AND NOT p.retired AND p.encrypted_secret IS NOT NULL AND l.issuer=p.issuer) OR EXISTS(SELECT 1 FROM customer_passkeys k JOIN identity_directories d ON d.id=k.identity_directory_id WHERE k.identity_directory_id=$1 AND k.user_id=$2 AND k.status='active' AND d.passkeys_allowed AND d.status='active')").bind(directory.as_uuid()).bind(actor.owner).bind(link.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         if !alternative {
             return Err(Error::Conflict);
         }
@@ -258,6 +271,10 @@ impl ExternalIdentity for PgFederationStore {
         {
             return Err(Error::Unauthenticated);
         }
+        let allowed: bool = sqlx::query_scalar("SELECT passwords_allowed AND NOT passkey_required FROM identity_directories WHERE id=$1").bind(directory.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        if !allowed {
+            return Err(Error::Forbidden);
+        }
         let count=sqlx::query("INSERT INTO customer_user_credentials(identity_directory_id,user_id,password_hash) VALUES($1,$2,$3) ON CONFLICT(identity_directory_id,user_id) DO NOTHING").bind(directory.as_uuid()).bind(actor.owner).bind(password.expose_secret()).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?.rows_affected();
         if count != 1 {
             return Err(Error::Conflict);
@@ -292,12 +309,13 @@ async fn insert_link(
 }
 
 impl PgFederationStore {
-    async fn start_external_mode(
+    pub(crate) async fn start_external_mode(
         &self,
         directory: IdentityDirectoryId,
         id: IdentityId,
         link: Option<&SessionToken>,
         hosted: bool,
+        passkey_enrollment: Option<PasskeyReauthentication>,
     ) -> Result<ExternalRedirect, Error> {
         if self.ui_origin.is_none() {
             return Err(Error::Unavailable);
@@ -348,6 +366,7 @@ impl PgFederationStore {
             id.as_uuid()
         );
         let payload = Payload {
+            passkey_enrollment,
             callback_uri: Some(callback.clone()),
             hosted,
             nonce: nonce.expose_secret().into(),
@@ -395,6 +414,11 @@ impl PgFederationStore {
                     .encode(Sha256::digest(payload.verifier.as_bytes())),
             )
             .append_pair("code_challenge_method", "S256");
+        if payload.passkey_enrollment.is_some() {
+            url.query_pairs_mut()
+                .append_pair("max_age", "0")
+                .append_pair("prompt", "login");
+        }
         federation_audit(
             &mut tx,
             directory,
@@ -573,6 +597,15 @@ impl PgFederationStore {
             .map_err(|_| Error::Unavailable)?;
         let current = provider(&mut tx, input.directory, input.provider).await?;
         let (policy_revision, signup) = policy(&mut tx, input.directory).await?;
+        let passkey_required: bool =
+            sqlx::query_scalar("SELECT passkey_required FROM identity_directories WHERE id=$1")
+                .bind(input.directory.as_uuid())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+        if passkey_required && row.linking_user_id.is_none() {
+            return Err(Error::Unauthenticated);
+        }
         if !current.enabled
             || current.revision != row.provider_revision
             || policy_revision != row.policy_revision
@@ -580,6 +613,49 @@ impl PgFederationStore {
             return Err(Error::Unauthenticated);
         }
         let existing:Option<(Uuid,Uuid,i64,bool)>=sqlx::query_as("SELECT id,user_id,revision,active FROM customer_external_links WHERE identity_directory_id=$1 AND provider_id=$2 AND issuer=$3 AND subject=$4").bind(input.directory.as_uuid()).bind(input.provider.as_uuid()).bind(&claims.iss).bind(&claims.sub).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        if let Some(action) = payload.passkey_enrollment {
+            // Fresh upstream proof may authorize only this already-linked owner
+            // and pending action. It cannot link, JIT-enroll or mint a session.
+            let now = jiff::Timestamp::now().as_second();
+            if passkey_required
+                || row.linking_user_id.is_some()
+                || claims
+                    .auth_time
+                    .is_none_or(|time| time < action.started || time > now + 30 || time < now - 300)
+            {
+                return Err(Error::Unauthenticated);
+            }
+            let Some((link, owner, _, true)) = existing else {
+                return Err(Error::Unauthenticated);
+            };
+            if owner != action.owner {
+                return Err(Error::Unauthenticated);
+            }
+            let source:Option<Uuid>=sqlx::query_scalar("SELECT f.source_session_id FROM customer_passkey_flows f JOIN customer_users u ON (u.identity_directory_id,u.id)=(f.identity_directory_id,f.user_id) JOIN identity_directories d ON d.id=f.identity_directory_id JOIN customer_passkey_rp r ON r.singleton WHERE f.identity_directory_id=$1 AND f.id=$2 AND f.user_id=$3 AND f.purpose='enrollment' AND f.phase='reauth_pending' AND f.expires_at_seconds>$4 AND f.issued_at_seconds<=$4 AND f.security_revision=u.security_revision AND f.policy_revision=d.revision AND f.configuration_revision=r.revision AND u.status='active' AND NOT u.passkey_reauthentication_required AND d.status='active' AND d.passkeys_allowed AND NOT EXISTS(SELECT 1 FROM customer_passkeys p WHERE (p.identity_directory_id,p.user_id)=(f.identity_directory_id,f.user_id) AND p.status='active')").bind(input.directory.as_uuid()).bind(action.flow).bind(owner).bind(now).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.flatten();
+            let source = source.ok_or(Error::Unauthenticated)?;
+            let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_sessions s JOIN customer_users u ON (u.identity_directory_id,u.id)=(s.identity_directory_id,s.user_id) WHERE s.identity_directory_id=$1 AND s.id=$2 AND s.user_id=$3 AND NOT s.revoked AND s.security_revision=u.security_revision AND s.issued_at_seconds<=$4 AND s.expires_at_seconds>$4)").bind(input.directory.as_uuid()).bind(source).bind(owner).bind(now).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            if !valid {
+                return Err(Error::Unauthenticated);
+            }
+            crate::session_evidence::validate(&mut tx, input.directory, source)
+                .await
+                .map_err(|_| Error::Unauthenticated)?;
+            sqlx::query("UPDATE customer_passkey_flows SET phase='authorized' WHERE identity_directory_id=$1 AND id=$2 AND phase='reauth_pending'").bind(input.directory.as_uuid()).bind(action.flow).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            federation_audit(
+                &mut tx,
+                input.directory,
+                input.provider,
+                Some(owner),
+                "passkey.external_enrollment_authorized",
+                link,
+            )
+            .await?;
+            tx.commit().await.map_err(|_| Error::Unavailable)?;
+            return Ok(ExternalResult {
+                session: None,
+                expires_in_seconds: None,
+            });
+        }
         let (user, link, link_revision) = if let (Some(user), Some(session)) =
             (row.linking_user_id, row.linking_session_id)
         {
@@ -644,7 +720,7 @@ impl PgFederationStore {
             .await?;
             (user, link, 1)
         };
-        let security:i64=sqlx::query_scalar("SELECT u.security_revision FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) WHERE u.identity_directory_id=$1 AND u.id=$2 AND u.status='active' AND i.verified").bind(input.directory.as_uuid()).bind(user).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Unauthenticated)?;
+        let security:i64=sqlx::query_scalar("SELECT u.security_revision FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) WHERE u.identity_directory_id=$1 AND u.id=$2 AND u.status='active' AND NOT u.passkey_reauthentication_required AND i.verified").bind(input.directory.as_uuid()).bind(user).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Unauthenticated)?;
         let session = if row.linking_user_id.is_none() {
             let session = Uuid::new_v4();
             let secret = protector.generate().map_err(|_| Error::Unavailable)?;

@@ -25,6 +25,7 @@ interface Flow {
   proof: string;
   sessionHash?: string;
   link: boolean;
+  passkeyEnrollment?: boolean;
 }
 const fingerprint = (value: string) => createHash("sha256").update(value).digest("hex");
 export async function externalRoute(
@@ -142,6 +143,10 @@ export async function externalRoute(
     const value = (await response.json()) as { access_token?: string; expires_in_seconds?: number };
     if (query.has("error"))
       return clear(redirect(`/identity-directories/${directory}/login?external_error=cancelled`));
+    if (flow.passkeyEnrollment) {
+      if (value.access_token != null) throw new ApiError(503);
+      return clear(redirect(`/identity-directories/${directory}/passkeys/register`));
+    }
     const next = redirect(
       `/identity-directories/${directory}/${cookie(request, `customer_interaction_${directory}`) ? "authorize" : "account"}`,
     );

@@ -349,10 +349,9 @@ class Handler(BaseHTTPRequestHandler):
                     STATE["protocol"].replace("/oauth", "/oidc") + "/userinfo",
                     token=session["tokens"]["access_token"],
                 )
-                assert (
-                    info["sub"] == session["claims"]["sub"]
-                    and info["email"] == "browser@example.test"
-                )
+                assert info["sub"] == session["claims"]["sub"] and info[
+                    "email"
+                ] == STATE.get("expected_email", "browser@example.test")
                 self.reply(
                     '<h1>UserInfo verified</h1><a href="/dashboard">Dashboard</a>'
                 )
@@ -415,7 +414,7 @@ def main():
         CUSTOMER_ENVIRONMENT="local",
         CUSTOMER_PUBLIC_ORIGIN=STATE["api"],
         CUSTOMER_AUTH_UI_ORIGIN=STATE["ui"],
-        CUSTOMER_DATABASE_URL=f"postgres://postgres:postgres@127.0.0.1:{db_port}/{database}",
+        CUSTOMER_DATABASE_URL=f"postgres://postgres:{urllib.parse.quote(os.environ.get('CUSTOMER_TEST_POSTGRES_PASSWORD', 'postgres'), safe='')}@127.0.0.1:{db_port}/{database}",
         CUSTOMER_BIND_ADDRESS=f"127.0.0.1:{api_port}",
         CUSTOMER_MAIL_TRANSPORT="smtp",
         CUSTOMER_SMTP_HOST="127.0.0.1",

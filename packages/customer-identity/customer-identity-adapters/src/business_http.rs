@@ -45,6 +45,10 @@ use uuid::Uuid;
 
 /// Composition of infrastructure behind application/core ports, without global state.
 pub struct BusinessState {
+    /// Trusted hosted UI origin, including an optional deployment mount path.
+    pub(crate) ui_origin: Option<String>,
+    /// Validated optional exact-origin passkey verifier and persisted RP revision.
+    pub(crate) passkeys: Option<(Arc<identity_core_adapters::passkey::WebauthnPasskeys>, u64)>,
     /// Independently configured vault custody; no implicit signing-key fallback.
     /// Immutable namespace for connection ciphertext.
     pub(crate) deployment_id: uuid::Uuid,
@@ -70,6 +74,51 @@ pub struct BusinessState {
 }
 /// Startup validates persisted deployment identity before serving business traffic.
 impl BusinessState {
+    /// Selects passkey infrastructure before the state is shared with workers or
+    /// routes. Missing/drifted installation settings fail without changing accounts.
+    pub async fn configure_passkeys(
+        self: Arc<Self>,
+        settings: Option<&crate::passkey_config::PasskeyConfig>,
+    ) -> Result<Arc<Self>, crate::config::ConfigError> {
+        use identity_core_application::ports::opaque_token::{
+            OpaqueTokenProtector, TokenContext, TokenPurpose,
+        };
+        use identity_core_domain::identity::IdentityId;
+        let proof_key_binding = if settings.is_some() {
+            let challenges = self.challenges.as_ref().ok_or(crate::config::ConfigError(
+                "CUSTOMER_CHALLENGE_KEY passkey proof custody",
+            ))?;
+            let token = SessionToken::new("auth360-passkey-proof-key-v1".into())
+                .map_err(|_| crate::config::ConfigError("passkey proof custody"))?;
+            Some(
+                *challenges
+                    .protector
+                    .derive(
+                        TokenContext {
+                            scope: IdentityScope::Management,
+                            subject: IdentityId::from_uuid(self.deployment_id),
+                            purpose: TokenPurpose::PasskeyKeyBinding,
+                        },
+                        &token,
+                    )
+                    .expose_bytes(),
+            )
+        } else {
+            None
+        };
+        let revision = crate::passkey_config::PasskeyConfig::pin(
+            &self.store.pool,
+            settings,
+            proof_key_binding,
+        )
+        .await?;
+        let mut state = Arc::try_unwrap(self)
+            .map_err(|_| crate::config::ConfigError("passkey state already shared"))?;
+        state.passkeys = settings
+            .zip(revision)
+            .map(|(settings, revision)| (settings.verifier.clone(), revision));
+        Ok(Arc::new(state))
+    }
     /// Constructs crypto once and refuses origin drift rather than changing issuers.
     pub async fn initialize(
         pool: PgPool,
@@ -191,6 +240,8 @@ impl BusinessState {
             None
         };
         Ok(Arc::new(Self {
+            ui_origin: delivery.map(|config| config.smtp.ui_origin.clone()),
+            passkeys: None,
             deployment_id,
             vault_custody,
             federation,
@@ -436,6 +487,8 @@ pub fn router(state: Arc<BusinessState>) -> Router {
         .merge(crate::directory_http::router())
         .merge(crate::customer_http::router())
         .merge(crate::enrollment_http::router())
+        .merge(crate::passkey_http::router())
+        .merge(crate::passkey_policy::router())
         .merge(crate::group_http::router())
         .merge(crate::resource_http::router())
         .merge(crate::client_http::router())

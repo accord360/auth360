@@ -118,3 +118,25 @@
   border-color: var(--color-primary);
   background-color: color-mix(in srgb, var(--color-primary) 7%, var(--color-background));
 }
+
+/* Native policy review uses the dashboard shell without hydrating scope controls. */
+.policy-review-table {
+  width: 100%;
+  min-width: 520px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+.policy-review-table th,
+.policy-review-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.policy-review-table th:first-child {
+  width: 34%;
+}
+.policy-review-table th:not(:first-child) {
+  width: 22%;
+}

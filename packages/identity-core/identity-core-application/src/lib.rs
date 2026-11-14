@@ -8,6 +8,7 @@
 pub mod guide {}
 
 pub mod authentication;
+pub mod passkey;
 pub mod ports;
 pub mod session;
 

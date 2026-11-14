@@ -29,6 +29,14 @@ workflows are implemented. Existing accounts, hashes and tables are not migrated
 
 ## Verification
 
+Customer Identity passkeys use schema 38, shared WebAuthn verification and
+product-owned scoped ceremonies/policy. Hosted native signup, existing password
+and external enrollment, backup/management, sign-in and saved-code-plus-email
+recovery are exposed through generated API contracts. Read [passkey custody and
+setup](../../docs/customer-passkeys.md) before configuring RP identity; no existing
+directory is automatically enabled. [Verification evidence](../../openspec/changes/add-shared-core-passkeys/verification.md)
+distinguishes executed automated checks from manual device qualification.
+
 From the repository root:
 
 ```sh

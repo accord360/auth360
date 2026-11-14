@@ -130,6 +130,8 @@ pub fn challenge_context(
                 ChallengePurpose::Verification => TokenPurpose::Verification,
                 ChallengePurpose::Recovery => TokenPurpose::Recovery,
                 ChallengePurpose::Invitation => TokenPurpose::Invitation,
+                ChallengePurpose::PasskeySignup => TokenPurpose::PasskeySignup,
+                ChallengePurpose::PasskeyRecovery => TokenPurpose::PasskeyRecovery,
             },
         },
         record: id,
@@ -208,6 +210,14 @@ impl<E: SecretEnvelope> CustomerChallenges for PgChallengeStore<E> {
     }
     /// Single-use proof and account/credential/session/audit changes commit as one transaction.
     async fn complete(&self, input: CompleteChallenge) -> Result<(), Error> {
+        // Passkey email proofs require their dedicated restricted-flow transaction;
+        // generic email verification/password recovery cannot consume them as authority.
+        if matches!(
+            input.purpose,
+            ChallengePurpose::PasskeySignup | ChallengePurpose::PasskeyRecovery
+        ) {
+            return Err(Error::Unauthenticated);
+        }
         match (&input.password, input.purpose) {
             (None, ChallengePurpose::Verification | ChallengePurpose::Activation) => {}
             (Some(hash), purpose) if purpose != ChallengePurpose::Verification => self
@@ -264,6 +274,28 @@ impl<E: SecretEnvelope> CustomerChallenges for PgChallengeStore<E> {
             && policy != "open"
         {
             return Err(Error::Unauthenticated);
+        }
+        if input.password.is_some()
+            || (status == "pending" && input.purpose == ChallengePurpose::Verification)
+            || matches!(
+                input.purpose,
+                ChallengePurpose::Activation | ChallengePurpose::Recovery
+            )
+        {
+            let permitted: bool = sqlx::query_scalar("SELECT passwords_allowed AND NOT passkey_required FROM identity_directories WHERE id=$1")
+                .bind(input.directory.as_uuid()).fetch_one(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+            if !permitted {
+                return Err(Error::Unauthenticated);
+            }
+        }
+        if input.purpose == ChallengePurpose::Recovery {
+            // Email-only password reset must not create a hidden fallback on an
+            // account established with passkeys and no password. Recheck inside
+            // the same security transaction even if an old proof was queued.
+            let passkey_only:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_passkeys WHERE identity_directory_id=$1 AND user_id=$2 AND status='active') AND NOT EXISTS(SELECT 1 FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2)").bind(input.directory.as_uuid()).bind(user.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            if passkey_only {
+                return Err(Error::Unauthenticated);
+            }
         }
         if input.password.is_none() && input.purpose == ChallengePurpose::Activation {
             let enrolled:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2)").bind(input.directory.as_uuid()).bind(user.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;

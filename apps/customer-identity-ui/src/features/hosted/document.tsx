@@ -1,3 +1,4 @@
+import { passkeyController } from "./passkey-controller";
 import { LoaderCircle, ShieldCheck } from "lucide-react";
 import { publicPath } from "../../lib/base-path";
 import { createHash } from "node:crypto";
@@ -17,12 +18,14 @@ export function Document({
   consent = false,
   wide = false,
   navigation = false,
+  administration = false,
 }: {
   title: string;
   children: ReactNode;
   consent?: boolean;
   wide?: boolean;
   navigation?: boolean;
+  administration?: boolean;
 }) {
   return (
     <html lang="en" data-theme="light" data-palette="emerald">
@@ -34,74 +37,81 @@ export function Document({
         <link rel="icon" type="image/svg+xml" href={publicPath("/favicon.svg")} />
       </head>
       <body>
-        <main
-          className={
-            navigation
-              ? "flex min-h-svh items-center justify-center bg-muted/30 px-6 py-10"
-              : consent
-                ? `${wide ? "agent-consent-page" : "min-h-svh py-8"} flex flex-col items-center justify-center px-4 sm:px-6`
-                : `mx-auto ${wide ? "max-w-5xl" : "max-w-xl"} px-6 py-14`
-          }
-        >
-          {navigation ? (
-            <section
-              className="w-full max-w-sm rounded-2xl border bg-card p-8 text-center shadow-sm"
-              aria-labelledby="navigation-title"
-            >
-              <div className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                <ShieldCheck aria-hidden="true" className="size-5 text-primary" />
-                Auth360
-              </div>
-              <LoaderCircle
-                aria-hidden="true"
-                className="mx-auto mb-5 size-8 animate-spin text-primary motion-reduce:animate-none"
-              />
-              <h1 id="navigation-title" className="mb-3 text-xl font-semibold tracking-tight">
-                {title}
-              </h1>
-              {children}
-            </section>
-          ) : consent ? (
-            <section
-              aria-labelledby="consent-title"
-              className={`w-full ${wide ? "agent-consent-shell max-w-5xl" : "max-w-lg"} overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm`}
-            >
-              <div className={`${wide ? "agent-consent-brand" : ""} border-b px-5 py-3 sm:px-6`}>
-                <a
-                  href={publicPath("/")}
-                  className="inline-flex items-center gap-3 rounded-md font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-                >
-                  <span className="rounded-xl bg-primary/10 p-2 text-primary">
-                    <ShieldCheck aria-hidden="true" className="size-6" />
-                  </span>
-                  <span>
-                    Auth360
-                    <span className="block text-xs font-normal text-muted-foreground">
-                      Customer Identity
-                    </span>
-                  </span>
-                </a>
-              </div>
-              <div className={`${wide ? "agent-consent-body" : ""} px-5 py-5 sm:p-6`}>
-                <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">
-                  Access request
-                </p>
-                <h1 id="consent-title" className="break-words text-xl font-semibold tracking-tight">
+        {administration ? (
+          children
+        ) : (
+          <main
+            className={
+              navigation
+                ? "flex min-h-svh items-center justify-center bg-muted/30 px-6 py-10"
+                : consent
+                  ? `${wide ? "agent-consent-page" : "min-h-svh py-8"} flex flex-col items-center justify-center px-4 sm:px-6`
+                  : `mx-auto ${wide ? "max-w-5xl" : "max-w-xl"} px-6 py-14`
+            }
+          >
+            {navigation ? (
+              <section
+                className="w-full max-w-sm rounded-2xl border bg-card p-8 text-center shadow-sm"
+                aria-labelledby="navigation-title"
+              >
+                <div className="mb-6 inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground">
+                  <ShieldCheck aria-hidden="true" className="size-5 text-primary" />
+                  Auth360
+                </div>
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="mx-auto mb-5 size-8 animate-spin text-primary motion-reduce:animate-none"
+                />
+                <h1 id="navigation-title" className="mb-3 text-xl font-semibold tracking-tight">
                   {title}
                 </h1>
                 {children}
-              </div>
-            </section>
-          ) : (
-            <>
-              <a className="font-semibold text-primary" href={publicPath("/")}>
-                Customer Identity
-              </a>
-              <h1 className="mt-8 mb-3 text-3xl font-semibold">{title}</h1>
-              {children}
-            </>
-          )}
-        </main>
+              </section>
+            ) : consent ? (
+              <section
+                aria-labelledby="consent-title"
+                className={`w-full ${wide ? "agent-consent-shell max-w-5xl" : "max-w-lg"} overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-sm`}
+              >
+                <div className={`${wide ? "agent-consent-brand" : ""} border-b px-5 py-3 sm:px-6`}>
+                  <a
+                    href={publicPath("/")}
+                    className="inline-flex items-center gap-3 rounded-md font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+                  >
+                    <span className="rounded-xl bg-primary/10 p-2 text-primary">
+                      <ShieldCheck aria-hidden="true" className="size-6" />
+                    </span>
+                    <span>
+                      Auth360
+                      <span className="block text-xs font-normal text-muted-foreground">
+                        Customer Identity
+                      </span>
+                    </span>
+                  </a>
+                </div>
+                <div className={`${wide ? "agent-consent-body" : ""} px-5 py-5 sm:p-6`}>
+                  <p className="mb-3 text-xs font-medium uppercase tracking-widest text-muted-foreground">
+                    Access request
+                  </p>
+                  <h1
+                    id="consent-title"
+                    className="break-words text-xl font-semibold tracking-tight"
+                  >
+                    {title}
+                  </h1>
+                  {children}
+                </div>
+              </section>
+            ) : (
+              <>
+                <a className="font-semibold text-primary" href={publicPath("/")}>
+                  Customer Identity
+                </a>
+                <h1 className="mt-8 mb-3 text-3xl font-semibold">{title}</h1>
+                {children}
+              </>
+            )}
+          </main>
+        )}
       </body>
     </html>
   );
@@ -113,20 +123,33 @@ export function document(
   consent = false,
   wide = false,
   navigation = false,
+  passkey = false,
+  administration = false,
 ): Response {
   let html =
     "<!doctype html>" +
     renderToStaticMarkup(
-      <Document title={title} consent={consent} wide={wide} navigation={navigation}>
+      <Document
+        title={title}
+        consent={consent}
+        wide={wide}
+        navigation={navigation}
+        administration={administration}
+      >
         {children}
       </Document>,
     );
   const hasSecrets = html.includes("data-secret-field");
-  const scriptPolicy = hasSecrets
-    ? `'sha256-${createHash("sha256").update(secretVisibilityScript).digest("base64")}'`
+  const scripts = [
+    ...(hasSecrets ? [secretVisibilityScript] : []),
+    ...(passkey ? [passkeyController] : []),
+  ];
+  const scriptPolicy = scripts.length
+    ? scripts
+        .map((script) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`)
+        .join(" ")
     : "'none'";
-  if (hasSecrets)
-    html = html.replace("</body>", `<script>${secretVisibilityScript}</script></body>`);
+  for (const script of scripts) html = html.replace("</body>", `<script>${script}</script></body>`);
   return new Response(html, {
     status,
     headers: {

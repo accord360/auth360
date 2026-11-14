@@ -27,6 +27,8 @@ struct ProviderState {
     email: Mutex<String>,
     /// Optional nonce corruption for negative validation.
     bad_nonce: Mutex<bool>,
+    /// Optional signed authentication age for fresh-proof negative cases.
+    auth_age: Mutex<Option<i64>>,
 }
 /// Running controlled HTTP provider with explicit cleanup.
 pub struct ProviderFixture {
@@ -61,6 +63,7 @@ impl ProviderFixture {
             subject: Mutex::new("upstream-subject".into()),
             email: Mutex::new("external@example.test".into()),
             bad_nonce: Mutex::new(false),
+            auth_age: Mutex::new(Some(0)),
         });
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
@@ -84,6 +87,10 @@ impl ProviderFixture {
     /// Makes the next ID token fail nonce validation without changing its valid signature.
     pub fn bad_nonce(&self, value: bool) {
         *self.state.bad_nonce.lock().unwrap() = value;
+    }
+    /// Selects signed authentication age; None omits the required fresh-proof claim.
+    pub fn auth_age(&self, age: Option<i64>) {
+        *self.state.auth_age.lock().unwrap() = age;
     }
     /// Executes the provider's browser endpoint and returns its registered callback URL.
     pub async fn authorize(&self, url: &str) -> url::Url {
@@ -168,7 +175,10 @@ async fn token(
     } else {
         &original.nonce
     };
-    let claims = serde_json::json!({"iss":state.origin,"sub":*state.subject.lock().unwrap(),"aud":"fixture-client","iat":now,"exp":now+300,"nonce":nonce,"email":*state.email.lock().unwrap(),"email_verified":true,"name":"External Customer"});
+    let mut claims = serde_json::json!({"iss":state.origin,"sub":*state.subject.lock().unwrap(),"aud":"fixture-client","iat":now,"exp":now+300,"nonce":nonce,"email":*state.email.lock().unwrap(),"email_verified":true,"name":"External Customer"});
+    if let Some(age) = *state.auth_age.lock().unwrap() {
+        claims["auth_time"] = (now - age).into();
+    }
     let header = B64.encode(br#"{"alg":"ES256","kid":"fixture-key","typ":"JWT"}"#);
     let body = B64.encode(serde_json::to_vec(&claims).unwrap());
     let message = format!("{header}.{body}");

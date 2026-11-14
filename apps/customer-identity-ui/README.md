@@ -290,6 +290,10 @@ PKCE, a one-time secret and provider allowances. Keep the secret in the trusted 
 customers/groups to the application; each customer separately connects a provider account and
 approves that application's exact scopes and expiry. Registration grants no customer access.
 
+For an existing eligible confidential application, choose **Agents → Register existing agent**
+and supply its application ID and exact provider allowances. This preserves the application's
+callback URLs and credentials instead of creating another application.
+
 Customer **Connections** manages provider custody; **Agent access** manages per-application
 approvals. Auth360 returns provider access tokens only to the authenticated matching backend;
 refresh tokens remain encrypted in Auth360. Applications implement provider APIs and tools.
@@ -413,3 +417,58 @@ suggestions. Custom OAuth remains manual-only. Native checkboxes and the
 Additional scopes field preserve saved selections, including custom values.
 Published scopes are suggestions, not proof of client enablement or customer
 consent. Saving a catalog does not grant an agent or customer more access.
+
+## Passkeys
+
+The native hosted UI supports password-free signup, enrollment for existing
+password/external accounts, passkey login, backup/management and saved-code-plus-
+email recovery. Open **Account → Security → Passkeys** to manage authenticators.
+Only ceremony pages run a small fixed CSP-hashed WebAuthn controller; credential
+and recovery forms remain non-hydrated server forms. Configure the API's exact
+RP/origin pair, deploy compatible API/UI releases and preview directory/application
+policy before enabling it. See [setup, recovery and troubleshooting](../../docs/customer-passkeys.md).
+
+Production-browser checks use virtual authenticators in
+`uv run scripts/customer-ui-smoke.py`; the harness creates/drops random fixture
+databases only. `CUSTOMER_TEST_POSTGRES_CONTAINER`, `CUSTOMER_TEST_POSTGRES_PORT`
+and optional `CUSTOMER_TEST_POSTGRES_PASSWORD` select an explicit test server.
+`CUSTOMER_UI_TEST_GREP=passkeys` runs the focused browser journeys.
+
+
+### Administrator authentication methods
+
+For a selected directory, open **Authentication → Authentication methods** in the
+sidebar (`/admin/identity-directories/<id>/authentication-methods`, beneath the
+managed mount when deployed). This dedicated page owns Passwords and Passkeys
+controls, with separate **Allow passkeys** and **Require passkeys**. Directory
+settings and Identity providers link to it. External provider configuration stays
+on its existing page; no unsupported-method placeholders are shown.
+
+Changes use current directory permissions and native safety preview/apply with
+revision and lockout checks. Hosted signup/login use API-owned effective methods;
+the backend also enforces disabled methods. Schema 39 defaults password allowance
+to enabled and preserves existing credentials/settings. See the
+[method policy and deployment guide](../../docs/customer-passkeys.md#directory-authentication-methods).
+
+Set `CUSTOMER_UI_TEST_GATEWAY=1` when running the fixture smoke runner to test the
+real gateway with a random deployment mount. It exercises isolated test databases
+and temporary listeners, terminates them afterward, and never uses the main
+customer database as a fixture. Focus with `CUSTOMER_UI_TEST_GREP='authentication methods|existing password account'`.
+
+
+Authentication policy review is a native non-hydrated admin-shell document.
+Current/Proposed rows highlight changes, impact and blockers are separate, and
+reviewed fields (including directory/application scope and revision) are hidden
+from editing. Directory review has no client selector; Back to edit retains the
+validated boolean draft. A mounted browser regression disables previously allowed
+passkeys, checks the exact proposal through edit/review/apply and confirms that
+hosted options disappear only after a successful save.
+
+
+Blocked method preview names authorized same-directory application dependencies
+and links directly to their **Application authentication** section. The disabled
+Apply action explains the blocker. Application requirements use the existing
+scoped safety preview, clients.read/write permissions and current app revision.
+Saved cards and Current values are persisted state; query/form choices remain
+explicitly unsaved drafts until a successful Apply. Preview and Back to edit do
+not save either directory or application policy.

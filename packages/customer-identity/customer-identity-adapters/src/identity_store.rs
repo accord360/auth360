@@ -87,6 +87,8 @@ pub(crate) fn context(scope: IdentityScope, id: Uuid) -> TokenContext {
 /// Password snapshot row, deliberately without Debug/Serialize.
 #[derive(sqlx::FromRow)]
 struct PasswordRow {
+    /// Current product policy permits password-only evidence.
+    password_sufficient: bool,
     /// Owning account identifier.
     id: Uuid,
     /// Persisted exact-profile PHC.
@@ -109,10 +111,10 @@ fn password_query(scope: IdentityScope, by_id: bool) -> String {
     };
     match scope {
         IdentityScope::Management => format!(
-            "SELECT u.id,c.password_hash,c.revision AS credential_revision,u.security_revision,(u.status='active') AS eligible,1::bigint AS policy_revision FROM customer_administrators u JOIN customer_administrator_credentials c ON c.administrator_id=u.id CROSS JOIN LATERAL (SELECT u.normalized_identifier) i WHERE $1::uuid IS NULL AND {predicate}"
+            "SELECT true AS password_sufficient,u.id,c.password_hash,c.revision AS credential_revision,u.security_revision,(u.status='active') AS eligible,1::bigint AS policy_revision FROM customer_administrators u JOIN customer_administrator_credentials c ON c.administrator_id=u.id CROSS JOIN LATERAL (SELECT u.normalized_identifier) i WHERE $1::uuid IS NULL AND {predicate}"
         ),
         IdentityScope::Application { .. } => format!(
-            "SELECT u.id,c.password_hash,c.revision AS credential_revision,u.security_revision,(u.status='active' AND i.verified AND d.status='active') AS eligible,d.revision AS policy_revision FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) JOIN customer_user_credentials c ON (c.identity_directory_id,c.user_id)=(u.identity_directory_id,u.id) JOIN identity_directories d ON d.id=u.identity_directory_id WHERE u.identity_directory_id=$1 AND {predicate}"
+            "SELECT (d.passwords_allowed AND NOT d.passkey_required AND NOT u.passkey_reauthentication_required) AS password_sufficient,u.id,c.password_hash,c.revision AS credential_revision,u.security_revision,(u.status='active' AND i.verified AND d.status='active') AS eligible,d.revision AS policy_revision FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) JOIN customer_user_credentials c ON (c.identity_directory_id,c.user_id)=(u.identity_directory_id,u.id) JOIN identity_directories d ON d.id=u.identity_directory_id WHERE u.identity_directory_id=$1 AND {predicate}"
         ),
     }
 }
@@ -142,7 +144,7 @@ impl CredentialReader for PgIdentityStore {
                     eligible: r.eligible,
                     security_revision: r.security_revision as u64,
                 },
-                password_sufficient: true,
+                password_sufficient: r.password_sufficient,
                 policy_revision: r.policy_revision as u64,
             })
         })
@@ -191,6 +193,7 @@ impl SessionIssuer for PgIdentityStore {
                 .await
                 .map_err(|_| IssueError::Unavailable)?;
         if !row.eligible
+            || !row.password_sufficient
             || request.credential_id.as_uuid() != &owner
             || row.credential_revision as u64 != request.credential_revision
             || row.security_revision as u64 != request.security_revision

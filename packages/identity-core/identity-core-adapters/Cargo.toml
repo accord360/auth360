@@ -19,10 +19,16 @@ reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+webauthn-rs = { version = "=0.6.2", features = ["danger-allow-state-serialisation", "danger-credential-internals"], default-features = false }
+psl = "2"
 
 # Optional remote custody keeps the reusable local mechanisms lightweight.
 [features]
 aws-kms = ["dep:aws-sdk-kms", "dep:aws-config", "dep:p256"]
+
+[dev-dependencies]
+serde_cbor_2 = "0.13.0"
+tracing-subscriber = { workspace = true, features = ["fmt"] }
 
 [dependencies.aws-sdk-kms]
 version = "1.124.0"

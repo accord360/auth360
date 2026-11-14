@@ -321,8 +321,10 @@ impl BrowserInteractions for PgSigningStore {
         } else {
             None
         };
+        let passkey_required:bool=sqlx::query_scalar("SELECT passkey_required FROM customer_clients WHERE identity_directory_id=$1 AND id=$2").bind(proof.directory.as_uuid()).bind(row.client_id).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         tx.commit().await.map_err(|_| Error::Unavailable)?;
         Ok(InteractionView {
+            passkey_required,
             delegation,
             organization_id: row.organization_id.map(IdentityId::from_uuid),
             client_name: client.settings.name,
@@ -354,6 +356,29 @@ impl BrowserInteractions for PgSigningStore {
             )
             .await
             .map_err(|_| Error::InvalidGrant)?;
+        let required:bool=sqlx::query_scalar("SELECT passkey_required FROM customer_clients WHERE identity_directory_id=$1 AND id=$2").bind(proof.directory.as_uuid()).bind(row.client_id).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let (evidence, valid) =
+            crate::session_evidence::evidence(&mut tx, proof.directory, actor.id)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+        if !valid {
+            return Err(Error::InvalidGrant);
+        }
+        if required
+            && !matches!(
+                evidence,
+                identity_core_domain::session::AuthenticationEvidence::Passkey { .. }
+            )
+        {
+            if row.session_id.is_some_and(|id| id != actor.id)
+                || row.user_id.is_some_and(|id| id != actor.owner)
+            {
+                return Err(Error::InvalidRequest);
+            }
+            tx.commit().await.map_err(|_| Error::Unavailable)?;
+            return Ok(AuthenticationEligibility::PasskeyRequired);
+        }
+
         if row.session_id.is_some_and(|id| id != actor.id)
             || row.user_id.is_some_and(|id| id != actor.owner)
         {
@@ -415,6 +440,8 @@ impl BrowserInteractions for PgSigningStore {
             )
             .await
             .map_err(|_| Error::InvalidRequest)?;
+        crate::session_evidence::validate_client(&mut tx, proof.directory, row.client_id, actor.id)
+            .await?;
         if row.session_id.is_some_and(|id| id != actor.id)
             || row.user_id.is_some_and(|id| id != actor.owner)
         {
@@ -469,6 +496,8 @@ impl BrowserInteractions for PgSigningStore {
             .actor(&mut tx, scope, session, false)
             .await
             .map_err(|_| Error::InvalidRequest)?;
+        crate::session_evidence::validate_client(&mut tx, proof.directory, row.client_id, actor.id)
+            .await?;
         if row.session_id != Some(actor.id) || row.user_id != Some(actor.owner) {
             return Err(Error::InvalidRequest);
         }

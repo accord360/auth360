@@ -235,7 +235,14 @@ pub(crate) async fn validate_access(
         let Some(session) = row.session_id else {
             return Ok(None);
         };
-        match crate::session_evidence::validate(tx, request.directory, session).await {
+        match crate::session_evidence::validate_client(
+            tx,
+            request.directory,
+            *request.client.as_uuid(),
+            session,
+        )
+        .await
+        {
             Ok(()) => {}
             Err(Error::Unavailable) => return Err(Error::Unavailable),
             Err(_) => return Ok(None),

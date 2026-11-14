@@ -54,12 +54,11 @@ export function allowed(
     )
   )
     return authority.grants.length > 0;
-  const additional =
-    op.id === "agent_provision"
-      ? ["clients.write", "connectors.read"]
-      : op.id === "connector_create"
-        ? ["resources.write"]
-        : [];
+  const additional = ["agent_provision", "agent_create"].includes(op.id)
+    ? ["clients.write", "connectors.read"]
+    : op.id === "connector_create"
+      ? ["resources.write"]
+      : [];
   if (
     !additional.every((permission) =>
       authority.grants.some(

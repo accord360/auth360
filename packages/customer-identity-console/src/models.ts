@@ -11,6 +11,13 @@ export interface Action {
   choices?: Record<string, { id: string; name: string }[]>;
 }
 export interface Page {
+  applicationAuthentication?: {
+    state: "available" | "unavailable";
+    required?: boolean;
+    directoryAllows?: boolean;
+    revision?: number;
+    canEdit?: boolean;
+  };
   connectedAppId?: string;
   selectedProvider?: string;
   title: string;

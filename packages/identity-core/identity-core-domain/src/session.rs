@@ -53,6 +53,17 @@ impl std::error::Error for SessionError {}
 pub enum AuthenticationEvidence {
     /// Existing password sessions retain their credential/security-revision checks.
     Password,
+    /// A locally registered credential proved by a fresh user-verified assertion.
+    /// Authentication time is the enclosing session's creation time; enrollment
+    /// and restricted recovery authority cannot create this evidence themselves.
+    Passkey {
+        /// Directory-local public credential record.
+        credential_id: Uuid,
+        /// Credential generation verified before the atomic session commit.
+        credential_revision: u64,
+        /// Directory authentication-policy generation accepted during assertion.
+        policy_revision: u64,
+    },
     /// An external identity proved through a configured, currently trusted provider.
     External {
         /// Directory-local provider identifier.

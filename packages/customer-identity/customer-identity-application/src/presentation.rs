@@ -14,6 +14,10 @@ pub struct AdministratorView {
 }
 /// Current own customer authentication capabilities.
 pub struct CustomerSecurity {
+    /// Current enabled passkey count.
+    pub passkey_count: u32,
+    /// Unspent codes in the current active kit, never raw code values.
+    pub remaining_recovery_codes: u32,
     /// Whether a local password exists.
     pub has_password: bool,
     /// Whether authentication is older than the recent-authentication window.
@@ -21,6 +25,12 @@ pub struct CustomerSecurity {
 }
 /// Safe eligible public methods, without provider registrations or secrets.
 pub struct AuthenticationOptions {
+    /// Effective password authentication availability under current directory policy.
+    pub passwords_allowed: bool,
+    /// Whether configured directory policy permits passkey ceremonies.
+    pub passkeys_allowed: bool,
+    /// Whether normal access requires verified passkey evidence.
+    pub passkey_required: bool,
     /// Directory display label.
     pub name: String,
     /// Current signup policy.

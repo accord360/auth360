@@ -8,6 +8,7 @@ import { workflows, actionNames } from "@auth360/customer-identity-console/workf
 import { EditForm, bodySchema as browserSchema } from "@auth360/customer-identity-console/form";
 import { bodySchema as serverSchema } from "../../lib/operations";
 import { operations } from "../../lib/operations";
+import { AgentSetupForm } from "../hosted/agent-setup";
 
 const directory = "11111111-1111-4111-8111-111111111111";
 const fixture: Page = {
@@ -38,7 +39,26 @@ const fixture: Page = {
   directories: [],
 };
 describe("reusable customer management presentation", () => {
+  it("registers an existing application without provisioning callbacks or credentials", () => {
+    const html = renderToStaticMarkup(
+      <AgentSetupForm
+        existingApplication
+        services={[
+          { id: directory, name: "Gmail", scopes: ["openid"], enabled: true, has_secret: true },
+        ]}
+        csrf="csrf"
+        action="/native/agent_create"
+        cancel="/agents"
+      />,
+    );
+    expect(html).toContain('name="client_id"');
+    expect(html).toContain('name="provider_scopes"');
+    expect(html).not.toContain('name="redirect_uris"');
+    expect(html).not.toContain('name="client_secret"');
+    expect(html).toContain("Register existing agent");
+  });
   it("renders agent registration as an addressable creation page", () => {
+    expect(workflows.agent_list.actions).toContain("agent_create");
     const html = renderToStaticMarkup(
       <ManagementConsole
         page={{
@@ -97,6 +117,61 @@ describe("reusable customer management presentation", () => {
     expect(html).toContain('href="/managed/deployment/account"');
     expect(html).toContain('href="/secure-forms/admin_logout"');
     expect(html).not.toContain('href="/admin/account"');
+  });
+  it("provides a dedicated method page with separate allow/require fields and permission-aware controls", () => {
+    const base = `/admin/identity-directories/${directory}`;
+    const page: Page = {
+      ...fixture,
+      directory,
+      directoryName: "Methods directory",
+      operationId: "authentication_methods",
+      title: "Authentication methods",
+      path: base + "/authentication-methods",
+      data: {
+        passwords_allowed: true,
+        passkeys_allowed: true,
+        passkey_required: false,
+        passkeys_configured: true,
+        revision: 7,
+      },
+      navigation: [
+        { label: "Authentication methods", href: base + "/authentication-methods" },
+        { label: "Identity providers", href: base + "/identity-providers" },
+      ],
+      actions: [
+        {
+          id: "passkey_policy_preview",
+          label: "Preview",
+          params: { identity_directory_id: directory },
+          defaults: {},
+          native: true,
+        },
+      ],
+    };
+    const render = (value: Page) =>
+      renderToStaticMarkup(
+        <ManagementConsole
+          page={value}
+          operations={{}}
+          submit={async () => ({ ok: true })}
+          refresh={async () => {}}
+        />,
+      );
+    const html = render(page);
+    expect(html).toContain("<h1>Authentication methods</h1>");
+    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('name="allow_passwords"');
+    expect(html).toContain('name="allow_passkeys"');
+    expect(html).toContain('name="require_passkey"');
+    expect(html).toContain('name="expected_revision" value="7"');
+    expect(html).toContain('action="/native/passkey_policy_preview?identity_directory_id=');
+    expect(html).toContain("Manage identity providers");
+    expect(html).not.toContain("TOTP");
+    expect(html).not.toContain("SMS");
+    const readonly = render({ ...page, actions: [] });
+    expect(readonly).not.toContain('name="allow_passwords"');
+    expect(readonly).toContain("Directory write permission");
+    expect(workflows.settings.actions).not.toContain("passkey_policy_preview");
   });
   it("maps every supported admin operation to a workflow or explicit native entry", () => {
     const mapped = new Set(

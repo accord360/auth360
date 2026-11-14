@@ -49,6 +49,7 @@ pub mod challenge;
 pub mod delivery;
 
 pub mod enrollment;
+pub mod passkey;
 
 pub mod group;
 

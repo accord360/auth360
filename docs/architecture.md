@@ -8,6 +8,15 @@ of both product and legacy contracts. The detailed Realm-based material below
 continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
 explicitly marked as a platform section.
 
+Customer Identity passkeys use shared `identity-core-domain` ceremony/evidence
+values, `identity-core-application` orchestration and a maintained WebAuthn adapter.
+Customer libraries own scoped PostgreSQL state, email/code recovery and policy;
+`customer-identity-api` composes custody/RP configuration and
+`customer-identity-ui` retains grants in its server/BFF boundary. Only public
+options and transient authenticator responses reach the isolated non-hydrated
+browser controller. Product administrator and platform/workforce sessions are
+independent. See [passkey boundaries](customer-passkeys.md).
+
 The existing Auth360 platform has two deployables: a Rust/Axum domain API and a TanStack Start
 React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
 The [API README](../apps/auth360-api-old/README.md),

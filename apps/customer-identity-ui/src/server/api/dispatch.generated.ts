@@ -8,8 +8,9 @@ export function dispatch(
   params: Record<string, string>,
   body?: unknown,
   query: Record<string, string> = {},
+  headers: Record<string, string> = {},
 ) {
-  const client = api(config, token);
+  const client = api(config, token, headers);
   switch (operation) {
     case "administrator_list":
       return client.GET("/v1/admin/administrators", {
@@ -161,6 +162,11 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "authentication_methods":
+      return client.GET(
+        "/v1/admin/identity-directories/{identity_directory_id}/authentication-methods",
+        { params: { path: params, query }, body } as never,
+      );
     case "admin_client_list":
       return client.GET("/v1/admin/identity-directories/{identity_directory_id}/clients", {
         params: { path: params, query },
@@ -416,6 +422,16 @@ export function dispatch(
         "/v1/admin/identity-directories/{identity_directory_id}/organizations/{organization_id}/transfer-ownership",
         { params: { path: params, query }, body } as never,
       );
+    case "passkey_policy_apply":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/passkey-policy/apply",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_policy_preview":
+      return client.POST(
+        "/v1/admin/identity-directories/{identity_directory_id}/passkey-policy/preview",
+        { params: { path: params, query }, body } as never,
+      );
     case "admin_resource_list":
       return client.GET("/v1/admin/identity-directories/{identity_directory_id}/resource-servers", {
         params: { path: params, query },
@@ -654,6 +670,56 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "passkey_invitation_verify":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/invitation/verify",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_login_begin":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/login/begin",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_login_finish":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/login/finish",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_recovery":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_recovery_verify":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery/verify",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_registration_begin":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/begin",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_registration_confirm":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/confirm",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_registration_finish":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/finish",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_signup":
+      return client.POST("/v1/identity-directories/{identity_directory_id}/auth/passkeys/signup", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "passkey_signup_verify":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/auth/passkeys/signup/verify",
+        { params: { path: params, query }, body } as never,
+      );
     case "customer_recovery_start":
       return client.POST("/v1/identity-directories/{identity_directory_id}/auth/recovery", {
         params: { path: params, query },
@@ -779,6 +845,31 @@ export function dispatch(
         params: { path: params, query },
         body,
       } as never);
+    case "passkey_inventory":
+      return client.GET("/v1/identity-directories/{identity_directory_id}/me/passkeys", {
+        params: { path: params, query },
+        body,
+      } as never);
+    case "passkey_management_begin":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/me/passkeys/actions/begin",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_management_finish":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/me/passkeys/actions/finish",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_external_enrollment":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/external/{provider_id}/start",
+        { params: { path: params, query }, body } as never,
+      );
+    case "passkey_password_enrollment":
+      return client.POST(
+        "/v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/password",
+        { params: { path: params, query }, body } as never,
+      );
     case "customer_password":
       return client.POST("/v1/identity-directories/{identity_directory_id}/me/password", {
         params: { path: params, query },

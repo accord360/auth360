@@ -1,3 +1,5 @@
+import { ApplicationAuthentication } from "./application-authentication";
+import { AuthenticationMethods } from "./authentication-methods";
 import { ProviderCatalog } from "./provider-catalog";
 import { IntegrationRelationships } from "./integration-relationships";
 import { SidebarAccount } from "@auth360/identity-core-ui/components/sidebar-account";
@@ -64,6 +66,7 @@ const navIcon = (name: string) =>
     "Connected apps": Plug,
     "Connected services": Plug,
     "Identity providers": Fingerprint,
+    "Authentication methods": KeyRound,
     Groups: Users,
     Roles: ShieldCheck,
     Resources: Network,
@@ -80,7 +83,7 @@ const groupFor = (name: string) =>
     ? "Deployment"
     : ["Groups", "Roles", "Resources", "Scope catalog"].includes(name)
       ? "Authorization"
-      : ["Identity providers"].includes(name)
+      : ["Identity providers", "Authentication methods"].includes(name)
         ? "Authentication"
         : ["Signing keys", "Audit log", "Access history"].includes(name)
           ? "Security"
@@ -94,6 +97,7 @@ export function ManagementConsole({
   submit,
   refresh,
   content,
+  readOnlyShell = false,
   routes = { admin: "/admin", customer: "/identity-directories", native: "/native" },
 }: {
   page: Page;
@@ -102,6 +106,8 @@ export function ManagementConsole({
   submit: Submit;
   refresh: () => Promise<void>;
   content?: ReactNode;
+  /** Native review pages keep directory scope fixed and do not hydrate switchers. */
+  readOnlyShell?: boolean;
 }) {
   const workflow = workflows[page.operationId];
   const [search, setSearch] = useState(""),
@@ -116,9 +122,13 @@ export function ManagementConsole({
     page.selectedProvider ||
     overview ||
     (!items &&
-      !["settings", "admin_profile", "administrator_view", "admin_session"].includes(
-        page.operationId,
-      ))
+      ![
+        "authentication_methods",
+        "settings",
+        "admin_profile",
+        "administrator_view",
+        "admin_session",
+      ].includes(page.operationId))
       ? page.title
       : (workflow?.title ?? page.title);
   const EmptyIcon = navIcon(workflow?.title ?? "");
@@ -137,6 +147,7 @@ export function ManagementConsole({
             "roles",
             "clients",
             "identity-providers",
+            "authentication-methods",
             "connectors",
             "agents",
             "signing-keys",
@@ -173,7 +184,11 @@ export function ManagementConsole({
       <div className="console-context">
         <span className="eyebrow">Identity directory</span>
         {page.directory ? (
-          <DirectorySwitcher page={page} adminBase={routes.admin} />
+          readOnlyShell ? (
+            <strong>{page.directoryName ?? "Current directory"}</strong>
+          ) : (
+            <DirectorySwitcher page={page} adminBase={routes.admin} />
+          )
         ) : (
           <strong>Deployment workspace</strong>
         )}
@@ -185,8 +200,8 @@ export function ManagementConsole({
       <nav aria-label="Main navigation" className="console-nav">
         {[
           "Deployment",
-          "Directory workspace",
           "Authentication",
+          "Directory workspace",
           "Authorization",
           "Security",
           "Configuration",
@@ -225,7 +240,7 @@ export function ManagementConsole({
   const fullAction = primary.find((a) => a.id === page.query.action && usesActionPage(a));
   return (
     <ConsoleShell
-      headerActions={<AppearanceControls page={page} />}
+      headerActions={readOnlyShell ? undefined : <AppearanceControls page={page} />}
       productName="Customer Identity"
       brandHref={`${routes.admin}/identity-directories`}
       sidebar={sidebar}
@@ -345,8 +360,27 @@ export function ManagementConsole({
               <Button>Apply filter</Button>
             </form>
           )}
+          {!content && <ApplicationAuthentication page={page} nativeBase={routes.native} />}
           <IntegrationRelationships page={page} />
-          {content ? (
+          {["settings", "provider_list", "provider_read"].includes(page.operationId) &&
+            page.navigation.some((link) => link.label === "Authentication methods") && (
+              <Panel
+                title="Customer sign-in methods"
+                description="Manage password and passkey availability on the dedicated Authentication methods page."
+              >
+                <a
+                  className="console-button"
+                  href={
+                    page.navigation.find((link) => link.label === "Authentication methods")!.href
+                  }
+                >
+                  Authentication methods
+                </a>
+              </Panel>
+            )}
+          {page.operationId === "authentication_methods" ? (
+            <AuthenticationMethods page={page} nativeBase={routes.native} />
+          ) : content ? (
             content
           ) : items && page.operationId === "connector_list" ? (
             <ProviderCatalog page={page} items={items} nativeBase={routes.native} />
@@ -519,6 +553,7 @@ export function ManagementConsole({
             </>
           ) : null}
           {!items &&
+            page.operationId !== "authentication_methods" &&
             primary.some(
               (a) =>
                 page.operationId !== "provider_read" ||

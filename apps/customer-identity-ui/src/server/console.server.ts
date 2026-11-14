@@ -107,6 +107,7 @@ export async function loadPage(
   const ctx = await context(request, config, op, params);
   const query: Record<string, string> = {};
   for (const key of op.query) {
+    if (op.id === "authentication_methods" && key === "client_id") continue;
     if (op.id === "connector_list" && key === "q" && !providerRoute && !connectedAppRoute) continue;
     if (key === "limit") query.limit = "25";
     else if (key === "cursor" && cursor) query.cursor = cursor;
@@ -115,7 +116,10 @@ export async function loadPage(
   if (providerRoute) query.kind = providerRoute[2];
   if (connectedAppRoute) query.connected_app_id = connectedAppRoute[2];
   const data =
-    op.query.includes("client_id") && !query.client_id && !op.id.startsWith("delegation_")
+    op.id !== "authentication_methods" &&
+    op.query.includes("client_id") &&
+    !query.client_id &&
+    !op.id.startsWith("delegation_")
       ? { message: "Choose a client to preview effective access." }
       : requireData(await dispatch(config, ctx.current.token, op.id, params, undefined, query));
   const admin = op.path.startsWith("/v1/admin/"),
@@ -199,6 +203,7 @@ export async function loadPage(
     )
       continue;
     if (!workflows[op.id]?.actions.includes(candidate.id)) continue;
+    if (op.id === "authentication_methods" && candidate.id === "passkey_policy_apply") continue;
     if (!permitted(candidate)) continue;
     if (deletion?.retired === true) continue;
     if (candidate.id.endsWith("_disable") && obj.enabled === false) continue;
@@ -210,6 +215,11 @@ export async function loadPage(
     )
       continue;
     const defaults: Record<string, Json> = {};
+    if (op.id === "authentication_methods" && candidate.id === "passkey_policy_preview") {
+      defaults.allow_passwords = obj.passwords_allowed === true;
+      defaults.allow_passkeys = obj.passkeys_allowed === true;
+      defaults.require_passkey = obj.passkey_required === true;
+    }
     for (const field of candidate.fields) {
       if (field.secret) continue;
       const value =
@@ -239,7 +249,7 @@ export async function loadPage(
           : actionLabel(candidate),
       params,
       defaults,
-      native: candidate.native,
+      native: candidate.native || candidate.id === "agent_create",
     });
   }
   if (admin && directory && actions.some((action) => action.id.startsWith("agent_"))) {
@@ -362,6 +372,11 @@ export async function loadPage(
         if (["agent_delete", "connector_delete"].includes(candidate.id) && !deletion) continue;
         if (candidate.id === "agent_binding_remove" && row.enabled === false) continue;
         const defaults: Record<string, Json> = {};
+        if (op.id === "authentication_methods" && candidate.id === "passkey_policy_preview") {
+          defaults.allow_passwords = obj.passwords_allowed === true;
+          defaults.allow_passkeys = obj.passkeys_allowed === true;
+          defaults.require_passkey = obj.passkey_required === true;
+        }
         for (const field of candidate.fields) {
           if (field.secret) continue;
           const value = field.name === "expected_revision" ? row.revision : row[field.name];
@@ -406,6 +421,7 @@ export async function loadPage(
       ["scope-catalog", "Scope catalog"],
       ["clients", "Applications"],
       ["identity-providers", "Identity providers"],
+      ["authentication-methods", "Authentication methods"],
       ["connectors", "Connected apps"],
       ["agents", "Agents"],
       ["signing-keys", "Signing keys"],
@@ -557,7 +573,32 @@ export async function loadPage(
             ),
         )
       : undefined;
+  let applicationAuthentication: Page["applicationAuthentication"];
+  if (op.id === "admin_client_read" && obj.authorization_code === true && obj.retired !== true) {
+    try {
+      const policy = requireData(
+        await dispatch(
+          config,
+          ctx.current.token,
+          "authentication_methods",
+          { identity_directory_id: directory },
+          undefined,
+          { client_id: String(obj.id) },
+        ),
+      ) as { passkey_required: boolean; passkeys_allowed: boolean; revision: number };
+      applicationAuthentication = {
+        state: "available",
+        required: policy.passkey_required,
+        directoryAllows: policy.passkeys_allowed,
+        revision: policy.revision,
+        canEdit: permitted(operation("admin_client_update")),
+      };
+    } catch {
+      applicationAuthentication = { state: "unavailable" };
+    }
+  }
   return {
+    ...(applicationAuthentication ? { applicationAuthentication } : {}),
     ...(connectedApp
       ? { selectedProvider: connectedApp.kind, connectedAppId: connectedApp.id }
       : {}),
@@ -619,9 +660,19 @@ export async function loadPage(
     connectionOptions,
     connectionError,
     providers,
-    filters: op.query.filter((key) => !["cursor", "limit"].includes(key)),
+    filters:
+      op.id === "authentication_methods"
+        ? []
+        : op.query.filter((key) => !["cursor", "limit"].includes(key)),
     query: {
       ...query,
+      ...(op.id === "authentication_methods"
+        ? Object.fromEntries(
+            ["allow_passwords", "allow_passkeys", "require_passkey"]
+              .filter((key) => ["true", "false"].includes(filters[key]))
+              .map((key) => [key, filters[key]]),
+          )
+        : {}),
       ...(op.id === "connector_list" &&
       !providerRoute &&
       !connectedAppRoute &&

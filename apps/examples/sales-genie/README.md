@@ -285,3 +285,16 @@ repeatedly connecting. Auth360 retains refresh credentials; Sales Genie receives
 only the current access token. Never put access tokens in chat, logs or screenshots.
 See [Salesforce UserInfo](https://help.salesforce.com/s/articleView?id=sf.remoteaccess_using_userinfo_endpoint.htm&language=en_US&type=5)
 and the shared [provider authorization guide](../../../docs/customer-provider-authorization.md).
+
+### Customer passkeys
+
+The hosted Customer Identity login can offer passkeys without changing Sales
+Genie's authorization-code/PKCE, state, nonce or organization context. Enable
+passkeys on a separate disposable test directory before testing both new
+password-free accounts and existing-account enrollment. An application passkey
+requirement checks Auth360's current session evidence; it does not widen Sales
+Genie's assignments, scopes or connected-provider consent. Complete enrollment
+and recovery on the identity service; recovery returns to a fresh passkey sign-in
+before resuming a still-valid authorization request. See the
+[passkey setup/recovery guide](../../../docs/customer-passkeys.md). This feature
+change does not modify an existing Sales Genie deployment or its saved data.

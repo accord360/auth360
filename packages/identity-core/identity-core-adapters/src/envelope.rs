@@ -143,6 +143,14 @@ pub(crate) fn context_bytes(context: EnvelopeContext) -> Vec<u8> {
         TokenPurpose::ConnectionRefresh => 18,
         TokenPurpose::ConnectorSecret => 19,
         TokenPurpose::ConnectionState => 20,
+        TokenPurpose::PasskeySignup => 21,
+        TokenPurpose::PasskeyRecovery => 22,
+        TokenPurpose::PasskeyFlow => 23,
+        TokenPurpose::PasskeyRecoveryCode => 24,
+        TokenPurpose::PasskeyBrowser => 25,
+        TokenPurpose::PasskeyDecoy => 26,
+        TokenPurpose::PasskeyKeyBinding => 27,
+        TokenPurpose::PasskeySecurityNotice => 28,
     });
     bytes.extend_from_slice(context.record.as_uuid().as_bytes());
     bytes

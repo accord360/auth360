@@ -39,7 +39,7 @@ impl<E: SecretEnvelope> CustomerEnrollment for PgChallengeStore<E> {
             .transaction()
             .await
             .map_err(|_| Error::Unavailable)?;
-        let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM identity_directories WHERE id=$1 AND status='active' AND signup_policy='open')").bind(input.directory.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+        let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM identity_directories WHERE id=$1 AND status='active' AND signup_policy='open' AND passwords_allowed AND NOT passkey_required)").bind(input.directory.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_user_identifiers WHERE identity_directory_id=$1 AND normalized_identifier=$2)").bind(input.directory.as_uuid()).bind(&identifier).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         if !allowed || exists {
             tx.commit().await.map_err(|_| Error::Unavailable)?;
@@ -147,8 +147,14 @@ impl<E: SecretEnvelope> CustomerEnrollment for PgChallengeStore<E> {
             .map_err(|_| Error::Unavailable)?;
         let row:Option<(Uuid,String,bool,i64,i64,String)>=sqlx::query_as("SELECT u.id,u.status,i.verified,u.security_revision,u.revision,d.signup_policy FROM customer_users u JOIN customer_user_identifiers i ON (i.identity_directory_id,i.user_id)=(u.identity_directory_id,u.id) JOIN identity_directories d ON d.id=u.identity_directory_id WHERE i.identity_directory_id=$1 AND i.normalized_identifier=$2 AND d.status='active'").bind(directory.as_uuid()).bind(&identifier).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
         if let Some((id, status, verified, security, revision, policy)) = row {
-            let purpose = if recovery && status == "active" && verified {
-                Some(ChallengePurpose::Recovery)
+            let passkey_only:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM customer_passkeys WHERE identity_directory_id=$1 AND user_id=$2 AND status='active') AND NOT EXISTS(SELECT 1 FROM customer_user_credentials WHERE identity_directory_id=$1 AND user_id=$2)").bind(directory.as_uuid()).bind(id).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            let passwords_allowed: bool = sqlx::query_scalar("SELECT passwords_allowed AND NOT passkey_required FROM identity_directories WHERE id=$1").bind(directory.as_uuid()).fetch_one(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+            let purpose = if recovery && status == "active" && verified && passwords_allowed {
+                if passkey_only {
+                    None
+                } else {
+                    Some(ChallengePurpose::Recovery)
+                }
             } else if !recovery && status == "pending" && policy == "open" {
                 Some(ChallengePurpose::Verification)
             } else {

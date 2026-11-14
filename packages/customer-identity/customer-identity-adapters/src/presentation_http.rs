@@ -33,6 +33,10 @@ pub struct AdministratorView {
 /// Current own customer method availability.
 #[derive(Serialize, ToSchema)]
 pub struct CustomerSecurity {
+    /// Active owned passkeys.
+    pub passkey_count: u32,
+    /// Unspent offline codes in the active kit; codes cannot be retrieved.
+    pub remaining_recovery_codes: u32,
     /// Local password presence only.
     pub has_password: bool,
     /// Recent authentication must be renewed for protected changes.
@@ -51,6 +55,12 @@ pub struct ProviderOption {
 /// Public active directory options without private registration metadata.
 #[derive(Serialize, ToSchema)]
 pub struct AuthenticationOptions {
+    /// Effective password authentication availability under current directory policy.
+    pub passwords_allowed: bool,
+    /// True only when current policy and operator configuration permit passkeys.
+    pub passkeys_allowed: bool,
+    /// Normal access requires a verified passkey assertion.
+    pub passkey_required: bool,
     /// Display name.
     pub name: String,
     /// Current signup policy.
@@ -92,6 +102,8 @@ pub(crate) async fn customer_security(
         .customer_security(IdentityDirectoryId::from_uuid(id), &bearer(&headers)?)
         .await?;
     Ok(no_store(CustomerSecurity {
+        passkey_count: v.passkey_count,
+        remaining_recovery_codes: v.remaining_recovery_codes,
         has_password: v.has_password,
         recent_authentication_required: v.recent_authentication_required,
     }))
@@ -108,6 +120,9 @@ pub(crate) async fn authentication_options(
         .await?;
     let eligible = state.federation.is_some();
     Ok(no_store(AuthenticationOptions {
+        passwords_allowed: v.passwords_allowed,
+        passkeys_allowed: v.passkeys_allowed && state.passkeys.is_some(),
+        passkey_required: v.passkey_required,
         name: v.name,
         signup_policy: v.signup_policy,
         allow_organization_creation: v.allow_organization_creation,

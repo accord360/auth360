@@ -164,3 +164,22 @@ and code evidence survives the whole lineage validity and retention horizon.
 Online introspection observes current lifecycle state; offline JWT validation can
 accept a revoked authorization until token expiry. Hiding a UI control never
 substitutes for server-side authorization inside the mutation transaction.
+
+## Customer passkeys and emergency recovery
+
+Shared verification enforces exact RP/origin, top-level ceremonies, fresh
+challenge, UP/UV, signed user-handle/credential ownership, immutable backup
+eligibility and positive counter monotonicity. Server state is bounded and never
+accepted from public callers. Every finish conditionally consumes its scoped,
+browser/purpose/action/target/revision-bound ceremony in the same transaction as
+its audited effect. Security mutations use the existing cross-replica transaction
+gate; private keys and biometrics never reach Auth360.
+
+Recovery combines a reserved unspent offline-code verifier with an independent
+confirmed existing-email proof. Its capability can only stage a replacement key
+and new kit. Final activation retires previous credentials/codes, revokes online
+access, queues a non-authorizing notice and requires a fresh passkey assertion.
+Password-reset and administrator paths do not substitute for those proofs.
+Losing all keys and codes is intentionally not recoverable through email alone.
+The [passkey guide](customer-passkeys.md) documents custody, pinned deployment
+identity, bounded failure/abandonment and offline-token revocation limits.

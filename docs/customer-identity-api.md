@@ -1,7 +1,7 @@
 # Customer identity API operation inventory
 
-The complete customer backend implements the 157 business operations below, plus
-two operational health endpoints. Generated `/openapi.json` and the customer-only
+The Customer Identity operation inventory below accompanies the generated API,
+which also includes two operational health endpoints. Generated `/openapi.json` and the customer-only
 TypeScript client cover this inventory. Capability configuration still applies:
 SMTP enables onboarding/recovery; signing custody enables protocol/federation;
 interactive flows require a separately hosted compatible UI.
@@ -178,6 +178,35 @@ OAuth/OIDC errors. Every security mutation includes atomic audit.
 | POST | /directories/{identity_directory_id}/oauth/introspect | IntrospectTokenForm | Introspection | authenticated authorized client |
 | GET | /directories/{identity_directory_id}/oidc/userinfo | — | UserInfo | valid customer access token; DPoP when bound |
 | POST | /directories/{identity_directory_id}/oidc/logout | LogoutForm | LogoutResult | bound session; exact registered return URI |
+
+### Passkeys
+
+Passkey requests require the independent `x-customer-browser` proof and exact
+hosted origin. Registration/management completion also uses `x-passkey-grant`;
+restricted grants are never normal sessions. BFFs retain these proofs server-side.
+Only public options and transient authenticator responses enter the browser
+controller. See [setup and recovery](customer-passkeys.md).
+
+| Method | Path | Request DTO | Response DTO | Authority / policy |
+| --- | --- | --- | --- | --- |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/signup | Signup | Accepted | Public, browser-bound, non-disclosing |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/signup/verify | EmailProof | Grant | Dedicated email proof and initiating browser |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/invitation/verify | EmailProof | Grant | Exact pending invitation recipient |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/begin | Register | Options | Restricted enrollment grant and browser |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/finish | Finish | Staged | Scoped one-use registration and restricted grant |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/registration/confirm | Confirm | Completed | Saved-kit or backup acknowledgment; no session |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/login/begin | Login | Options | Public, padded identifier-first options |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/login/finish | Finish | LoginResult | Verified UV assertion and atomic audited session |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery | Recovery | Accepted | Saved offline code; non-disclosing email request |
+| POST | /v1/identity-directories/{identity_directory_id}/auth/passkeys/recovery/verify | EmailProof | Grant | Code plus existing email; replacement authority only |
+| POST | /v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/password | PasswordProof | Grant | Current customer plus freshly verified current password |
+| POST | /v1/identity-directories/{identity_directory_id}/me/passkeys/enroll/external/{provider_id}/start | — | ExternalEnrollment | Current customer plus targeted already-linked fresh OIDC proof |
+| GET | /v1/identity-directories/{identity_directory_id}/me/passkeys | — | Inventory | Current directory customer; safe metadata only |
+| POST | /v1/identity-directories/{identity_directory_id}/me/passkeys/actions/begin | Action | ManagementOptions | Current customer; target fixed before UV challenge |
+| POST | /v1/identity-directories/{identity_directory_id}/me/passkeys/actions/finish | Finish | ManagementResult | Fresh single-use action-bound UV assertion |
+| GET | `/v1/admin/identity-directories/{identity_directory_id}/authentication-methods` | Current password/passkey policy and operator readiness | Directory administrator | `directory.read` | Current safe state only |
+| POST | /v1/admin/identity-directories/{identity_directory_id}/passkey-policy/preview | PolicyChange | PolicyPreview | Current directory.write or selected clients.write; no mutation |
+| POST | /v1/admin/identity-directories/{identity_directory_id}/passkey-policy/apply | PolicyChange | PolicyPreview | Current scoped authority and revision; no-stranding checks |
 
 ## Operational and non-HTTP entry points
 

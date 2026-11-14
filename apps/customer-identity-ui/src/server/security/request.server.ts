@@ -1,3 +1,4 @@
+import { passkeyRoute } from "../passkeys.server";
 import { assetResponse } from "../assets.server";
 import {
   modes,
@@ -36,8 +37,11 @@ export async function secureRequest(
       const incoming = new Headers(request.headers);
       incoming.set("cookie", mountedCookies(incoming.get("cookie") ?? "", config));
       request = new Request(request.url, {
-        method: request.method, headers: incoming, body: request.body,
-        signal: request.signal, duplex: "half",
+        method: request.method,
+        headers: incoming,
+        body: request.body,
+        signal: request.signal,
+        duplex: "half",
       } as RequestInit);
     }
     const binding = browser(request, config),
@@ -46,7 +50,13 @@ export async function secureRequest(
       .split(";")
       .map((v) => v.trim())
       .filter((v) => v && !v.startsWith("customer_ui_browser="));
-    headers.set("cookie", [...prior, "customer_ui_browser=" + binding.header.split(";")[0].split("=").slice(1).join("=")].join("; "));
+    headers.set(
+      "cookie",
+      [
+        ...prior,
+        "customer_ui_browser=" + binding.header.split(";")[0].split("=").slice(1).join("="),
+      ].join("; "),
+    );
     const init: RequestInit & { duplex?: "half" } = {
       method: request.method,
       headers,
@@ -126,6 +136,7 @@ export async function secureRequest(
       );
     } else
       response =
+        (await passkeyRoute(request, config)) ??
         (await connectionRoute(request, config)) ??
         (await externalRoute(request, config)) ??
         (await nativeRoute(request, config)) ??
@@ -144,22 +155,22 @@ export async function secureRequest(
     const status = error instanceof ApiError ? error.status : 503;
     response = document("Unable to complete request", errorMessage(status), status);
   }
-    const theme = readAppearance((name) => cookie(request, name));
-    if (response.headers.get("content-type")?.includes("text/html")) {
-      const { mode, palette } = theme;
-      const html = (await response.text()).replace(
-        /\b(href|src|action)="(\/(?!\/)[^"]*)"/g,
-        (attribute, name, path) =>
-          mount && !path.startsWith(mount + "/") ? `${name}="${mount}${path}"` : attribute,
-      );
-      response = new Response(
-        html.replace(
-          /<html\b[^>]*>/,
-          `<html lang="en" data-theme="${mode}" data-palette="${palette}">`,
-        ),
-        { status: response.status, headers: response.headers },
-      );
-    }
+  const theme = readAppearance((name) => cookie(request, name));
+  if (response.headers.get("content-type")?.includes("text/html")) {
+    const { mode, palette } = theme;
+    const html = (await response.text()).replace(
+      /\b(href|src|action)="(\/(?!\/)[^"]*)"/g,
+      (attribute, name, path) =>
+        mount && !path.startsWith(mount + "/") ? `${name}="${mount}${path}"` : attribute,
+    );
+    response = new Response(
+      html.replace(
+        /<html\b[^>]*>/,
+        `<html lang="en" data-theme="${mode}" data-palette="${palette}">`,
+      ),
+      { status: response.status, headers: response.headers },
+    );
+  }
   response = new Response(response.body, { status: response.status, headers: response.headers });
   for (const [k, v] of Object.entries({
     "Cache-Control": "no-store",

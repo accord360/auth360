@@ -135,7 +135,13 @@ impl CodeTokenIssuer for PgSigningStore {
             }
             return Err(Error::InvalidGrant);
         }
-        crate::session_evidence::validate(&mut tx, request.directory, row.session_id).await?;
+        crate::session_evidence::validate_client(
+            &mut tx,
+            request.directory,
+            *request.client.as_uuid(),
+            row.session_id,
+        )
+        .await?;
         crate::delegation_protocol::validate_grant(&mut tx, request.directory, row.grant_id)
             .await?;
         crate::organization_protocol::validate_grant(&mut tx, request.directory, row.grant_id)

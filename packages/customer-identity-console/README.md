@@ -64,3 +64,12 @@ customer API contract generation. The operation inventory is maintained in
 Customer Agent access presents owner-filtered approvals, limits and safe execution outcomes. The host supplies current API data; revocation and execution authorization remain in the backend. Native agent consent composes shared Field controls without hydrating session or provider credentials.
 
 Creation actions use addressable full console pages (`?action=…`) with Back and Cancel links. Native sensitive forms remain server pages; destructive confirmations remain dialogs.
+
+
+Authentication methods is a dedicated directory page with a direct sidebar entry.
+It presents supported local methods, separate allowance/requirement controls and
+links permitted external-provider configuration. The host supplies current policy,
+operator readiness and actions; read-only users receive no editing form. A
+TanStack Form/Zod form submits non-secret choices to the host’s native safety
+preview; the API remains responsible for current revisions and lockout prevention.
+Directory settings no longer duplicates the passkey controls.

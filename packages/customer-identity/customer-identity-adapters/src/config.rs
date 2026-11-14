@@ -9,6 +9,8 @@ pub struct ConfigError(pub &'static str);
 
 /// Independently configured customer service; intentionally does not implement Debug.
 pub struct Config {
+    /// Optional explicit passkey RP/origin settings, independent of issuer origin.
+    pub passkeys: Option<crate::passkey_config::PasskeyConfig>,
     /// Independent optional connected-service custody.
     pub vault: Option<crate::vault_config::VaultConfig>,
     /// Optional explicit asymmetric signing-key custody.
@@ -107,7 +109,12 @@ impl Config {
             crate::delivery_config::DeliveryConfig::parse(&get, authentication.as_ref())?;
         let vault = crate::vault_config::VaultConfig::parse(&get, authentication.as_ref())?;
         let signing = crate::signing_config::SigningConfig::parse(&get, authentication.as_ref())?;
+        let passkeys = crate::passkey_config::PasskeyConfig::parse(&get)?;
+        if passkeys.is_some() && (authentication.is_none() || delivery.is_none()) {
+            return Err(ConfigError("CUSTOMER_PASSKEY_RP_ID/CUSTOMER_AUTH/DELIVERY"));
+        }
         Ok(Self {
+            passkeys,
             signing,
             vault,
             delivery,

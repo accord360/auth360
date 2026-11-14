@@ -35,7 +35,7 @@ export function productCookies(value = "") {
     .split(";")
     .map((v) => v.trim())
     .filter((v) =>
-      /^(?:customer_ui_[a-zA-Z0-9_-]+|customer_(?:external|connection|flow|proof|return|interaction)[a-zA-Z0-9_-]*|auth360_appearance)=/.test(
+      /^(?:customer_ui_[a-zA-Z0-9_-]+|customer_(?:external|connection|flow|proof|return|interaction|passkey)[a-zA-Z0-9_-]*|auth360_appearance)=/.test(
         v,
       ),
     )
@@ -106,7 +106,10 @@ export function createGateway({
         timeout: 15000,
       },
       (incoming) => {
-        if (response.headersSent || response.destroyed) { incoming.destroy(); return; }
+        if (response.headersSent || response.destroyed) {
+          incoming.destroy();
+          return;
+        }
         const outgoing = {};
         for (const [key, value] of Object.entries(incoming.headers)) {
           if (hop.has(key)) continue;

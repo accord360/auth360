@@ -11,13 +11,19 @@ pub enum ChallengePurpose {
     Recovery,
     /// Administrator-invited customer enrollment.
     Invitation,
+    /// Verified identifier for password-free passkey enrollment, never activation alone.
+    PasskeySignup,
+    /// Existing-email proof paired with a separately saved offline recovery code.
+    PasskeyRecovery,
 }
 impl ChallengePurpose {
     /// Maximum lifetime in seconds, computed from database time during issuance.
     pub fn lifetime_seconds(self) -> i64 {
         match self {
             Self::Activation | Self::Invitation => 86400,
-            Self::Verification | Self::Recovery => 1800,
+            Self::Verification | Self::Recovery | Self::PasskeySignup | Self::PasskeyRecovery => {
+                1800
+            }
         }
     }
     /// Stable storage and delivery purpose label.
@@ -27,6 +33,8 @@ impl ChallengePurpose {
             Self::Verification => "verification",
             Self::Recovery => "recovery",
             Self::Invitation => "invitation",
+            Self::PasskeySignup => "passkey_signup",
+            Self::PasskeyRecovery => "passkey_recovery",
         }
     }
 }

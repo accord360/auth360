@@ -69,6 +69,13 @@ history; unknown future schemas are rejected.
 
 ## Interactive API reference
 
+Passkey signup, enrollment, sign-in, recovery, management and policy operations
+are included in the generated contract. Optional `CUSTOMER_PASSKEY_RP_ID` and
+`CUSTOMER_PASSKEY_ALLOWED_ORIGINS` are validated and pinned before business startup;
+both absent leaves the feature unconfigured. Schema 38 preserves existing methods
+and defaults directory policy to disabled. Read the
+[passkey guide](../../docs/customer-passkeys.md) before enabling policy.
+
 Open [Scalar](http://127.0.0.1:3003/docs) after startup. The server publishes
 its generated contract at `/openapi.json` and serves Scalar's JavaScript at
 `/docs/scalar.js`; no CDN or Node runtime is needed. Try It uses this deployment.
@@ -601,3 +608,22 @@ credentials, revisions, timestamps, customer connections or grants. Rehearse on 
 isolated restored copy and deploy API/UI together; a schema-36 binary must not be
 started against the upgraded database. Retain an access-restricted database and
 custody backup for recovery. Never reset customer data to repair deployment drift.
+
+
+Schema 39 adds default-enabled directory password allowance without changing
+stored credentials or existing passkey flags. The current-policy GET at
+`/v1/admin/identity-directories/{id}/authentication-methods` requires
+`directory.read`; existing policy preview/apply require `directory.write`.
+Directory proposals accept optional `allow_passwords` (omission preserves it);
+application proposals cannot change directory allowances. The same serialized
+policy owner checks all usable methods, audits changes and invalidates affected
+customer sessions. Public authentication options expose effective password
+availability. Direct password signup/login/invitation/recovery/setup and online
+method-evidence checks enforce it. See [policy and rollout](../../docs/customer-passkeys.md#directory-authentication-methods).
+
+
+Policy preview includes a bounded blocking-application list and total count; names
+require clients.read and exclude foreign/retired records. The methods GET accepts
+optional client_id under clients.read for the selected same-directory application's
+requirement and revision. Application proposals retain clients.write authorization;
+directory proposals retain directory.write. Neither reads nor preview commit policy.

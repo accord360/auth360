@@ -5,6 +5,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod clock;
+pub mod passkey;
 pub mod password;
 mod random;
 pub mod session_token;

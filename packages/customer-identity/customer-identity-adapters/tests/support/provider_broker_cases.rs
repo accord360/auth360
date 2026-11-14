@@ -31,7 +31,7 @@ async fn provider_broker_hosted_delivery_and_revocation() {
     .unwrap();
     let _proof = proof_bound.then_some(&proof_key);
     let fixture = Fixture::new().await;
-    let (probe, router) = business_router_options(&fixture, false, true, None, true).await;
+    let (probe, router) = business_router_options(&fixture, false, true, None, true, false).await;
     let pool = probe.pool();
     let directory = Uuid::new_v4();
     let client = Uuid::new_v4();

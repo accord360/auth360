@@ -167,14 +167,20 @@ def main():
     api_port, ui_port, smtp_port, control_port, provider_port, rp_port = [
         foundation.free_port() for _ in range(6)
     ]
+    mounted = os.environ.get("CUSTOMER_UI_TEST_GATEWAY") == "1"
+    gateway_port = foundation.free_port() if mounted else ui_port
+    deployment = str(uuid.uuid4())
+    mount = f"/customer-identity/{deployment}" if mounted else ""
     env = {
         k: v for k, v in os.environ.items() if not k.startswith(("CUSTOMER_", "OTEL_"))
     }
     env.update(
         CUSTOMER_ENVIRONMENT="local",
         CUSTOMER_PUBLIC_ORIGIN=f"http://127.0.0.1:{api_port}",
-        CUSTOMER_AUTH_UI_ORIGIN=f"http://127.0.0.1:{ui_port}",
-        CUSTOMER_DATABASE_URL=f"postgres://postgres:postgres@127.0.0.1:{db_port}/{database}",
+        CUSTOMER_AUTH_UI_ORIGIN=f"http://localhost:{gateway_port}",
+        CUSTOMER_DATABASE_URL=f"postgres://postgres:{urllib.parse.quote(os.environ.get('CUSTOMER_TEST_POSTGRES_PASSWORD', 'postgres'), safe='')}@127.0.0.1:{db_port}/{database}",
+        CUSTOMER_PASSKEY_RP_ID="localhost",
+        CUSTOMER_PASSKEY_ALLOWED_ORIGINS=f"http://localhost:{gateway_port}",
         CUSTOMER_BIND_ADDRESS=f"127.0.0.1:{api_port}",
         CUSTOMER_MAIL_TRANSPORT="smtp",
         CUSTOMER_SMTP_HOST="127.0.0.1",
@@ -187,15 +193,22 @@ def main():
         CUSTOMER_BOOTSTRAP_ADMIN_IDENTIFIER="owner@example.test",
         CUSTOMER_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER="$argon2id$v=19$m=19456,t=2,p=1$BwcHBwcHBwcHBwcHBwcHBw$oFkS6x+j8fdxtR+JYtrsR19UnVXIfbJketZ05AOMe8Q",
         CUSTOMER_UI_ENVIRONMENT="local",
-        CUSTOMER_UI_PUBLIC_ORIGIN=f"http://127.0.0.1:{ui_port}",
+        CUSTOMER_UI_PUBLIC_ORIGIN=f"http://localhost:{gateway_port}",
         API_URL=f"http://127.0.0.1:{api_port}",
         CUSTOMER_UI_SESSION_KEYS=secrets.token_urlsafe(32),
         HOST="127.0.0.1",
         PORT=str(ui_port),
-        CUSTOMER_UI_TEST_ORIGIN=f"http://127.0.0.1:{ui_port}",
+        CUSTOMER_UI_TEST_ORIGIN=f"http://localhost:{gateway_port}",
         CUSTOMER_UI_TEST_API=f"http://127.0.0.1:{api_port}",
         CUSTOMER_UI_TEST_CONTROL=f"http://127.0.0.1:{control_port}",
     )
+    if mounted:
+        env.update(
+            CUSTOMER_UI_BASE_PATH=mount,
+            CUSTOMER_AUTH_UI_BASE_PATH=mount,
+            CUSTOMER_UI_TEST_MOUNT=mount,
+            CUSTOMER_UI_TEST_DEPLOYMENT=deployment,
+        )
     trace_endpoint = os.environ.get("CUSTOMER_UI_TEST_TRACE_ENDPOINT")
     if trace_endpoint:
         env.update(
@@ -339,12 +352,40 @@ def main():
                     ROOT / "apps/customer-identity-ui",
                     ui_port,
                 ),
-            ]:
+            ] + (
+                [
+                    (
+                        ["node", "scripts/customer-ui-gateway-fixture.mjs"],
+                        ROOT,
+                        gateway_port,
+                    )
+                ]
+                if mounted
+                else []
+            ):
                 process = subprocess.Popen(
                     command, cwd=cwd, env=env, stdout=logs, stderr=logs
                 )
                 processes.append(process)
-                foundation.wait_ready(process, port)
+                if mounted and port == gateway_port:
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        assert process.poll() is None, "gateway fixture exited"
+                        try:
+                            if (
+                                foundation.request(port, "/gateway/health/live")[0]
+                                == 200
+                            ):
+                                break
+                        except (OSError, urllib.error.URLError):
+                            pass
+                        time.sleep(0.05)
+                    else:
+                        raise AssertionError(
+                            "gateway fixture startup deadline exceeded"
+                        )
+                else:
+                    foundation.wait_ready(process, port)
             try:
                 subprocess.run(
                     [
@@ -365,7 +406,12 @@ def main():
                     check=True,
                     timeout=600,
                 )
-                runtime_checks(env, processes, logs, foundation, ui_port, api_port)
+                if not mounted:
+                    runtime_checks(env, processes, logs, foundation, ui_port, api_port)
+                else:
+                    print(
+                        "Mounted gateway fixture browser checks passed; standalone runtime fault checks are separate."
+                    )
             except subprocess.CalledProcessError:
                 logs.seek(0)
                 for line in logs.read().decode(errors="replace").splitlines():

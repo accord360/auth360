@@ -122,6 +122,8 @@ pub enum DeliveryPurpose {
     AdministratorInvitation,
     /// Product administrator credential recovery.
     AdministratorRecovery,
+    /// Informational passkey security change, without a sign-in/recovery link proof.
+    PasskeySecurityNotice,
 }
 impl DeliveryPurpose {
     /// Stable template vocabulary.
@@ -131,6 +133,7 @@ impl DeliveryPurpose {
             Self::OrganizationInvitation => "organization_invitation",
             Self::AdministratorInvitation => "administrator_invitation",
             Self::AdministratorRecovery => "administrator_recovery",
+            Self::PasskeySecurityNotice => "passkey_security_notice",
         }
     }
     /// Cryptographic purpose expected for this template.
@@ -140,9 +143,12 @@ impl DeliveryPurpose {
             Self::Customer(ChallengePurpose::Verification) => TokenPurpose::Verification,
             Self::Customer(ChallengePurpose::Recovery) => TokenPurpose::Recovery,
             Self::Customer(ChallengePurpose::Invitation) => TokenPurpose::Invitation,
+            Self::Customer(ChallengePurpose::PasskeySignup) => TokenPurpose::PasskeySignup,
+            Self::Customer(ChallengePurpose::PasskeyRecovery) => TokenPurpose::PasskeyRecovery,
             Self::OrganizationInvitation => TokenPurpose::OrganizationInvitation,
             Self::AdministratorInvitation => TokenPurpose::AdministratorInvitation,
             Self::AdministratorRecovery => TokenPurpose::AdministratorRecovery,
+            Self::PasskeySecurityNotice => TokenPurpose::PasskeySecurityNotice,
         }
     }
     /// Prevents a delivery template from crossing identity planes.

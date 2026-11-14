@@ -74,16 +74,30 @@ pub(crate) async fn enqueue(
     payload: Vec<u8>,
     expires: i64,
 ) -> Result<(), Error> {
-    let (directory, organization, administrator) = match context.token.scope {
+    if !purpose.accepts_scope(context.token.scope) {
+        return Err(Error::Invalid);
+    }
+    let (directory, organization, administrator, user) = match context.token.scope {
+        IdentityScope::Application { directory_id }
+            if purpose == DeliveryPurpose::PasskeySecurityNotice =>
+        {
+            (
+                Some(*directory_id.as_uuid()),
+                None,
+                None,
+                Some(*context.token.subject.as_uuid()),
+            )
+        }
         IdentityScope::Application { directory_id } => (
             Some(*directory_id.as_uuid()),
             Some(*context.record.as_uuid()),
             None,
+            None,
         ),
-        IdentityScope::Management => (None, None, Some(*context.token.subject.as_uuid())),
+        IdentityScope::Management => (None, None, Some(*context.token.subject.as_uuid()), None),
     };
     let admin_challenge = administrator.map(|_| *context.record.as_uuid());
-    sqlx::query("INSERT INTO customer_notification_outbox(id,identity_directory_id,organization_invitation_id,administrator_challenge_id,administrator_id,purpose,encrypted_payload,available_at_seconds,expires_at_seconds) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)").bind(context.record.as_uuid()).bind(directory).bind(organization).bind(admin_challenge).bind(administrator).bind(purpose.as_str()).bind(payload).bind(jiff::Timestamp::now().as_second()).bind(expires).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
+    sqlx::query("INSERT INTO customer_notification_outbox(id,identity_directory_id,organization_invitation_id,administrator_challenge_id,administrator_id,purpose,encrypted_payload,available_at_seconds,expires_at_seconds,user_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)").bind(context.record.as_uuid()).bind(directory).bind(organization).bind(admin_challenge).bind(administrator).bind(purpose.as_str()).bind(payload).bind(jiff::Timestamp::now().as_second()).bind(expires).bind(user).execute(&mut **tx).await.map_err(|_|Error::Unavailable)?;
     Ok(())
 }
 /// Encrypted queue projection only.
@@ -132,6 +146,7 @@ impl PgDeliveryQueue {
             "organization_invitation" => DeliveryPurpose::OrganizationInvitation,
             "administrator_invitation" => DeliveryPurpose::AdministratorInvitation,
             "administrator_recovery" => DeliveryPurpose::AdministratorRecovery,
+            "passkey_security_notice" => DeliveryPurpose::PasskeySecurityNotice,
             _ => return Err(DeliveryUnavailable),
         };
         let scope = match row.identity_directory_id {

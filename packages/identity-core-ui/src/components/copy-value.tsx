@@ -24,6 +24,16 @@ export function CopyValue({
       setStatus("failed");
     }
   };
+  if (native && multiline)
+    return (
+      <textarea
+        aria-label={label ?? "Value to copy"}
+        readOnly
+        value={value}
+        rows={Math.min(12, value.split("\n").length)}
+        className="w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
+      />
+    );
   if (native)
     return (
       <input

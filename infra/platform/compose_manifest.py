@@ -131,6 +131,8 @@ def render(installation, records, images):
                 "CUSTOMER_SMTP_SECURITY": "local_fixture",
                 "CUSTOMER_SMTP_FROM": "identity@auth360.local",
                 "CUSTOMER_AUTH_UI_ORIGIN": "http://localhost:3000",
+                "CUSTOMER_PASSKEY_RP_ID": "localhost",
+                "CUSTOMER_PASSKEY_ALLOWED_ORIGINS": "http://localhost:3000",
                 "CUSTOMER_AUTH_UI_BASE_PATH": f"/customer-identity/{deployment}",
             },
             "ports": [f"127.0.0.1:{api_port}:3002", f"127.0.0.1:{ui_port + 1000}:8025"],

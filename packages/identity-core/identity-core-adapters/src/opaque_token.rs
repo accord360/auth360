@@ -80,6 +80,14 @@ fn message(context: TokenContext, token: &SessionToken) -> Vec<u8> {
         TokenPurpose::ConnectionRefresh => 18,
         TokenPurpose::ConnectorSecret => 19,
         TokenPurpose::ConnectionState => 20,
+        TokenPurpose::PasskeySignup => 21,
+        TokenPurpose::PasskeyRecovery => 22,
+        TokenPurpose::PasskeyFlow => 23,
+        TokenPurpose::PasskeyRecoveryCode => 24,
+        TokenPurpose::PasskeyBrowser => 25,
+        TokenPurpose::PasskeyDecoy => 26,
+        TokenPurpose::PasskeyKeyBinding => 27,
+        TokenPurpose::PasskeySecurityNotice => 28,
     });
     match context.scope {
         IdentityScope::Management => {
@@ -106,6 +114,48 @@ fn generate_with(entropy: &impl Entropy) -> Result<SessionToken, DependencyError
 
 #[cfg(test)]
 mod tests {
+    /// Every new passkey proof remains distinct from sessions and password recovery.
+    #[test]
+    fn passkey_purposes_cannot_be_substituted() {
+        use super::*;
+        use identity_core_application::ports::opaque_token::{TokenContext, TokenPurpose};
+        use identity_core_domain::identity::IdentityId;
+        let protector = HmacTokenProtector::new(&[9; 32]);
+        let token = SessionToken::new("purpose-bound-fixture".into()).unwrap();
+        let purposes = [
+            TokenPurpose::Session,
+            TokenPurpose::Recovery,
+            TokenPurpose::PasskeySignup,
+            TokenPurpose::PasskeyRecovery,
+            TokenPurpose::PasskeyFlow,
+            TokenPurpose::PasskeyRecoveryCode,
+            TokenPurpose::PasskeyBrowser,
+            TokenPurpose::PasskeyDecoy,
+            TokenPurpose::PasskeyKeyBinding,
+            TokenPurpose::PasskeySecurityNotice,
+        ];
+        for purpose in purposes {
+            let context = TokenContext {
+                scope: IdentityScope::Management,
+                subject: IdentityId::from_uuid(uuid::Uuid::from_u128(1)),
+                purpose,
+            };
+            let verifier = protector.derive(context, &token);
+            for candidate in purposes {
+                assert_eq!(
+                    protector.verify(
+                        TokenContext {
+                            purpose: candidate,
+                            ..context
+                        },
+                        &token,
+                        &verifier
+                    ),
+                    purpose == candidate
+                );
+            }
+        }
+    }
     #[test]
     fn existing_context_encoding_fixtures_are_unchanged() {
         use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};

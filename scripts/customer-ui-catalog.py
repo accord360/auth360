@@ -56,6 +56,7 @@ for path, methods in spec["paths"].items():
                         "secret",
                         "client_secret",
                         "token",
+                        "recovery_code",
                     ],
                 }
             )
@@ -63,7 +64,9 @@ for path, methods in spec["paths"].items():
         query = [p["name"] for p in op.get("parameters", []) if p["in"] == "query"]
         operation = op["operationId"]
         native = (
-            operation in {"connection_start", "connection_callback", "agent_provision"}
+            operation.startswith("passkey_")
+            or operation
+            in {"connection_start", "connection_callback", "agent_provision"}
             or any(f["secret"] for f in fields)
             or any(
                 x in path
@@ -99,8 +102,8 @@ base = root / "apps/customer-identity-ui/src"
     """// Generated typed operation dispatch. Only enumerated customer operations are callable.
 import {api,ApiError} from './client.server';
 import type {Config} from '../config/config.server';
-export function dispatch(config:Config,token:string|undefined,operation:string,params:Record<string,string>,body?:unknown,query:Record<string,string>={}) {
- const client=api(config,token);
+export function dispatch(config:Config,token:string|undefined,operation:string,params:Record<string,string>,body?:unknown,query:Record<string,string>={},headers:Record<string,string>={}) {
+ const client=api(config,token,headers);
  switch(operation){
 """
     + "\n".join(dispatch)

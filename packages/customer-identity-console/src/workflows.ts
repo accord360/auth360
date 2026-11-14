@@ -30,7 +30,7 @@ export const workflows: Record<string, Workflow> = {
     "Agents",
     "Register software actors that request explicit customer consent. Registration never grants access to customer accounts.",
     ["name", "client_id", "enabled"],
-    ["agent_provision"],
+    ["agent_provision", "agent_create"],
   ),
   agent_deletion_preview: screen(
     "Delete agent",
@@ -146,6 +146,12 @@ export const workflows: Record<string, Workflow> = {
     "Build a secure sign-in experience for your customers.",
     [],
     ["update", "enable", "disable", "retire"],
+  ),
+  authentication_methods: screen(
+    "Authentication methods",
+    "Choose how customers create accounts and sign in to this identity directory.",
+    [],
+    ["passkey_policy_preview", "passkey_policy_apply"],
   ),
   settings: screen(
     "Directory settings",
@@ -389,6 +395,8 @@ export const workflows: Record<string, Workflow> = {
   ]),
 };
 export const actionNames: Record<string, string> = {
+  passkey_policy_preview: "Preview passkey policy",
+  passkey_policy_apply: "Apply passkey policy",
   customer_update_profile: "Edit profile",
   customer_revoke: "Revoke session",
   external_unlink: "Disconnect",

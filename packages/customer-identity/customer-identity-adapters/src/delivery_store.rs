@@ -89,6 +89,8 @@ impl DeliveryQueue for PgDeliveryQueue {
             "verification" => ChallengePurpose::Verification,
             "recovery" => ChallengePurpose::Recovery,
             "invitation" => ChallengePurpose::Invitation,
+            "passkey_signup" => ChallengePurpose::PasskeySignup,
+            "passkey_recovery" => ChallengePurpose::PasskeyRecovery,
             _ => return Err(DeliveryUnavailable),
         };
         tx.commit().await.map_err(|_| DeliveryUnavailable)?;

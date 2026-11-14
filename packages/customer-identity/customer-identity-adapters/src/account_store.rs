@@ -184,7 +184,7 @@ impl AccountOperations for PgIdentityStore {
                 "UPDATE customer_administrator_credentials SET password_hash=$3,revision=revision+1 WHERE $1::uuid IS NULL AND administrator_id=$2 AND revision=$4"
             }
             IdentityScope::Application { .. } => {
-                "UPDATE customer_user_credentials SET password_hash=$3,revision=revision+1 WHERE identity_directory_id=$1 AND user_id=$2 AND revision=$4"
+                "UPDATE customer_user_credentials SET password_hash=$3,revision=revision+1 WHERE identity_directory_id=$1 AND user_id=$2 AND revision=$4 AND EXISTS(SELECT 1 FROM identity_directories d WHERE d.id=$1 AND d.passwords_allowed AND NOT d.passkey_required)"
             }
         };
         if sqlx::query(query)

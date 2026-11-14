@@ -26,6 +26,15 @@ Shared adapters also implement bounded password enrollment and purpose/scope/sub
 opaque HMAC token verifiers. These are cryptographic mechanisms, not a complete signup
 or recovery workflow; customer/workforce products own those policies and transactions.
 
+Passkey domain/application modules now provide explicit deployment/product/directory,
+browser, purpose, target and revision-bound ceremonies, five-minute expiry, limiting
+and atomic-store contracts. The shared WebAuthn adapter supplies high-level
+registration/assertion verification, server-only state encoding, required UV,
+immutable backup eligibility and suppressed vendor trace material. Products must
+implement the persistence/eligibility/audit contracts; the core does not create
+accounts or decide recovery policy. See the
+[Customer Identity passkey guide](../../docs/customer-passkeys.md).
+
 Authenticated secret envelopes now use a narrow asynchronous application port.
 The explicit local AES-256-GCM adapter binds plane/directory, subject, purpose and
 record identity, uses fresh OS entropy and bounds payload size. It provides no

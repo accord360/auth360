@@ -103,7 +103,7 @@ impl ReadinessProbe for PostgresProbe {
     async fn check(&self) -> Result<(), Unavailable> {
         let started = Instant::now();
         let result: Result<(), Unavailable> = tokio::time::timeout(self.timeout, async {
-            let valid: bool = sqlx::query_scalar("SELECT count(*) = 1 AND bool_and(singleton AND product = 'customer' AND schema_version = 37) FROM customer_installation")
+            let valid: bool = sqlx::query_scalar("SELECT count(*) = 1 AND bool_and(singleton AND product = 'customer' AND schema_version = 39) FROM customer_installation")
                 .fetch_one(&self.pool).await.map_err(|_| Unavailable)?;
             if valid { Ok(()) } else { Err(Unavailable) }
         }.instrument(tracing::info_span!("customer.database.readiness"))).await.unwrap_or(Err(Unavailable));
@@ -132,10 +132,21 @@ async fn preflight(connection: &mut sqlx::PgConnection) -> Result<(), Unavailabl
     .await
     .map_err(|_| Unavailable)?;
     let version = match versions.as_slice() {
-        [version @ (1..=37)] => *version,
+        [version @ (1..=39)] => *version,
         _ => return Err(Unavailable),
     };
     let mut expected = vec!["customer_installation", "_sqlx_migrations"];
+    if version >= 38 {
+        expected.extend([
+            "customer_passkey_rp",
+            "customer_passkey_users",
+            "customer_passkeys",
+            "customer_passkey_flows",
+            "customer_passkey_ceremonies",
+            "customer_passkey_recovery_kits",
+            "customer_passkey_recovery_codes",
+        ]);
+    }
     if version >= 37 {
         expected.push("customer_connected_apps");
     }
