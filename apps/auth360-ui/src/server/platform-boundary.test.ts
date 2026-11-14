@@ -157,24 +157,30 @@ describe("platform BFF boundary", () => {
   });
 });
 
-it.each(["light", "dark"])("themes cancelled and failed callbacks in %s mode without reflecting callback data", async (mode) => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  for (const palette of ["emerald", "indigo", "amber", "slate"]) {
-    for (const cancelled of [true, false]) {
-      const response = await secureRequest(new Request(
-        `http://localhost:3000/auth/callback?${cancelled ? "error=access_denied&" : ""}state=private-state-canary`,
-        { headers: { cookie: `auth360_appearance=${mode}.${palette}` } },
-      ), () => new Response("unexpected"));
-      const html = await response.text();
-      expect(response.status).toBe(cancelled ? 200 : 503);
-      expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(html).toContain(`data-theme="${mode}"`);
-      expect(html).toContain(`data-palette="${palette}"`);
-      expect(html).toContain('href="/assets/platform.css"');
-      expect(html).toContain(cancelled ? "Sign-in cancelled" : "Unable to complete this request");
-      expect(html).not.toMatch(/private-state-canary|<script|__TSR/);
+it.each(["light", "dark"])(
+  "themes cancelled and failed callbacks in %s mode without reflecting callback data",
+  async (mode) => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    for (const palette of ["emerald", "indigo", "amber", "slate"]) {
+      for (const cancelled of [true, false]) {
+        const response = await secureRequest(
+          new Request(
+            `http://localhost:3000/auth/callback?${cancelled ? "error=access_denied&" : ""}state=private-state-canary`,
+            { headers: { cookie: `auth360_appearance=${mode}.${palette}` } },
+          ),
+          () => new Response("unexpected"),
+        );
+        const html = await response.text();
+        expect(response.status).toBe(cancelled ? 200 : 503);
+        expect(response.headers.get("cache-control")).toBe("no-store");
+        expect(html).toContain(`data-theme="${mode}"`);
+        expect(html).toContain(`data-palette="${palette}"`);
+        expect(html).toContain('href="/assets/platform.css"');
+        expect(html).toContain(cancelled ? "Sign-in cancelled" : "Unable to complete this request");
+        expect(html).not.toMatch(/private-state-canary|<script|__TSR/);
+      }
     }
-  }
-  expect(fetch).not.toHaveBeenCalled();
-});
+    expect(fetch).not.toHaveBeenCalled();
+  },
+);

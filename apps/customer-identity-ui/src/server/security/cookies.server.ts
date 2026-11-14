@@ -62,7 +62,8 @@ export function setCookie(
   path = "/",
 ): string {
   if (value.length > 3800) throw new Error("Cookie too large");
-  if (config.basePath && name !== "auth360_appearance") name += "_mount_" + config.basePath.split("/").at(-1);
+  if (config.basePath && name !== "auth360_appearance")
+    name += "_mount_" + config.basePath.split("/").at(-1);
   return `${name}=${value}; Path=${name === "auth360_appearance" ? path : (config.basePath ?? "") + path}; HttpOnly; SameSite=Lax; Max-Age=${seconds}${config.origin.startsWith("https:") ? "; Secure" : ""}`;
 }
 export function sameSecret(a: string, b: string): boolean {
@@ -99,12 +100,16 @@ export function assertSessionCapacity(request: Request, directory?: string): voi
 export function mountedCookies(value: string, config: Config): string {
   if (!config.basePath) return value;
   const suffix = "_mount_" + config.basePath.split("/").at(-1);
-  return value.split(";").map(pair => pair.trim()).flatMap(pair => {
-    const index = pair.indexOf("=");
-    if (index < 1) return [];
-    const name = pair.slice(0, index);
-    if (name === "auth360_appearance") return [pair];
-    if (!name.startsWith("customer_") || !name.endsWith(suffix)) return [];
-    return [name.slice(0, -suffix.length) + pair.slice(index)];
-  }).join("; ");
+  return value
+    .split(";")
+    .map((pair) => pair.trim())
+    .flatMap((pair) => {
+      const index = pair.indexOf("=");
+      if (index < 1) return [];
+      const name = pair.slice(0, index);
+      if (name === "auth360_appearance") return [pair];
+      if (!name.startsWith("customer_") || !name.endsWith(suffix)) return [];
+      return [name.slice(0, -suffix.length) + pair.slice(index)];
+    })
+    .join("; ");
 }

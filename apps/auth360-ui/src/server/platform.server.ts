@@ -239,7 +239,13 @@ export async function secureRequest(
       response = redirect(result.value.authorization_url, [
         setCookie(bindingCookie, result.value.binding, 600, "/auth"),
       ]);
-    } else if (url.pathname === "/auth/callback" && request.method === "GET" && url.searchParams.get("error") === "access_denied" && url.searchParams.getAll("error").length === 1 && !url.searchParams.has("code")) {
+    } else if (
+      url.pathname === "/auth/callback" &&
+      request.method === "GET" &&
+      url.searchParams.get("error") === "access_denied" &&
+      url.searchParams.getAll("error").length === 1 &&
+      !url.searchParams.has("code")
+    ) {
       response = statusResponse(request, 200, true);
       response.headers.append("set-cookie", setCookie(bindingCookie, "", 0, "/auth"));
     } else if (url.pathname === "/auth/callback" && request.method === "GET") {

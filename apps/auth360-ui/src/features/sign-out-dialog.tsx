@@ -22,7 +22,14 @@ export function SignOutDialog({ icon = false }: { icon?: boolean }) {
           size={icon ? "icon" : "default"}
           className={icon ? "sidebar-signout" : undefined}
         >
-          <a href="/auth/logout" aria-label="Sign out" onClick={(event) => { event.preventDefault(); setOpen(true); }}>
+          <a
+            href="/auth/logout"
+            aria-label="Sign out"
+            onClick={(event) => {
+              event.preventDefault();
+              setOpen(true);
+            }}
+          >
             {icon ? <LogOut size={17} aria-hidden="true" /> : "Sign out"}
           </a>
         </Button>
