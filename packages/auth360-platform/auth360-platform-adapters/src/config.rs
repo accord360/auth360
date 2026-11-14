@@ -35,9 +35,15 @@ impl Config {
     }
 }
 
-fn setting(name: &str) -> Result<Option<String>, &'static str> {
-    let value = std::env::var(name).ok();
-    let file = std::env::var(format!("{name}_FILE")).ok();
+pub(crate) fn setting(name: &str) -> Result<Option<String>, &'static str> {
+    setting_with(&|name| std::env::var(name).ok(), name)
+}
+pub(crate) fn setting_with(
+    get: &impl Fn(&str) -> Option<String>,
+    name: &str,
+) -> Result<Option<String>, &'static str> {
+    let value = get(name);
+    let file = get(&format!("{name}_FILE"));
     match (value, file) {
         (Some(_), Some(_)) => Err("conflicting platform configuration sources"),
         (Some(value), None) => Ok(Some(value)),
@@ -159,9 +165,42 @@ impl Config {
                 .unwrap_or_else(|_| "/managed-material".into())
                 .into(),
             installation: self.installation_id,
-            project: std::env::var("COMPOSE_PROJECT_NAME")
-                .map_err(|_| "root Compose project required")?,
+            project: if kubernetes()?.is_some() {
+                "kubernetes".into()
+            } else {
+                std::env::var("COMPOSE_PROJECT_NAME")
+                    .map_err(|_| "root Compose project required")?
+            },
             encryption_keys,
         })
     }
+}
+
+impl Config {
+    /// Load only non-secret infrastructure admission settings, separately from worker credentials.
+    pub async fn provisioning(&self, pool: &sqlx::PgPool) -> Result<(), &'static str> {
+        let runtime = match setting("AUTH360_PROVISIONING_CONFIG")? {
+            Some(value) => {
+                serde_json::from_str(&value).map_err(|_| "invalid provisioning configuration")?
+            }
+            None => crate::runtime::Runtime {
+                backend: "compose".into(),
+                ui_origin: "http://localhost:3000".into(),
+                api_domain: "localhost".into(),
+                profiles: vec![],
+            },
+        };
+        crate::runtime::initialize(pool, &runtime)
+            .await
+            .map_err(|_| "incompatible provisioning configuration")
+    }
+}
+
+/// Read bounded trusted Kubernetes templates and mounted profile references.
+pub fn kubernetes() -> Result<Option<crate::kubernetes::Config>, &'static str> {
+    setting("AUTH360_KUBERNETES_CONFIG")?
+        .map(|value| {
+            serde_json::from_str(&value).map_err(|_| "invalid Kubernetes worker configuration")
+        })
+        .transpose()
 }

@@ -8,6 +8,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = postgres::initialize(&config.database_url, config.installation_id)
         .await
         .map_err(|_| "platform database initialization failed")?;
+    config.provisioning(&pool).await?;
     let cleanup = config.authentication(pool.clone())?;
     let cleanup_task = tokio::spawn(async move {
         if let Some(state) = cleanup {

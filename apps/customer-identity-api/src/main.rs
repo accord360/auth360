@@ -54,6 +54,9 @@ async fn run(
     let probe = PostgresProbe::initialize(&config, measurements.clone())
         .await
         .map_err(|_| ())?;
+    customer_identity_adapters::ovh_config::pin(&probe.pool(), &config)
+        .await
+        .map_err(|_| ())?;
     let business = customer_identity_adapters::business_http::BusinessState::initialize_with_vault(
         probe.pool(),
         authentication,

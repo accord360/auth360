@@ -386,11 +386,15 @@ export interface components {
         };
         /** @description Safe status view available to every current workspace member. */
         Deployment: {
+            /** @description Canonical API origin. */
+            api_origin: string;
             /**
              * Format: int32
-             * @description Public loopback API port.
+             * @description Diagnostic reserved local API port.
              */
             api_port: number;
+            /** @description Immutable provisioning backend. */
+            backend: string;
             /** @description Persisted desired lifecycle. */
             desired_state: string;
             /**
@@ -418,6 +422,10 @@ export interface components {
             stage: string;
             /** @description Current observed lifecycle. */
             status: string;
+            /** @description Retained console mount. */
+            ui_base_path: string;
+            /** @description Canonical browser origin. */
+            ui_origin: string;
             /**
              * Format: int32
              * @description Independent product console port.

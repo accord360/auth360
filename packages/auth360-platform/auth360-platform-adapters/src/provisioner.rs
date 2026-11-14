@@ -42,6 +42,8 @@ struct Worker {
     random: HmacTokenProtector,
     passwords: Argon2PasswordVerifier,
     images: BTreeMap<String, String>,
+    kubernetes: Option<crate::kubernetes::Backend>,
+    smtp: crate::notification::Smtp,
 }
 async fn output(command: &mut tokio::process::Command) -> Result<Vec<u8>, Error> {
     use tokio::io::AsyncReadExt;
@@ -451,6 +453,11 @@ impl Worker {
         true
     }
     async fn observe_one(&self) -> Result<(), Error> {
+        if let Some(kubernetes) = &self.kubernetes {
+            return kubernetes
+                .observe(&self.pool, self.config.installation)
+                .await;
+        }
         let candidate:Option<(Uuid,String,i64,i32,i32)>=sqlx::query_as("SELECT d.id,d.status,d.revision,d.api_port,d.ui_port FROM platform_deployments d WHERE d.status IN ('ready','stopped') AND (d.observed_at IS NULL OR d.observed_at<now()-interval '30 seconds') ORDER BY d.observed_at NULLS FIRST,d.id LIMIT 1").fetch_optional(&self.pool).await.map_err(|_|Error::Unavailable)?;
         let Some((id, status, revision, api_port, ui_port)) = candidate else {
             return Ok(());
@@ -492,6 +499,12 @@ impl Worker {
         jobs::renew(&self.pool, lease).await?;
         jobs::admit(&self.pool, lease).await?;
         jobs::stage(&self.pool, lease, "preparing_secrets").await?;
+        if let Some(kubernetes) = &self.kubernetes {
+            let material = self.protected_material(lease, &identifier).await?;
+            return kubernetes
+                .execute(&self.pool, lease, self.config.installation, material)
+                .await;
+        }
         self.material(lease, &identifier).await?;
         jobs::stage(&self.pool, lease, "registering_compose").await?;
         self.manifest(lease, api_port, ui_port, false).await?;
@@ -625,6 +638,36 @@ pub async fn run(pool: PgPool, config: Config) -> Result<(), Error> {
         return Err(Error::Invalid);
     }
     let _maintenance = vault_upgrade::worker_guard(&pool).await?;
+    let kubernetes = crate::config::kubernetes()
+        .map_err(|_| Error::Invalid)?
+        .map(crate::kubernetes::Backend::new)
+        .transpose()?;
+    let backend: String =
+        sqlx::query_scalar("SELECT backend FROM platform_runtime WHERE singleton")
+            .fetch_one(&pool)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+    if (backend == "kubernetes") != kubernetes.is_some() {
+        return Err(Error::Conflict);
+    }
+    if let Some(kubernetes) = &kubernetes {
+        let profiles: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM platform_custody_profiles")
+            .fetch_all(&pool)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        if profiles.len() != kubernetes.config.profiles.len()
+            || profiles
+                .iter()
+                .any(|id| !kubernetes.config.profiles.contains_key(id))
+        {
+            return Err(Error::Conflict);
+        }
+    }
+    let images = if kubernetes.is_some() {
+        BTreeMap::new()
+    } else {
+        images(Path::new("/platform-config/image-manifest.json")).await?
+    };
     let worker = Worker {
         envelope: LocalSecretEnvelope::with_keys(&config.encryption_keys)
             .map_err(|_| Error::Unavailable)?,
@@ -632,7 +675,9 @@ pub async fn run(pool: PgPool, config: Config) -> Result<(), Error> {
         passwords: Argon2PasswordVerifier::new(Default::default())
             .await
             .map_err(|_| Error::Unavailable)?,
-        images: images(Path::new("/platform-config/image-manifest.json")).await?,
+        images,
+        smtp: crate::notification::Smtp::from_env(kubernetes.is_some())?,
+        kubernetes,
         pool,
         config,
     };
@@ -642,10 +687,13 @@ pub async fn run(pool: PgPool, config: Config) -> Result<(), Error> {
 async fn health(worker: &Worker) -> Result<(), Error> {
     loop {
         let database = sqlx::query("SELECT 1").execute(&worker.pool).await.is_ok();
-        let docker =
+        let docker = if worker.kubernetes.is_some() {
+            true
+        } else {
             output(tokio::process::Command::new("docker").args(["info", "--format", "{{.ID}}"]))
                 .await
-                .is_ok();
+                .is_ok()
+        };
         let _ = std::fs::write(
             "/tmp/auth360-worker-health",
             if database && docker {
@@ -663,7 +711,7 @@ async fn lane(worker: &Worker) -> Result<(), Error> {
         if worker.observe_one().await.is_err() {
             eprintln!("platform_observation unavailable");
         }
-        if crate::notification::deliver_one(&worker.pool, &worker.envelope)
+        if crate::notification::deliver(&worker.pool, &worker.envelope, &worker.smtp)
             .await
             .is_err()
         {

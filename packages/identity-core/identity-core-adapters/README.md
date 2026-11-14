@@ -147,3 +147,5 @@ client identity, scope consistency and a future bounded expiry are required;
 there is no guessed lifetime or response-selected credential destination. See the
 [provider broker guide](../../../docs/customer-provider-authorization.md#salesforce-token-expiry)
 for setup and failure behavior.
+
+`ovh_kms` provides bounded regional mTLS transport and independently allowlisted ES256/envelope custody. It validates non-extractable metadata, verifies raw ES256 locally and binds versioned `OVH1` envelopes to canonical context. The injectable transport is covered by real signature, context/tamper, malformed-key and timeout fixtures. See the [operator contract](../../../infra/kubernetes/README.md#ovh-custody-profiles); fixtures do not prove live OVH access.

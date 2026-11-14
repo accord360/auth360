@@ -19,6 +19,22 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  kubernetes:
+    name: Offline Kubernetes release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.37.2
+      - name: Verify render, release gates and export boundary
+        run: python3 infra/kubernetes/test_render.py
+      - name: Render production context without cluster access
+        run: kubectl kustomize infra/kubernetes/overlays/prod > /dev/null
+
   rust:
     name: Rust checks
     runs-on: ubuntu-latest

@@ -298,3 +298,7 @@ and recovery on the identity service; recovery returns to a fresh passkey sign-i
 before resuming a still-valid authorization request. See the
 [passkey setup/recovery guide](../../../docs/customer-passkeys.md). This feature
 change does not modify an existing Sales Genie deployment or its saved data.
+
+## Kubernetes private transport
+
+The [k0s deployment guide](../../../infra/kubernetes/README.md) prepares a separate single-replica runtime and retained operation journal. `SALES_GENIE_API_TRANSPORT=kubernetes` explicitly permits only `http://ci-<deployment UUID>-api.auth360-managed.svc:3002` (also `.svc.cluster.local`), and binds that UUID to the configured public issuer host. Public issuer/UI/callbacks remain HTTPS. The default transport retains HTTPS production validation and explicit loopback-only local mode. Restart requires fresh sign-in; journal persistence does not replay pending session work. The review manifest stays at zero replicas until independent application/connector credentials are supplied.

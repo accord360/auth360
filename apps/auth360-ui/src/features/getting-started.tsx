@@ -78,7 +78,7 @@ export function GettingStarted({
             {canOperate && ready && (
               <a
                 className="mt-3 inline-block font-medium text-primary underline"
-                href={`/customer-identity/${ready.id}/admin/identity-directories`}
+                href={`${ready.ui_origin}${ready.ui_base_path}/admin/identity-directories`}
               >
                 Open Customer Identity console
               </a>

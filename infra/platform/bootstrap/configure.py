@@ -6,9 +6,42 @@ import os
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlsplit
 
-ROOT = Path("/secrets")
-API = "http://platform-auth-api:3002"
+ROOT = Path(os.environ.get("AUTH360_BOOTSTRAP_STATE_DIRECTORY", "/secrets"))
+API = os.environ.get("AUTH360_BOOTSTRAP_API_ORIGIN", "http://platform-auth-api:3002")
+PUBLIC_API = os.environ.get("AUTH360_BOOTSTRAP_PUBLIC_API_ORIGIN")
+UI = os.environ.get("AUTH360_BOOTSTRAP_UI_ORIGIN", "http://localhost:3000")
+IDENTIFIER = os.environ.get(
+    "AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER", "operator@auth360.local"
+)
+SIGNING_REFERENCE = os.environ.get("AUTH360_BOOTSTRAP_SIGNING_REFERENCE")
+KUBERNETES = os.environ.get("AUTH360_BOOTSTRAP_STORE") == "kubernetes"
+if KUBERNETES:
+    from state import KubernetesState
+
+    STORE = KubernetesState()
+    if (
+        not PUBLIC_API
+        or not SIGNING_REFERENCE
+        or urlsplit(UI).scheme != "https"
+        or urlsplit(PUBLIC_API).scheme != "https"
+    ):
+        raise SystemExit(
+            "Public bootstrap requires HTTPS origins and an explicit remote signing reference"
+        )
+for origin in [UI, *([PUBLIC_API] if PUBLIC_API else [])]:
+    parsed = urlsplit(origin)
+    if (
+        not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise SystemExit("Bootstrap requires canonical origins")
+CALLBACK = UI + "/auth/callback"
 TOKEN = None
 
 
@@ -35,7 +68,25 @@ def request(method, path, body=None):
         raise ApiFailure(error.code) from None
 
 
+def exists(name):
+    return STORE.exists(name) if KUBERNETES else (ROOT / name).exists()
+
+
+def load(name):
+    return STORE.load(name) if KUBERNETES else (ROOT / name).read_text()
+
+
+def remove(name):
+    if KUBERNETES:
+        STORE.remove(name)
+    else:
+        (ROOT / name).unlink()
+
+
 def save(name, value):
+    if KUBERNETES:
+        STORE.save(name, value)
+        return
     temporary = ROOT / (name + ".tmp")
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as output:
@@ -60,21 +111,29 @@ def items(path):
 with (ROOT / ".configure.lock").open("a") as lock:
     fcntl.flock(lock, fcntl.LOCK_EX)
     try:
-        password = (ROOT / "operator-password").read_text()
+        password = (
+            Path("/bootstrap-inputs/operator-password").read_text()
+            if KUBERNETES
+            else load("operator-password")
+        )
         try:
             TOKEN = request(
                 "POST",
                 "/v1/admin/auth/login",
-                {"identifier": "operator@auth360.local", "password": password},
+                {"identifier": IDENTIFIER, "password": password},
             )["access_token"]
         except ApiFailure as error:
             if error.status != 401:
                 raise
-            initial = (ROOT / "bootstrap-password").read_text()
+            initial = (
+                Path("/bootstrap-inputs/bootstrap-password").read_text()
+                if KUBERNETES
+                else load("bootstrap-password")
+            )
             TOKEN = request(
                 "POST",
                 "/v1/admin/auth/login",
-                {"identifier": "operator@auth360.local", "password": initial},
+                {"identifier": IDENTIFIER, "password": initial},
             )["access_token"]
             request(
                 "POST",
@@ -84,7 +143,7 @@ with (ROOT / ".configure.lock").open("a") as lock:
             TOKEN = request(
                 "POST",
                 "/v1/admin/auth/login",
-                {"identifier": "operator@auth360.local", "password": password},
+                {"identifier": IDENTIFIER, "password": password},
             )["access_token"]
         directories = [
             d
@@ -115,6 +174,11 @@ with (ROOT / ".configure.lock").open("a") as lock:
                 },
             )
         directory = request("GET", path)
+        if (
+            PUBLIC_API
+            and directory["issuer"] != PUBLIC_API + "/directories/" + directory["id"]
+        ):
+            raise RuntimeError("Public issuer configuration mismatch")
         if directory["status"] != "active":
             raise RuntimeError(
                 "Platform directory is not active; operator recovery required"
@@ -124,7 +188,15 @@ with (ROOT / ".configure.lock").open("a") as lock:
             staged = [k for k in keys if k["status"] == "staged"]
             if len(staged) > 1:
                 raise RuntimeError("Ambiguous signing initialization")
-            key = staged[0] if staged else request("POST", path + "/signing-keys", {})
+            key = (
+                staged[0]
+                if staged
+                else request(
+                    "POST",
+                    path + "/signing-keys",
+                    {"key_reference": SIGNING_REFERENCE} if SIGNING_REFERENCE else {},
+                )
+            )
             request(
                 "POST",
                 path + "/signing-keys/" + key["id"] + "/activate",
@@ -154,23 +226,23 @@ with (ROOT / ".configure.lock").open("a") as lock:
                     "require_pkce": True,
                     "require_dpop": False,
                     "require_organization": False,
-                    "redirect_uris": ["http://localhost:3000/auth/callback"],
-                    "post_logout_redirect_uris": ["http://localhost:3000/"],
+                    "redirect_uris": [CALLBACK],
+                    "post_logout_redirect_uris": [UI + "/"],
                     "oidc_scopes": ["openid", "profile", "email"],
                     "scope_ids": [],
                 },
             )
         )
-        if client["admission"] != "verified_directory_members" or client[
-            "redirect_uris"
-        ] != ["http://localhost:3000/auth/callback"]:
+        if (
+            client["admission"] != "verified_directory_members"
+            or client["redirect_uris"] != [CALLBACK]
+            or client["post_logout_redirect_uris"] != [UI + "/"]
+        ):
             raise RuntimeError(
                 "Platform client configuration drift requires operator review"
             )
-        config_file = ROOT / "platform-oidc.json"
-        if not config_file.exists():
-            pending = ROOT / "client-secret-pending"
-            if pending.exists():
+        if not exists("platform-oidc.json"):
+            if exists("client-secret-pending"):
                 raise RuntimeError(
                     "Ambiguous client secret issuance: operator recovery required"
                 )
@@ -186,29 +258,38 @@ with (ROOT / ".configure.lock").open("a") as lock:
                     "issuer": directory["issuer"],
                     "client_id": client["id"],
                     "client_secret": issued["client_secret"],
-                    "redirect_uri": "http://localhost:3000/auth/callback",
+                    "redirect_uri": CALLBACK,
                 },
             )
-            pending.unlink()
+            remove("client-secret-pending")
         else:
-            config = json.loads(config_file.read_text())
+            config = json.loads(load("platform-oidc.json"))
             if (
                 config["client_id"] != client["id"]
                 or config["issuer"] != directory["issuer"]
+                or config["redirect_uri"] != CALLBACK
             ):
                 raise RuntimeError("Persisted platform issuer mismatch")
-        # Publish only relying-party configuration into the platform's own volume.
-        destination = Path("/platform-config/oidc.json")
-        value = config_file.read_bytes()
-        if not destination.exists() or destination.read_bytes() != value:
-            temporary = destination.with_suffix(".tmp")
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o400)
-            with os.fdopen(fd, "wb") as output:
-                output.write(value)
-                output.flush()
-                os.fsync(output.fileno())
-            os.chown(temporary, 65532, 65532)
-            temporary.replace(destination)
+        if KUBERNETES:
+            STORE.publish(load("platform-oidc.json"))
+        else:
+            # Publish only relying-party configuration into the platform's own volume.
+            destination = Path(
+                os.environ.get(
+                    "AUTH360_BOOTSTRAP_OUTPUT_FILE", "/platform-config/oidc.json"
+                )
+            )
+            value = load("platform-oidc.json").encode()
+            if not destination.exists() or destination.read_bytes() != value:
+                temporary = destination.with_suffix(".tmp")
+                fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o400)
+                with os.fdopen(fd, "wb") as output:
+                    output.write(value)
+                    output.flush()
+                    os.fsync(output.fileno())
+                if os.geteuid() == 0:
+                    os.chown(temporary, 65532, 65532)
+                temporary.replace(destination)
         print("Platform authentication configured")
     except ApiFailure as error:
         raise SystemExit(

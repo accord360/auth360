@@ -114,3 +114,32 @@ def test_signup_stays_on_trusted_ui_and_in_same_directory(config: Config) -> Non
     ]:
         with pytest.raises(ValueError):
             Config(_env_file=None, **{**values, "signup_url": url})
+
+
+def test_kubernetes_private_transport_is_explicit_and_bound_to_public_deployment():
+    deployment = str(uuid4())
+    directory = str(uuid4())
+    values = {
+        "environment": "production",
+        "public_origin": "https://genie.example.test",
+        "issuer": f"https://{deployment}.ci.example.test/directories/{directory}",
+        "api_url": f"http://ci-{deployment}-api.auth360-managed.svc:3002",
+        "api_transport": "kubernetes",
+        "client_id": str(uuid4()),
+        "client_secret": "private-client-fixture",
+        "gemini_api_key": "private-model-fixture",
+        "gemini_model": "gemini-fixture",
+        "calendar_connector_id": str(uuid4()),
+        "gmail_connector_id": str(uuid4()),
+    }
+    config = Config(_env_file=None, **values)
+    assert config.api_url == values["api_url"]
+    for change in [
+        {"api_transport": "public_https"},
+        {"api_url": "http://169.254.169.254:3002"},
+        {"api_url": f"http://ci-{uuid4()}-api.auth360-managed.svc:3002"},
+        {"api_url": values["api_url"] + "/path"},
+        {"api_url": values["api_url"].replace("auth360-managed", "other")},
+    ]:
+        with pytest.raises(ValueError):
+            Config(_env_file=None, **{**values, **change})

@@ -187,10 +187,18 @@
       "Deployment": {
         "description": "Safe status view available to every current workspace member.",
         "properties": {
+          "api_origin": {
+            "description": "Canonical API origin.",
+            "type": "string"
+          },
           "api_port": {
-            "description": "Public loopback API port.",
+            "description": "Diagnostic reserved local API port.",
             "format": "int32",
             "type": "integer"
+          },
+          "backend": {
+            "description": "Immutable provisioning backend.",
+            "type": "string"
           },
           "desired_state": {
             "description": "Persisted desired lifecycle.",
@@ -237,6 +245,14 @@
             "description": "Current observed lifecycle.",
             "type": "string"
           },
+          "ui_base_path": {
+            "description": "Retained console mount.",
+            "type": "string"
+          },
+          "ui_origin": {
+            "description": "Canonical browser origin.",
+            "type": "string"
+          },
           "ui_port": {
             "description": "Independent product console port.",
             "format": "int32",
@@ -251,6 +267,10 @@
           "desired_state",
           "stage",
           "revision",
+          "backend",
+          "api_origin",
+          "ui_origin",
+          "ui_base_path",
           "api_port",
           "ui_port"
         ],

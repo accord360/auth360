@@ -30,3 +30,8 @@ docker-compose.override.yml
 auth360-reset-*/
 auth360-schema-test-*/
 docker-compose.override.yml.before-ui-upgrade
+# Operator-only Kubernetes inputs must never enter build contexts.
+infra/kubernetes/private/
+infra/kubernetes/config.local.json
+infra/kubernetes/release.local.json
+auth360-recovery-*/

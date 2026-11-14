@@ -1,0 +1,53 @@
+{
+  "installation": "10000000-0000-4000-8000-000000000001",
+  "hosts": {
+    "platform": "auth360.awwwkshay.com",
+    "identity_api": "auth360-login-api.awwwkshay.com",
+    "identity_ui": "auth360-login.awwwkshay.com",
+    "sales_genie": "sales-genie-demo.awwwkshay.com",
+    "managed_api_suffix": "customer-demo.awwwkshay.com"
+  },
+  "ingress_class": "nginx",
+  "cluster_issuer": "letsencrypt-prod",
+  "storage_class": "auth360-longhorn-retain",
+  "backup_destination": "s3://REPLACE-auth360-backups",
+  "backup_endpoint": "https://s3.gra.io.cloud.ovh.net",
+  "smtp": {
+    "host": "REPLACE-smtp.example.com",
+    "port": 465,
+    "security": "tls",
+    "from": "identity@awwwkshay.com"
+  },
+  "platform_auth": {
+    "endpoint": "https://ap-south-mum.okms.ovh.net",
+    "domain": "10000000-0000-4000-8000-000000000002",
+    "signing_key": "10000000-0000-4000-8000-000000000003",
+    "wrapping_key": "10000000-0000-4000-8000-000000000004",
+    "vault_key": "10000000-0000-4000-8000-000000000005",
+    "credentials_secret": "auth360-login-ovh",
+    "backup_secret": "auth360-login-backup"
+  },
+  "profiles": {
+    "20000000-0000-4000-8000-000000000001": {
+      "endpoint": "https://ap-south-mum.okms.ovh.net",
+      "domain": "20000000-0000-4000-8000-000000000002",
+      "signing_key": "20000000-0000-4000-8000-000000000003",
+      "wrapping_key": "20000000-0000-4000-8000-000000000004",
+      "vault_key": "20000000-0000-4000-8000-000000000005",
+      "credentials_secret": "auth360-profile-1-ovh",
+      "backup_secret": "auth360-profile-1-backup"
+    }
+  },
+  "sales_genie": {
+    "issuer": "https://REPLACE.customer-demo.awwwkshay.com/directories/REPLACE",
+    "api_url": "http://ci-REPLACE-api.auth360-managed.svc:3002",
+    "auth_ui_origin": "https://auth360.awwwkshay.com",
+    "signup_url": "https://auth360.awwwkshay.com/customer-identity/REPLACE/identity-directories/REPLACE/signup",
+    "client_id": "REPLACE",
+    "calendar_connector_id": "REPLACE",
+    "gmail_connector_id": "REPLACE",
+    "gemini_model": "REPLACE"
+  },
+  "capacity_approved": false,
+  "secret_inventory_verified": false
+}

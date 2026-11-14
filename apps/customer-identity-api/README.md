@@ -627,3 +627,7 @@ require clients.read and exclude foreign/retired records. The methods GET accept
 optional client_id under clients.read for the selected same-directory application's
 requirement and revision. Application proposals retain clients.write authorization;
 directory proposals retain directory.write. Neither reads nor preview commit policy.
+
+## OVH remote custody
+
+Production signing and vault custody may explicitly select `ovh_kms` with distinct immutable key UUIDs and mounted scoped mTLS credentials. Startup proves remote signing/contextual envelopes and pins adopted remote/public identity; no local/AWS fallback occurs. Key staging accepts `key_reference` (OVH UUID or AWS ARN); `kms_key_arn` remains an exclusive compatibility alias. The [k0s custody guide](../../infra/kubernetes/README.md#ovh-custody-profiles) lists every setting and the provider contract. Forward migrations preserve existing backend discriminators and local data.

@@ -127,14 +127,14 @@ export function WorkspacePage({
                 {item.status === "failed" && item.safe_error && (
                   <p role="status" className="mt-3">
                     Provisioning could not complete. Existing data is retained. Retry or review the
-                    local worker.
+                    deployment worker.
                   </p>
                 )}
                 {item.status === "ready" && (
                   <div className="mt-4 space-y-3">
                     <a
                       className="text-primary underline"
-                      href={`/customer-identity/${item.id}/admin/identity-directories`}
+                      href={`${item.ui_origin}${item.ui_base_path}/admin/identity-directories`}
                       target="_blank"
                       rel="noreferrer"
                     >

@@ -96,3 +96,7 @@ For the strongest supply-chain policy, pin third-party GitHub Actions to full
 commit SHAs at repository adoption time and let Dependabot update those pins.
 The template uses readable major-version tags so new repositories receive the
 maintainers' compatible security fixes immediately.
+
+## k0s image publication
+
+`publish-k0s.yml` is manual-dispatch only. It builds Linux/amd64 platform API/UI, a Docker-free Kubernetes worker, Customer Identity API/UI, bootstrap and Sales Genie; digest artifacts are merged into `release.json`. Operators separately pin a compatible CNPG PostgreSQL digest. Rendering/export/preflight and manual Argo activation are described in the [k0s runbook](../infra/kubernetes/README.md). The workflow does not push infrastructure changes or sync applications.

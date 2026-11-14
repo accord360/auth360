@@ -59,6 +59,7 @@ mod authority_store;
 mod authority_http;
 
 pub mod custody;
+pub mod ovh_config;
 pub mod signing_config;
 
 pub mod signing_store;

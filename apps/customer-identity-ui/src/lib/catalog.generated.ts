@@ -2969,9 +2969,21 @@ export const catalog = [
     query: [],
     fields: [
       {
+        name: "key_reference",
+        label: "Key reference",
+        description: "Backend-specific immutable reference (OVH UUID or AWS key ARN).",
+        type: ["string", "null"],
+        format: null,
+        options: null,
+        required: false,
+        items: {},
+        secret: false,
+      },
+      {
         name: "kms_key_arn",
         label: "Kms key arn",
-        description: "Allowlisted immutable KMS key ARN; omit for local development.",
+        description:
+          "Compatibility alias for existing AWS callers; cannot accompany key_reference.",
         type: ["string", "null"],
         format: null,
         options: null,

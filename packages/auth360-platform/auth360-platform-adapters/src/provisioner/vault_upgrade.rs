@@ -58,6 +58,9 @@ pub async fn upgrade_vault(
     let encrypted: Vec<u8> = sqlx::query_scalar("SELECT protected_config FROM platform_deployment_secrets WHERE workspace_id=$1 AND deployment_id=$2")
         .bind(workspace).bind(deployment).fetch_one(&mut *tx).await.map_err(|_| "existing protected configuration required")?;
     let worker = Worker {
+        kubernetes: None,
+        smtp: crate::notification::Smtp::from_env(false)
+            .map_err(|_| "invalid mail configuration")?,
         envelope: LocalSecretEnvelope::with_keys(&config.encryption_keys)
             .map_err(|_| "custody unavailable")?,
         random: HmacTokenProtector::new(config.encryption_keys.first().ok_or("key required")?),
@@ -467,6 +470,8 @@ mod recovery_tests {
             encryption_keys: vec![[31; 32]],
         };
         let worker = Worker {
+            kubernetes: None,
+            smtp: crate::notification::Smtp::from_env(false).unwrap(),
             pool: pool.clone(),
             envelope: LocalSecretEnvelope::with_keys(&config.encryption_keys).unwrap(),
             random: HmacTokenProtector::new(&[31; 32]),

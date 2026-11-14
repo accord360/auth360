@@ -10,6 +10,7 @@ export default defineConfig({
     ignorePatterns: [
       ".agents/**",
       ".github/**",
+      "infra/kubernetes/base/resources.json",
       "AGENTS.md",
       "README.md",
       "Cargo.toml",

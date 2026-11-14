@@ -84,3 +84,80 @@ fn hostile_hosted_ui_origin_is_rejected() {
         assert!(SigningConfig::parse(&|k| values.get(k).cloned(), Some(&auth)).is_err());
     }
 }
+
+#[tokio::test]
+async fn ovh_profiles_are_explicit_independent_and_mounted() {
+    use customer_identity_adapters::{custody::Custody, vault_config::VaultConfig};
+    let mut values = HashMap::from([
+        ("CUSTOMER_SIGNING_BACKEND", "ovh_kms".to_owned()),
+        ("CUSTOMER_VAULT_BACKEND", "ovh_kms".into()),
+        (
+            "CUSTOMER_OVH_KMS_ENDPOINT",
+            "https://ap-south-mum.okms.ovh.net".into(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_DOMAIN",
+            uuid::Uuid::from_u128(10).to_string(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_CERTIFICATE_FILE",
+            "/missing/profile/tls.crt".into(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_PRIVATE_KEY_FILE",
+            "/missing/profile/tls.key".into(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_WRAPPING_KEY",
+            uuid::Uuid::from_u128(11).to_string(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_SIGNING_KEYS",
+            uuid::Uuid::from_u128(12).to_string(),
+        ),
+        (
+            "CUSTOMER_OVH_VAULT_WRAPPING_KEY",
+            uuid::Uuid::from_u128(13).to_string(),
+        ),
+        (
+            "CUSTOMER_AUTH_UI_ORIGIN",
+            "https://demo.example.test".into(),
+        ),
+        (
+            "CUSTOMER_AUTH_UI_BASE_PATH",
+            format!("/customer-identity/{}", uuid::Uuid::from_u128(20)),
+        ),
+    ]);
+    let config = SigningConfig::parse(&|k| values.get(k).cloned(), Some(&auth()))
+        .unwrap()
+        .unwrap();
+    assert!(matches!(config, SigningConfig::Ovh { .. }));
+    assert!(Custody::initialize(&config).await.is_err());
+    assert!(matches!(
+        VaultConfig::parse(&|k| values.get(k).cloned(), Some(&auth())).unwrap(),
+        Some(VaultConfig::Ovh { .. })
+    ));
+    for (key, bad) in [
+        (
+            "CUSTOMER_OVH_KMS_WRAPPING_KEY",
+            uuid::Uuid::from_u128(12).to_string(),
+        ),
+        ("CUSTOMER_OVH_KMS_SIGNING_KEYS", "alias/signing".into()),
+        ("CUSTOMER_OVH_KMS_DOMAIN", uuid::Uuid::nil().to_string()),
+        ("CUSTOMER_OVH_KMS_CERTIFICATE_FILE", "relative.crt".into()),
+        ("CUSTOMER_KMS_REGION", "us-east-1".into()),
+        ("CUSTOMER_SIGNING_BACKEND", "local_dev".into()),
+    ] {
+        let mut invalid = values.clone();
+        invalid.insert(key, bad);
+        assert!(
+            SigningConfig::parse(&|k| invalid.get(k).cloned(), Some(&auth())).is_err(),
+            "{key}"
+        );
+    }
+    values.insert(
+        "CUSTOMER_OVH_VAULT_WRAPPING_KEY",
+        uuid::Uuid::from_u128(11).to_string(),
+    );
+    assert!(VaultConfig::parse(&|k| values.get(k).cloned(), Some(&auth())).is_err());
+}

@@ -1,0 +1,221 @@
+# Auth360 on k0s
+
+This is the portable source owned by Auth360. `base/resources.json` is a review
+render from `config.example.json` and `release.example.json`. It deliberately has
+unpublished digest placeholders and Sales Genie at zero replicas. **Do not sync
+this example.** The companion infrastructure application is manual and is not
+included in its root application inventory. No command here pushes or deploys by
+itself except the explicit live commands in the operator sequence below.
+
+The platform API persists intent, endpoints and custody reservations. Its trusted
+worker creates isolated Customer Identity stacks in `auth360-managed` through the
+Kubernetes API. Argo owns the static `auth360` workloads, namespace/RBAC/storage;
+it never owns or prunes dynamic customer resources. Local Compose remains the
+normal development workflow. Existing localhost accounts, RP credentials and
+Google configuration are not migration inputs.
+
+## Prepare a reviewable release
+
+From the Auth360 root, copy the example configuration outside Git and choose new
+installation/profile/key UUIDs. Example IDs are illustrations, not provisioned
+OVH keys. Use `auth360.awwwkshay.com` for the platform and the separate identity/customer
+hostnames shown, or approved alternatives;
+never reuse portfolio or FinSnap hosts. Obtain Linux/amd64 image digests from the
+manually dispatched **Publish Auth360 k0s images** workflow. It only publishes
+when an operator explicitly runs it. Combine its `release.json` with a separately
+verified CNPG-compatible PostgreSQL image digest under `postgres` (the workflow
+does not publish PostgreSQL). No secret is a build argument.
+
+```sh
+python3 infra/kubernetes/render.py --config /private/config.json --release /private/release.json
+kubectl kustomize infra/kubernetes/overlays/prod > /private/rendered.yaml
+python3 infra/kubernetes/render.py --config /private/config.json --release /private/release.json --preflight
+python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/awwwkshay-infra
+python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/awwwkshay-infra --check
+```
+
+Rendering and preflight are offline. The two approval booleans record operator
+verification, not a probe or proof of cluster readiness. Review the resulting
+Git diff in both repositories. The checked-in renderer is the source of truth;
+never independently edit the exported resources. The export consists only of
+README, base and cluster/production overlays. Production deliberately aliases
+the reviewed cluster context. Dev/QA Auth360 installations are not configured:
+prepare independent installation IDs, custody, storage, secrets and public hosts
+before adding an environment, rather than pointing it at this production context. Private config, certificates and generated
+secret files must stay outside Git.
+
+## OVH custody profiles
+
+Create keys out of band; the runtime has no key administration permission. Each
+profile has its own scoped mTLS identity, immutable domain UUID and three distinct
+active **non-extractable** service keys:
+
+- EC / KEY_PAIR / P-256, operations sign and verify;
+- oct / SECRET_KEY, operations encrypt and decrypt for signing/provider envelopes;
+- a different oct / SECRET_KEY for connected-service vault envelopes.
+
+Use an independent profile for platform login and one for each available dynamic
+slot. Do not reuse a profile with another retained database. The worker receives
+a non-secret profile map plus mounted credentials; the API sees profile UUIDs
+only. Creation reserves an unused profile transactionally. Stop and retirement
+retain the reservation, database, Secret material and remote keys. Add a new
+profile explicitly when the pool is exhausted. Removing a registered profile or
+changing adopted origins/backends fails closed.
+
+The implemented OVH data-plane contract uses regional HTTPS
+`https://<region>.okms.ovh.net` (or `.ovh.us`),
+`/api/{domain}/v1/servicekey/{key}`. GET validates exact metadata/public JWK;
+POST encrypt/decrypt uses standard-base64 plaintext and the exact canonical
+owner-context string. POST `sign?format=raw` uses ES256, `isdigest:true` and
+standard-base64 SHA-256, returning a 64-byte raw R||S signature. Returned
+signatures are verified locally; private JWK fields are rejected. Envelopes use
+an `OVH1` prefix and exact wrapping-key UUID. TLS verification, no redirects,
+5-second custody deadlines and bounded bodies apply. Errors do not contain
+provider responses or secrets. No AWS ARN validation was weakened.
+
+Primary contracts: [OVH KMS usage](https://docs.ovhcloud.com/en/guides/manage-and-operate/kms/kms-usage)
+and [official OVH Go SDK](https://github.com/ovh/okms-sdk-go). Local fixtures prove
+protocol/error handling, not real permission grants or regional availability.
+Before rollout, validate each supplied identity can get its own key metadata and
+sign/encrypt/decrypt, and cannot access another profile or administer keys.
+
+Product settings are `CUSTOMER_SIGNING_BACKEND=ovh_kms`,
+`CUSTOMER_VAULT_BACKEND=ovh_kms`, `CUSTOMER_OVH_KMS_ENDPOINT`,
+`CUSTOMER_OVH_KMS_DOMAIN`, `CUSTOMER_OVH_KMS_WRAPPING_KEY`,
+`CUSTOMER_OVH_KMS_SIGNING_KEYS` (comma-separated immutable UUIDs),
+`CUSTOMER_OVH_VAULT_WRAPPING_KEY`, `CUSTOMER_OVH_KMS_CERTIFICATE_FILE` and
+`CUSTOMER_OVH_KMS_PRIVATE_KEY_FILE`. Production startup proves signing/envelope
+usability, pins remote/public identity and refuses unavailable custody. Key
+staging accepts `key_reference`; the old `kms_key_arn` field remains an exclusive
+compatibility alias. AWS and explicit local development settings remain valid.
+
+## Secret delivery and persistence
+
+Use existing infrastructure protected CI secret delivery or OVH External Secrets
+Operator's `ovh-secret-manager` store. Supply these **names and keys**, never values
+in Git or rendered public artifacts:
+
+| Namespace | Secret | Keys / responsibility |
+| --- | --- | --- |
+| auth360 and auth360-managed | ghcr-pull-secret | kubernetes.io/dockerconfigjson; registry read only |
+| auth360 | auth360-smtp | username, password; authenticated TLS relay |
+| auth360 | platform_auth.credentials_secret | tls.crt, tls.key for platform login profile |
+| auth360 | each profiles[].credentials_secret | tls.crt, tls.key, individually scoped |
+| auth360 | auth360-platform-backup | AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; platform-only prefix |
+| auth360 | platform_auth.backup_secret | same keys, login-only prefix |
+| auth360-managed | each profiles[].backup_secret | same keys, that deployment/profile's backup prefix only |
+| auth360 | sales-genie-credentials | SALES_GENIE_CLIENT_SECRET, SALES_GENIE_GEMINI_API_KEY |
+
+Runtime-generated installation secrets are separate from ESO. Never have a
+refreshing ExternalSecret overwrite bootstrap state or generated OIDC material.
+Prepare fresh private material offline with the Python environment containing
+`argon2-cffi` (the repository's local bootstrap image also includes it):
+
+```sh
+uv run --with argon2-cffi python infra/kubernetes/prepare-secrets.py --config /private/config.json --output /private/auth360-new-installation
+```
+
+The command refuses an existing output directory and does not contact Kubernetes.
+Back up its five private Secret documents encrypted. `auth360-runtime` holds
+independent platform session/encryption/BFF keys; `auth360-login-runtime` holds
+independent login-product keys and administrator verifier;
+`auth360-bootstrap-inputs` holds initial/operator passwords.
+`auth360-bootstrap-state` and `auth360-platform-oidc` start empty with the exact
+installation ownership annotation. Bootstrap updates only these two named
+Secrets using resourceVersion; persist them in backups after initialization.
+Pods use read-only Secret volumes, not a shared RWO configuration volume.
+
+The worker can get/create/update Secrets in the dedicated managed namespace,
+but cannot delete Secrets, PVCs, databases, namespaces or cluster resources.
+Customer API gets only its profile's material; UI gets only its session key.
+Products have no Kubernetes token or Docker socket. The worker image target
+`kubernetes-worker` contains no Docker CLI. Restrict node/admin access accordingly.
+
+## Capacity, storage and ordered live rollout
+
+Current two 4-vCore/8-GB/75-GB nodes have **no assumed spare capacity**. The selected expansion is two VPS-3 servers (6 vCores/12 GB/100 GB NVMe each),
+retaining both current VPS-2 nodes. Order them in Gravelines with Ubuntu 24.04
+to match the fleet. The planned four-node cluster keeps one controller+worker
+and adds both new services as workers; it is not an HA control plane. Service
+names/IPs are still required before changing Terraform or node configuration.
+Ordering servers is not evidence of measured capacity. Measure allocatable CPU/memory/disk against
+existing workloads, Longhorn replication, CNPG/system overhead, image storage,
+backup space, and the number of simultaneously running stacks. The five steady-state platform/login/worker pods and two databases request
+700m CPU/1152Mi memory and have 3.5 CPU/3584Mi aggregate limits. Bootstrap adds
+100m/128Mi requests and 500m/512Mi limits while running; enabling Sales Genie
+adds the same resources plus its 2Gi journal. These exclude CNPG/operator,
+Cilium, ingress, Longhorn and backup overhead; each running dynamic stack adds
+300m/512Mi requests and up to 1.5 CPU/1.5Gi limits plus replicated 5Gi storage.
+Reserve headroom and enforce namespace resource quotas before approval.
+
+Only after separate rollout authorization:
+
+1. Verify sufficient capacity, supported CNPG with declarative hibernation,
+   Cilium policy enforcement, ingress-nginx, cert-manager/ClusterIssuer, Longhorn
+   with Retain and two replicas, ESO and GHCR access. Confirm the CNPG operator
+   namespace is `cnpg-system` and ingress namespace `ingress-nginx`; edit the
+   source if the installed conventions differ.
+2. Prepare approved image pins/config, scoped KMS and prefix-scoped backup
+   credentials, authenticated TLS SMTP (465/tls or 587/starttls), and fresh
+   installation secrets. Complete offline preflight and code review.
+3. Create only the two static namespaces/RBAC/storage prerequisites, then seed
+   the named private Secrets using the infrastructure's protected mechanism.
+   Do not seed from the current localhost installation. Keep all generated
+   state separate from ESO-managed input credentials.
+4. Create explicit DNS for the platform, dedicated login API/UI and Sales Genie,
+   plus `*.customer-demo.awwwkshay.com` (or configured suffix) to ingress.
+   Each managed API gets an individual HTTP-01 certificate; no wildcard TLS
+   certificate is assumed. Check records do not change existing applications.
+5. Add the manual Argo Application from `k8s/argocd/apps/manual/auth360.yaml` in the infrastructure repository only
+   after review. It tracks `main`, selects the reviewed `overlays/cluster` context, has no automated
+   sync or deletion finalizer, and is excluded from the automatic root inventory.
+   See that repository's `docs/auth360.md` for registration, DNS and node-expansion details. Manually sync
+   ordered waves: prerequisites, CNPG, login API/UI, bootstrap Job, platform
+   API/UI/worker. Never enable automatic prune/self-heal as part of this change.
+   The bootstrap Job has no automatic retries: inspect failures, then recreate
+   only that Job after recovery; its Secret state is retained. A pending client
+   secret issuance with no saved result requires explicit operator recovery.
+6. Verify public TLS/discovery, password rotation, signup/verification/mail,
+   platform login/logout/callback cancellation, CSRF/cookies and fresh passkey
+   enrollment under the new RP. Create two disposable customer stacks and prove
+   denied cross-stack DB/API/UI access, then test restart/retry/stop/start/retire.
+   Hibernation must complete before stopped/retired is committed.
+7. In an independent customer directory register Sales Genie's confidential
+   client with exact public callback and post-logout URLs from its README.
+   Register Calendar/Gmail connectors, configured scopes and agent allowance,
+   using fresh public Google redirect URIs shown by the product UI. Enter new
+   secrets through the product's native credential forms; never retrieve stored
+   Google secrets or modify the existing localhost registration. Copy only safe
+   IDs/issuer/private service DNS into `sales_genie` config and set
+   `sales_genie_deployment` to that stack UUID. Re-render/review/manual sync;
+   then explicitly change Sales Genie to one replica. It is a single process:
+   restart retains its operation journal, requires fresh sign-in and does not
+   automatically replay pending session work. Observe actual Google consent and
+   Gemini use before claiming end-to-end acceptance.
+8. Perform matching database/secret/key-identity backup and restore in an isolated
+   installation. Only then record public demo acceptance.
+
+CNPG uses continuous WAL/base backups with seven-day retention. Its credentials
+must be limited to the exact destination prefix; separate profiles must not read
+each other's backups. Back up installation UUID/config, profile mapping, generated
+bootstrap/OIDC Secrets and the platform database together, plus each product's
+matching database/material/remote key identities. Longhorn snapshots alone are
+not a substitute for a tested off-node restore.
+
+Rollback means manually selecting compatible immutable images and re-syncing.
+Keep databases, Longhorn PVC/PVs, generated Secrets, RP/public identities and OVH
+keys. Forward migrations are not undone by image rollback; use a compatible image
+or fix forward. Never use namespace deletion, pruning or remote-key destruction
+as rollback. CNPG hibernation retains PVCs; retirement deletes owned serving
+Deployments/Services/Ingress only. Recover retained data through an explicit
+operator restore, not profile reuse.
+
+## Local validation
+
+`python3 infra/kubernetes/test_render.py` covers render/preflight/least privilege
+and source reproducibility. `kubectl kustomize infra/kubernetes/overlays/cluster`
+is offline. Rust controlled API fixtures cover partial writes, ownership/fences,
+retry, retained secrets and lifecycle. Real policy denial, live KMS/SMTP, TLS,
+capacity, provider consent/model calls and restore remain rollout gates until
+actually performed. See the active OpenSpec verification record in Auth360 for
+executed checks and any remaining implementation checks.

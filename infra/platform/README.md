@@ -368,3 +368,7 @@ for HTTPS deployment settings, persistent proof-key custody and recovery.
 This source change does not rewrite a running deployment's environment or data;
 use the normal reviewed API/UI release procedure. Once configured, preserve the
 pinned RP/origin and proof-key identity on every restart.
+
+## Public Kubernetes delivery
+
+The optional [k0s/Argo delivery context](../kubernetes/README.md) supplies a separate Kubernetes worker, public identity/SMTP and Sales Genie. It does not migrate or rewrite this local installation. Compose bootstrap remains the default image target; the `kubernetes` bootstrap target uses retained named Secrets instead of shared configuration volumes. Public activation requires separate approval and supplied credentials/capacity.

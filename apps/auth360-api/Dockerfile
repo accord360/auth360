@@ -17,6 +17,11 @@ COPY infra/platform/compose_manifest.py /opt/auth360/compose_manifest.py
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s CMD python3 -c "import os,time; p='/tmp/auth360-worker-health'; assert time.time()-os.path.getmtime(p)<30 and open(p).read()=='ready'"
 ENTRYPOINT ["auth360-worker"]
 
+FROM runtime AS kubernetes-worker
+COPY --from=builder /app/target/release/auth360-worker /usr/local/bin/auth360-worker
+USER 65532:65532
+ENTRYPOINT ["auth360-worker"]
+
 FROM runtime AS api
 USER 65532:65532
 EXPOSE 3001

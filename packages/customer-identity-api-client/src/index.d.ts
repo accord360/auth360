@@ -4903,7 +4903,9 @@ export interface components {
         };
         /** @description StageSigningKey contract contains no protected key material. */
         StageSigningKey: {
-            /** @description Allowlisted immutable KMS key ARN; omit for local development. */
+            /** @description Backend-specific immutable reference (OVH UUID or AWS key ARN). */
+            key_reference?: string | null;
+            /** @description Compatibility alias for existing AWS callers; cannot accompany key_reference. */
             kms_key_arn?: string | null;
         };
         /** @description One-time code display or backup confirmation step, with no normal session. */

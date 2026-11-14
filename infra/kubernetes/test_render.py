@@ -1,0 +1,186 @@
+"""Offline regression checks for the portable release and namespace boundary."""
+
+import copy
+import importlib.util
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import render
+
+HERE = Path(__file__).resolve().parent
+MODULE = importlib.util.spec_from_file_location("portable_sync", HERE / "sync.py")
+portable_sync = importlib.util.module_from_spec(MODULE)
+MODULE.loader.exec_module(portable_sync)
+
+
+class PortableReleaseTests(unittest.TestCase):
+    def setUp(self):
+        self.config = json.loads((HERE / "config.example.json").read_text())
+        self.release = json.loads((HERE / "release.example.json").read_text())
+
+    def ready_fixture(self):
+        """Synthetic offline inputs; never evidence of real credentials/capacity."""
+        self.config["backup_destination"] = "s3://fixture-auth360-backups"
+        self.config["smtp"]["host"] = "smtp.example.com"
+        self.config["sales_genie"] = {
+            key: value.replace("REPLACE", "fixture")
+            for key, value in self.config["sales_genie"].items()
+        }
+        self.config["capacity_approved"] = True
+        self.config["secret_inventory_verified"] = True
+        self.release = {
+            key: image.replace("0" * 64, "a" * 64)
+            for key, image in self.release.items()
+        }
+
+    def test_example_is_reproducible_but_not_deployable(self):
+        expected = json.loads((HERE / "base/resources.json").read_text())
+        self.assertEqual(render.render(self.config, self.release), expected)
+        errors = render.preflight(self.config, self.release)
+        self.assertTrue(any("capacity" in error for error in errors))
+        self.assertTrue(any("Secrets" in error for error in errors))
+        self.assertTrue(any("digest" in error for error in errors))
+        self.assertTrue(any("placeholders" in error for error in errors))
+
+    def test_complete_fixture_and_each_missing_pin(self):
+        self.ready_fixture()
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        for name in render.REQUIRED_IMAGES:
+            with self.subTest(image=name):
+                incomplete = dict(self.release)
+                incomplete.pop(name)
+                self.assertIn(
+                    "Missing immutable image pin: " + name,
+                    render.preflight(self.config, incomplete),
+                )
+        for invalid in [None, 42, "ghcr.io/example/api:latest"]:
+            invalid_release = dict(self.release, platform_api=invalid)
+            self.assertTrue(render.preflight(self.config, invalid_release))
+
+    def test_approvals_require_boolean_true(self):
+        self.ready_fixture()
+        for gate in ["capacity_approved", "secret_inventory_verified"]:
+            for value in [False, "true", "false", 1, None]:
+                config = copy.deepcopy(self.config)
+                config[gate] = value
+                self.assertTrue(render.preflight(config, self.release))
+
+    def test_host_and_key_collisions_are_rejected(self):
+        self.ready_fixture()
+        for host in [
+            "awwwkshay.com",
+            "finsnap.awwwkshay.com",
+            "www.awwwkshay.com",
+            "http://auth360.awwwkshay.com",
+            "auth.localhost",
+        ]:
+            with self.subTest(host=host):
+                config = copy.deepcopy(self.config)
+                config["hosts"]["platform"] = host
+                self.assertTrue(render.preflight(config, self.release))
+        profile = next(iter(self.config["profiles"].values()))
+        profile["wrapping_key"] = profile["signing_key"]
+        self.assertTrue(render.preflight(self.config, self.release))
+
+    def test_retention_worker_privileges_and_private_inputs(self):
+        resources = render.render(self.config, self.release)["items"]
+        self.assertEqual(
+            {
+                item["metadata"]["name"]
+                for item in resources
+                if item["kind"] == "Namespace"
+            },
+            {"auth360", "auth360-managed"},
+        )
+        self.assertFalse(
+            any(
+                item["kind"] in ["Secret", "ClusterRole", "ClusterRoleBinding"]
+                for item in resources
+            )
+        )
+        worker_role = next(
+            item
+            for item in resources
+            if item["kind"] == "Role" and item["metadata"]["name"] == "auth360-worker"
+        )
+        self.assertEqual(worker_role["metadata"]["namespace"], "auth360-managed")
+        for rule in worker_role["rules"]:
+            self.assertNotIn("*", rule["verbs"])
+            self.assertNotIn("persistentvolumeclaims", rule["resources"])
+            if "secrets" in rule["resources"]:
+                self.assertNotIn("delete", rule["verbs"])
+        for item in resources:
+            if item["kind"] in [
+                "Namespace",
+                "StorageClass",
+                "Cluster",
+                "PersistentVolumeClaim",
+            ]:
+                self.assertIn(
+                    "Prune=false",
+                    item["metadata"]["annotations"]["argocd.argoproj.io/sync-options"],
+                )
+            if item["kind"] == "Deployment":
+                pod = item["spec"]["template"]["spec"]
+                self.assertEqual(
+                    pod["automountServiceAccountToken"],
+                    item["metadata"]["name"] == "auth360-worker",
+                )
+                self.assertFalse(any("hostPath" in volume for volume in pod["volumes"]))
+                if item["metadata"]["name"] == "sales-genie":
+                    self.assertEqual(item["spec"]["replicas"], 0)
+        rendered = json.dumps(resources)
+        self.assertNotIn("localhost", rendered)
+        self.assertNotIn("auth360-demo.awwwkshay.com", rendered)
+        platform_ingress = next(
+            item
+            for item in resources
+            if item["kind"] == "Ingress"
+            and item["metadata"]["name"] == "auth360-platform-ui"
+        )
+        self.assertEqual(
+            platform_ingress["spec"]["rules"][0]["host"], "auth360.awwwkshay.com"
+        )
+
+    def test_sync_is_exact_and_excludes_private_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            destination = Path(directory)
+            portable_sync.sync(destination)
+            portable_sync.sync(destination, check=True)
+            self.assertEqual(
+                {
+                    path.relative_to(destination)
+                    for path in destination.rglob("*")
+                    if path.is_file()
+                },
+                set(portable_sync.FILES),
+            )
+            (destination / "base/resources.json").write_text("drift")
+            with self.assertRaises(SystemExit):
+                portable_sync.sync(destination, check=True)
+
+    def test_preflight_failure_does_not_write_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "resources.json"
+            result = subprocess.run(
+                [
+                    "python3",
+                    str(HERE / "render.py"),
+                    "--preflight",
+                    "--output",
+                    str(output),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Deployment prerequisites missing", result.stderr)
+            self.assertFalse(output.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

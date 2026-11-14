@@ -6,6 +6,8 @@ component-specific commands.
 
 | Guide | Use it for |
 | --- | --- |
+| [Kubernetes deployment](../infra/kubernetes/README.md) | Manual shared-cluster release, custody/secret/capacity gates and retained rollback |
+| [Public k0s delivery](../infra/kubernetes/README.md) | Kubernetes worker, OVH profiles, manual Argo deployment and rollout gates |
 | [Platform infrastructure](../infra/platform/README.md) | Root Compose, platform authentication dependency, managed servers and reset |
 | [Platform API](platform-api.md) | Independent BFF-only API inventory |
 | [Customer identity UI](../apps/customer-identity-ui/README.md) | Independent admin/customer screens, configuration, Docker and browser verification |

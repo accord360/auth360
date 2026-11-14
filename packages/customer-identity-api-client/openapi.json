@@ -4895,8 +4895,15 @@
         "additionalProperties": false,
         "description": "StageSigningKey contract contains no protected key material.",
         "properties": {
+          "key_reference": {
+            "description": "Backend-specific immutable reference (OVH UUID or AWS key ARN).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "kms_key_arn": {
-            "description": "Allowlisted immutable KMS key ARN; omit for local development.",
+            "description": "Compatibility alias for existing AWS callers; cannot accompany key_reference.",
             "type": [
               "string",
               "null"

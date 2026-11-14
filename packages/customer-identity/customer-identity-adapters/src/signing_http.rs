@@ -63,7 +63,9 @@ pub struct SigningKey {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StageSigningKey {
-    /// Allowlisted immutable KMS key ARN; omit for local development.
+    /// Backend-specific immutable reference (OVH UUID or AWS key ARN).
+    pub key_reference: Option<String>,
+    /// Compatibility alias for existing AWS callers; cannot accompany key_reference.
     pub kms_key_arn: Option<String>,
 }
 /// SigningKeyPage contract contains no protected key material.
@@ -119,13 +121,18 @@ pub(crate) async fn stage(
     headers: HeaderMap,
     SafeJson(input): SafeJson<StageSigningKey>,
 ) -> Result<Response, ApiError> {
+    if input.key_reference.is_some() && input.kms_key_arn.is_some() {
+        return Err(
+            customer_identity_application::administration::AdministrationError::Invalid.into(),
+        );
+    }
     let actor = state
         .store
         .administrator_context(&bearer(&headers)?)
         .await?;
     let dir = IdentityDirectoryId::from_uuid(directory);
     Ok(no_store(dto(store(&state)?
-        .stage_key(actor, dir, input.kms_key_arn)
+        .stage_key(actor, dir, input.key_reference.or(input.kms_key_arn))
         .await?)?))
 }
 /// read with explicit custody and safe public projections.

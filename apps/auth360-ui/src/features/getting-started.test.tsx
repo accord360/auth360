@@ -23,3 +23,18 @@ it("distinguishes runtime readiness, ongoing work and recoverable failures", () 
   expect(render("failed")).toContain("then use Retry");
   expect(render("stopped")).toContain("retained configuration and data");
 });
+
+it("uses persisted HTTPS endpoints for a ready Kubernetes server", () => {
+  const item = {
+    ...server("ready"),
+    ui_origin: "https://demo.example.test",
+    ui_base_path: "/customer-identity/fixture",
+  };
+  const html = renderToStaticMarkup(
+    <GettingStarted workspaceId="workspace" role="owner" items={[item]} />,
+  );
+  expect(html).toContain(
+    'href="https://demo.example.test/customer-identity/fixture/admin/identity-directories"',
+  );
+  expect(html).not.toContain("localhost");
+});

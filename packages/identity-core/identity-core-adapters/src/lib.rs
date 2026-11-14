@@ -16,6 +16,8 @@ pub mod envelope;
 
 pub mod signing;
 
+pub mod ovh_kms;
+
 #[cfg(feature = "aws-kms")]
 pub mod kms;
 

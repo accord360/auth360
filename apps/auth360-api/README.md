@@ -37,3 +37,7 @@ Only route templates/fixed job names, generated correlation IDs, outcome and dur
 are exported. The queue holds at most 64 events, each export times out after two
 seconds, and full queues/collector outages drop events without blocking operations.
 Shutdown may discard queued telemetry; PostgreSQL audit remains authoritative.
+
+## Kubernetes deployment
+
+The trusted worker also supports the approved namespaced Kubernetes backend. The API persists backend, public endpoints and retained custody-profile reservations before effects. Set `AUTH360_PROVISIONING_CONFIG_FILE` on API and worker, and `AUTH360_KUBERNETES_CONFIG_FILE` only on the worker. Use the `kubernetes-worker` image target; it has no Docker CLI/socket. Production invitations require explicit authenticated TLS SMTP. See the [k0s runbook](../../infra/kubernetes/README.md) for configuration, credentials, validation and manual activation.

@@ -51,14 +51,22 @@ pub struct Deployment {
     pub safe_error: Option<String>,
     /// Optimistic entity revision.
     pub revision: i64,
-    /// Public loopback API port.
+    /// Immutable provisioning backend.
+    pub backend: String,
+    /// Canonical API origin.
+    pub api_origin: String,
+    /// Canonical browser origin.
+    pub ui_origin: String,
+    /// Retained console mount.
+    pub ui_base_path: String,
+    /// Diagnostic reserved local API port.
     pub api_port: i32,
     /// Independent product console port.
     pub ui_port: i32,
     /// Most recent successful resource inspection.
     pub observed_at: Option<chrono::DateTime<chrono::Utc>>,
 }
-const PROJECTION: &str = "id,name,replace(product,'_','-') AS product,status,desired_state,stage,safe_error,revision,api_port,ui_port,observed_at";
+const PROJECTION: &str = "id,name,replace(product,'_','-') AS product,status,desired_state,stage,safe_error,revision,backend,api_origin,ui_origin,ui_base_path,api_port,ui_port,observed_at";
 pub(crate) async fn authorize(
     tx: &mut Transaction<'_, Postgres>,
     workspace: Uuid,
@@ -144,7 +152,23 @@ pub async fn create(
     let slot:Option<i32>=sqlx::query_scalar("SELECT slot FROM generate_series(0,999) slot WHERE NOT EXISTS(SELECT 1 FROM platform_deployments WHERE api_port=32000+slot OR ui_port=33000+slot) ORDER BY slot LIMIT 1").fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     let slot = slot.ok_or(Error::Quota)?;
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO platform_deployments(workspace_id,id,name,product,administrator_identifier,status,desired_state,desired_version,api_port,ui_port) VALUES($1,$2,$3,'customer_identity',$4,'requested','running','local-v1',32000+$5,33000+$5)").bind(workspace).bind(id).bind(name).bind(identifier).bind(slot).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    let (backend, ui_origin, api_domain): (String, String, String) =
+        sqlx::query_as("SELECT backend,ui_origin,api_domain FROM platform_runtime WHERE singleton")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+    let profile: Option<Uuid> = if backend == "kubernetes" {
+        Some(sqlx::query_scalar::<_,Uuid>("SELECT p.id FROM platform_custody_profiles p WHERE NOT EXISTS(SELECT 1 FROM platform_deployments d WHERE d.custody_profile=p.id) ORDER BY p.id LIMIT 1 FOR UPDATE").fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::Quota)?)
+    } else {
+        None
+    };
+    let api_origin = if backend == "kubernetes" {
+        format!("https://{id}.{api_domain}")
+    } else {
+        format!("http://localhost:{}", 32000 + slot)
+    };
+    let ui_base_path = format!("/customer-identity/{id}");
+    sqlx::query("INSERT INTO platform_deployments(workspace_id,id,name,product,administrator_identifier,status,desired_state,desired_version,api_port,ui_port,backend,custody_profile,api_origin,ui_origin,ui_base_path) VALUES($1,$2,$3,'customer_identity',$4,'requested','running',$6,32000+$5,33000+$5,$7,$8,$9,$10,$11)").bind(workspace).bind(id).bind(name).bind(identifier).bind(slot).bind(if backend=="kubernetes" {"kubernetes-v1"} else {"local-v1"}).bind(backend).bind(profile).bind(api_origin).bind(ui_origin).bind(ui_base_path).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     sqlx::query("INSERT INTO platform_deployment_requests(workspace_id,actor_id,idempotency_key,payload_hash,deployment_id) VALUES($1,$2,$3,$4,$5)").bind(workspace).bind(actor).bind(input.idempotency_key).bind(hash.as_slice()).bind(id).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     sqlx::query("INSERT INTO platform_jobs(id,workspace_id,deployment_id,actor_id,command) VALUES($1,$2,$3,$4,'create')").bind(Uuid::new_v4()).bind(workspace).bind(id).bind(actor).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     event(&mut tx, workspace, actor, id, "deployment.requested").await?;

@@ -58,6 +58,7 @@ class Config(BaseSettings):
     public_origin: str = "http://localhost:3022"
     issuer: str
     api_url: str = ""
+    api_transport: Literal["public_https", "kubernetes"] = "public_https"
     auth_ui_origin: str = ""
     signup_url: str = ""
     client_id: UUID
@@ -129,7 +130,23 @@ class Config(BaseSettings):
         if not match:
             raise ValueError("Use the exact Auth360 directory issuer")
         UUID(match[2])
-        api = trusted_url(self.api_url or match[1], local=local)
+        if self.api_transport == "kubernetes":
+            private = re.fullmatch(
+                r"http://ci-([0-9a-f-]{36})-api\.auth360-managed\.svc(?:\.cluster\.local)?:3002",
+                self.api_url,
+            )
+            if (
+                not private
+                or str(UUID(private[1])) != private[1]
+                or urlsplit(issuer).hostname.split(".")[0] != private[1]
+            ):
+                raise ValueError(
+                    "Kubernetes transport requires this deployment's fixed private API service "
+                    "and public issuer"
+                )
+            api = self.api_url
+        else:
+            api = trusted_url(self.api_url or match[1], local=local)
         auth_ui = trusted_url(
             self.auth_ui_origin or f"{urlsplit(issuer).scheme}://{urlsplit(issuer).netloc}",
             local=local,

@@ -47,3 +47,5 @@ Callback parameters and provider error descriptions are never reflected in HTML.
 New platform sign-in requests ask Customer Identity for `prompt=login`, so a
 retained directory browser session does not skip the login screen after platform
 logout. External-provider sessions (for example Google) remain independent.
+
+Deployment console links use the API's persisted `ui_origin` and `ui_base_path`, preserving local Compose mounts and public Kubernetes identities. Public delivery is documented in the [k0s runbook](../../infra/kubernetes/README.md).

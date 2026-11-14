@@ -60,3 +60,7 @@ docker-compose.override.yml
 docker-compose.override.yml.before-ui-upgrade
 # Local route-upgrade rollback snapshots
 /docker-compose.override.yml.before-routes-*
+
+/infra/kubernetes/private/
+/infra/kubernetes/config.local.json
+/infra/kubernetes/release.local.json

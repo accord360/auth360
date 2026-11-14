@@ -7,6 +7,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = postgres::initialize(&config.database_url, config.installation_id)
         .await
         .map_err(|_| "platform database unavailable")?;
+    config.provisioning(&pool).await?;
     let args: Vec<String> = std::env::args().skip(1).collect();
     if !args.is_empty() {
         if args.len() != 2 || args[0] != "upgrade-vault" {
