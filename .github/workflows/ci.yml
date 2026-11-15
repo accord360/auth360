@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
   merge_group:
 
 permissions:
@@ -31,7 +31,9 @@ jobs:
         with:
           version: v1.37.2
       - name: Verify render, release gates and export boundary
-        run: python3 infra/kubernetes/test_render.py
+        run: |
+          python3 infra/kubernetes/test_render.py
+          python3 scripts/test-k0s-delivery.py
       - name: Render production context without cluster access
         run: kubectl kustomize infra/kubernetes/overlays/prod > /dev/null
 
@@ -179,14 +181,29 @@ jobs:
         include:
           - name: Platform API
             dockerfile: apps/auth360-api/Dockerfile
+            target: kubernetes-api
             cache_scope: platform-api
           - name: Platform worker
             dockerfile: apps/auth360-api/Dockerfile
-            target: worker
+            target: kubernetes-worker
             cache_scope: platform-worker
           - name: Platform Start SSR
             dockerfile: apps/auth360-ui/Dockerfile
             cache_scope: platform-ui
+          - name: Customer API
+            dockerfile: apps/customer-identity-api/Dockerfile
+            cache_scope: customer-api
+          - name: Customer UI
+            dockerfile: apps/customer-identity-ui/Dockerfile
+            cache_scope: customer-ui
+          - name: Sales Genie
+            dockerfile: apps/examples/sales-genie/Dockerfile
+            cache_scope: sales-genie
+          - name: Bootstrap
+            dockerfile: infra/platform/bootstrap/Dockerfile
+            context: infra/platform/bootstrap
+            target: kubernetes
+            cache_scope: bootstrap
           - name: API
             dockerfile: apps/auth360-api-old/Dockerfile
             cache_scope: api
@@ -206,7 +223,7 @@ jobs:
       - name: Build image
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ matrix.context || '.' }}
           file: ${{ matrix.dockerfile }}
           target: ${{ matrix.target }}
           push: false
