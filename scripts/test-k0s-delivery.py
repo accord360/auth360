@@ -38,7 +38,9 @@ class DeliveryTests(unittest.TestCase):
             for name in delivery.COMPONENTS
         }
         self.record = {"source_commit": self.commit}
-        self.postgres = "ghcr.io/cloudnative-pg/postgresql@sha256:" + "2" * 64
+        self.postgres = (
+            "ghcr.io/cloudnative-pg/postgresql:17.12-system-trixie@sha256:" + "2" * 64
+        )
 
     def run_prepare(self, release=None, record=None, postgres=None):
         delivery.prepare(
@@ -56,7 +58,7 @@ class DeliveryTests(unittest.TestCase):
     ):
         self.run_prepare()
         items = json.loads((self.target / "base/resources.json").read_text())["items"]
-        self.assertEqual(len(items), 47)
+        self.assertFalse(any("sales-genie" in x["metadata"]["name"] for x in items))
         self.assertFalse(any(x["kind"] == "Secret" for x in items))
         self.assertEqual((self.infra / "unrelated.txt").read_text(), "preserve")
         self.assertEqual(
@@ -71,6 +73,57 @@ class DeliveryTests(unittest.TestCase):
             set(json.loads((self.target / "release.json").read_text())),
             delivery.COMPONENTS | {"postgres"},
         )
+
+    def test_publisher_source_outputs_are_real_lines_and_match_selected_components(
+        self,
+    ):
+        import os
+        import textwrap
+        from unittest.mock import patch
+
+        workflow = (ROOT / ".github/workflows/publish-k0s.yml").read_text()
+        block = workflow.split("      - name: Resolve immutable source\n", 1)[1].split(
+            "\n  publish:", 1
+        )[0]
+        script = textwrap.dedent(block.split("        run: |\n", 1)[1])
+        for enabled in ["false", "true"]:
+            output = Path(self.temp.name) / (enabled + "-outputs")
+            with (
+                patch.dict(
+                    os.environ,
+                    {"GITHUB_OUTPUT": str(output), "INCLUDE_SALES_GENIE": enabled},
+                ),
+                patch("subprocess.check_output", return_value=self.commit + "\n"),
+            ):
+                # Exercise only the repository-owned workflow step with mocked I/O.
+                exec(compile(script, "publisher-source-step", "exec"), {})  # noqa: S102
+            lines = output.read_text().splitlines()
+            self.assertEqual(lines[0], "commit=" + self.commit)
+            self.assertEqual(len(lines), 2)
+            names = {r["name"] for r in json.loads(lines[1].split("=", 1)[1])}
+            self.assertEqual(
+                names,
+                delivery.COMPONENTS
+                if enabled == "true"
+                else delivery.COMPONENTS - {"sales_genie"},
+            )
+
+    def test_publisher_defaults_to_core_and_example_is_explicit(self):
+        import runpy
+
+        select = runpy.run_path(str(ROOT / "scripts/auth360-release-components.py"))[
+            "components"
+        ]
+        self.assertEqual(
+            {r["name"] for r in select()}, delivery.COMPONENTS - {"sales_genie"}
+        )
+        self.assertEqual({r["name"] for r in select(True)}, delivery.COMPONENTS)
+
+    def test_core_release_without_example_image_is_complete(self):
+        release = {k: v for k, v in self.release.items() if k != "sales_genie"}
+        self.run_prepare(release=release)
+        items = json.loads((self.target / "base/resources.json").read_text())["items"]
+        self.assertFalse(any("sales-genie" in x["metadata"]["name"] for x in items))
 
     def test_partial_foreign_mutable_placeholder_or_wrong_source_releases_fail_before_writes(
         self,

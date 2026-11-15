@@ -21,7 +21,10 @@ def prepare(auth360, infra, release, source_record, commit, repository, postgres
     """Validate the whole artifact set before writing within the portable boundary."""
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError("An exact source commit is required")
-    if source_record != {"source_commit": commit} or set(release) != COMPONENTS:
+    if source_record != {"source_commit": commit} or set(release) not in [
+        COMPONENTS,
+        COMPONENTS - {"sales_genie"},
+    ]:
         raise ValueError("Release source or component inventory mismatch")
     if not re.fullmatch(r"[a-z0-9_.-]+/[a-z0-9_.-]+", repository):
         raise ValueError("Invalid source repository")
@@ -32,7 +35,10 @@ def prepare(auth360, infra, release, source_record, commit, repository, postgres
             re.escape(expected) + digest, image
         ):
             raise ValueError("Missing or foreign immutable application pin")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9./:_-]*" + digest, postgres):
+    if not re.fullmatch(
+        r"[a-z0-9][a-z0-9./_-]*:[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9._-]+)?" + digest,
+        postgres,
+    ):
         raise ValueError("A separately reviewed immutable PostgreSQL pin is required")
     target = infra / "k8s/argocd/workloads/auth360"
     root = infra / "k8s/argocd/apps/kustomization.yaml"

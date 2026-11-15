@@ -43,3 +43,5 @@
 - [x] 7.2 Render distinct platform/login/profile destinations, update examples/runbooks and regenerate portable artifacts without external effects.
 - [x] 7.3 Add regressions for missing/shared/malformed destinations, two-profile rendering, destination drift and CNPG version-tagged immutable image pins; run focused tests, formatting, Clippy, export checks and strict specification validation.
 - [ ] 7.4 Declare dedicated buckets through infrastructure dev → qa → main, verify own-bucket HeadBucket/native backup/restore and denied cross-bucket access, then update secret delivery and immutable release references.
+
+- [x] 7.5 Exclude disabled optional example resources and image/credential dependencies from Auth360-only releases; verify core-only rendering/publication and preserved explicit opt-in behavior.

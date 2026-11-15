@@ -135,7 +135,7 @@ class PortableReleaseTests(unittest.TestCase):
     def test_complete_fixture_and_each_missing_pin(self):
         self.ready_fixture()
         self.assertEqual(render.preflight(self.config, self.release), [])
-        for name in render.REQUIRED_IMAGES:
+        for name in render.REQUIRED_IMAGES - {"sales_genie"}:
             with self.subTest(image=name):
                 incomplete = dict(self.release)
                 incomplete.pop(name)
@@ -219,7 +219,6 @@ class PortableReleaseTests(unittest.TestCase):
                 "auth360cloud.com",
                 "login.auth360cloud.com",
                 "login-api.auth360cloud.com",
-                "sales-genie.auth360cloud.com",
             },
         )
         self.assertTrue(
@@ -350,6 +349,24 @@ class PortableReleaseTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Deployment prerequisites missing", result.stderr)
             self.assertFalse(output.exists())
+
+    def test_disabled_example_creates_no_workload_route_storage_or_dependency(self):
+        self.ready_fixture()
+        self.config.pop("sales_genie")
+        self.config["hosts"].pop("sales_genie")
+        self.release.pop("sales_genie")
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        resources = render.render(self.config, self.release)["items"]
+        self.assertFalse(any("sales-genie" in r["metadata"]["name"] for r in resources))
+        worker = next(
+            r
+            for r in resources
+            if r["kind"] == "ConfigMap"
+            and r["metadata"]["name"] == "auth360-runtime-config"
+        )
+        self.assertIsNone(
+            json.loads(worker["data"]["worker.json"])["sales_genie_deployment"]
+        )
 
     def test_sales_genie_is_enabled_only_after_independent_registration(self):
         self.ready_fixture()

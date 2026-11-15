@@ -55,3 +55,15 @@ The public Kubernetes installation SHALL configure independent S3 backup buckets
 #### Scenario: Native backup and recovery
 - **WHEN** a dedicated backup identity performs a native backup and isolated restore
 - **THEN** bucket metadata and own-bucket object operations work while other-bucket operations are denied, and readiness is not claimed from generic object probes alone
+
+### Requirement: Disabled optional examples create no runtime resources
+An Auth360-only configuration with `sales_genie_enabled=false` SHALL create no
+Sales Genie workload, storage, Service, Ingress or traffic policy and SHALL NOT
+require its image, host, registration or credentials. Core image publication
+SHALL default to the six Auth360 components; example publication SHALL require
+an explicit opt-in independent of activation.
+
+#### Scenario: Auth360-only release without example configuration
+- **WHEN** Sales Genie is disabled and its configuration, host and image are absent
+- **THEN** core release validation succeeds with otherwise valid prerequisites
+- **AND** no Sales Genie resources or worker deployment binding are emitted

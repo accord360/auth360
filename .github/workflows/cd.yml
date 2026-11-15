@@ -9,6 +9,10 @@ on:
         description: Source branch, tag or exact commit to build (empty uses selected workflow ref)
         type: string
         default: ''
+      include_sales_genie:
+        description: Also publish the optional example image; separate deployment acceptance still required
+        type: boolean
+        default: false
       propose_deployment:
         description: Propose pinned review manifests to infra dev (does not deploy)
         type: boolean
@@ -30,6 +34,7 @@ jobs:
     uses: ./.github/workflows/publish-k0s.yml
     with:
       source_ref: ${{ inputs.source_ref }}
+      include_sales_genie: ${{ inputs.include_sales_genie }}
 
   propose:
     environment: production

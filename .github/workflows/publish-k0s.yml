@@ -6,11 +6,18 @@ on:
         description: Exact source revision to build (empty uses selected ref)
         type: string
         default: ''
+      include_sales_genie:
+        description: Also publish the optional example image (does not deploy it)
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       source_ref:
         type: string
         default: ''
+      include_sales_genie:
+        type: boolean
+        default: false
     outputs:
       source_commit:
         description: Exact checked-out source revision used by every image
@@ -26,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       commit: ${{ steps.source.outputs.commit }}
+      components: ${{ steps.source.outputs.components }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -33,13 +41,17 @@ jobs:
           persist-credentials: false
       - name: Resolve immutable source
         id: source
+        env:
+          INCLUDE_SALES_GENIE: ${{ inputs.include_sales_genie }}
         shell: python
         run: |
-          import os, re, subprocess
+          import json, os, re, runpy, subprocess
           commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           assert re.fullmatch('[0-9a-f]{40}', commit)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('commit=' + commit + '\n')
+              selected = runpy.run_path('scripts/auth360-release-components.py')['components'](os.environ['INCLUDE_SALES_GENIE'] == 'true')
+              output.write('components=' + json.dumps(selected) + '\n')
   publish:
     needs: source
     runs-on: ubuntu-latest
@@ -50,14 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: platform_api, file: apps/auth360-api/Dockerfile, target: kubernetes-api, context: .}
-          - {name: worker, file: apps/auth360-api/Dockerfile, target: kubernetes-worker, context: .}
-          - {name: platform_ui, file: apps/auth360-ui/Dockerfile, target: '', context: .}
-          - {name: customer_api, file: apps/customer-identity-api/Dockerfile, target: '', context: .}
-          - {name: customer_ui, file: apps/customer-identity-ui/Dockerfile, target: '', context: .}
-          - {name: sales_genie, file: apps/examples/sales-genie/Dockerfile, target: '', context: .}
-          - {name: bootstrap, file: infra/platform/bootstrap/Dockerfile, target: kubernetes, context: infra/platform/bootstrap}
+        include: ${{ fromJSON(needs.source.outputs.components) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -120,6 +125,7 @@ jobs:
       - name: Combine pins
         env:
           SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+          COMPONENTS: ${{ needs.source.outputs.components }}
         shell: python
         run: |
           import json, os
@@ -127,7 +133,7 @@ jobs:
           release = {}
           for path in sorted(Path('pins').glob('*/pin.json')):
               release.update(json.loads(path.read_text()))
-          assert set(release) == {'platform_api', 'worker', 'platform_ui', 'customer_api', 'customer_ui', 'sales_genie', 'bootstrap'}
+          assert set(release) == {row['name'] for row in json.loads(os.environ['COMPONENTS'])}
           Path('source.json').write_text(json.dumps({'source_commit': os.environ['SOURCE_COMMIT']}) + '\n')
           Path('release.json').write_text(json.dumps(release, sort_keys=True, indent=2) + '\n')
       - uses: actions/upload-artifact@v7

@@ -212,6 +212,7 @@ def database(name, config, release, backup_secret, backup_destination):
 
 
 def render(c, r):
+    sales_enabled = c.get("sales_genie_enabled") is True
     hosts = c["hosts"]
     origin = "https://" + hosts["platform"]
     auth_ui = "https://" + hosts["identity_ui"]
@@ -417,7 +418,9 @@ def render(c, r):
         "smtp_username_file": "/smtp/username",
         "smtp_password_file": "/smtp/password",
         "backup_endpoint": c["backup_endpoint"],
-        "sales_genie_deployment": c.get("sales_genie_deployment"),
+        "sales_genie_deployment": c.get("sales_genie_deployment")
+        if sales_enabled
+        else None,
     }
     config = obj("ConfigMap", "auth360-runtime-config")
     config["data"] = {
@@ -635,53 +638,57 @@ def render(c, r):
             api="batch/v1",
         )
     )
-    sales = {
-        "SALES_GENIE_ENVIRONMENT": "production",
-        "SALES_GENIE_PUBLIC_ORIGIN": "https://" + hosts["sales_genie"],
-    }
-    sales.update(
-        {"SALES_GENIE_" + key.upper(): value for key, value in c["sales_genie"].items()}
-    )
-    sales["SALES_GENIE_API_TRANSPORT"] = "kubernetes"
-    sales["SALES_GENIE_JOURNAL_PATH"] = "/app/data/operations.sqlite"
-    journal = obj(
-        "PersistentVolumeClaim",
-        "sales-genie-journal",
-        {
-            "accessModes": ["ReadWriteOnce"],
-            "storageClassName": c["storage_class"],
-            "resources": {"requests": {"storage": "2Gi"}},
-        },
-    )
-    journal["metadata"]["annotations"] = {
-        "argocd.argoproj.io/sync-options": "Delete=false,Prune=false"
-    }
-    out.append(journal)
-    genie = deployment(
-        "sales-genie",
-        r["sales_genie"],
-        3022,
-        env(sales),
-        [
-            secret_volume("credentials", "sales-genie-credentials"),
+    if sales_enabled:
+        sales = {
+            "SALES_GENIE_ENVIRONMENT": "production",
+            "SALES_GENIE_PUBLIC_ORIGIN": "https://" + hosts["sales_genie"],
+        }
+        sales.update(
             {
-                "name": "journal",
-                "persistentVolumeClaim": {"claimName": "sales-genie-journal"},
+                "SALES_GENIE_" + key.upper(): value
+                for key, value in c["sales_genie"].items()
+            }
+        )
+        sales["SALES_GENIE_API_TRANSPORT"] = "kubernetes"
+        sales["SALES_GENIE_JOURNAL_PATH"] = "/app/data/operations.sqlite"
+        journal = obj(
+            "PersistentVolumeClaim",
+            "sales-genie-journal",
+            {
+                "accessModes": ["ReadWriteOnce"],
+                "storageClassName": c["storage_class"],
+                "resources": {"requests": {"storage": "2Gi"}},
             },
-        ],
-        [
-            mount("credentials", "/run/secrets"),
-            {"name": "journal", "mountPath": "/app/data"},
-        ],
-    )
-    genie["spec"]["replicas"] = 1 if c.get("sales_genie_enabled") is True else 0
-    out.append(genie)
+        )
+        journal["metadata"]["annotations"] = {
+            "argocd.argoproj.io/sync-options": "Delete=false,Prune=false"
+        }
+        out.append(journal)
+        genie = deployment(
+            "sales-genie",
+            r["sales_genie"],
+            3022,
+            env(sales),
+            [
+                secret_volume("credentials", "sales-genie-credentials"),
+                {
+                    "name": "journal",
+                    "persistentVolumeClaim": {"claimName": "sales-genie-journal"},
+                },
+            ],
+            [
+                mount("credentials", "/run/secrets"),
+                {"name": "journal", "mountPath": "/app/data"},
+            ],
+        )
+        genie["spec"]["replicas"] = 1
+        out.append(genie)
     for name, port, host in [
         ("auth360-platform-api", 3001, None),
         ("auth360-platform-ui", 3000, hosts["platform"]),
         ("auth360-login-api", 3002, hosts["identity_api"]),
         ("auth360-login-ui", 3012, hosts["identity_ui"]),
-        ("sales-genie", 3022, hosts["sales_genie"]),
+        *([("sales-genie", 3022, hosts["sales_genie"])] if sales_enabled else []),
     ]:
         out.append(service(name, port))
         if host:
@@ -744,7 +751,7 @@ def render(c, r):
         "auth360-login-api",
         "auth360-login-ui",
         "auth360-bootstrap",
-        "sales-genie",
+        *(["sales-genie"] if sales_enabled else []),
     ]:
         incoming = [
             peer(source)
@@ -964,6 +971,10 @@ def render(c, r):
 
 def preflight(c, r):
     errors = []
+    enabled = c.get("sales_genie_enabled", False)
+    required_images = (
+        REQUIRED_IMAGES if enabled is True else REQUIRED_IMAGES - {"sales_genie"}
+    )
     try:
         assert UUID(c["installation"]).int
         seen_keys = set()
@@ -1003,13 +1014,15 @@ def preflight(c, r):
         errors.append(
             "Supply a distinct canonical S3 backup bucket for platform, login and every managed profile"
         )
-    for name in sorted(REQUIRED_IMAGES - r.keys()):
+    for name in sorted(required_images - r.keys()):
         errors.append("Missing immutable image pin: " + name)
     if not c.get("profiles"):
         errors.append(
             "At least one independently scoped managed custody profile is required"
         )
     for name, image in r.items():
+        if name == "sales_genie" and enabled is not True:
+            continue
         if (
             not isinstance(image, str)
             or not re.fullmatch(

@@ -2,7 +2,7 @@
 
 This is the portable source owned by Auth360. `base/resources.json` is a review
 render from `config.example.json` and `release.example.json`. It deliberately has
-unpublished digest placeholders and Sales Genie at zero replicas. **Do not sync
+unpublished digest placeholders. Disabled Sales Genie emits no workload, PVC, Service, Ingress or traffic policy. **Do not sync
 this example.** The companion infrastructure application is manual and is not
 included in its root application inventory. No command here pushes or deploys by
 itself except the explicit live commands in the operator sequence below.
@@ -136,7 +136,7 @@ usability, pins remote/public identity and refuses unavailable custody. Key
 staging accepts `key_reference`; the old `kms_key_arn` field remains an exclusive
 compatibility alias. AWS and explicit local development settings remain valid.
 
-The first platform-only phase leaves `sales_genie_enabled=false`; its unfinished
+The Auth360-only phase leaves `sales_genie_enabled=false` and creates no Sales Genie resources. Its unfinished
 registration fields do not block that phase. Enable it only after registering the
 independent customer client/connectors. Enabled Sales Genie inputs are checked by
 preflight and the runtime; the renderer then selects exactly one replica.
@@ -303,3 +303,7 @@ retry, retained secrets and lifecycle. Real policy denial, live KMS/SMTP, TLS,
 capacity, provider consent/model calls and restore remain rollout gates until
 actually performed. See the active OpenSpec verification record in Auth360 for
 executed checks and any remaining implementation checks.
+
+Image publication defaults to the six core Auth360 components. The optional
+example image requires explicit `include_sales_genie=true`; publishing it does
+not authorize its deployment. Core-only releases need no example image pin.
