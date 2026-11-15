@@ -21,6 +21,10 @@ Existing Rust/PostgreSQL and SSR/frontend/contract/browser checks remain intact.
 Cargo uses the lockfile with warnings denied. Frontend tools use the pinned
 Vite+/Node/pnpm setup; fixture databases are disposable and need CREATEDB.
 There is no frontend Rust/WASM requirement for Auth360's React/Start consoles.
+The Rust job omits dev/test debug symbols to keep the workspace and separate
+product fixture dependency graphs within hosted-runner disk capacity. Debug
+assertions and all test suites remain enabled; its cache is isolated from the
+former debug-symbol builds.
 
 CI now covers branch pushes as FinSnap/Portfolio do, while preserving PR/fork and
 merge-queue checks. It validates the portable renderer and release-proposal
