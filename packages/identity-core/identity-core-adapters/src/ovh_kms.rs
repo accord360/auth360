@@ -16,7 +16,8 @@ use uuid::Uuid;
 
 /// Narrow transport; fixtures can exercise real signatures without a live KMS account.
 pub trait OvhTransport: Send + Sync {
-    /// A fixed service-key operation; response allocation must be bounded.
+    /// A fixed metadata (`""` or `"public"`) or cryptographic operation.
+    /// Response allocation must be bounded; `"public"` requests only a public JWK.
     fn call(
         &self,
         key: Uuid,
@@ -101,24 +102,7 @@ impl OvhTransport for OvhHttp {
         operation: &'static str,
         body: Option<Value>,
     ) -> Result<Value, DependencyError> {
-        if !matches!(operation, "" | "encrypt" | "decrypt" | "sign") || key.is_nil() {
-            return Err(DependencyError::Unavailable);
-        }
-        let mut url = self
-            .endpoint
-            .join(&format!("api/{}/v1/servicekey/{key}", self.domain))
-            .map_err(|_| DependencyError::Unavailable)?;
-        if !operation.is_empty() {
-            url.set_path(&format!("{}/{operation}", url.path()));
-        }
-        if operation == "sign" {
-            url.set_query(Some("format=raw"));
-        }
-        let method = if operation.is_empty() {
-            Method::GET
-        } else {
-            Method::POST
-        };
+        let (method, url) = request_target(&self.endpoint, self.domain, key, operation)?;
         let mut request = self.client.request(method, url);
         if let Some(body) = body {
             request = request.json(&body);
@@ -143,6 +127,35 @@ impl OvhTransport for OvhHttp {
         }
         serde_json::from_slice(&bytes).map_err(|_| DependencyError::Unavailable)
     }
+}
+
+fn request_target(
+    endpoint: &url::Url,
+    domain: Uuid,
+    key: Uuid,
+    operation: &str,
+) -> Result<(Method, url::Url), DependencyError> {
+    if !matches!(operation, "" | "public" | "encrypt" | "decrypt" | "sign") || key.is_nil() {
+        return Err(DependencyError::Unavailable);
+    }
+    let mut url = endpoint
+        .join(&format!("api/{domain}/v1/servicekey/{key}"))
+        .map_err(|_| DependencyError::Unavailable)?;
+    let method = match operation {
+        "" => Method::GET,
+        "public" => {
+            url.set_query(Some("format=jwk"));
+            Method::GET
+        }
+        _ => {
+            url.set_path(&format!("{}/{operation}", url.path()));
+            if operation == "sign" {
+                url.set_query(Some("format=raw"));
+            }
+            Method::POST
+        }
+    };
+    Ok((method, url))
 }
 
 /// Versioned remote custody with exact wrapping/signing key allowlists.
@@ -216,7 +229,11 @@ impl<T: OvhTransport> OvhCustody<T> {
             .map_err(|_| DependencyError::Unavailable)?
     }
     async fn metadata(&self, key: Uuid, signing: bool) -> Result<Value, DependencyError> {
-        let value = self.call(key, "", None).await?;
+        // OVH omits public keys from ordinary metadata. Request JWK only for
+        // signing keys; symmetric metadata must never request key export.
+        let value = self
+            .call(key, if signing { "public" } else { "" }, None)
+            .await?;
         let attrs = &value["attributes"];
         if value["id"].as_str() != Some(key.to_string().as_str())
             || attrs["extractable"].as_bool() != Some(false)
@@ -270,11 +287,21 @@ impl<T: OvhTransport> OvhCustody<T> {
         Ok(fixed)
     }
 }
+
 fn text<'a>(value: &'a Value, field: &str, max: usize) -> Result<&'a str, DependencyError> {
     value[field]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= max)
         .ok_or(DependencyError::Unavailable)
+}
+
+fn owner_context(context: EnvelopeContext) -> String {
+    // The regional API permits at most 64 context characters. A digest binds
+    // every canonical owner field without truncating that identity or exporting it.
+    URL_SAFE_NO_PAD.encode(ring::digest::digest(
+        &ring::digest::SHA256,
+        &context_bytes(context),
+    ))
 }
 impl<T: OvhTransport> SecretEnvelope for OvhCustody<T> {
     async fn seal(
@@ -286,7 +313,13 @@ impl<T: OvhTransport> SecretEnvelope for OvhCustody<T> {
             return Err(DependencyError::Unavailable);
         }
         self.metadata(self.wrapping, false).await?;
-        let result=self.call(self.wrapping,"encrypt",Some(json!({"plaintext":STANDARD.encode(plain),"context":URL_SAFE_NO_PAD.encode(context_bytes(context))}))).await?;
+        let result = self
+            .call(
+                self.wrapping,
+                "encrypt",
+                Some(json!({"plaintext":STANDARD.encode(plain),"context":owner_context(context)})),
+            )
+            .await?;
         let cipher = text(&result, "ciphertext", 6144)?;
         let mut out = b"OVH1".to_vec();
         out.extend_from_slice(self.wrapping.as_bytes());
@@ -306,7 +339,13 @@ impl<T: OvhTransport> SecretEnvelope for OvhCustody<T> {
         }
         let cipher =
             std::str::from_utf8(&cipher[20..]).map_err(|_| DependencyError::Unavailable)?;
-        let result=self.call(self.wrapping,"decrypt",Some(json!({"ciphertext":cipher,"context":URL_SAFE_NO_PAD.encode(context_bytes(context))}))).await?;
+        let result = self
+            .call(
+                self.wrapping,
+                "decrypt",
+                Some(json!({"ciphertext":cipher,"context":owner_context(context)})),
+            )
+            .await?;
         let plain = STANDARD
             .decode(
                 result["plaintext"]
@@ -383,5 +422,28 @@ impl<T: OvhTransport> Es256Signer for OvhCustody<T> {
             return Err(DependencyError::Unavailable);
         }
         self.signature(key, &material.public_key, message).await
+    }
+}
+
+#[cfg(test)]
+mod transport_contract_tests {
+    use super::*;
+
+    #[test]
+    fn regional_metadata_format_is_explicit_without_exporting_symmetric_keys() {
+        let endpoint = OvhHttp::endpoint("https://ap-south-mum.okms.ovh.net").unwrap();
+        let domain = Uuid::from_u128(1);
+        let key = Uuid::from_u128(2);
+        let (method, public) = request_target(&endpoint, domain, key, "public").unwrap();
+        assert_eq!(method, Method::GET);
+        assert_eq!(public.query(), Some("format=jwk"));
+        assert!(public.path().ends_with(&format!("/servicekey/{key}")));
+        let (method, metadata) = request_target(&endpoint, domain, key, "").unwrap();
+        assert_eq!(method, Method::GET);
+        assert_eq!(metadata.query(), None);
+        let (method, signature) = request_target(&endpoint, domain, key, "sign").unwrap();
+        assert_eq!(method, Method::POST);
+        assert_eq!(signature.query(), Some("format=raw"));
+        assert!(request_target(&endpoint, domain, key, "public?format=pem").is_err());
     }
 }

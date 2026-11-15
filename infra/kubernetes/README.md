@@ -104,8 +104,11 @@ changing adopted origins/backends fails closed.
 The implemented OVH data-plane contract uses regional HTTPS
 `https://<region>.okms.ovh.net` (or `.ovh.us`),
 `/api/{domain}/v1/servicekey/{key}`. GET validates exact metadata/public JWK;
-POST encrypt/decrypt uses standard-base64 plaintext and the exact canonical
-owner-context string. POST `sign?format=raw` uses ES256, `isdigest:true` and
+Signing metadata explicitly requests `?format=jwk`; symmetric metadata never
+requests key export. POST encrypt/decrypt uses standard-base64 plaintext and
+the URL-safe unpadded base64 SHA-256 digest of the complete canonical owner
+context (43 characters, within OVH's 64-character limit).
+POST `sign?format=raw` uses ES256, `isdigest:true` and
 standard-base64 SHA-256, returning a 64-byte raw R||S signature. Returned
 signatures are verified locally; private JWK fields are rejected. Envelopes use
 an `OVH1` prefix and exact wrapping-key UUID. TLS verification, no redirects,

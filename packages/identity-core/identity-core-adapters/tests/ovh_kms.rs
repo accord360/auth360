@@ -13,7 +13,7 @@ use identity_core_application::ports::{
     opaque_token::{TokenContext, TokenPurpose},
     signing::Es256Signer,
 };
-use identity_core_domain::identity::{IdentityId, IdentityScope};
+use identity_core_domain::identity::{IdentityDirectoryId, IdentityId, IdentityScope};
 use ring::{
     rand::SystemRandom,
     signature::{self, KeyPair},
@@ -63,8 +63,11 @@ impl OvhTransport for Fixture {
         }
         let body = body.unwrap_or(Value::Null);
         match operation {
-            "" => {
+            "" | "public" => {
                 let signing = key == SIGN;
+                if operation == "public" && !signing {
+                    return Err(DependencyError::Unavailable);
+                }
                 let point = self.pair.public_key().as_ref();
                 let mut value = json!({"id":key,"type":if signing {"EC"} else {"oct"},"class":if signing {"KEY_PAIR"} else {"SECRET_KEY"},"curve":"P-256","state":"active","attributes":{"extractable":false},"operations":if signing {vec!["sign","verify"]} else {vec!["encrypt","decrypt"]},"keys":[{"kid":key,"kty":"EC","crv":"P-256","x":URL_SAFE_NO_PAD.encode(&point[1..33]),"y":URL_SAFE_NO_PAD.encode(&point[33..])}]});
                 match self.fault {
@@ -78,9 +81,14 @@ impl OvhTransport for Fixture {
                     }
                     _ => (),
                 }
+                // Match the live regional API: ordinary metadata has no JWK.
+                if operation.is_empty() {
+                    value.as_object_mut().unwrap().remove("keys");
+                }
                 Ok(value)
             }
             "encrypt" => {
+                assert_eq!(body["context"].as_str().unwrap().len(), 43);
                 let cipher = Uuid::new_v4().to_string();
                 self.records.lock().unwrap().insert(
                     cipher.clone(),
@@ -91,6 +99,7 @@ impl OvhTransport for Fixture {
                 )
             }
             "decrypt" => {
+                assert_eq!(body["context"].as_str().unwrap().len(), 43);
                 let records = self.records.lock().unwrap();
                 let (context, plain) = records
                     .get(body["ciphertext"].as_str().unwrap())
@@ -165,6 +174,28 @@ async fn real_es256_context_and_tampering() {
             .await
             .is_err()
     );
+    for token in [
+        TokenContext {
+            scope: IdentityScope::Application {
+                directory_id: IdentityDirectoryId::from_uuid(Uuid::from_u128(4)),
+            },
+            ..context.token
+        },
+        TokenContext {
+            subject: IdentityId::from_uuid(Uuid::from_u128(5)),
+            ..context.token
+        },
+        TokenContext {
+            purpose: TokenPurpose::ProviderSecret,
+            ..context.token
+        },
+    ] {
+        assert!(
+            kms.open(EnvelopeContext { token, ..context }, &cipher)
+                .await
+                .is_err()
+        );
+    }
     for index in [0, 4, 20, cipher.len() - 1] {
         let mut bad = cipher.clone();
         bad[index] ^= 1;
