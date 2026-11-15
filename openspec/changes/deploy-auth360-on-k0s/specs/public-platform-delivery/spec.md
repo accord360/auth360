@@ -39,3 +39,19 @@ Sales Genie SHALL run with its independent public origin, exact Customer Identit
 #### Scenario: Missing credentials
 - **WHEN** required runtime credentials or compatible client/connector registrations are absent
 - **THEN** the deployment exposes actionable unready status without leaking values or substituting fixture behavior
+
+### Requirement: Dedicated backup buckets
+
+The public Kubernetes installation SHALL configure independent S3 backup buckets for its platform database, dedicated login database and every retained managed custody profile. Trusted configuration SHALL name each destination explicitly and reject missing, malformed or reused buckets without shared-root fallback. Native backup bucket checks and object operations SHALL succeed only within the identity's own bucket. Runtime identities SHALL NOT list, read or write other workloads' buckets or administer buckets. Profile backup destinations SHALL remain part of immutable custody identity; changes to adopted destinations SHALL fail closed rather than moving data. Existing Compose deployments and FinSnap/Portfolio storage SHALL remain unchanged.
+
+#### Scenario: Two managed profiles and static databases
+- **WHEN** an operator prepares platform, login and two managed profiles
+- **THEN** four distinct buckets are required and each rendered database and worker profile uses only its configured destination and credential
+
+#### Scenario: Missing, shared or changed destination
+- **WHEN** a destination is absent, malformed, shares another profile's bucket or differs from adopted custody identity
+- **THEN** preflight or worker reconciliation rejects the configuration without acquiring new authority, moving data or weakening bucket permissions
+
+#### Scenario: Native backup and recovery
+- **WHEN** a dedicated backup identity performs a native backup and isolated restore
+- **THEN** bucket metadata and own-bucket object operations work while other-bucket operations are denied, and readiness is not claimed from generic object probes alone

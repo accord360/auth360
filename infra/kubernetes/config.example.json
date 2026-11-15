@@ -25,7 +25,8 @@
     "wrapping_key": "10000000-0000-4000-8000-000000000004",
     "vault_key": "10000000-0000-4000-8000-000000000005",
     "credentials_secret": "auth360-login-ovh",
-    "backup_secret": "auth360-login-backup"
+    "backup_secret": "auth360-login-backup",
+    "backup_destination": "s3://REPLACE-auth360-login-backups"
   },
   "profiles": {
     "20000000-0000-4000-8000-000000000001": {
@@ -35,7 +36,8 @@
       "wrapping_key": "20000000-0000-4000-8000-000000000004",
       "vault_key": "20000000-0000-4000-8000-000000000005",
       "credentials_secret": "auth360-profile-1-ovh",
-      "backup_secret": "auth360-profile-1-backup"
+      "backup_secret": "auth360-profile-1-backup",
+      "backup_destination": "s3://REPLACE-profile-1-backups"
     }
   },
   "sales_genie": {

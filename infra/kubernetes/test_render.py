@@ -24,6 +24,11 @@ class PortableReleaseTests(unittest.TestCase):
     def ready_fixture(self):
         """Synthetic offline inputs; never evidence of real credentials/capacity."""
         self.config["backup_destination"] = "s3://fixture-auth360-backups"
+        self.config["platform_auth"]["backup_destination"] = (
+            "s3://fixture-auth360-login"
+        )
+        for i, profile in enumerate(self.config["profiles"].values()):
+            profile["backup_destination"] = f"s3://fixture-profile-{i}"
         self.config["smtp"]["host"] = "smtp.example.com"
         self.config["sales_genie"] = {
             key: value.replace("REPLACE", "fixture")
@@ -36,6 +41,87 @@ class PortableReleaseTests(unittest.TestCase):
             key: image.replace("0" * 64, "a" * 64)
             for key, image in self.release.items()
         }
+
+    def test_dedicated_backup_destinations_and_worker_contract(self):
+        self.ready_fixture()
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        resources = render.render(self.config, self.release)["items"]
+        clusters = {
+            r["metadata"]["name"]: r for r in resources if r["kind"] == "Cluster"
+        }
+        self.assertEqual(
+            clusters["auth360-platform-db"]["spec"]["backup"]["barmanObjectStore"][
+                "destinationPath"
+            ],
+            "s3://fixture-auth360-backups/auth360-platform-db",
+        )
+        self.assertEqual(
+            clusters["auth360-login-db"]["spec"]["backup"]["barmanObjectStore"][
+                "destinationPath"
+            ],
+            "s3://fixture-auth360-login/auth360-login-db",
+        )
+        config = next(
+            r
+            for r in resources
+            if r["kind"] == "ConfigMap"
+            and r["metadata"]["name"] == "auth360-runtime-config"
+        )
+        worker = json.loads(config["data"]["worker.json"])
+        self.assertNotIn("backup_destination", worker)
+        for key, profile in worker["profiles"].items():
+            self.assertEqual(
+                profile["backup_destination"],
+                self.config["profiles"][key]["backup_destination"],
+            )
+
+    def test_backup_preflight_rejects_missing_shared_and_noncanonical_buckets(self):
+        self.ready_fixture()
+        for invalid in [
+            None,
+            "s3://fixture-auth360-backups/other-prefix",
+            "https://other-bucket",
+            "s3://user@bucket",
+            "s3://bucket:443/path",
+            "s3://bucket?token=x",
+            "s3://127.0.0.1/path",
+            "s3://bucket/a/../b",
+            "s3://bucket/%2e%2e",
+            "S3://bucket/path",
+        ]:
+            with self.subTest(value=invalid):
+                config = copy.deepcopy(self.config)
+                if invalid is None:
+                    del config["platform_auth"]["backup_destination"]
+                else:
+                    config["platform_auth"]["backup_destination"] = invalid
+                self.assertTrue(
+                    any(
+                        "distinct canonical S3 backup bucket" in error
+                        for error in render.preflight(config, self.release)
+                    )
+                )
+        config = copy.deepcopy(self.config)
+        next(iter(config["profiles"].values()))["backup_destination"] = config[
+            "platform_auth"
+        ]["backup_destination"]
+        self.assertTrue(render.preflight(config, self.release))
+
+    def test_postgres_pin_keeps_cnpg_version_tag_and_content_digest(self):
+        self.ready_fixture()
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        for image in [
+            self.release["postgres"].replace(":17.12", ""),
+            self.release["postgres"].replace(":17.12", ":latest"),
+            self.release["postgres"].split("@")[0],
+        ]:
+            release = dict(self.release, postgres=image)
+            self.assertTrue(
+                any(
+                    "Immutable published digest required: postgres" in e
+                    for e in render.preflight(self.config, release)
+                )
+            )
 
     def test_example_is_reproducible_but_not_deployable(self):
         expected = json.loads((HERE / "base/resources.json").read_text())

@@ -5,6 +5,7 @@ import copy
 import json
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import UUID
 
 HERE = Path(__file__).resolve().parent
@@ -161,7 +162,7 @@ def ingress(name, host, port, config):
     return value
 
 
-def database(name, config, release, backup_secret):
+def database(name, config, release, backup_secret, backup_destination):
     cluster = obj(
         "Cluster",
         name,
@@ -178,9 +179,7 @@ def database(name, config, release, backup_secret):
             "backup": {
                 "retentionPolicy": "7d",
                 "barmanObjectStore": {
-                    "destinationPath": config["backup_destination"].rstrip("/")
-                    + "/"
-                    + name,
+                    "destinationPath": backup_destination.rstrip("/") + "/" + name,
                     "endpointURL": config["backup_endpoint"],
                     "s3Credentials": {
                         "accessKeyId": {
@@ -366,8 +365,16 @@ def render(c, r):
         ],
     )
     out.append(binding)
-    out += database("auth360-platform-db", c, r, "auth360-platform-backup")
-    out += database("auth360-login-db", c, r, c["platform_auth"]["backup_secret"])
+    out += database(
+        "auth360-platform-db", c, r, "auth360-platform-backup", c["backup_destination"]
+    )
+    out += database(
+        "auth360-login-db",
+        c,
+        r,
+        c["platform_auth"]["backup_secret"],
+        c["platform_auth"]["backup_destination"],
+    )
     public = {
         "backend": "kubernetes",
         "ui_origin": origin,
@@ -409,7 +416,6 @@ def render(c, r):
         "smtp_from": c["smtp"]["from"],
         "smtp_username_file": "/smtp/username",
         "smtp_password_file": "/smtp/password",
-        "backup_destination": c["backup_destination"],
         "backup_endpoint": c["backup_endpoint"],
         "sales_genie_deployment": c.get("sales_genie_deployment"),
     }
@@ -971,6 +977,32 @@ def preflight(c, r):
         errors.append(
             "Supply distinct immutable installation/domain/profile key identities"
         )
+    try:
+        destinations = [
+            c["backup_destination"],
+            c["platform_auth"]["backup_destination"],
+            *[profile["backup_destination"] for profile in c["profiles"].values()],
+        ]
+        buckets = []
+        for value in destinations:
+            assert isinstance(value, str) and value.startswith("s3://")
+            parsed = urlsplit(value)
+            bucket = parsed.netloc
+            assert parsed.scheme == "s3" and not parsed.query and not parsed.fragment
+            assert (
+                re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", bucket)
+                and ".." not in bucket
+            )
+            assert not re.fullmatch(r"[0-9]+(?:\.[0-9]+){3}", bucket)
+            assert not any(
+                part in [".", ".."] or "%" in part for part in parsed.path.split("/")
+            )
+            buckets.append(bucket)
+        assert len(set(buckets)) == len(buckets)
+    except (KeyError, ValueError, TypeError, AssertionError):
+        errors.append(
+            "Supply a distinct canonical S3 backup bucket for platform, login and every managed profile"
+        )
     for name in sorted(REQUIRED_IMAGES - r.keys()):
         errors.append("Missing immutable image pin: " + name)
     if not c.get("profiles"):
@@ -980,7 +1012,12 @@ def preflight(c, r):
     for name, image in r.items():
         if (
             not isinstance(image, str)
-            or not re.fullmatch(r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}", image)
+            or not re.fullmatch(
+                r"[a-z0-9./_-]+:[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9._-]+)?@sha256:[a-f0-9]{64}"
+                if name == "postgres"
+                else r"[a-z0-9./_-]+@sha256:[a-f0-9]{64}",
+                image,
+            )
             or image.endswith("0" * 64)
         ):
             errors.append("Immutable published digest required: " + name)

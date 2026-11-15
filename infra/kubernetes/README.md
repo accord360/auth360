@@ -14,6 +14,11 @@ it never owns or prunes dynamic customer resources. Local Compose remains the
 normal development workflow. Existing localhost accounts, RP credentials and
 Google configuration are not migration inputs.
 
+PostgreSQL pins require both a numeric version tag and a digest, for example
+`ghcr.io/cloudnative-pg/postgresql:17.12@sha256:<digest>`. The digest fixes the
+content; CNPG uses the version tag to validate upgrades and rejects a digest-only
+PostgreSQL reference. Other published Auth360 references remain digest-pinned.
+
 ## Prepare a reviewable release
 
 From the Auth360 root, copy the example configuration outside Git and choose new
@@ -148,9 +153,9 @@ in Git or rendered public artifacts:
 | auth360 | auth360-smtp | username, password; authenticated TLS relay |
 | auth360 | platform_auth.credentials_secret | tls.crt, tls.key for platform login profile |
 | auth360 | each profiles[].credentials_secret | tls.crt, tls.key, individually scoped |
-| auth360 | auth360-platform-backup | AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; platform-only prefix |
-| auth360 | platform_auth.backup_secret | same keys, login-only prefix |
-| auth360-managed | each profiles[].backup_secret | same keys, that retained profile's backup prefix only |
+| auth360 | auth360-platform-backup | AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; platform-only bucket and prefix |
+| auth360 | platform_auth.backup_secret | same keys, login-only bucket and prefix |
+| auth360-managed | each profiles[].backup_secret | same keys, that retained profile's dedicated bucket and prefix only |
 | auth360 | sales-genie-credentials | SALES_GENIE_CLIENT_SECRET, SALES_GENIE_GEMINI_API_KEY |
 
 Runtime-generated installation secrets are separate from ESO. Never have a
@@ -255,15 +260,28 @@ Only after separate rollout authorization:
    automatically replay pending session work. Observe actual Google consent and
    Gemini use before claiming end-to-end acceptance.
 8. Perform matching database/secret/key-identity backup and restore in an isolated
-   installation. Only then record public demo acceptance.
+   installation. Only then record public deployment acceptance.
 
-Dynamic backup paths use `<backup_destination>/<custody-profile UUID>/`, so
-operators can prepare prefix-scoped credentials before the deployment UUID exists.
-Profiles are never recycled, including after retirement.
+Static `backup_destination` now belongs only to the platform database. Set a
+separate required `platform_auth.backup_destination` and a required
+`profiles[UUID].backup_destination` for every managed profile. All must use
+**different buckets**; different prefixes in the same bucket are rejected.
+Dynamic paths use `<profiles[UUID].backup_destination>/<custody-profile UUID>/`,
+so credentials can be prepared before a deployment UUID exists. Profiles and
+their destinations are never recycled, including after retirement. The worker's
+protected JSON has no global backup destination or legacy shared-root fallback;
+update old Kubernetes operator configuration explicitly. Compose is unchanged.
+Changing an adopted profile destination is custody drift and requires a reviewed
+migration, not an implicit relocation.
 
 CNPG uses continuous WAL/base backups with seven-day retention. Its credentials
-must be limited to the exact destination prefix; separate profiles must not read
-each other's backups. Back up installation UUID/config, profile mapping, generated
+must allow object operations only for their own destination and required
+metadata/listing only for their **own dedicated bucket**. Barman performs
+HeadBucket, whose S3 permission is ListBucket without a prefix; granting that on
+a shared bucket can expose other workloads' object names. Do not broaden shared
+bucket listing to make a native backup pass. Verify own-bucket HeadBucket and
+native backup/restore plus cross-bucket denial; generic object probes alone are
+insufficient. Separate profiles must not list or read each other's backups. Back up installation UUID/config, profile mapping, generated
 bootstrap/OIDC Secrets and the platform database together, plus each product's
 matching database/material/remote key identities. Longhorn snapshots alone are
 not a substitute for a tested off-node restore.

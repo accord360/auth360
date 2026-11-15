@@ -197,7 +197,7 @@ impl Fixture {
             registry_secret: "ghcr-pull-secret".into(),
             api_image: image.clone(),
             ui_image: image.clone(),
-            postgres_image: image,
+            postgres_image: format!("ghcr.io/fixture/postgresql:16.4@sha256:{}", "a".repeat(64)),
             profiles: BTreeMap::from([(
                 profile,
                 Profile {
@@ -209,6 +209,7 @@ impl Fixture {
                     certificate_file: path("cert"),
                     private_key_file: path("key"),
                     backup_secret: "profile-backup".into(),
+                    backup_destination: "s3://fixture-profile".into(),
                 },
             )]),
             smtp_host: "mail.example.test".into(),
@@ -217,7 +218,6 @@ impl Fixture {
             smtp_from: "identity@example.test".into(),
             smtp_username_file: path("username"),
             smtp_password_file: path("password"),
-            backup_destination: "s3://fixture".into(),
             backup_endpoint: "https://s3.example.test".into(),
             sales_genie_deployment: None,
         }
@@ -276,6 +276,12 @@ async fn render_retains_isolation_identity_and_least_privilege() {
             value["metadata"]["labels"]["auth360.io/installation"],
             installation.to_string()
         );
+        if value["kind"] == "Cluster" {
+            assert_eq!(
+                value["spec"]["backup"]["barmanObjectStore"]["destinationPath"],
+                format!("s3://fixture-profile/{}/", Uuid::from_u128(1))
+            );
+        }
         if value["kind"] == "Deployment" {
             let spec = &value["spec"]["template"]["spec"];
             assert_eq!(spec["automountServiceAccountToken"], false);
@@ -582,4 +588,86 @@ async fn partial_create_retry_stop_start_retire_and_expired_lease() {
         .execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str())
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn backup_configuration_is_profile_scoped_and_drift_is_not_adopted() {
+    let fixture = Fixture::new().await;
+    for invalid in [
+        "",
+        "https://fixture/profile",
+        "s3://shared?token=x",
+        "s3://user@shared",
+        "s3://shared:443/path",
+        "s3://127.0.0.1/path",
+        "s3://shared/a/../b",
+        "s3://shared/%2e%2e",
+        "S3://shared/path",
+    ] {
+        let mut config = fixture.config();
+        config
+            .profiles
+            .get_mut(&Uuid::from_u128(1))
+            .unwrap()
+            .backup_destination = invalid.into();
+        assert!(config.validate().is_err());
+    }
+    let mut config = fixture.config();
+    let profile = &config.profiles[&Uuid::from_u128(1)];
+    let missing = json!({"endpoint":profile.endpoint,"domain":profile.domain,"signing_key":profile.signing_key,"wrapping_key":profile.wrapping_key,"vault_key":profile.vault_key,"certificate_file":profile.certificate_file,"private_key_file":profile.private_key_file,"backup_secret":profile.backup_secret});
+    assert!(serde_json::from_value::<Profile>(missing).is_err());
+    let other = Profile {
+        endpoint: profile.endpoint.clone(),
+        domain: profile.domain,
+        signing_key: Uuid::from_u128(6),
+        wrapping_key: Uuid::from_u128(7),
+        vault_key: Uuid::from_u128(8),
+        certificate_file: profile.certificate_file.clone(),
+        private_key_file: profile.private_key_file.clone(),
+        backup_secret: "other-profile-backup".into(),
+        backup_destination: "s3://fixture-profile/another-prefix".into(),
+    };
+    config.profiles.insert(Uuid::from_u128(9), other);
+    assert!(
+        config.validate().is_err(),
+        "different prefixes do not isolate bucket metadata"
+    );
+    config
+        .profiles
+        .get_mut(&Uuid::from_u128(9))
+        .unwrap()
+        .backup_destination = "s3://other-profile".into();
+    config.validate().unwrap();
+    let original = custody_identity(&config, &config.profiles[&Uuid::from_u128(1)]);
+    config
+        .profiles
+        .get_mut(&Uuid::from_u128(1))
+        .unwrap()
+        .backup_destination = "s3://changed-profile".into();
+    config.validate().unwrap();
+    let changed = custody_identity(&config, &config.profiles[&Uuid::from_u128(1)]);
+    assert_ne!(
+        original, changed,
+        "the existing custody comparison must reject a destination change"
+    );
+    assert_eq!(original["backup_destination"], "s3://fixture-profile");
+    assert_eq!(changed["backup_destination"], "s3://changed-profile");
+}
+
+#[tokio::test]
+async fn postgres_requires_version_tag_and_immutable_digest() {
+    let fixture = Fixture::new().await;
+    let mut config = fixture.config();
+    config.validate().unwrap();
+    for invalid in [
+        format!("ghcr.io/fixture/postgresql@sha256:{}", "a".repeat(64)),
+        "ghcr.io/fixture/postgresql:17.12".into(),
+        format!(
+            "ghcr.io/fixture/postgresql:latest@sha256:{}",
+            "a".repeat(64)
+        ),
+    ] {
+        config.postgres_image = invalid;
+        assert!(config.validate().is_err());
+    }
 }

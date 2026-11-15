@@ -2,11 +2,11 @@
 
 See proposal.md. Root Compose currently generates local Customer Identity stacks and pins local Docker image IDs. The trusted worker already owns durable jobs, two execution lanes, database fencing, encrypted per-deployment configuration and retained lifecycle. The Customer Identity API applies forward migrations, supports file secrets and explicit external signing/envelope ports. The adjacent infrastructure repository uses k0s/containerd, Cilium, Argo CD, ingress-nginx, cert-manager, Longhorn, CloudNativePG, GHCR and OVH Secret Manager through External Secrets Operator.
 
-The user explicitly selected OVH KMS. Existing OKMS metadata in the infrastructure repository is not permission to read or reuse its private access certificates. Runtime credentials must be supplied through the established secret mechanisms. No live effects are authorized.
+The user explicitly selected OVH KMS. Existing OKMS metadata in the infrastructure repository is not permission to read or reuse its private access certificates. Runtime credentials must be supplied through the established secret mechanisms. The original planning phase did not authorize live effects; subsequent explicit operator approvals govern maintenance, bucket preparation and publication.
 
 ## Goals / Non-Goals
 
-**Goals:** a complete public investor-demo deployment, including dynamic isolated servers, with reviewable code/manifests/tests and preserved local workflow. Bound cluster privileges and keep credentials out of API/UI execution.
+**Goals:** a complete, correctly validated public Auth360 deployment, including dynamic isolated servers, with reviewable code/manifests/tests and preserved local workflow. Bound cluster privileges and keep credentials out of API/UI execution.
 
 **Non-goals:** replacing k0s, moving existing localhost accounts/passkeys, provisioning Workforce, HA certification, automatic cloud purchases, a general Kubernetes operator or silently weakening production custody.
 
@@ -41,7 +41,7 @@ The user explicitly selected OVH KMS. Existing OKMS metadata in the infrastructu
 1. Add compatible configuration/contracts and forward platform metadata migration; retain existing Compose data/endpoints.
 2. Validate OVH custody and Kubernetes reconciliation using deterministic transport fixtures and disposable database/cluster fixtures where available.
 3. Build/render the static platform, dynamic customer workloads and Sales Genie, publish only when authorized, then review exact image pins and secret/profile prerequisites.
-4. After capacity and rollout approval, seed dedicated secrets/keys, configure demo-only DNS and manually sync ordered infrastructure/bootstrap/application resources.
+4. After capacity and rollout approval, seed dedicated secrets/keys, configure reviewed production DNS and manually sync ordered infrastructure/bootstrap/application resources.
 5. Validate public sign-in/passkeys/mail, create/stop/start/retire, cross-product denial, restart and backup/restore, and actual Google/model journeys with human consent.
 6. Roll back only to compatible images; retain database/config/secrets/KMS identities. Do not drop resources or transfer localhost passkeys to a new RP.
 
@@ -49,3 +49,11 @@ The user explicitly selected OVH KMS. Existing OKMS metadata in the infrastructu
 
 - OVH's regional KMS operations: https://docs.ovhcloud.com/en/guides/manage-and-operate/kms/kms-usage
 - Existing infrastructure conventions: /Users/akshaypc/Developer/awwwkshay-infra/README.md and k8s/argocd/workloads/{finsnap,portfolio}.
+
+## Approved backup bucket isolation correction — 16 November 2026
+
+Barman's native S3 bucket-existence check requires ListBucket without a prefix. Provider testing rejected a separate HeadBucket action. Production runtime identities must not gain listing access to FinSnap, Portfolio or other profiles' backup names to satisfy that check. The user explicitly approved separate Auth360 buckets and the required configuration update.
+
+Keep `backup_destination` as the static platform database root. Add a required `backup_destination` to `platform_auth` and each managed profile. The trusted Kubernetes worker has no shared global backup destination: each profile supplies its own root, which remains part of persisted custody identity. The renderer rejects missing/invalid destinations and bucket reuse across platform/login/profiles; the worker independently rejects missing/invalid or duplicated managed-profile buckets before leasing work. Preserve existing UUID suffix conventions within each dedicated bucket. Do not silently fall back to the old shared root or migrate adopted data; old Kubernetes worker JSON fails closed until explicitly updated. Compose configuration and existing data remain unchanged.
+
+Use the existing OVH Object Storage service and endpoint. Bucket creation is declared in the infrastructure repo and follows dev → qa → main. Grant each runtime only its own bucket's object operations, required bucket metadata/listing and no bucket administration or other-bucket access. Verify HeadBucket plus native Barman backup/restore and cross-bucket denial. Existing production database rehearsal credentials are operator-only and need separate authorization for any broader shared-bucket metadata permission.

@@ -36,3 +36,10 @@
 - [x] 6.2 Run frontend formatting/lint/type/unit/build and generated contract checks plus affected production browser journeys; verify SSR/cookie/CSRF/passkey/OAuth compatibility using disposable identities only.
 - [x] 6.3 Run manifest/schema/policy/render and controlled Kubernetes reconciliation acceptance; record real cluster checks only when performed and keep unavailable checks explicit.
 - [x] 6.4 Reconcile all scenarios/tasks, run strict OpenSpec and diff/link/secret-boundary checks in both repositories, and deliver a concrete review/rollout report without push, live sync, DNS, KMS or infrastructure mutations.
+
+## 7. Approved dedicated backup bucket correction
+
+- [x] 7.1 Bind each managed profile's explicit backup destination into worker validation, manifests and immutable custody identity; reject malformed/missing or duplicate buckets and preserve Compose behavior.
+- [x] 7.2 Render distinct platform/login/profile destinations, update examples/runbooks and regenerate portable artifacts without external effects.
+- [x] 7.3 Add regressions for missing/shared/malformed destinations, two-profile rendering, destination drift and CNPG version-tagged immutable image pins; run focused tests, formatting, Clippy, export checks and strict specification validation.
+- [ ] 7.4 Declare dedicated buckets through infrastructure dev → qa → main, verify own-bucket HeadBucket/native backup/restore and denied cross-bucket access, then update secret delivery and immutable release references.

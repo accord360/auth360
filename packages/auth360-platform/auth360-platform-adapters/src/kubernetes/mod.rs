@@ -24,6 +24,7 @@ pub struct Profile {
     pub certificate_file: String,
     pub private_key_file: String,
     pub backup_secret: String,
+    pub backup_destination: String,
 }
 /// Fixed worker templates and scoped custody files; never accepted from HTTP.
 #[derive(Deserialize)]
@@ -44,7 +45,6 @@ pub struct Config {
     pub smtp_from: String,
     pub smtp_username_file: String,
     pub smtp_password_file: String,
-    pub backup_destination: String,
     pub backup_endpoint: String,
     pub sales_genie_deployment: Option<Uuid>,
 }
@@ -72,15 +72,18 @@ impl Config {
             || self.smtp_port == 0
             || self.smtp_host.is_empty()
             || !self.smtp_from.contains('@')
-            || !self.backup_destination.starts_with("s3://")
+            || !postgres_image(&self.postgres_image)
             || !self.backup_endpoint.starts_with("https://")
         {
             return Err(Error::Invalid);
         }
         let mut keys = std::collections::HashSet::new();
         let mut backups = std::collections::HashSet::new();
+        let mut buckets = std::collections::HashSet::new();
         for (id, p) in &self.profiles {
-            if !backups.insert(&p.backup_secret)
+            let bucket = backup_bucket(&p.backup_destination).ok_or(Error::Invalid)?;
+            if !buckets.insert(bucket)
+                || !backups.insert(&p.backup_secret)
                 || !dns_label(&p.backup_secret)
                 || id.is_nil()
                 || p.domain.is_nil()
@@ -103,6 +106,61 @@ impl Config {
         Ok(())
     }
 }
+/// A canonical bucket identity; prefixes never make a shared bucket independent.
+fn backup_bucket(value: &str) -> Option<String> {
+    let rest = value.strip_prefix("s3://")?;
+    if rest
+        .split('/')
+        .skip(1)
+        .any(|part| matches!(part, "." | "..") || part.contains('%'))
+    {
+        return None;
+    }
+    let parsed = url::Url::parse(value).ok()?;
+    let bucket = parsed.host_str()?;
+    if !(3..=63).contains(&bucket.len())
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.port().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || bucket.parse::<std::net::Ipv4Addr>().is_ok()
+        || bucket.contains("..")
+        || !bucket
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b'-'))
+        || !bucket.as_bytes().first()?.is_ascii_alphanumeric()
+        || !bucket.as_bytes().last()?.is_ascii_alphanumeric()
+        || rest.split('/').next()? != bucket
+    {
+        return None;
+    }
+    Some(bucket.to_owned())
+}
+
+/// CNPG needs a numeric PostgreSQL version tag even when a digest pins content.
+fn postgres_image(value: &str) -> bool {
+    immutable_image(value)
+        && value.split_once("@sha256:").is_some_and(|(name, _)| {
+            name.rsplit('/')
+                .next()
+                .and_then(|part| part.rsplit_once(':'))
+                .is_some_and(|(_, tag)| {
+                    let version = tag.split('-').next().unwrap_or_default();
+                    let parts: Vec<_> = version.split('.').collect();
+                    !parts.is_empty()
+                        && parts.len() <= 2
+                        && parts
+                            .iter()
+                            .all(|part| !part.is_empty() && part.parse::<u32>().is_ok())
+                })
+        })
+}
+
+fn custody_identity(config: &Config, custody: &Profile) -> Value {
+    json!({"namespace":config.namespace,"storage_class":config.storage_class,"domain":custody.domain,"endpoint":custody.endpoint,"wrapping_key":custody.wrapping_key,"signing_key":custody.signing_key,"vault_key":custody.vault_key,"backup_secret":custody.backup_secret,"backup_destination":custody.backup_destination,"backup_endpoint":config.backup_endpoint})
+}
+
 /// Require OCI content digests, never local image IDs or mutable tags.
 pub fn immutable_image(value: &str) -> bool {
     value.split_once("@sha256:").is_some_and(|(name, digest)| {
@@ -215,7 +273,7 @@ impl Backend {
         let (profile,api_origin,ui_origin,base):(Uuid,String,String,String)=sqlx::query_as("SELECT custody_profile,api_origin,ui_origin,ui_base_path FROM platform_deployments WHERE workspace_id=$1 AND id=$2 AND backend='kubernetes'").bind(lease.workspace_id).bind(lease.deployment_id).fetch_one(pool).await.map_err(|_|Error::Conflict)?;
         let fence:i64=sqlx::query_scalar("SELECT effect_fence*10+fence FROM platform_jobs WHERE id=$1 AND fence=$2 AND status='leased' AND lease_until>now()").bind(lease.id).bind(lease.fence).fetch_one(pool).await.map_err(|_|Error::Conflict)?;
         let custody = self.config.profiles.get(&profile).ok_or(Error::Conflict)?;
-        let identity = json!({"namespace":self.config.namespace,"storage_class":self.config.storage_class,"domain":custody.domain,"endpoint":custody.endpoint,"wrapping_key":custody.wrapping_key,"signing_key":custody.signing_key,"vault_key":custody.vault_key,"backup_secret":custody.backup_secret,"backup_destination":self.config.backup_destination,"backup_endpoint":self.config.backup_endpoint});
+        let identity = custody_identity(&self.config, custody);
         sqlx::query("UPDATE platform_deployments SET custody_identity=$3 WHERE workspace_id=$1 AND id=$2 AND custody_identity IS NULL AND EXISTS(SELECT 1 FROM platform_jobs WHERE id=$4 AND fence=$5 AND status='leased' AND lease_until>now())").bind(lease.workspace_id).bind(lease.deployment_id).bind(&identity).bind(lease.id).bind(lease.fence).execute(pool).await.map_err(|_|Error::Unavailable)?;
         let stored: Option<Value> = sqlx::query_scalar(
             "SELECT custody_identity FROM platform_deployments WHERE workspace_id=$1 AND id=$2",
