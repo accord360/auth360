@@ -230,8 +230,10 @@ default `http://127.0.0.1:9223`) and the console under test
 (`AUTH360_E2E_BASE_URL`, default `http://localhost:3000`), and set
 `E2E_REALM_ID`, `E2E_OTHER_REALM_ID`, and `E2E_OPERATOR_PASSWORD`. Run it with
 `uv run scripts/principal-identity-browser-e2e.py`; its pinned dependency is isolated
-using PEP 723 metadata. Current Start browser tests run with `vp run test:e2e`
-after `vp build`. See [the migration runbook](migrations/ui-migration.md) for
+using PEP 723 metadata. Legacy Start browser tests run with
+`vp run --filter @auth360/web-old test:e2e` after `vp run build:legacy`.
+The production journey harness selects this legacy package explicitly, independent
+of the root platform build default. See [the migration runbook](migrations/ui-migration.md) for
 the opt-in real-API fixture configuration and current coverage limitations.
 
 ## Production browser verification
