@@ -40,7 +40,7 @@ jobs:
   rust:
     name: Rust checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     # #[sqlx::test] creates a temporary database per test using this connection
     # as an administrative database, so the CI user must be allowed to CREATE DATABASE.

@@ -25,6 +25,9 @@ The Rust job omits dev/test debug symbols to keep the workspace and separate
 product fixture dependency graphs within hosted-runner disk capacity. Debug
 assertions and all test suites remain enabled; its cache is isolated from the
 former debug-symbol builds.
+Its 45-minute bound includes a cold workspace build, both product database
+fixture suites and the final cache save; the full tests previously completed
+just inside 30 minutes before cache cleanup exceeded the former job limit.
 
 CI now covers branch pushes as FinSnap/Portfolio do, while preserving PR/fork and
 merge-queue checks. It validates the portable renderer and release-proposal
