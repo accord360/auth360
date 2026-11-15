@@ -89,8 +89,9 @@ async fn concurrent_login_and_team_admission_cannot_exceed_bounds() {
     .unwrap();
     assert_eq!(count, 20);
     pool.close().await;
+    // A closing backend can briefly outlive the pool; only remove our UUID fixture.
     admin
-        .execute(format!("DROP DATABASE {name}").as_str())
+        .execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str())
         .await
         .unwrap();
 }

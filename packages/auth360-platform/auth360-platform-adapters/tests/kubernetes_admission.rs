@@ -297,7 +297,7 @@ async fn new_customer_namespace_preserves_adopted_identity() {
     );
     pool.close().await;
     admin
-        .execute(format!("DROP DATABASE {name}").as_str())
+        .execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str())
         .await
         .unwrap();
 }

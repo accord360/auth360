@@ -95,6 +95,9 @@ Build the deployable from the root:
 docker build -f apps/auth360-api-old/Dockerfile -t auth360-api-old .
 ```
 
+The image builds and installs the `auth360-api-old` binary; its entry point uses
+that same name after the legacy application move.
+
 See [deployment](../../docs/deployment.md) and [CI/CD](../../docs/ci-cd.md) for
 runtime configuration, supported signing backends, image publishing and rollout.
 
