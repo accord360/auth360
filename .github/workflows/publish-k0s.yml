@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: platform_api, file: apps/auth360-api/Dockerfile, target: api, context: .}
+          - {name: platform_api, file: apps/auth360-api/Dockerfile, target: kubernetes-api, context: .}
           - {name: worker, file: apps/auth360-api/Dockerfile, target: kubernetes-worker, context: .}
           - {name: platform_ui, file: apps/auth360-ui/Dockerfile, target: '', context: .}
           - {name: customer_api, file: apps/customer-identity-api/Dockerfile, target: '', context: .}

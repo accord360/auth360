@@ -687,8 +687,8 @@ pub async fn run(pool: PgPool, config: Config) -> Result<(), Error> {
 async fn health(worker: &Worker) -> Result<(), Error> {
     loop {
         let database = sqlx::query("SELECT 1").execute(&worker.pool).await.is_ok();
-        let docker = if worker.kubernetes.is_some() {
-            true
+        let docker = if let Some(kubernetes) = &worker.kubernetes {
+            kubernetes.healthy().await
         } else {
             output(tokio::process::Command::new("docker").args(["info", "--format", "{{.ID}}"]))
                 .await

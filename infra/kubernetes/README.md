@@ -18,7 +18,7 @@ Google configuration are not migration inputs.
 
 From the Auth360 root, copy the example configuration outside Git and choose new
 installation/profile/key UUIDs. Example IDs are illustrations, not provisioned
-OVH keys. Use `auth360.awwwkshay.com` for the platform and the separate identity/customer
+OVH keys. Use `auth360cloud.com` for the platform and the separate identity/customer
 hostnames shown, or approved alternatives;
 never reuse portfolio or FinSnap hosts. Obtain Linux/amd64 image digests from the
 manually dispatched **Publish Auth360 k0s images** workflow. It only publishes
@@ -34,7 +34,7 @@ python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/awwwkshay-inf
 python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/awwwkshay-infra --check
 ```
 
-Rendering and preflight are offline. The two approval booleans record operator
+Rendering and preflight are offline. The approval booleans record operator
 verification, not a probe or proof of cluster readiness. Review the resulting
 Git diff in both repositories. The checked-in renderer is the source of truth;
 never independently edit the exported resources. The export consists only of
@@ -43,6 +43,45 @@ the reviewed cluster context. Dev/QA Auth360 installations are not configured:
 prepare independent installation IDs, custody, storage, secrets and public hosts
 before adding an environment, rather than pointing it at this production context. Private config, certificates and generated
 secret files must stay outside Git.
+
+## Domain acquisition and activation
+
+The user confirms `auth360cloud.com` is acquired and visible in their OVH
+account. The examples now use that approved domain layout. Live DNS-zone
+access/authority, records, certificates and routing have not been checked;
+`dns_ownership_verified`, capacity and secret-inventory approvals remain false.
+The infrastructure's separate-zone DNS module is disabled by default. Do not
+activate DNS or overwrite adopted endpoint/RP identities without their review.
+
+## Customer browser-origin isolation
+
+The platform runs at `https://auth360cloud.com`; each new Kubernetes customer
+console runs at `https://<deployment-uuid>.customer.auth360cloud.com` with its
+persisted `/customer-identity/<deployment-uuid>` path. The deployment's exact
+hostname is its passkey RP. Platform `/auth/start` and `/auth/callback` remain on the platform origin and
+redirect through the independent login UI at `https://login.auth360cloud.com`,
+whose issuer/API host is `https://login-api.auth360cloud.com`. The whole identity
+service is never mounted under the platform `/auth` path. Customer APIs use
+`https://<deployment-uuid>.api.customer.auth360cloud.com`. The stable UUID is
+the deployment label; changing its display name does not rename its public identity.
+`<deployment-uuid>.workforce.auth360cloud.com` is reserved only for the future;
+Workforce stays unavailable and receives no deployment/DNS resources.
+No customer UI shares a browser origin with the platform or another customer.
+Production platform session/login/invitation cookies use `__Host-` names,
+`Path=/`, Secure and HttpOnly, with no Domain attribute. Legacy unprefixed
+production platform cookies are ignored, requiring a fresh sign-in on upgrade.
+Local Compose origins/cookie names remain compatible.
+
+The platform hostname must leave room for the UUID and `customer` DNS labels. Add explicit
+wildcard DNS for `*.customer.auth360cloud.com` and
+`*.api.customer.auth360cloud.com`; do not substitute an apex wildcard for
+those explicit DNS plans. A TLS wildcard for `*.auth360cloud.com` cannot secure
+these deeper names. cert-manager still issues
+individual-host certificates. Previously adopted shared-origin Kubernetes
+customer records fail reconciliation and require an explicit identity migration;
+never rewrite their persisted origin, keys or RP behind an active database.
+When registering Sales Genie, copy its selected customer's new console origin
+and signup URL into private configuration along with the API issuer and client.
 
 ## OVH custody profiles
 
@@ -89,6 +128,11 @@ usability, pins remote/public identity and refuses unavailable custody. Key
 staging accepts `key_reference`; the old `kms_key_arn` field remains an exclusive
 compatibility alias. AWS and explicit local development settings remain valid.
 
+The first platform-only phase leaves `sales_genie_enabled=false`; its unfinished
+registration fields do not block that phase. Enable it only after registering the
+independent customer client/connectors. Enabled Sales Genie inputs are checked by
+preflight and the runtime; the renderer then selects exactly one replica.
+
 ## Secret delivery and persistence
 
 Use existing infrastructure protected CI secret delivery or OVH External Secrets
@@ -103,7 +147,7 @@ in Git or rendered public artifacts:
 | auth360 | each profiles[].credentials_secret | tls.crt, tls.key, individually scoped |
 | auth360 | auth360-platform-backup | AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY; platform-only prefix |
 | auth360 | platform_auth.backup_secret | same keys, login-only prefix |
-| auth360-managed | each profiles[].backup_secret | same keys, that deployment/profile's backup prefix only |
+| auth360-managed | each profiles[].backup_secret | same keys, that retained profile's backup prefix only |
 | auth360 | sales-genie-credentials | SALES_GENIE_CLIENT_SECRET, SALES_GENIE_GEMINI_API_KEY |
 
 Runtime-generated installation secrets are separate from ESO. Never have a
@@ -129,13 +173,27 @@ The worker can get/create/update Secrets in the dedicated managed namespace,
 but cannot delete Secrets, PVCs, databases, namespaces or cluster resources.
 Customer API gets only its profile's material; UI gets only its session key.
 Products have no Kubernetes token or Docker socket. The worker image target
-`kubernetes-worker` contains no Docker CLI. Restrict node/admin access accordingly.
+`kubernetes-api` and `kubernetes-worker` use the pinned Debian 13 Distroless runtime; neither contains a shell, package manager, curl or Docker CLI. The API uses HTTP probes; worker readiness executes `/usr/local/bin/auth360-worker --healthcheck`, requiring an exact fresh heartbeat without shell commands or service credentials. Restart clears a retained ready heartbeat before initialization. Default Compose targets retain their own tools and healthchecks. Update the pinned upstream runtime digest through review and rebuild/rescan both production targets; a digest pin does not apply future security updates automatically. Restrict node/admin access accordingly.
+
+## Public launch blocker: shared ingress
+
+The shared ingress-nginx controller is retired upstream (March 2026). The existing
+chart 4.11.3 also predates critical admission-webhook fixes. A reviewed minimum
+chart patch is being prepared in the infrastructure `dev` branch; it does not
+restore ongoing upstream security support. Select and validate a maintained
+shared ingress solution before public launch. This affects Portfolio/FinSnap
+routing and requires a separate reviewed migration, not an incidental app sync.
+See the Auth360 security review for exact dependency findings and evidence.
 
 ## Capacity, storage and ordered live rollout
 
-Current two 4-vCore/8-GB/75-GB nodes have **no assumed spare capacity**. The selected expansion is two VPS-3 servers (6 vCores/12 GB/100 GB NVMe each),
-retaining both current VPS-2 nodes. Order them in Gravelines with Ubuntu 24.04
-to match the fleet. The planned four-node cluster keeps one controller+worker
+Current two 4-vCore/8-GB/75-GB nodes have **no assumed spare capacity**. The selected expansion is two additional VPS-2 servers (4 vCores/8 GB/75 GB NVMe each),
+retaining both current VPS-2 nodes for a small initial demo. This adds
+8 vCores/16 GB RAM/150 GB raw disk, for planned fleet totals of
+16 vCores/32 GB RAM/300 GB raw disk. These totals do not establish schedulable
+headroom or usable replicated storage. The two additional VPS-2s are ordered;
+service/IP/SSH details are still awaited. The selected location/OS are Gravelines
+and Ubuntu 24.04 to match the fleet. The planned four-node cluster keeps one controller+worker
 and adds both new services as workers; it is not an HA control plane. Service
 names/IPs are still required before changing Terraform or node configuration.
 Ordering servers is not evidence of measured capacity. Measure allocatable CPU/memory/disk against
@@ -163,7 +221,8 @@ Only after separate rollout authorization:
    Do not seed from the current localhost installation. Keep all generated
    state separate from ESO-managed input credentials.
 4. Create explicit DNS for the platform, dedicated login API/UI and Sales Genie,
-   plus `*.customer-demo.awwwkshay.com` (or configured suffix) to ingress.
+   plus `*.api.customer.auth360cloud.com` for APIs and
+   `*.customer.auth360cloud.com` for isolated customer console origins to ingress.
    Each managed API gets an individual HTTP-01 certificate; no wildcard TLS
    certificate is assumed. Check records do not change existing applications.
 5. Add the manual Argo Application from `k8s/argocd/apps/manual/auth360.yaml` in the infrastructure repository only
@@ -188,12 +247,16 @@ Only after separate rollout authorization:
    Google secrets or modify the existing localhost registration. Copy only safe
    IDs/issuer/private service DNS into `sales_genie` config and set
    `sales_genie_deployment` to that stack UUID. Re-render/review/manual sync;
-   then explicitly change Sales Genie to one replica. It is a single process:
+   then explicitly set `sales_genie_enabled=true` to run one replica. It is a single process:
    restart retains its operation journal, requires fresh sign-in and does not
    automatically replay pending session work. Observe actual Google consent and
    Gemini use before claiming end-to-end acceptance.
 8. Perform matching database/secret/key-identity backup and restore in an isolated
    installation. Only then record public demo acceptance.
+
+Dynamic backup paths use `<backup_destination>/<custody-profile UUID>/`, so
+operators can prepare prefix-scoped credentials before the deployment UUID exists.
+Profiles are never recycled, including after retirement.
 
 CNPG uses continuous WAL/base backups with seven-day retention. Its credentials
 must be limited to the exact destination prefix; separate profiles must not read

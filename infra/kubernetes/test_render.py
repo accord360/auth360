@@ -29,6 +29,7 @@ class PortableReleaseTests(unittest.TestCase):
             key: value.replace("REPLACE", "fixture")
             for key, value in self.config["sales_genie"].items()
         }
+        self.config["dns_ownership_verified"] = True
         self.config["capacity_approved"] = True
         self.config["secret_inventory_verified"] = True
         self.release = {
@@ -62,7 +63,11 @@ class PortableReleaseTests(unittest.TestCase):
 
     def test_approvals_require_boolean_true(self):
         self.ready_fixture()
-        for gate in ["capacity_approved", "secret_inventory_verified"]:
+        for gate in [
+            "capacity_approved",
+            "secret_inventory_verified",
+            "dns_ownership_verified",
+        ]:
             for value in [False, "true", "false", 1, None]:
                 config = copy.deepcopy(self.config)
                 config[gate] = value
@@ -74,7 +79,7 @@ class PortableReleaseTests(unittest.TestCase):
             "awwwkshay.com",
             "finsnap.awwwkshay.com",
             "www.awwwkshay.com",
-            "http://auth360.awwwkshay.com",
+            "http://auth360cloud.com",
             "auth.localhost",
         ]:
             with self.subTest(host=host):
@@ -85,8 +90,87 @@ class PortableReleaseTests(unittest.TestCase):
         profile["wrapping_key"] = profile["signing_key"]
         self.assertTrue(render.preflight(self.config, self.release))
 
+    def test_independent_login_and_domain_namespace_layout(self):
+        self.ready_fixture()
+        resources = render.render(self.config, self.release)["items"]
+        deployments = {
+            item["metadata"]["name"]: item
+            for item in resources
+            if item["kind"] == "Deployment"
+        }
+
+        def values(item):
+            return {
+                entry["name"]: entry.get("value")
+                for entry in item["spec"]["template"]["spec"]["containers"][0]["env"]
+            }
+
+        self.assertEqual(
+            values(deployments["auth360-platform-ui"])["AUTH360_PLATFORM_UI_ORIGIN"],
+            "https://auth360cloud.com",
+        )
+        login = values(deployments["auth360-login-api"])
+        self.assertEqual(
+            login["CUSTOMER_PUBLIC_ORIGIN"], "https://login-api.auth360cloud.com"
+        )
+        self.assertEqual(
+            login["CUSTOMER_AUTH_UI_ORIGIN"], "https://login.auth360cloud.com"
+        )
+        self.assertEqual(login["CUSTOMER_PASSKEY_RP_ID"], "login.auth360cloud.com")
+        bootstrap = next(item for item in resources if item["kind"] == "Job")
+        self.assertEqual(
+            values(bootstrap)["AUTH360_BOOTSTRAP_UI_ORIGIN"], "https://auth360cloud.com"
+        )
+        hosts = {
+            rule["host"]
+            for item in resources
+            if item["kind"] == "Ingress"
+            for rule in item["spec"]["rules"]
+        }
+        self.assertEqual(
+            hosts,
+            {
+                "auth360cloud.com",
+                "login.auth360cloud.com",
+                "login-api.auth360cloud.com",
+                "sales-genie.auth360cloud.com",
+            },
+        )
+        self.assertTrue(
+            all(
+                path["path"] == "/"
+                for item in resources
+                if item["kind"] == "Ingress"
+                for rule in item["spec"]["rules"]
+                for path in rule["http"]["paths"]
+            )
+        )
+        runtime = next(
+            item
+            for item in resources
+            if item["kind"] == "ConfigMap"
+            and item["metadata"]["name"] == "auth360-runtime-config"
+        )
+        self.assertEqual(
+            json.loads(runtime["data"]["provisioning.json"])["api_domain"],
+            "api.customer.auth360cloud.com",
+        )
+        collision = copy.deepcopy(self.config)
+        collision["hosts"]["managed_api_suffix"] = "customer.auth360cloud.com"
+        self.assertTrue(render.preflight(collision, self.release))
+
     def test_retention_worker_privileges_and_private_inputs(self):
         resources = render.render(self.config, self.release)["items"]
+        worker = next(
+            item
+            for item in resources
+            if item["kind"] == "Deployment"
+            and item["metadata"]["name"] == "auth360-worker"
+        )["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(
+            worker["readinessProbe"]["exec"]["command"],
+            ["/usr/local/bin/auth360-worker", "--healthcheck"],
+        )
         self.assertEqual(
             {
                 item["metadata"]["name"]
@@ -142,7 +226,7 @@ class PortableReleaseTests(unittest.TestCase):
             and item["metadata"]["name"] == "auth360-platform-ui"
         )
         self.assertEqual(
-            platform_ingress["spec"]["rules"][0]["host"], "auth360.awwwkshay.com"
+            platform_ingress["spec"]["rules"][0]["host"], "auth360cloud.com"
         )
 
     def test_sync_is_exact_and_excludes_private_config(self):
@@ -180,6 +264,32 @@ class PortableReleaseTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("Deployment prerequisites missing", result.stderr)
             self.assertFalse(output.exists())
+
+    def test_sales_genie_is_enabled_only_after_independent_registration(self):
+        self.ready_fixture()
+        self.config["sales_genie"]["client_id"] = "REPLACE"
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        self.config["sales_genie_enabled"] = True
+        self.assertTrue(render.preflight(self.config, self.release))
+        deployment = "30000000-0000-4000-8000-000000000001"
+        self.config["sales_genie_deployment"] = deployment
+        self.config["sales_genie"].update(
+            {
+                "issuer": f"https://{deployment}.api.customer.auth360cloud.com/directories/30000000-0000-4000-8000-000000000002",
+                "api_url": f"http://ci-{deployment}-api.auth360-managed.svc:3002",
+                "client_id": "30000000-0000-4000-8000-000000000003",
+                "calendar_connector_id": "30000000-0000-4000-8000-000000000004",
+                "gmail_connector_id": "30000000-0000-4000-8000-000000000005",
+                "gemini_model": "gemini-fixture",
+            }
+        )
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        sales = next(
+            v
+            for v in render.render(self.config, self.release)["items"]
+            if v["kind"] == "Deployment" and v["metadata"]["name"] == "sales-genie"
+        )
+        self.assertEqual(sales["spec"]["replicas"], 1)
 
 
 if __name__ == "__main__":

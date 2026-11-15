@@ -209,6 +209,15 @@ async fn refresh_race_outage_revocation_expiry_and_logout() {
             .await
             .unwrap();
     let client = reqwest::Client::new();
+    assert_eq!(
+        client
+            .get(format!("http://{platform_address}/health/ready"))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::OK,
+    );
     let endpoint = format!("http://{platform_address}/v1/workspaces/{workspace}/deployments");
     for (product, status, code) in [
         ("unknown", 404, "not_found"),
@@ -241,13 +250,17 @@ async fn refresh_race_outage_revocation_expiry_and_logout() {
     assert!(!invalid.text().await.unwrap().contains("never-echo"));
     // Pagination preserves membership scope, has no duplicates and terminates.
     for index in 0..102 {
-        auth360_platform_adapters::workspaces::create_team(
-            &pool,
-            principal,
-            &format!("Page fixture {index}"),
-        )
-        .await
-        .unwrap();
+        // A user can join more teams than they may create. Seed membership
+        // pagination independently of the public creation admission policy.
+        let workspace = Uuid::new_v4();
+        sqlx::query("INSERT INTO platform_workspaces(id,kind,name) VALUES($1,'team',$2)")
+            .bind(workspace)
+            .bind(format!("Page fixture {index}"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO platform_memberships(workspace_id,principal_id,role) VALUES($1,$2,'viewer')")
+            .bind(workspace).bind(principal).execute(&pool).await.unwrap();
     }
     let mut cursor = None::<String>;
     let mut seen = std::collections::HashSet::new();

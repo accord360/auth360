@@ -167,6 +167,11 @@ pub async fn create(
     } else {
         format!("http://localhost:{}", 32000 + slot)
     };
+    let ui_origin = if backend == "kubernetes" {
+        crate::runtime::customer_ui_origin(&ui_origin, id)?
+    } else {
+        ui_origin
+    };
     let ui_base_path = format!("/customer-identity/{id}");
     sqlx::query("INSERT INTO platform_deployments(workspace_id,id,name,product,administrator_identifier,status,desired_state,desired_version,api_port,ui_port,backend,custody_profile,api_origin,ui_origin,ui_base_path) VALUES($1,$2,$3,'customer_identity',$4,'requested','running',$6,32000+$5,33000+$5,$7,$8,$9,$10,$11)").bind(workspace).bind(id).bind(name).bind(identifier).bind(slot).bind(if backend=="kubernetes" {"kubernetes-v1"} else {"local-v1"}).bind(backend).bind(profile).bind(api_origin).bind(ui_origin).bind(ui_base_path).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     sqlx::query("INSERT INTO platform_deployment_requests(workspace_id,actor_id,idempotency_key,payload_hash,deployment_id) VALUES($1,$2,$3,$4,$5)").bind(workspace).bind(actor).bind(input.idempotency_key).bind(hash.as_slice()).bind(id).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;

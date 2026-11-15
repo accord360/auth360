@@ -81,9 +81,8 @@ def deployment(
         container["readinessProbe"] = {
             "exec": {
                 "command": [
-                    "/bin/sh",
-                    "-ec",
-                    'test "$(cat /tmp/auth360-worker-health)" = ready && test $(($(date +%s)-$(stat -c %Y /tmp/auth360-worker-health))) -lt 30',
+                    "/usr/local/bin/auth360-worker",
+                    "--healthcheck",
                 ]
             },
             "periodSeconds": 10,
@@ -669,9 +668,7 @@ def render(c, r):
             {"name": "journal", "mountPath": "/app/data"},
         ],
     )
-    genie["spec"]["replicas"] = (
-        0  # Enable only after independent application/connector registration.
-    )
+    genie["spec"]["replicas"] = 1 if c.get("sales_genie_enabled") is True else 0
     out.append(genie)
     for name, port, host in [
         ("auth360-platform-api", 3001, None),
@@ -786,6 +783,21 @@ def render(c, r):
                 {
                     "to": [internet],
                     "ports": [{"port": 443}, {"port": c["smtp"]["port"]}],
+                }
+            )
+        if name == "auth360-worker":
+            egress.append(
+                {
+                    "to": [
+                        {
+                            "namespaceSelector": {
+                                "matchLabels": {
+                                    "kubernetes.io/metadata.name": "ingress-nginx"
+                                }
+                            }
+                        }
+                    ],
+                    "ports": [{"port": 443}],
                 }
             )
         if name in ["auth360-worker", "sales-genie"]:
@@ -972,8 +984,37 @@ def preflight(c, r):
             or image.endswith("0" * 64)
         ):
             errors.append("Immutable published digest required: " + name)
-    if "REPLACE" in json.dumps(c):
+    enabled = c.get("sales_genie_enabled", False)
+    if not isinstance(enabled, bool):
+        errors.append("sales_genie_enabled must be an explicit boolean")
+    checked = (
+        c
+        if enabled
+        else {key: value for key, value in c.items() if key != "sales_genie"}
+    )
+    if "REPLACE" in json.dumps(checked):
         errors.append("Replace all operator configuration placeholders")
+    if enabled:
+        try:
+            deployment = str(UUID(c["sales_genie_deployment"]))
+            sales = c["sales_genie"]
+            for key in ["client_id", "calendar_connector_id", "gmail_connector_id"]:
+                assert str(UUID(sales[key])) == sales[key]
+            assert sales["calendar_connector_id"] != sales["gmail_connector_id"]
+            assert sales["issuer"].startswith("https://" + deployment + ".")
+            assert (
+                sales["api_url"]
+                == f"http://ci-{deployment}-api.auth360-managed.svc:3002"
+            )
+            assert sales["gemini_model"].startswith("gemini-")
+        except (KeyError, ValueError, AssertionError, TypeError):
+            errors.append(
+                "Enabled Sales Genie requires its registered deployment, client, connectors and model"
+            )
+    if c.get("dns_ownership_verified") is not True:
+        errors.append(
+            "Verify domain registration, DNS authority and each actual hostname depth before activation"
+        )
     if c.get("capacity_approved") is not True:
         errors.append(
             "Measured capacity approval is required; current nodes have no assumed headroom"
@@ -985,6 +1026,10 @@ def preflight(c, r):
     if len(set(c["hosts"].values())) != len(c["hosts"]):
         errors.append(
             "Public hosts must be distinct and exclude existing portfolio/FinSnap hosts"
+        )
+    if c["hosts"]["managed_api_suffix"] == "customer." + c["hosts"]["platform"]:
+        errors.append(
+            "Customer API and console issuers require distinct browser origins"
         )
     for host in c["hosts"].values():
         if (

@@ -17,11 +17,23 @@ COPY infra/platform/compose_manifest.py /opt/auth360/compose_manifest.py
 HEALTHCHECK --interval=10s --timeout=3s --start-period=20s CMD python3 -c "import os,time; p='/tmp/auth360-worker-health'; assert time.time()-os.path.getmtime(p)<30 and open(p).read()=='ready'"
 ENTRYPOINT ["auth360-worker"]
 
-FROM runtime AS kubernetes-worker
+# Kubernetes HTTP probes do not need curl, a shell or the Compose toolchain.
+# Pin the maintained Debian 13 runtime index; review updates and rescan both targets.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2 AS kubernetes-runtime
+USER 65532:65532
+
+FROM kubernetes-runtime AS kubernetes-worker
 COPY --from=builder /app/target/release/auth360-worker /usr/local/bin/auth360-worker
 USER 65532:65532
-ENTRYPOINT ["auth360-worker"]
+ENTRYPOINT ["/usr/local/bin/auth360-worker"]
 
+FROM kubernetes-runtime AS kubernetes-api
+COPY --from=builder /app/target/release/auth360-api /usr/local/bin/auth360-api
+COPY --from=builder /app/target/release/rewrap-platform-secrets /usr/local/bin/rewrap-platform-secrets
+EXPOSE 3001
+ENTRYPOINT ["/usr/local/bin/auth360-api"]
+
+# Keep the default Compose target and its curl-based healthcheck compatible.
 FROM runtime AS api
 USER 65532:65532
 EXPOSE 3001

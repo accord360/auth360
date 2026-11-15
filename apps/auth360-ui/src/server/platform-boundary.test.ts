@@ -184,3 +184,139 @@ it.each(["light", "dark"])(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+it("rejects oversized streamed mutations before reaching server functions", async () => {
+  const fetch = vi.fn();
+  const next = vi.fn(() => new Response("unexpected"));
+  vi.stubGlobal("fetch", fetch);
+  const response = await secureRequest(
+    new Request("http://localhost:3000/_serverFn/test", {
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      body: "x".repeat(65537),
+    }),
+    next,
+  );
+  expect(response.status).toBe(413);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(next).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("bounds a stalled mutation body by a single total deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const cancel = vi.fn();
+    const next = vi.fn(() => new Response("unexpected"));
+    const request = new Request("http://localhost:3000/_serverFn/test", {
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      body: new ReadableStream({ cancel }),
+      duplex: "half",
+    } as RequestInit);
+    const result = secureRequest(request, next);
+    await vi.advanceTimersByTimeAsync(10001);
+    expect((await result).status).toBe(408);
+    expect(cancel).toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("preserves bounded request bodies for server functions", async () => {
+  const response = await secureRequest(
+    new Request("http://localhost:3000/_serverFn/test", {
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      body: '{"input":"safe"}',
+    }),
+    async (request) => new Response(await request.text()),
+  );
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe('{"input":"safe"}');
+});
+
+it("rejects customer-console origins before using platform credentials", async () => {
+  vi.stubEnv("AUTH360_PLATFORM_UI_ENVIRONMENT", "production");
+  vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", "https://auth360.example.test");
+  const fetch = vi.fn();
+  const next = vi.fn(() => new Response("unexpected"));
+  vi.stubGlobal("fetch", fetch);
+  const response = await secureRequest(
+    new Request("https://auth360.example.test/auth/logout", {
+      method: "POST",
+      headers: {
+        origin: "https://customer.auth360.example.test",
+        "sec-fetch-site": "same-site",
+        cookie: "__Host-auth360_platform_session=fixture-session",
+      },
+    }),
+    next,
+  );
+  expect(response.status).toBe(403);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(next).not.toHaveBeenCalled();
+});
+
+it("ignores sibling-injectable legacy platform cookies in production", async () => {
+  vi.stubEnv("AUTH360_PLATFORM_UI_ENVIRONMENT", "production");
+  vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", "https://auth360.example.test");
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  expect(
+    await landingSession(
+      new Request("https://auth360.example.test/", {
+        headers: { cookie: "auth360_platform_session=attacker-session" },
+      }),
+    ),
+  ).toEqual({ signedIn: false });
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("issues production authentication cookies with host-only browser enforcement", async () => {
+  vi.stubEnv("AUTH360_PLATFORM_UI_ENVIRONMENT", "production");
+  vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", "https://auth360.example.test");
+  const fetch = vi.fn().mockResolvedValue(Response.json({ session: "session.fixture" }));
+  vi.stubGlobal("fetch", fetch);
+  const response = await secureRequest(
+    new Request("https://auth360.example.test/auth/callback?code=fixture&state=fixture", {
+      headers: { cookie: "__Host-auth360_platform_login=binding" },
+    }),
+    () => new Response("unexpected"),
+  );
+  expect(response.status).toBe(303);
+  const cookies = response.headers.getSetCookie();
+  expect(cookies).toHaveLength(2);
+  for (const cookie of cookies) {
+    expect(cookie).toMatch(/^__Host-auth360_platform_(session|login)=/);
+    expect(cookie).toContain("; Path=/;");
+    expect(cookie).toContain("; Secure");
+    expect(cookie).toContain("; HttpOnly");
+    expect(cookie).not.toContain("Domain=");
+  }
+});
+
+it("rejects oversized callback queries before any code exchange", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const response = await secureRequest(
+    new Request("http://localhost:3000/auth/callback?state=" + "x".repeat(2049)),
+    () => new Response("unexpected"),
+  );
+  expect(response.status).toBe(414);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("returns a bounded unavailable page when platform configuration is incomplete", async () => {
+  vi.stubEnv("AUTH360_PLATFORM_BFF_KEYS", "");
+  const fetch = vi.fn();
+  const next = vi.fn(() => new Response("unexpected"));
+  vi.stubGlobal("fetch", fetch);
+  const response = await secureRequest(new Request("http://localhost:3000/"), next);
+  expect(response.status).toBe(503);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.text()).toContain("Unable to complete this request");
+  expect(fetch).not.toHaveBeenCalled();
+  expect(next).not.toHaveBeenCalled();
+});

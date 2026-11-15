@@ -44,6 +44,8 @@ function config() {
   return { origin: origin.origin, api: api.origin, key, secure: origin.protocol === "https:" };
 }
 function cookie(request: Request, name: string): string | undefined {
+  if ([sessionCookie, bindingCookie, invitationCookie].includes(name) && config().secure)
+    name = "__Host-" + name;
   const found = (request.headers.get("cookie") ?? "")
     .split(";")
     .map((s) => s.trim())
@@ -56,7 +58,12 @@ export function appearance(request: Request) {
   return readAppearance((name) => cookie(request, name));
 }
 function setCookie(name: string, value: string, age: number, path = "/") {
-  return `${name}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; SameSite=Lax${config().secure ? "; Secure" : ""}`;
+  const secure = config().secure;
+  if (secure && [sessionCookie, bindingCookie, invitationCookie].includes(name)) {
+    name = "__Host-" + name;
+    path = "/";
+  }
+  return `${name}=${value}; Path=${path}; Max-Age=${age}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 export async function api(request: Request, path: string, body?: unknown) {
   const c = config();
@@ -128,6 +135,40 @@ function redirect(path: string, cookies: string[] = []) {
   for (const value of cookies) headers.append("set-cookie", value);
   return new Response(null, { status: 303, headers });
 }
+/** Bound every mutation before native routes or server functions consume it. */
+async function boundedMutation(request: Request): Promise<Request> {
+  if (!request.body) return request;
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let expired = false;
+  const deadline = setTimeout(() => {
+    expired = true;
+    void reader.cancel().catch(() => undefined);
+  }, 10000);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (expired) throw new Error("Request body timed out");
+      if (done) break;
+      size += value.length;
+      if (size > 65536) {
+        void reader.cancel().catch(() => undefined);
+        throw new RangeError("Request body too large");
+      }
+      chunks.push(value);
+    }
+    return new Request(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: Buffer.concat(chunks),
+      signal: request.signal,
+    });
+  } finally {
+    clearTimeout(deadline);
+    reader.releaseLock();
+  }
+}
 export async function secureRequest(
   request: Request,
   next: (request: Request) => Response | Promise<Response>,
@@ -144,6 +185,14 @@ export async function secureRequest(
           request.headers.get("sec-fetch-site") !== "same-origin"))
     )
       return statusResponse(request, 403);
+    if (request.url.length > 8192 || url.search.length > 2049) return statusResponse(request, 414);
+    if (!["GET", "HEAD"].includes(request.method)) {
+      try {
+        request = await boundedMutation(request);
+      } catch (error) {
+        return statusResponse(request, error instanceof RangeError ? 413 : 408);
+      }
+    }
     const handoff = url.pathname.match(
       /^\/workspaces\/([0-9a-f-]{36})\/deployments\/([0-9a-f-]{36})\/handoff$/,
     );
@@ -235,6 +284,7 @@ export async function secureRequest(
       response = new Response(ready.ok ? "ready" : "unavailable", { status: ready.ok ? 200 : 503 });
     } else if (url.pathname === "/auth/start" && request.method === "GET") {
       const result = await api(request, "/internal/auth/start", { return_path: "/workspaces" });
+      if (result.status === 429) return statusResponse(request, 429);
       if (result.status !== 200) throw new Error("Unavailable");
       response = redirect(result.value.authorization_url, [
         setCookie(bindingCookie, result.value.binding, 600, "/auth"),

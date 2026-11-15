@@ -46,7 +46,7 @@ Kubernetes reconciliation SHALL reuse current authorization, durable jobs, lease
 
 ### Requirement: Stable public identity
 
-API issuers, console links, callback paths and passkey RP/origins SHALL derive from validated operator configuration and remain persisted per deployment. Public deployments SHALL require HTTPS and SHALL NOT advertise localhost. Proxy headers SHALL not determine identity. Changing backend or origin for adopted data SHALL fail closed pending explicit migration.
+API issuers, console links, callback paths and passkey RP/origins SHALL derive from validated operator configuration and remain persisted per deployment. Public deployments SHALL require HTTPS and SHALL NOT advertise localhost. Each new Kubernetes customer console SHALL use `<deployment-uuid>.customer.<platform-host>` as its HTTPS hostname and exact passkey RP, distinct from the platform, dedicated login, API issuer and other customer consoles. Existing persisted endpoint/RP identities SHALL remain unchanged on upgrade. The reserved `workforce` namespace SHALL NOT enable Workforce provisioning. Proxy headers SHALL not determine identity. Changing backend or origin for adopted data SHALL fail closed pending explicit migration.
 
 #### Scenario: Browser integration
 - **WHEN** a public deployment is ready
@@ -55,3 +55,7 @@ API issuers, console links, callback paths and passkey RP/origins SHALL derive f
 #### Scenario: Configuration drift
 - **WHEN** adopted runtime identity or custody configuration changes incompatibly
 - **THEN** reconciliation refuses implicit migration and preserves existing data and keys
+
+#### Scenario: Customer browser-origin compromise
+- **WHEN** a customer UI is compromised or attempts to set a parent-domain platform cookie
+- **THEN** its browser origin is distinct from the platform and other customer UIs, platform mutation origin checks reject its requests and platform authentication accepts only host-prefixed production cookies

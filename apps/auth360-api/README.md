@@ -40,4 +40,16 @@ Shutdown may discard queued telemetry; PostgreSQL audit remains authoritative.
 
 ## Kubernetes deployment
 
-The trusted worker also supports the approved namespaced Kubernetes backend. The API persists backend, public endpoints and retained custody-profile reservations before effects. Set `AUTH360_PROVISIONING_CONFIG_FILE` on API and worker, and `AUTH360_KUBERNETES_CONFIG_FILE` only on the worker. Use the `kubernetes-worker` image target; it has no Docker CLI/socket. Production invitations require explicit authenticated TLS SMTP. See the [k0s runbook](../../infra/kubernetes/README.md) for configuration, credentials, validation and manual activation.
+The trusted worker also supports the approved namespaced Kubernetes backend. The API persists backend, public endpoints and retained custody-profile reservations before effects. Set `AUTH360_PROVISIONING_CONFIG_FILE` on API and worker, and `AUTH360_KUBERNETES_CONFIG_FILE` only on the worker. Use the `kubernetes-api` and `kubernetes-worker` image targets. They use a digest-pinned Debian 13 Distroless runtime with no shell, package manager, curl or Docker CLI/socket; API probes run through Kubernetes HTTP checks; worker readiness invokes `auth360-worker --healthcheck` without a shell or service credentials. It requires an exact `ready` heartbeat less than 30 seconds old and rejects future timestamps, missing/corrupt files and non-regular files. Normal startup invalidates retained readiness before initialization. The default `api` and `worker` targets retain the Compose tooling and healthcheck contract. Review the upstream runtime digest regularly and rescan both Kubernetes targets before release. Production invitations require explicit authenticated TLS SMTP. See the [k0s runbook](../../infra/kubernetes/README.md) for configuration, credentials, validation and manual activation.
+
+Platform abuse safety bounds cap retained pending login transactions at 1000 and
+lifetime team creations at 20 per principal, serialized in PostgreSQL. They
+return 429 when full. These bounds complement deployment, account and invitation
+limits; apply measured per-source edge rate controls before public onboarding.
+Platform request execution has a 15-second deadline.
+
+New public Kubernetes installations use the approved `auth360cloud.com`
+layout: platform entry/callback stay at `/auth/start` and `/auth/callback`,
+independent login UI/API hosts use `login`/`login-api`, and new customer consoles
+use `<deployment-uuid>.customer.<platform-host>`. Their APIs keep a distinct
+configured issuer suffix. Existing persisted endpoints/RPs are not rewritten.

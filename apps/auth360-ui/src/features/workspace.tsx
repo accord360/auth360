@@ -126,8 +126,8 @@ export function WorkspacePage({
                 )}
                 {item.status === "failed" && item.safe_error && (
                   <p role="status" className="mt-3">
-                    Provisioning could not complete. Existing data is retained. Retry or review the
-                    deployment worker.
+                    Provisioning could not complete. Existing data is retained. Retry or contact
+                    your operator.
                   </p>
                 )}
                 {item.status === "ready" && (

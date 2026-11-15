@@ -14,6 +14,8 @@ pub enum Error {
     Conflict,
     /// Invalid bounded input.
     Invalid,
+    /// The principal has exhausted the bounded team creation allowance.
+    Quota,
     /// Database or audit could not commit.
     Unavailable,
 }
@@ -39,13 +41,25 @@ pub async fn create_team(pool: &PgPool, actor: Uuid, name: &str) -> Result<Uuid,
     }
     let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
     let enabled: Option<bool> =
-        sqlx::query_scalar("SELECT enabled FROM platform_principals WHERE id=$1 FOR SHARE")
+        sqlx::query_scalar("SELECT enabled FROM platform_principals WHERE id=$1 FOR UPDATE")
             .bind(actor)
             .fetch_optional(&mut *tx)
             .await
             .map_err(|_| Error::Unavailable)?;
     if enabled != Some(true) {
         return Err(Error::Forbidden);
+    }
+    // Serialize on the creator, so parallel requests and ownership transfers
+    // cannot bypass the installation's lifetime team-creation safety bound.
+    let created: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_audit a JOIN platform_workspaces w ON w.id=a.workspace_id WHERE a.actor_id=$1 AND a.action='workspace.created' AND w.kind='team'",
+    )
+    .bind(actor)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| Error::Unavailable)?;
+    if created >= 20 {
+        return Err(Error::Quota);
     }
     let workspace = Uuid::new_v4();
     sqlx::query("INSERT INTO platform_workspaces(id,kind,name) VALUES($1,'team',$2)")

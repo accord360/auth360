@@ -47,7 +47,7 @@ export const createDeployment = createServerFn({ method: "POST" })
         result.status === 409
           ? "This request changed after submission. Start a new request."
           : result.status === 429
-            ? "This workspace has reached its local deployment limit."
+            ? "No server slot is available. Ask the operator to review capacity."
             : "The server could not be created. Please try again.",
     };
   });

@@ -23,6 +23,8 @@ component-specific commands.
 | [Customer onboarding](customer-onboarding.md) | Signup, verification, Tenant creation and invitations |
 | [Federated authentication](federated-authentication.md) | Google/Microsoft/custom OIDC, linking, password policy and native account pages |
 | [Protocol standards](standards.md) | Implemented OAuth/OIDC behavior and verification coverage |
+| [Source checkpoint — 15 November 2026](security/commit-readiness-2026-11-15.md) | Local commit evidence and remaining publication/deployment gates |
+| [Security review — 14 November 2026](security/review-2026-11-14.md) | Fixed findings, actual validation and public-launch blockers |
 | [Threat model](threat-model.md) | Trust boundaries and security properties |
 | [Customer observability](../infra/customer/observability/README.md) | Optional logs, traces, metrics, Grafana and end-to-end checks |
 | [Deployment](deployment.md) | Containers, managed/standalone setup, readiness and runtime limits |

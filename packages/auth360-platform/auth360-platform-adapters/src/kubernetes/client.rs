@@ -60,6 +60,10 @@ impl Kubernetes {
         .map_err(|_| Error::Unavailable)
     }
     #[cfg(test)]
+    pub(super) fn is_fixture(&self) -> bool {
+        self.fixture_token.is_some()
+    }
+    #[cfg(test)]
     pub(super) fn fixture(origin: String) -> Self {
         Self {
             client: Client::builder()

@@ -34,10 +34,14 @@ impl Runtime {
             || origin.scheme() != "https"
             || origin.origin().ascii_serialization() != self.ui_origin
             || origin.host_str().is_none_or(|h| {
-                !h.contains('.')
+                h.len() > 216
+                    || !h.contains('.')
                     || h.ends_with(".localhost")
                     || h.parse::<std::net::IpAddr>().is_ok()
             })
+            || origin
+                .host_str()
+                .is_some_and(|host| self.api_domain == format!("customer.{host}"))
             || self.api_domain.ends_with(".localhost")
             || self.api_domain.len() > 180
             || !self.api_domain.contains('.')
@@ -117,4 +121,59 @@ pub async fn initialize(pool: &PgPool, config: &Runtime) -> Result<(), Error> {
             .map_err(|_| Error::Unavailable)?;
     }
     tx.commit().await.map_err(|_| Error::Unavailable)
+}
+
+/// Derive a separate customer browser origin from trusted installation identity.
+/// Only new admissions use the customer namespace; persisted origins are not rewritten.
+/// The UUID-based hostname also becomes the exact per-deployment passkey RP.
+pub fn customer_ui_origin(platform: &str, deployment: Uuid) -> Result<String, Error> {
+    let mut origin = url::Url::parse(platform).map_err(|_| Error::Invalid)?;
+    let host = origin.host_str().ok_or(Error::Invalid)?;
+    if origin.scheme() != "https"
+        || origin.origin().ascii_serialization() != platform
+        || host.len() > 207
+        || deployment.is_nil()
+        || host.parse::<std::net::IpAddr>().is_ok()
+        || !host.contains('.')
+    {
+        return Err(Error::Invalid);
+    }
+    let host = format!("{deployment}.customer.{host}");
+    origin.set_host(Some(&host)).map_err(|_| Error::Invalid)?;
+    Ok(origin.origin().ascii_serialization())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn customer_origins_are_distinct_from_platform_and_each_other() {
+        let platform = "https://auth360cloud.com";
+        let first = customer_ui_origin(platform, Uuid::from_u128(1)).unwrap();
+        let second = customer_ui_origin(platform, Uuid::from_u128(2)).unwrap();
+        assert_ne!(first, platform);
+        assert_ne!(first, second);
+        assert_eq!(
+            first,
+            "https://00000000-0000-0000-0000-000000000001.customer.auth360cloud.com"
+        );
+        for invalid in [
+            "http://auth360.example.test",
+            "https://user:password@example.test",
+            "https://example.test/path",
+            "https://127.0.0.1",
+            "https://example.test?query",
+        ] {
+            assert!(customer_ui_origin(invalid, Uuid::from_u128(1)).is_err());
+        }
+        assert!(customer_ui_origin(platform, Uuid::nil()).is_err());
+        let collision = Runtime {
+            backend: "kubernetes".into(),
+            ui_origin: platform.into(),
+            api_domain: "customer.auth360cloud.com".into(),
+            profiles: vec![Uuid::from_u128(1)],
+        };
+        assert_eq!(collision.validate(), Err(Error::Invalid));
+    }
 }

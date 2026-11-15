@@ -17,10 +17,20 @@ pub(super) fn render(
     base: &str,
     material: &BTreeMap<String, String>,
 ) -> Result<Vec<Value>, Error> {
+    let profile_id = profile;
     let profile = config.profiles.get(&profile).ok_or(Error::Conflict)?;
     let api = url::Url::parse(api_origin).map_err(|_| Error::Invalid)?;
     let ui = url::Url::parse(ui_origin).map_err(|_| Error::Invalid)?;
-    if api.scheme() != "https" || ui.scheme() != "https" {
+    // Never adopt a draft installation whose customer UI shares the platform
+    // origin. Existing public identities require explicit migration, not rewrite.
+    let customer_host_prefix = format!("{}.", lease.deployment_id);
+    if api.scheme() != "https"
+        || ui.scheme() != "https"
+        || ui
+            .host_str()
+            .is_none_or(|host| !host.starts_with(&customer_host_prefix))
+        || ui.origin() == api.origin()
+    {
         return Err(Error::Invalid);
     }
     let prefix = format!("ci-{}", lease.deployment_id);
@@ -69,7 +79,7 @@ pub(super) fn render(
             "bootstrap":{"initdb":{"database":"customer","owner":"customer","secret":{"name":format!("{prefix}-database")}}},
             "storage":{"size":"5Gi","storageClass":config.storage_class},
             "resources":{"requests":{"cpu":"100m","memory":"256Mi"},"limits":{"cpu":"500m","memory":"512Mi"}},
-            "backup":{"retentionPolicy":"7d","barmanObjectStore":{"destinationPath":format!("{}/{}/",config.backup_destination.trim_end_matches('/'),lease.deployment_id),"endpointURL":config.backup_endpoint,"s3Credentials":{"accessKeyId":{"name":profile.backup_secret,"key":"AWS_ACCESS_KEY_ID"},"secretAccessKey":{"name":profile.backup_secret,"key":"AWS_SECRET_ACCESS_KEY"}},"wal":{"compression":"gzip"},"data":{"compression":"gzip"}}}
+            "backup":{"retentionPolicy":"7d","barmanObjectStore":{"destinationPath":format!("{}/{}/",config.backup_destination.trim_end_matches('/'),profile_id),"endpointURL":config.backup_endpoint,"s3Credentials":{"accessKeyId":{"name":profile.backup_secret,"key":"AWS_ACCESS_KEY_ID"},"secretAccessKey":{"name":profile.backup_secret,"key":"AWS_SECRET_ACCESS_KEY"}},"wal":{"compression":"gzip"},"data":{"compression":"gzip"}}}
         }),
     );
     db["metadata"]["annotations"]["cnpg.io/hibernation"] =

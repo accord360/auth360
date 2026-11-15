@@ -1,11 +1,11 @@
 {
   "installation": "10000000-0000-4000-8000-000000000001",
   "hosts": {
-    "platform": "auth360.awwwkshay.com",
-    "identity_api": "auth360-login-api.awwwkshay.com",
-    "identity_ui": "auth360-login.awwwkshay.com",
-    "sales_genie": "sales-genie-demo.awwwkshay.com",
-    "managed_api_suffix": "customer-demo.awwwkshay.com"
+    "platform": "auth360cloud.com",
+    "identity_api": "login-api.auth360cloud.com",
+    "identity_ui": "login.auth360cloud.com",
+    "sales_genie": "sales-genie.auth360cloud.com",
+    "managed_api_suffix": "api.customer.auth360cloud.com"
   },
   "ingress_class": "nginx",
   "cluster_issuer": "letsencrypt-prod",
@@ -16,7 +16,7 @@
     "host": "REPLACE-smtp.example.com",
     "port": 465,
     "security": "tls",
-    "from": "identity@awwwkshay.com"
+    "from": "identity@auth360cloud.com"
   },
   "platform_auth": {
     "endpoint": "https://ap-south-mum.okms.ovh.net",
@@ -39,15 +39,17 @@
     }
   },
   "sales_genie": {
-    "issuer": "https://REPLACE.customer-demo.awwwkshay.com/directories/REPLACE",
+    "issuer": "https://REPLACE.api.customer.auth360cloud.com/directories/REPLACE",
     "api_url": "http://ci-REPLACE-api.auth360-managed.svc:3002",
-    "auth_ui_origin": "https://auth360.awwwkshay.com",
-    "signup_url": "https://auth360.awwwkshay.com/customer-identity/REPLACE/identity-directories/REPLACE/signup",
+    "auth_ui_origin": "https://REPLACE.customer.auth360cloud.com",
+    "signup_url": "https://REPLACE.customer.auth360cloud.com/customer-identity/REPLACE/identity-directories/REPLACE/signup",
     "client_id": "REPLACE",
     "calendar_connector_id": "REPLACE",
     "gmail_connector_id": "REPLACE",
     "gemini_model": "REPLACE"
   },
   "capacity_approved": false,
-  "secret_inventory_verified": false
+  "secret_inventory_verified": false,
+  "sales_genie_enabled": false,
+  "dns_ownership_verified": false
 }

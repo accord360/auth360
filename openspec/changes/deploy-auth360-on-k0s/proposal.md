@@ -5,9 +5,9 @@ The investor demo must run Auth360, Sales Genie and dynamically created isolated
 ## What Changes
 
 - Add an explicit Kubernetes provisioning backend alongside unchanged local Compose provisioning, reusing durable jobs, authorization, fencing, protected material and lifecycle semantics.
-- Provision operator-pinned Customer Identity API/UI/database resources, stable HTTPS endpoints, per-deployment credentials, retained storage and enforced network isolation without host Docker access.
+- Provision operator-pinned Customer Identity API/UI/database resources, stable HTTPS endpoints, independent customer console origins, host-only platform cookies, per-deployment credentials, retained storage and enforced network isolation without host Docker access.
 - Add OVH KMS signing and authenticated envelope custody, selected explicitly for production, with narrow credentials and independent signing/custody keys. The user selected OVH rather than adding AWS.
-- Parameterize public platform/bootstrap origins, SMTP and passkey relying-party configuration. Deliver the platform identity dependency, platform API/UI/worker and Sales Genie as portable Kubernetes workloads following the infrastructure repository's TLS, storage, registry and secret conventions.
+- Parameterize public platform/bootstrap origins, SMTP and passkey relying-party configuration. New public examples use `auth360cloud.com`, separate `login`/`login-api` origins and per-deployment `customer` console/API subdomains; `workforce` is reserved only. Preserve adopted endpoints and local identity data, and keep domain authority/live activation unverified. Deliver the platform identity dependency, platform API/UI/worker and Sales Genie as portable Kubernetes workloads following the infrastructure repository's TLS, storage, registry and secret conventions.
 - Prepare image publication, reproducible Kustomize context synchronization, Argo CD registration and a gated rollout/preflight runbook. No push, live sync, DNS change, infrastructure purchase or live mutation is authorized.
 
 ## Capabilities

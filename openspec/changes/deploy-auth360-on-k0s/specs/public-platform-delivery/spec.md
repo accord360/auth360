@@ -6,7 +6,7 @@ Deliver the platform, its dedicated Customer Identity dependency and Sales Genie
 
 ### Requirement: Public bootstrap and real mail
 
-Public bootstrap SHALL use configured HTTPS issuers, UI origins and exact relying-party callbacks, preserve resumable secret issuance and reject adopted-identity drift. Platform and product mail SHALL use explicit authenticated TLS SMTP settings rather than public development inboxes. Sensitive pages SHALL retain native forms, scoped Secure cookies, CSRF and no-store boundaries.
+New public bootstrap examples SHALL use platform `https://auth360cloud.com`, independent login UI `https://login.auth360cloud.com`, independent issuer/API `https://login-api.auth360cloud.com` and exact platform `/auth/callback`; `/auth/start` SHALL redirect through that independent login origin rather than mounting the identity product under the platform `/auth` path. Public bootstrap SHALL use configured HTTPS issuers, UI origins and exact relying-party callbacks, preserve resumable secret issuance and reject adopted-identity drift. Platform and product mail SHALL use explicit authenticated TLS SMTP settings rather than public development inboxes. Sensitive pages SHALL retain native forms, scoped Secure cookies, CSRF and no-store boundaries. Production platform authentication cookies SHALL use `__Host-` names with Secure, HttpOnly, Path=/ and no Domain attribute; unprefixed legacy cookies SHALL not authenticate public platform requests.
 
 #### Scenario: First boot and repeat boot
 - **WHEN** approved configuration and supplied secrets initialize a fresh installation and bootstrap runs again
@@ -18,7 +18,7 @@ Public bootstrap SHALL use configured HTTPS issuers, UI origins and exact relyin
 
 ### Requirement: Reviewable GitOps delivery
 
-Portable manifests SHALL follow existing ingress, TLS, storage, registry and secret-delivery conventions. Installation-owned bootstrap resources and worker-owned customer resources SHALL have distinct ownership. Images SHALL be immutable, artifacts reproducible and initial application synchronization manual. No secret values SHALL enter Git, rendered public artifacts or build arguments.
+Portable manifests SHALL follow existing ingress, TLS, storage, registry and secret-delivery conventions. Installation-owned bootstrap resources and worker-owned customer resources SHALL have distinct ownership. Images SHALL be immutable, artifacts reproducible and initial application synchronization manual. No secret values SHALL enter Git, rendered public artifacts or build arguments. Public activation SHALL require verified domain/DNS authority and TLS coverage at each actual hostname depth; a TLS wildcard for the platform apex SHALL NOT be treated as coverage for customer console/API subdomains.
 
 #### Scenario: Prepare without rollout
 - **WHEN** manifests and release configuration are rendered and validated locally

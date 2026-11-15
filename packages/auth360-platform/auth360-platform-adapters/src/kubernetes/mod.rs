@@ -78,8 +78,10 @@ impl Config {
             return Err(Error::Invalid);
         }
         let mut keys = std::collections::HashSet::new();
+        let mut backups = std::collections::HashSet::new();
         for (id, p) in &self.profiles {
-            if !dns_label(&p.backup_secret)
+            if !backups.insert(&p.backup_secret)
+                || !dns_label(&p.backup_secret)
                 || id.is_nil()
                 || p.domain.is_nil()
                 || identity_core_adapters::ovh_kms::OvhHttp::endpoint(&p.endpoint).is_err()
@@ -261,7 +263,7 @@ impl Backend {
         }
         for _ in 0..30 {
             jobs::renew(pool, lease).await?;
-            if self.ready(lease, installation, fence).await? {
+            if self.ready(pool, lease, installation, fence).await? {
                 return Ok(());
             }
             tokio::time::sleep(std::time::Duration::from_secs(2)).await;
@@ -270,6 +272,7 @@ impl Backend {
     }
     pub async fn ready(
         &self,
+        pool: &PgPool,
         lease: &Lease,
         installation: Uuid,
         fence: i64,
@@ -282,9 +285,9 @@ impl Backend {
             .await?
             .ok_or(Error::Unavailable)?;
         self.owned(&db, installation, lease, fence)?;
-        let conditions = db["status"]["conditions"]
-            .as_array()
-            .ok_or(Error::Unavailable)?;
+        let Some(conditions) = db["status"]["conditions"].as_array() else {
+            return Ok(false);
+        };
         let dbready = conditions.iter().any(|c| {
             c["type"]
                 == if running {
@@ -332,7 +335,75 @@ impl Backend {
                 return Ok(false);
             }
         }
+        for (kind, suffixes) in [
+            (
+                "NetworkPolicy",
+                vec!["api-isolation", "ui-isolation", "db-isolation"],
+            ),
+            ("CiliumNetworkPolicy", vec!["db-control"]),
+            ("Secret", vec!["material", "database"]),
+            ("ScheduledBackup", vec!["backup"]),
+        ] {
+            for suffix in suffixes {
+                let value = self
+                    .client
+                    .request(Method::GET, kind, Some(&format!("{prefix}-{suffix}")), None)
+                    .await?
+                    .ok_or(Error::Unavailable)?;
+                self.owned(&value, installation, lease, fence)?;
+            }
+        }
+        if lease.command != "retire" {
+            for kind in ["Service", "Ingress"] {
+                for role in ["api", "ui"] {
+                    let value = self
+                        .client
+                        .request(Method::GET, kind, Some(&format!("{prefix}-{role}")), None)
+                        .await?
+                        .ok_or(Error::Unavailable)?;
+                    self.owned(&value, installation, lease, fence)?;
+                }
+            }
+        }
+        if running {
+            #[cfg(test)]
+            if self.client.is_fixture() {
+                return Ok(true);
+            }
+            let (api,ui,base):(String,String,String)=sqlx::query_as("SELECT api_origin,ui_origin,ui_base_path FROM platform_deployments WHERE workspace_id=$1 AND id=$2").bind(lease.workspace_id).bind(lease.deployment_id).fetch_one(pool).await.map_err(|_|Error::Unavailable)?;
+            let client = reqwest::Client::builder()
+                .https_only(true)
+                .no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(3))
+                .build()
+                .map_err(|_| Error::Unavailable)?;
+            for url in [
+                format!("{api}/health/ready"),
+                format!("{ui}{base}/health/ready"),
+            ] {
+                if !client
+                    .get(url)
+                    .send()
+                    .await
+                    .is_ok_and(|response| response.status() == reqwest::StatusCode::OK)
+                {
+                    return Ok(false);
+                }
+            }
+        }
         Ok(true)
+    }
+    pub async fn healthy(&self) -> bool {
+        self.client
+            .request(
+                Method::GET,
+                "Secret",
+                Some("auth360-worker-readiness"),
+                None,
+            )
+            .await
+            .is_ok()
     }
 }
 
@@ -350,7 +421,7 @@ impl Backend {
                 .await
                 .map_err(|_| Error::Unavailable)?;
         let ready = self
-            .ready(&lease, installation, fence)
+            .ready(pool, &lease, installation, fence)
             .await
             .unwrap_or(false);
         sqlx::query("UPDATE platform_deployments SET observed_at=now(),status=CASE WHEN $4 THEN status ELSE 'failed' END,stage=CASE WHEN $4 THEN stage ELSE 'runtime_drift' END,safe_error=CASE WHEN $4 THEN NULL ELSE 'runtime_drift' END,revision=revision+CASE WHEN $4 THEN 0 ELSE 1 END,updated_at=now() WHERE id=$1 AND revision=$2 AND status=$3").bind(id).bind(revision).bind(status).bind(ready).execute(pool).await.map_err(|_|Error::Unavailable)?;

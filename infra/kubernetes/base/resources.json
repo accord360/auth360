@@ -480,8 +480,8 @@
     {
       "apiVersion": "v1",
       "data": {
-        "provisioning.json": "{\"api_domain\": \"customer-demo.awwwkshay.com\", \"backend\": \"kubernetes\", \"profiles\": [\"20000000-0000-4000-8000-000000000001\"], \"ui_origin\": \"https://auth360.awwwkshay.com\"}",
-        "worker.json": "{\"api_image\": \"ghcr.io/awwwkshay-org/auth360-customer-api@sha256:0000000000000000000000000000000000000000000000000000000000000000\", \"backup_destination\": \"s3://REPLACE-auth360-backups\", \"backup_endpoint\": \"https://s3.gra.io.cloud.ovh.net\", \"cluster_issuer\": \"letsencrypt-prod\", \"ingress_class\": \"nginx\", \"namespace\": \"auth360-managed\", \"postgres_image\": \"ghcr.io/cloudnative-pg/postgresql@sha256:0000000000000000000000000000000000000000000000000000000000000000\", \"profiles\": {\"20000000-0000-4000-8000-000000000001\": {\"backup_secret\": \"auth360-profile-1-backup\", \"certificate_file\": \"/profiles/20000000-0000-4000-8000-000000000001.crt\", \"domain\": \"20000000-0000-4000-8000-000000000002\", \"endpoint\": \"https://ap-south-mum.okms.ovh.net\", \"private_key_file\": \"/profiles/20000000-0000-4000-8000-000000000001.key\", \"signing_key\": \"20000000-0000-4000-8000-000000000003\", \"vault_key\": \"20000000-0000-4000-8000-000000000005\", \"wrapping_key\": \"20000000-0000-4000-8000-000000000004\"}}, \"registry_secret\": \"ghcr-pull-secret\", \"sales_genie_deployment\": null, \"smtp_from\": \"identity@awwwkshay.com\", \"smtp_host\": \"REPLACE-smtp.example.com\", \"smtp_password_file\": \"/smtp/password\", \"smtp_port\": 465, \"smtp_security\": \"tls\", \"smtp_username_file\": \"/smtp/username\", \"storage_class\": \"auth360-longhorn-retain\", \"ui_image\": \"ghcr.io/awwwkshay-org/auth360-customer-ui@sha256:0000000000000000000000000000000000000000000000000000000000000000\"}"
+        "provisioning.json": "{\"api_domain\": \"api.customer.auth360cloud.com\", \"backend\": \"kubernetes\", \"profiles\": [\"20000000-0000-4000-8000-000000000001\"], \"ui_origin\": \"https://auth360cloud.com\"}",
+        "worker.json": "{\"api_image\": \"ghcr.io/awwwkshay-org/auth360-customer-api@sha256:0000000000000000000000000000000000000000000000000000000000000000\", \"backup_destination\": \"s3://REPLACE-auth360-backups\", \"backup_endpoint\": \"https://s3.gra.io.cloud.ovh.net\", \"cluster_issuer\": \"letsencrypt-prod\", \"ingress_class\": \"nginx\", \"namespace\": \"auth360-managed\", \"postgres_image\": \"ghcr.io/cloudnative-pg/postgresql@sha256:0000000000000000000000000000000000000000000000000000000000000000\", \"profiles\": {\"20000000-0000-4000-8000-000000000001\": {\"backup_secret\": \"auth360-profile-1-backup\", \"certificate_file\": \"/profiles/20000000-0000-4000-8000-000000000001.crt\", \"domain\": \"20000000-0000-4000-8000-000000000002\", \"endpoint\": \"https://ap-south-mum.okms.ovh.net\", \"private_key_file\": \"/profiles/20000000-0000-4000-8000-000000000001.key\", \"signing_key\": \"20000000-0000-4000-8000-000000000003\", \"vault_key\": \"20000000-0000-4000-8000-000000000005\", \"wrapping_key\": \"20000000-0000-4000-8000-000000000004\"}}, \"registry_secret\": \"ghcr-pull-secret\", \"sales_genie_deployment\": null, \"smtp_from\": \"identity@auth360cloud.com\", \"smtp_host\": \"REPLACE-smtp.example.com\", \"smtp_password_file\": \"/smtp/password\", \"smtp_port\": 465, \"smtp_security\": \"tls\", \"smtp_username_file\": \"/smtp/username\", \"storage_class\": \"auth360-longhorn-retain\", \"ui_image\": \"ghcr.io/awwwkshay-org/auth360-customer-ui@sha256:0000000000000000000000000000000000000000000000000000000000000000\"}"
       },
       "kind": "ConfigMap",
       "metadata": {
@@ -728,7 +728,7 @@
                   },
                   {
                     "name": "AUTH360_PLATFORM_SMTP_FROM",
-                    "value": "identity@awwwkshay.com"
+                    "value": "identity@auth360cloud.com"
                   },
                   {
                     "name": "AUTH360_PLATFORM_SMTP_HOST",
@@ -769,9 +769,8 @@
                 "readinessProbe": {
                   "exec": {
                     "command": [
-                      "/bin/sh",
-                      "-ec",
-                      "test \"$(cat /tmp/auth360-worker-health)\" = ready && test $(($(date +%s)-$(stat -c %Y /tmp/auth360-worker-health))) -lt 30"
+                      "/usr/local/bin/auth360-worker",
+                      "--healthcheck"
                     ]
                   },
                   "periodSeconds": 10
@@ -938,7 +937,7 @@
                   },
                   {
                     "name": "AUTH360_PLATFORM_UI_ORIGIN",
-                    "value": "https://auth360.awwwkshay.com"
+                    "value": "https://auth360cloud.com"
                   },
                   {
                     "name": "HOST",
@@ -1087,7 +1086,7 @@
                   },
                   {
                     "name": "CUSTOMER_AUTH_UI_ORIGIN",
-                    "value": "https://auth360-login.awwwkshay.com"
+                    "value": "https://login.auth360cloud.com"
                   },
                   {
                     "name": "CUSTOMER_BIND_ADDRESS",
@@ -1147,15 +1146,15 @@
                   },
                   {
                     "name": "CUSTOMER_PASSKEY_ALLOWED_ORIGINS",
-                    "value": "https://auth360-login.awwwkshay.com"
+                    "value": "https://login.auth360cloud.com"
                   },
                   {
                     "name": "CUSTOMER_PASSKEY_RP_ID",
-                    "value": "auth360-login.awwwkshay.com"
+                    "value": "login.auth360cloud.com"
                   },
                   {
                     "name": "CUSTOMER_PUBLIC_ORIGIN",
-                    "value": "https://auth360-login-api.awwwkshay.com"
+                    "value": "https://login-api.auth360cloud.com"
                   },
                   {
                     "name": "CUSTOMER_SIGNING_BACKEND",
@@ -1163,7 +1162,7 @@
                   },
                   {
                     "name": "CUSTOMER_SMTP_FROM",
-                    "value": "identity@awwwkshay.com"
+                    "value": "identity@auth360cloud.com"
                   },
                   {
                     "name": "CUSTOMER_SMTP_HOST",
@@ -1363,7 +1362,7 @@
                   },
                   {
                     "name": "CUSTOMER_UI_PUBLIC_ORIGIN",
-                    "value": "https://auth360-login.awwwkshay.com"
+                    "value": "https://login.auth360cloud.com"
                   },
                   {
                     "name": "CUSTOMER_UI_SESSION_KEYS_FILE",
@@ -1516,7 +1515,7 @@
                   },
                   {
                     "name": "AUTH360_BOOTSTRAP_PUBLIC_API_ORIGIN",
-                    "value": "https://auth360-login-api.awwwkshay.com"
+                    "value": "https://login-api.auth360cloud.com"
                   },
                   {
                     "name": "AUTH360_BOOTSTRAP_SIGNING_REFERENCE",
@@ -1528,7 +1527,7 @@
                   },
                   {
                     "name": "AUTH360_BOOTSTRAP_UI_ORIGIN",
-                    "value": "https://auth360.awwwkshay.com"
+                    "value": "https://auth360cloud.com"
                   },
                   {
                     "name": "AUTH360_PLATFORM_INSTALLATION_ID",
@@ -1681,7 +1680,7 @@
                   },
                   {
                     "name": "SALES_GENIE_AUTH_UI_ORIGIN",
-                    "value": "https://auth360.awwwkshay.com"
+                    "value": "https://REPLACE.customer.auth360cloud.com"
                   },
                   {
                     "name": "SALES_GENIE_CALENDAR_CONNECTOR_ID",
@@ -1705,7 +1704,7 @@
                   },
                   {
                     "name": "SALES_GENIE_ISSUER",
-                    "value": "https://REPLACE.customer-demo.awwwkshay.com/directories/REPLACE"
+                    "value": "https://REPLACE.api.customer.auth360cloud.com/directories/REPLACE"
                   },
                   {
                     "name": "SALES_GENIE_JOURNAL_PATH",
@@ -1713,11 +1712,11 @@
                   },
                   {
                     "name": "SALES_GENIE_PUBLIC_ORIGIN",
-                    "value": "https://sales-genie-demo.awwwkshay.com"
+                    "value": "https://sales-genie.auth360cloud.com"
                   },
                   {
                     "name": "SALES_GENIE_SIGNUP_URL",
-                    "value": "https://auth360.awwwkshay.com/customer-identity/REPLACE/identity-directories/REPLACE/signup"
+                    "value": "https://REPLACE.customer.auth360cloud.com/customer-identity/REPLACE/identity-directories/REPLACE/signup"
                   }
                 ],
                 "image": "ghcr.io/awwwkshay-org/auth360-sales-genie@sha256:0000000000000000000000000000000000000000000000000000000000000000",
@@ -1884,7 +1883,7 @@
         "ingressClassName": "nginx",
         "rules": [
           {
-            "host": "auth360.awwwkshay.com",
+            "host": "auth360cloud.com",
             "http": {
               "paths": [
                 {
@@ -1906,7 +1905,7 @@
         "tls": [
           {
             "hosts": [
-              "auth360.awwwkshay.com"
+              "auth360cloud.com"
             ],
             "secretName": "auth360-platform-ui-tls"
           }
@@ -1950,7 +1949,7 @@
         "ingressClassName": "nginx",
         "rules": [
           {
-            "host": "auth360-login-api.awwwkshay.com",
+            "host": "login-api.auth360cloud.com",
             "http": {
               "paths": [
                 {
@@ -1972,7 +1971,7 @@
         "tls": [
           {
             "hosts": [
-              "auth360-login-api.awwwkshay.com"
+              "login-api.auth360cloud.com"
             ],
             "secretName": "auth360-login-api-tls"
           }
@@ -2016,7 +2015,7 @@
         "ingressClassName": "nginx",
         "rules": [
           {
-            "host": "auth360-login.awwwkshay.com",
+            "host": "login.auth360cloud.com",
             "http": {
               "paths": [
                 {
@@ -2038,7 +2037,7 @@
         "tls": [
           {
             "hosts": [
-              "auth360-login.awwwkshay.com"
+              "login.auth360cloud.com"
             ],
             "secretName": "auth360-login-ui-tls"
           }
@@ -2082,7 +2081,7 @@
         "ingressClassName": "nginx",
         "rules": [
           {
-            "host": "sales-genie-demo.awwwkshay.com",
+            "host": "sales-genie.auth360cloud.com",
             "http": {
               "paths": [
                 {
@@ -2104,7 +2103,7 @@
         "tls": [
           {
             "hosts": [
-              "sales-genie-demo.awwwkshay.com"
+              "sales-genie.auth360cloud.com"
             ],
             "secretName": "sales-genie-tls"
           }
@@ -2381,6 +2380,22 @@
                     "224.0.0.0/4",
                     "240.0.0.0/4"
                   ]
+                }
+              }
+            ]
+          },
+          {
+            "ports": [
+              {
+                "port": 443
+              }
+            ],
+            "to": [
+              {
+                "namespaceSelector": {
+                  "matchLabels": {
+                    "kubernetes.io/metadata.name": "ingress-nginx"
+                  }
                 }
               }
             ]

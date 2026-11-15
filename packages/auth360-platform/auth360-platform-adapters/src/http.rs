@@ -131,6 +131,7 @@ impl From<Error> for Failure {
         Self(match error {
             Error::Unauthorized => StatusCode::UNAUTHORIZED,
             Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+            Error::RateLimited => StatusCode::TOO_MANY_REQUESTS,
         })
     }
 }
@@ -245,6 +246,7 @@ async fn create_team(
                 crate::workspaces::Error::Invalid => StatusCode::BAD_REQUEST,
                 crate::workspaces::Error::NotFound => StatusCode::NOT_FOUND,
                 crate::workspaces::Error::Forbidden => StatusCode::FORBIDDEN,
+                crate::workspaces::Error::Quota => StatusCode::TOO_MANY_REQUESTS,
                 _ => StatusCode::SERVICE_UNAVAILABLE,
             })
         })?;
@@ -501,6 +503,7 @@ fn workspace_error(error: crate::workspaces::Error) -> Failure {
         crate::workspaces::Error::Forbidden => StatusCode::FORBIDDEN,
         crate::workspaces::Error::Conflict => StatusCode::CONFLICT,
         crate::workspaces::Error::Invalid => StatusCode::BAD_REQUEST,
+        crate::workspaces::Error::Quota => StatusCode::TOO_MANY_REQUESTS,
         crate::workspaces::Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     })
 }
@@ -654,7 +657,7 @@ async fn liveness() -> &'static str {
 }
 #[utoipa::path(get, path="/health/ready", operation_id="platform_ready", responses((status=200,description="Completed"),(status=400,body=ErrorBody,description="Safe failure"),(status=401,body=ErrorBody,description="Safe failure"),(status=403,body=ErrorBody,description="Safe failure"),(status=404,body=ErrorBody,description="Safe failure"),(status=409,body=ErrorBody,description="Safe failure"),(status=413,body=ErrorBody,description="Safe failure"),(status=429,body=ErrorBody,description="Safe failure"),(status=503,body=ErrorBody,description="Safe failure")))]
 async fn ready(State(state): State<Arc<StateData>>) -> StatusCode {
-    match sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM platform_installation WHERE product='auth360-platform' AND schema_version=5)").fetch_one(&state.pool).await { Ok(true)=>StatusCode::OK,_=>StatusCode::SERVICE_UNAVAILABLE }
+    match sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM platform_installation WHERE product='auth360-platform' AND schema_version=$1)").bind(crate::postgres::SCHEMA_VERSION).fetch_one(&state.pool).await { Ok(true)=>StatusCode::OK,_=>StatusCode::SERVICE_UNAVAILABLE }
 }
 async fn security(request: axum::extract::Request, next: Next) -> Response {
     let correlation = Uuid::new_v4();
@@ -675,7 +678,9 @@ async fn security(request: axum::extract::Request, next: Next) -> Response {
         _ => "OTHER",
     };
     let started = std::time::Instant::now();
-    let mut response = next.run(request).await;
+    let mut response = tokio::time::timeout(std::time::Duration::from_secs(15), next.run(request))
+        .await
+        .unwrap_or_else(|_| Failure(StatusCode::SERVICE_UNAVAILABLE).into_response());
     if (response.status().is_client_error() || response.status().is_server_error())
         && !response
             .headers()

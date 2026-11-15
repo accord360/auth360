@@ -89,7 +89,7 @@ jobs:
       - name: Test platform PostgreSQL boundaries
         env:
           PLATFORM_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
-        run: cargo test --locked -p auth360-platform-adapters --test postgres --test session_lifecycle -- --ignored
+        run: cargo test --locked -p auth360-platform-adapters --lib --test postgres --test session_lifecycle --test kubernetes_admission --test security_admission -- --ignored
 
       - name: Test Customer Identity PostgreSQL boundaries
         env:

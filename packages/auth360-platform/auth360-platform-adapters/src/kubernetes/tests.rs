@@ -79,6 +79,9 @@ impl Fixture {
                     } else {
                         Value::Null
                     };
+                    if path.ends_with("/timeout") {
+                        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                    }
                     let (status, result) = {
                         let mut store = store.lock().unwrap();
                         log.lock()
@@ -258,7 +261,7 @@ async fn render_retains_isolation_identity_and_least_privilege() {
         11,
         Uuid::from_u128(1),
         "https://ci.example.test",
-        "https://demo.example.test",
+        &format!("https://{}.customer.demo.example.test", lease.deployment_id),
         &format!("/customer-identity/{}", lease.deployment_id),
         &material,
     )
@@ -291,6 +294,56 @@ async fn render_retains_isolation_identity_and_least_privilege() {
             }
         }
     }
+    let expected_ui_host = format!("{}.customer.demo.example.test", lease.deployment_id);
+    let ui_deployment = resources
+        .iter()
+        .find(|resource| {
+            resource["kind"] == "Deployment"
+                && resource["metadata"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("-ui")
+        })
+        .unwrap();
+    let ui_environment = ui_deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        .as_array()
+        .unwrap();
+    assert!(
+        ui_environment
+            .iter()
+            .any(|entry| entry["name"] == "CUSTOMER_UI_PUBLIC_ORIGIN"
+                && entry["value"] == format!("https://{expected_ui_host}"))
+    );
+    let api_deployment = resources
+        .iter()
+        .find(|resource| {
+            resource["kind"] == "Deployment"
+                && resource["metadata"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("-api")
+        })
+        .unwrap();
+    let api_environment = api_deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        .as_array()
+        .unwrap();
+    assert!(api_environment.iter().any(
+        |entry| entry["name"] == "CUSTOMER_PASSKEY_RP_ID" && entry["value"] == expected_ui_host
+    ));
+    assert!(
+        manifests::render(
+            &config,
+            installation,
+            &lease,
+            11,
+            Uuid::from_u128(1),
+            "https://ci.example.test",
+            "https://demo.example.test",
+            &format!("/customer-identity/{}", lease.deployment_id),
+            &material
+        )
+        .is_err()
+    );
     let rendered = serde_json::to_string(&resources).unwrap();
     assert!(!rendered.contains("localhost"));
     assert!(!rendered.contains("docker.sock"));
@@ -343,6 +396,26 @@ async fn client_is_namespaced_and_rejects_foreign_or_newer_fence() {
     );
     assert_eq!(fixture.requests.lock().unwrap().len(), 1);
     assert!(fixture.objects.lock().unwrap().is_empty());
+    fixture.objects.lock().unwrap().insert(
+        "/api/v1/namespaces/auth360-managed/secrets/oversized".into(),
+        json!({"payload":"x".repeat(1024*1024+1)}),
+    );
+    assert_eq!(
+        backend
+            .client
+            .request(Method::GET, "Secret", Some("oversized"), None)
+            .await
+            .err(),
+        Some(Error::Unavailable)
+    );
+    assert_eq!(
+        backend
+            .client
+            .request(Method::GET, "Secret", Some("timeout"), None)
+            .await
+            .err(),
+        Some(Error::Unavailable)
+    );
 }
 
 #[tokio::test]
@@ -421,7 +494,7 @@ async fn partial_create_retry_stop_start_retire_and_expired_lease() {
     .map(|s| (s.to_owned(), format!("fixture-{s}")))
     .into_iter()
     .collect();
-    let lease = jobs::claim(&pool, Uuid::new_v4()).await.unwrap().unwrap();
+    let mut lease = jobs::claim(&pool, Uuid::new_v4()).await.unwrap().unwrap();
     jobs::admit(&pool, &lease).await.unwrap();
     assert_eq!(lease.deployment_id, id);
     fixture
@@ -434,6 +507,22 @@ async fn partial_create_retry_stop_start_retire_and_expired_lease() {
             .is_err()
     );
     assert!(!fixture.objects.lock().unwrap().is_empty());
+    let requests_before = fixture.requests.lock().unwrap().len();
+    sqlx::query("UPDATE platform_jobs SET lease_until=now()-interval '1 second' WHERE id=$1")
+        .bind(lease.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(
+        backend
+            .execute(&pool, &lease, installation, material.clone())
+            .await
+            .is_err()
+    );
+    assert_eq!(fixture.requests.lock().unwrap().len(), requests_before);
+    lease = jobs::claim(&pool, Uuid::new_v4()).await.unwrap().unwrap();
+    assert_eq!(lease.fence, 2);
+
     backend
         .execute(&pool, &lease, installation, material.clone())
         .await

@@ -4,6 +4,8 @@ use std::{str::FromStr, time::Duration};
 use uuid::Uuid;
 
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
+/// Latest platform schema required for serving business requests.
+pub const SCHEMA_VERSION: i32 = 7;
 const INITIALIZATION_LOCK: i64 = 0x504C4154464F524D;
 
 /// Safe initialization failure; database URLs and driver details are not exposed.

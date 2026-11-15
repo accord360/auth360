@@ -49,3 +49,16 @@ retained directory browser session does not skip the login screen after platform
 logout. External-provider sessions (for example Google) remain independent.
 
 Deployment console links use the API's persisted `ui_origin` and `ui_base_path`, preserving local Compose mounts and public Kubernetes identities. Public delivery is documented in the [k0s runbook](../../infra/kubernetes/README.md).
+
+Public platform authentication uses `__Host-` cookies and rejects legacy
+unprefixed production cookies. Customer consoles use isolated per-deployment
+subdomains; their requests fail the platform's exact-origin mutation gate. All
+mutation bodies are capped at 64 KiB with a ten-second total read deadline.
+
+The public example platform origin is `https://auth360cloud.com`. Its
+`/auth/start` and `/auth/callback` are platform routes that redirect through the
+independent `https://login.auth360cloud.com` identity UI and
+`https://login-api.auth360cloud.com` issuer/API; no identity application is
+mounted under the platform `/auth` path. Customer consoles are separate
+`<deployment-uuid>.customer.auth360cloud.com` origins. Live DNS/TLS activation
+is not implied by the configuration example.

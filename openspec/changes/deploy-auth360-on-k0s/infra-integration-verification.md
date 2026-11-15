@@ -15,7 +15,7 @@ the broader runtime implementation or public deployment.
   in-cluster destination, has no automated sync or deletion finalizer, and is
   absent from the automatic root inventory. The static resources span `auth360`
   and `auth360-managed`; worker-created resources are not Argo-managed.
-- Set the example platform origin to the requested `auth360.awwwkshay.com` and
+- Set the example platform origin to the subsequently approved `auth360cloud.com` and
   regenerated the public resource render. Dedicated identity UI/API and customer
   API suffix remain separate; existing Portfolio/FinSnap hosts are unchanged.
 - Added seven offline renderer/export regression tests, including fail-closed
@@ -24,7 +24,7 @@ the broader runtime implementation or public deployment.
   Added offline CI jobs in both repositories.
 - Added companion `docs/auth360.md` and linked deployment documentation. It
   describes DNS entries, protected input-secret delivery prerequisites, retained
-  bootstrap/OIDC state, and the selected two-VPS-3 expansion. No fake server
+  bootstrap/OIDC state, and the selected two-VPS-2 expansion. No fake server
   identifiers were added and no existing Terraform, node list, Portfolio/FinSnap
   workload or automatic app inventory was changed.
 
@@ -70,8 +70,11 @@ the broader runtime implementation or public deployment.
 
 ## Activation inputs
 
-The user chose two additional VPS-3 servers (6 vCores/12 GB/100 GB NVMe each)
-while retaining the two VPS-2 nodes. The plan is four nodes with the two new
+The user revised the choice to two additional VPS-2 servers (4 vCores/8 GB/75 GB NVMe each)
+while retaining the two VPS-2 nodes for a small initial demo. Added resources
+are 8 vCores/16 GB RAM/150 GB raw disk; planned fleet totals are
+16 vCores/32 GB RAM/300 GB raw disk. These are sizing inputs, not measured
+allocatable or replicated-storage capacity. The plan is four nodes with the two new
 nodes as workers and `controller_count=1`; the control plane remains non-HA.
 Use Gravelines/Ubuntu 24.04 to match the fleet. Actual service names, public
 IPv4s, OS/SSH access and measured allocatable/storage headroom are still needed.
@@ -79,3 +82,9 @@ Also required: published image digests (including PostgreSQL), installation and
 independent custody profiles, dedicated mTLS/SMTP/backup/registry credentials,
 protected input-secret delivery setup, reviewed DNS additions and rollout
 approval. Both capacity and secret-inventory gates remain false.
+
+The user confirms acquisition/dashboard visibility of `auth360cloud.com`.
+The approved layout is now reflected in local examples: platform apex,
+independent login/login-api hosts and per-deployment customer console/API
+namespaces. Actual zone access/authority, records, certificates and activation
+remain unchecked; the separate-zone DNS module and preflight approval stay off.

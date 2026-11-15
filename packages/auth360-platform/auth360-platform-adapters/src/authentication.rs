@@ -21,6 +21,8 @@ use uuid::Uuid;
 pub enum Error {
     /// Expired, consumed, mismatched or invalid authentication evidence.
     Unauthorized,
+    /// Outstanding browser transactions have reached the bounded admission cap.
+    RateLimited,
     /// Provider or persistence is unavailable; no authority is granted.
     Unavailable,
 }
@@ -100,11 +102,8 @@ impl Authentication {
         let issuer = url::Url::parse(&config.issuer).map_err(|_| Error::Unavailable)?;
         let internal = url::Url::parse(&config.internal_origin).map_err(|_| Error::Unavailable)?;
         let callback = url::Url::parse(&config.redirect_uri).map_err(|_| Error::Unavailable)?;
-        for url in [&issuer, &internal, &callback] {
-            let local = matches!(
-                url.host_str(),
-                Some("localhost" | "127.0.0.1" | "platform-auth-api")
-            );
+        for url in [&issuer, &callback] {
+            let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
             if url.host_str().is_none()
                 || !url.username().is_empty()
                 || url.password().is_some()
@@ -115,7 +114,19 @@ impl Authentication {
                 return Err(Error::Unavailable);
             }
         }
-        if internal.path() != "/"
+        // Plain HTTP is allowed only for explicitly named in-cluster/local
+        // transports. It never weakens public issuer/callback validation.
+        let internal_http = matches!(
+            internal.host_str(),
+            Some("localhost" | "127.0.0.1" | "platform-auth-api" | "auth360-login-api")
+        );
+        if internal.host_str().is_none()
+            || !internal.username().is_empty()
+            || internal.password().is_some()
+            || internal.query().is_some()
+            || internal.fragment().is_some()
+            || !(internal.scheme() == "https" || (internal_http && internal.scheme() == "http"))
+            || internal.path() != "/"
             || issuer.path().ends_with('/')
             || config.client_id.is_empty()
             || config.client_secret.is_empty()
@@ -205,10 +216,24 @@ impl Authentication {
             )
             .await
             .map_err(|_| Error::Unavailable)?;
+        let mut tx = self.pool.begin().await.map_err(|_| Error::Unavailable)?;
+        sqlx::query("SELECT pg_advisory_xact_lock(36032002)")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        let outstanding: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM platform_login_transactions")
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| Error::Unavailable)?;
+        if outstanding >= 1000 {
+            return Err(Error::RateLimited);
+        }
         sqlx::query("INSERT INTO platform_login_transactions(id,state_verifier,binding_verifier,protected_payload,return_path,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '10 minutes')")
             .bind(id).bind(self.protector.derive(self.context(TokenPurpose::ExternalState), &state).expose_bytes().as_slice())
             .bind(self.protector.derive(self.context(TokenPurpose::InteractionCsrf), &binding).expose_bytes().as_slice())
-            .bind(protected).bind(return_path).execute(&self.pool).await.map_err(|_| Error::Unavailable)?;
+            .bind(protected).bind(return_path).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+        tx.commit().await.map_err(|_| Error::Unavailable)?;
         let mut authorization = url::Url::parse(&format!("{}/oauth/authorize", self.config.issuer))
             .map_err(|_| Error::Unavailable)?;
         authorization.query_pairs_mut().extend_pairs([
@@ -602,5 +627,63 @@ impl Authentication {
         }
         principal.verified_email = claims["email"].as_str().map(str::to_owned);
         Ok(principal)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn production_internal_transport_does_not_relax_public_origins() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://fixture:fixture@localhost/fixture")
+            .unwrap();
+        let config = |internal: &str| OidcConfig {
+            issuer: "https://auth360-login-api.example.test/directories/fixture".into(),
+            internal_origin: internal.into(),
+            client_id: "fixture-client".into(),
+            client_secret: "fixture-client-secret".into(),
+            redirect_uri: "https://auth360.example.test/auth/callback".into(),
+        };
+        for internal in [
+            "http://auth360-login-api:3002",
+            "http://platform-auth-api:3002",
+            "https://internal.example.test",
+        ] {
+            assert!(
+                Authentication::new(
+                    pool.clone(),
+                    config(internal),
+                    Uuid::new_v4(),
+                    &[1; 32],
+                    &[2; 32]
+                )
+                .is_ok()
+            );
+        }
+        for internal in [
+            "http://untrusted.example.test",
+            "http://user:password@auth360-login-api:3002",
+            "http://auth360-login-api:3002/path",
+            "http://auth360-login-api:3002?query",
+            "http://auth360-login-api:3002#fragment",
+        ] {
+            assert!(
+                Authentication::new(
+                    pool.clone(),
+                    config(internal),
+                    Uuid::new_v4(),
+                    &[1; 32],
+                    &[2; 32]
+                )
+                .is_err()
+            );
+        }
+        let mut public_http = config("http://auth360-login-api:3002");
+        public_http.issuer = "http://auth360-login-api/directories/fixture".into();
+        assert!(
+            Authentication::new(pool, public_http, Uuid::new_v4(), &[1; 32], &[2; 32]).is_err()
+        );
     }
 }

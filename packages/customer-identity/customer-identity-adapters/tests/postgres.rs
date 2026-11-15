@@ -13057,3 +13057,83 @@ async fn authentication_methods_application_blockers_are_scoped_and_actionable()
     probe.close().await;
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires CUSTOMER_TEST_DATABASE_URL and CREATEDB"]
+async fn ovh_identity_is_pinned_without_rotating_existing_local_data() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    let fixture = Fixture::new().await;
+    let probe = PostgresProbe::initialize(&fixture.config(), measurements())
+        .await
+        .unwrap();
+    let mut settings = std::collections::HashMap::from([
+        ("CUSTOMER_DATABASE_URL", fixture.url.clone()),
+        ("CUSTOMER_PUBLIC_ORIGIN", "https://api.example.test".into()),
+        (
+            "CUSTOMER_ADMIN_SESSION_KEY",
+            URL_SAFE_NO_PAD.encode([1; 32]),
+        ),
+        ("CUSTOMER_USER_SESSION_KEY", URL_SAFE_NO_PAD.encode([2; 32])),
+        ("CUSTOMER_SIGNING_BACKEND", "ovh_kms".into()),
+        ("CUSTOMER_VAULT_BACKEND", "ovh_kms".into()),
+        (
+            "CUSTOMER_AUTH_UI_ORIGIN",
+            "https://demo.example.test".into(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_ENDPOINT",
+            "https://ap-south-mum.okms.ovh.net".into(),
+        ),
+        ("CUSTOMER_OVH_KMS_DOMAIN", Uuid::from_u128(10).to_string()),
+        (
+            "CUSTOMER_OVH_KMS_WRAPPING_KEY",
+            Uuid::from_u128(11).to_string(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_SIGNING_KEYS",
+            Uuid::from_u128(12).to_string(),
+        ),
+        (
+            "CUSTOMER_OVH_VAULT_WRAPPING_KEY",
+            Uuid::from_u128(13).to_string(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_CERTIFICATE_FILE",
+            "/fixture/not-read.crt".into(),
+        ),
+        (
+            "CUSTOMER_OVH_KMS_PRIVATE_KEY_FILE",
+            "/fixture/not-read.key".into(),
+        ),
+    ]);
+    let config = Config::parse(|key| settings.get(key).cloned()).unwrap();
+    customer_identity_adapters::ovh_config::pin(&probe.pool(), &config)
+        .await
+        .unwrap();
+    customer_identity_adapters::ovh_config::pin(&probe.pool(), &config)
+        .await
+        .unwrap();
+    settings.insert(
+        "CUSTOMER_PUBLIC_ORIGIN",
+        "https://changed.example.test".into(),
+    );
+    let changed = Config::parse(|key| settings.get(key).cloned()).unwrap();
+    assert!(
+        customer_identity_adapters::ovh_config::pin(&probe.pool(), &changed)
+            .await
+            .is_err()
+    );
+    assert!(
+        customer_identity_adapters::ovh_config::pin(&probe.pool(), &fixture.config())
+            .await
+            .is_err()
+    );
+    let stored: serde_json::Value =
+        sqlx::query_scalar("SELECT identity FROM customer_remote_runtime_identity")
+            .fetch_one(&probe.pool())
+            .await
+            .unwrap();
+    assert_eq!(stored["public_origin"], "https://api.example.test");
+    probe.close().await;
+    fixture.cleanup().await;
+}
