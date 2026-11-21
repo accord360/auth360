@@ -80,7 +80,7 @@ def environment():
 def api_server(env, log):
     with log.open("wb") as output:
         process = subprocess.Popen(
-            [str(ROOT / "target/debug/auth360-api")],
+            [str(ROOT / "target/debug/auth360-api-old")],
             cwd=ROOT,
             env=env,
             stdout=output,
@@ -401,6 +401,8 @@ def browser_checks(mode, env, api_url, log, web_origin, fixtures, unavailable=Fa
         [
             "vp",
             "run",
+            "--filter",
+            "@auth360/web-old",
             "test:e2e",
             *(["--grep", "unavailable upstream stays bounded"] if unavailable else []),
         ],
@@ -421,7 +423,7 @@ def browser_checks(mode, env, api_url, log, web_origin, fixtures, unavailable=Fa
         ]
         directory = (
             ROOT
-            / "apps/auth360-web/test-results"
+            / "apps/auth360-web-old/test-results"
             / ("management" if mode == "managed" else "standalone")
         )
         visited = set()
@@ -454,8 +456,13 @@ def build_secret_checks():
         "AUTH360_CLIENT_SECRET_KEY": canary,
         "AUTH360_ACCOUNT_SESSION_KEY": canary,
     }
-    subprocess.run(["vp", "build"], cwd=ROOT, env=env, check=True)
-    public = ROOT / "apps/auth360-web/.output/public"
+    subprocess.run(
+        ["vp", "run", "--filter", "@auth360/web-old", "build"],
+        cwd=ROOT,
+        env=env,
+        check=True,
+    )
+    public = ROOT / "apps/auth360-web-old/.output/public"
     if not public.is_dir():
         raise RuntimeError("Production browser assets are missing")
     count = 0
@@ -631,7 +638,15 @@ def main():
     if args.verify_build_secrets:
         build_secret_checks()
     subprocess.run(
-        ["cargo", "build", "--locked", "-p", "auth360-api", "--bin", "auth360-api"],
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "-p",
+            "auth360-api-old",
+            "--bin",
+            "auth360-api-old",
+        ],
         cwd=ROOT,
         check=True,
     )

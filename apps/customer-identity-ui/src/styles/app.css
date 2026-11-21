@@ -1,0 +1,142 @@
+@import "tailwindcss";
+@import "@auth360/identity-core-ui/theme.css";
+@import "@auth360/identity-core-ui/styles.css";
+@source "../../../../packages/identity-core-ui/src";
+@source "../../../../packages/customer-identity-console/src";
+
+/* Native agent consent keeps decisions in view without hydrating the form. */
+.agent-consent-page {
+  height: 100svh;
+  padding-block: 16px;
+}
+.agent-consent-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+.agent-consent-brand {
+  flex: none;
+  padding-block: 8px;
+}
+.agent-consent-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-block: 16px;
+}
+.agent-consent-body > p:first-child {
+  margin-bottom: 4px;
+}
+.agent-consent-grid {
+  display: grid;
+  gap: 20px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-top: 16px;
+  padding: 3px;
+  scrollbar-gutter: stable;
+}
+.agent-consent-grid [aria-label="Requested permissions"] {
+  margin-block: 12px;
+  padding-inline: 12px;
+}
+.agent-consent-grid [aria-label="Requested permissions"] li {
+  padding-block: 9px;
+}
+.agent-consent-grid [aria-label="Requested permissions"] li > span {
+  padding: 6px;
+}
+.agent-consent-grid [aria-label="Requested permissions"] li p + p {
+  margin-top: 2px;
+}
+.agent-consent-grid [aria-label="Signed-in customer"] {
+  margin-bottom: 14px;
+}
+.agent-consent-grid [aria-label="Signed-in customer"] form {
+  margin-top: 8px;
+}
+.agent-consent-grid [aria-label="Signed-in customer"] > p:nth-child(2),
+.agent-consent-grid [aria-label="Signed-in customer"] > p:nth-child(3) {
+  display: inline-block;
+  margin-right: 8px;
+  margin-top: 4px;
+  font-size: 14px;
+}
+.agent-consent-grid section > .space-y-3 {
+  margin-top: 14px;
+  line-height: 1.45;
+}
+.agent-consent-grid [aria-label="Approve delegation"] {
+  padding: 14px;
+}
+.agent-consent-grid [aria-label="Approve delegation"] > .mb-5 {
+  margin-bottom: 14px;
+}
+.agent-consent-grid [aria-label="Approve delegation"] > p:last-child {
+  margin-top: 12px;
+}
+.agent-consent-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 14px;
+  margin-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+.agent-consent-actions > div {
+  flex-shrink: 0;
+}
+@media (min-width: 640px) {
+  .agent-consent-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@media (max-width: 639px) {
+  .agent-consent-page {
+    padding: 8px;
+  }
+  .agent-consent-brand {
+    padding-block: 8px;
+  }
+  .agent-consent-body {
+    padding: 12px;
+  }
+  .agent-consent-actions {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .agent-consent-actions > div {
+    justify-content: flex-end;
+  }
+}
+[data-active="true"] select,
+[data-active="true"] [data-slot="select-trigger"] {
+  border-color: var(--color-primary);
+  background-color: color-mix(in srgb, var(--color-primary) 7%, var(--color-background));
+}
+
+/* Native policy review uses the dashboard shell without hydrating scope controls. */
+.policy-review-table {
+  width: 100%;
+  min-width: 520px;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+.policy-review-table th,
+.policy-review-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.policy-review-table th:first-child {
+  width: 34%;
+}
+.policy-review-table th:not(:first-child) {
+  width: 22%;
+}

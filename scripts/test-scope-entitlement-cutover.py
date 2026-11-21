@@ -39,7 +39,7 @@ class CutoverTests(unittest.TestCase):
         self.conn = psycopg.connect(make_conninfo(**config), row_factory=dict_row)
         self.addCleanup(self.conn.close)
         with self.conn.cursor() as cur:
-            for path in sorted((ROOT / "apps/auth360-api/migrations").glob("*.sql")):
+            for path in sorted((ROOT / "apps/auth360-api-old/migrations").glob("*.sql")):
                 cur.execute(path.read_text())
             cur.execute("""
                 INSERT INTO users(id,display_name,status) VALUES('usr_owner','Owner','active');

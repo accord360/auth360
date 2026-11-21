@@ -77,7 +77,7 @@ def main():
             "--locked",
             "--quiet",
             "-p",
-            "auth360-api",
+            "auth360-api-old",
             "--bin",
             "export-openapi",
             "--",

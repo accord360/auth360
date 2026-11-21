@@ -1,4 +1,4 @@
 {
   "files": [],
-  "references": [{ "path": "apps/auth360-web" }]
+  "references": [{ "path": "apps/auth360-web-old" }]
 }

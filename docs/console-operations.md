@@ -82,7 +82,7 @@ forward-only tables and triggers in place; do not restore revoked sessions or
 refresh authority. Monitor request/database failures and pending outbox age during
 rollout. No external deployment is performed by repository validation.
 
-Run the normal [API checks](../apps/auth360-api/README.md#contracts-and-checks),
-[frontend checks](../apps/auth360-web/README.md#verify-and-build) and
+Run the normal [API checks](../apps/auth360-api-old/README.md#contracts-and-checks),
+[frontend checks](../apps/auth360-web-old/README.md#verify-and-build) and
 [isolated production browser harness](migrations/ui-migration.md#reproducible-production-verification).
 The operations journey covers both deployment modes and the new account pages.

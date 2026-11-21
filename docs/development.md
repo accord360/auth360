@@ -1,5 +1,13 @@
 # Development
 
+The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
+Its [runtime guide](../infra/platform/README.md) documents the shared PostgreSQL
+schemas, dedicated Customer Identity issuer, five workspace roles, trusted worker
+and unified root Compose reset. Its [API inventory](platform-api.md) is independent
+of both product and legacy contracts. The detailed Realm-based material below
+continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
+explicitly marked as a platform section.
+
 Rust transport values and permission definitions belong to the API's
 `src/contracts` modules; handler-specific DTOs stay beside their handlers.
 Exported OpenAPI and generated TypeScript in `packages/api-client` are the web
@@ -17,7 +25,7 @@ Start PostgreSQL and create the API environment file:
 
 ```sh
 docker compose up -d postgres
-cp apps/auth360-api/.env.example apps/auth360-api/.env
+cp apps/auth360-api-old/.env.example apps/auth360-api-old/.env
 ```
 
 The API embeds SQL migrations and applies them during startup. You do not need
@@ -87,7 +95,7 @@ authority.
 Run the API from the repository root:
 
 ```sh
-cargo run -p auth360-api
+cargo run -p auth360-api-old
 ```
 
 For automatic rebuilds and restarts, install [Watchexec](https://github.com/watchexec/watchexec)
@@ -107,7 +115,7 @@ recompiles and restarts the process; connections and in-memory state reset.
 Run Start SSR and React with hot reload in another terminal:
 
 ```sh
-cp apps/auth360-web/.env.example apps/auth360-web/.env
+cp apps/auth360-web-old/.env.example apps/auth360-web-old/.env
 vp dev
 ```
 
@@ -158,14 +166,8 @@ without a database, validated for references and complete mode-specific route
 coverage, then checked for generated TypeScript drift. The Node SSR frontend
 build does not compile Rust or WASM.
 
-Or run the tests in containers with an ephemeral test database:
-
-```sh
-docker compose --profile test run --rm test
-```
-
-The test container connects to the isolated `postgres-test` service rather than
-the persistent development database.
+The current root Compose file has no test runner profile. Run the Cargo checks
+above against an explicitly configured PostgreSQL test database and role.
 
 SQLx creates an isolated database for each `#[sqlx::test]`, applies migrations,
 and removes it after the test. The configured Postgres user therefore needs
@@ -181,7 +183,7 @@ kind=... recipient=... action_url=...`; the token is a query parameter on
 `action_url`).
 
 ```sh
-cargo run -p auth360-api > api.log 2>&1 &
+cargo run -p auth360-api-old > api.log 2>&1 &
 vp dev
 
 python3 scripts/identity-plane-journeys.py api.log
@@ -210,7 +212,7 @@ the provisioned Realm User Client access, provisioning/activating that Realm
 User, exercising both the authorization-code + S256 PKCE grant and the
 client-credentials grant, and calling `apps/examples/basic-example` with the
 issued token. It needs the API started with `AUTH360_SIGNING_BACKEND=local_dev`
-(see `apps/auth360-api/.env.example`) so it can activate a real signing key
+(see `apps/auth360-api-old/.env.example`) so it can activate a real signing key
 through the same console endpoint an administrator uses.
 
 `scripts/principal-identity-browser-e2e.py` preserves the historical operator-role
@@ -228,8 +230,10 @@ default `http://127.0.0.1:9223`) and the console under test
 (`AUTH360_E2E_BASE_URL`, default `http://localhost:3000`), and set
 `E2E_REALM_ID`, `E2E_OTHER_REALM_ID`, and `E2E_OPERATOR_PASSWORD`. Run it with
 `uv run scripts/principal-identity-browser-e2e.py`; its pinned dependency is isolated
-using PEP 723 metadata. Current Start browser tests run with `vp run test:e2e`
-after `vp build`. See [the migration runbook](migrations/ui-migration.md) for
+using PEP 723 metadata. Legacy Start browser tests run with
+`vp run --filter @auth360/web-old test:e2e` after `vp run build:legacy`.
+The production journey harness selects this legacy package explicitly, independent
+of the root platform build default. See [the migration runbook](migrations/ui-migration.md) for
 the opt-in real-API fixture configuration and current coverage limitations.
 
 ## Production browser verification
@@ -249,7 +253,7 @@ cross-version rollback evidence. Native app delivery is outside this web UI.
 
 ## Adding a migration
 
-Create a monotonically named SQL file under `apps/auth360-api/migrations`:
+Create a monotonically named SQL file under `apps/auth360-api-old/migrations`:
 
 ```text
 YYYYMMDDHHMMSS_short_description.sql
@@ -287,3 +291,11 @@ is required for the local suite. Development signing remains local-only.
 The [federation guide](federated-authentication.md#try-the-integration) provides
 SQLx/provider and production-browser commands. Tests use a public test-only RSA
 key and disposable databases; no Google or Microsoft credentials are required.
+
+## Customer identity foundation
+
+Use the [customer service guide](../apps/customer-identity-api/README.md) for its
+independent configuration and dedicated database. The optional `observability`
+Compose profile runs Jaeger for trace inspection. Database and process fixtures
+use randomly named databases; commands and prerequisites are in the
+[customer library verification guide](../packages/customer-identity/README.md#verification).

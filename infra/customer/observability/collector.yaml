@@ -1,0 +1,77 @@
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  fluent_forward:
+    endpoint: 0.0.0.0:24224
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+    spike_limit_mib: 64
+  batch:
+    timeout: 1s
+    send_batch_size: 512
+    send_batch_max_size: 512
+  filter/structured:
+    error_mode: ignore
+    logs:
+      log_record:
+        - 'not IsMatch(body, "^\\{")'
+  transform/logs:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - set(resource.attributes["service.name"], attributes["fluent.tag"])
+          - keep_keys(attributes, ["source"])
+          - merge_maps(cache, ParseJSON(body), "upsert")
+          - keep_keys(cache, ["timestamp", "level", "fields", "event", "trace_id", "span_id", "route", "method", "status"])
+          - keep_keys(cache["fields"], ["message", "trace_id", "span_id", "status"]) where IsMap(cache["fields"])
+          - set(body, cache)
+connectors:
+  span_metrics:
+    namespace: customer.span
+    histogram:
+      unit: s
+    metrics_flush_interval: 5s
+    aggregation_cardinality_limit: 256
+    resource_metrics_key_attributes: [service.name]
+exporters:
+  otlp_http/jaeger:
+    endpoint: http://customer-jaeger:4318
+    timeout: 3s
+    sending_queue:
+      queue_size: 256
+    retry_on_failure:
+      max_elapsed_time: 30s
+  otlp_http/loki:
+    endpoint: http://customer-loki:3100/otlp
+    timeout: 3s
+    sending_queue:
+      queue_size: 256
+    retry_on_failure:
+      max_elapsed_time: 30s
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    resource_to_telemetry_conversion:
+      enabled: true
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp_http/jaeger, span_metrics]
+    metrics:
+      receivers: [otlp, span_metrics]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [fluent_forward]
+      processors: [memory_limiter, filter/structured, transform/logs, batch]
+      exporters: [otlp_http/loki]

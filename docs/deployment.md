@@ -1,7 +1,15 @@
 # Containers and deployment
 
-The [API](../apps/auth360-api/README.md) and
-[web](../apps/auth360-web/README.md) READMEs describe each deployable. This guide
+The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
+Its [runtime guide](../infra/platform/README.md) documents the shared PostgreSQL
+schemas, dedicated Customer Identity issuer, five workspace roles, trusted worker
+and unified root Compose reset. Its [API inventory](platform-api.md) is independent
+of both product and legacy contracts. The detailed Realm-based material below
+continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
+explicitly marked as a platform section.
+
+The [API](../apps/auth360-api-old/README.md) and
+[web](../apps/auth360-web-old/README.md) READMEs describe each deployable. This guide
 owns environment, bootstrap, readiness and deployment procedures; see the
 [docs index](README.md) for other operational references.
 
@@ -12,14 +20,13 @@ of Rust/WASM frontend tooling; the Dioxus image remains a rollback artifact
 during the migration window.
 
 ```sh
-docker build -f apps/auth360-api/Dockerfile -t auth360-api .
-docker build -f apps/auth360-web/Dockerfile -t auth360-web .
+docker build -f apps/auth360-api-old/Dockerfile -t auth360-api-old .
+docker build -f apps/auth360-web-old/Dockerfile -t auth360-web .
 ```
 
-Start deployment profiles are `web`/`full-web` (managed) and `standalone-web`.
-`apps`/`full` and `standalone` now run Start; `web`/`full-web` and
-`standalone-web` remain profile aliases. The retired Dioxus source is no longer
-a build input; the migration runbook records the retained rollback image. See the
+The current Compose profiles are described under Local stack below. Standalone
+runtime mode remains supported by the API, but the root Compose file no longer
+includes standalone or test services. See the
 [migration runbook](migrations/ui-migration.md#transition-deployment-configuration)
 for exact runtime configuration, bootstrap/readiness requirements, TLS/origin
 handling, graceful shutdown, request correlation, and the release/rollback gate.
@@ -96,7 +103,7 @@ standalone deployment today:
    scripts use instead:
    ```sh
    AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
-     DATABASE_URL=<url> cargo run -p auth360-api --bin seed_signing_key -- rlm_standalone
+     DATABASE_URL=<url> cargo run -p auth360-api-old --bin seed_signing_key -- rlm_standalone
    ```
    This binary is explicitly not for production use (see its module doc);
    deploy a KMS/Vault-backed `KeyBackend` before a real standalone key exists
@@ -181,31 +188,31 @@ of readiness at once.
 
 ## Local stack
 
-```sh
-docker compose --profile apps up --build         # managed mode: api:3001, ui:3000
-docker compose --profile standalone up --build   # standalone mode: api-standalone:3011, ui-standalone:3010
-```
-
-The `standalone` profile runs against its own `postgres-standalone` database
-(port 5434) so it never shares state with `apps`. It ships with bootstrap
-credentials commented out — starting it only runs migrations — because the
-standalone Realm row does not exist yet; follow the "Standalone" steps above,
-uncomment `AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER`/`_PASSWORD_VERIFIER` in
-`docker-compose.yml`, set `AUTH360_UI_STANDALONE_REALM_ID` to the minted
-`rlm_...` id, and restart.
-
-Compose persists development data in the `postgres-data` /
-`postgres-standalone-data` volumes. To stop a stack without deleting data:
+| Profile | Services |
+| --- | --- |
+| `persistence` | PostgreSQL |
+| `observability` | Jaeger |
+| `app_deps` | PostgreSQL and Jaeger |
+| `api` | PostgreSQL and API |
+| `web`, `apps` | PostgreSQL, API and web |
+| `full` | PostgreSQL, API, web and Jaeger |
 
 ```sh
-docker compose down
+docker compose --profile app_deps up -d
+docker compose --profile apps up --build
+docker compose --profile full up --build
 ```
 
-To intentionally remove the development database(s) too:
+The managed API listens on port 3001, web on 3000 and PostgreSQL on 5432.
+Jaeger's UI is loopback-only on port 16686, with OTLP HTTP on 4318.
+The root Compose file does not define standalone or test services. For a
+standalone installation, run separately configured images using the standalone
+runtime and bootstrap instructions above.
 
-```sh
-docker compose down --volumes
-```
+Compose persists development database data in `postgres-data`. Removing unused
+volume declarations does not delete previously created Docker volumes.
+Stop without deleting data with `docker compose --profile full down`; add
+`--volumes` only when intentionally deleting the current development database.
 
 ## Secret generation and rotation
 
@@ -305,3 +312,51 @@ provider client secrets through custody. Outbound provider traffic requires publ
 HTTPS DNS endpoints; private providers and proxy forwarding are unsupported.
 Provider records start disabled with signup closed. Follow the
 [federation rollout and setup guide](federated-authentication.md) for both modes.
+
+## Independent customer product
+
+The customer API uses its own [Compose file](../infra/customer/compose.yml), database
+and secrets. Follow the [customer deployment, backup and recovery guide](../apps/customer-identity-api/README.md#independent-docker-deployment). It does not require
+platform/workforce services. Its hosted production UI is a separate deployment;
+the included native-form fixture exists only for acceptance testing.
+
+
+## Independent customer UI and API
+
+Use the [customer UI deployment guide](../apps/customer-identity-ui/README.md#docker)
+for the optional `customer-ui` Compose profile. Both UI and API are separate images;
+PostgreSQL remains private. Configure matching trusted UI origins, persistent UI keys,
+SMTP for email workflows and registered hosted provider callbacks. The Auth360 platform
+and workforce services are not dependencies. Deploy additive API contracts before the
+UI. Roll back the UI image independently; do not downgrade database migrations or change
+the API's persisted issuer origin.
+
+The customer UI management console includes directory-scoped customer-login links and
+application setup. Its image bundles both shared presentation packages. UI assets use
+versioned CSS filenames; recreate the UI service after building to publish the matching
+HTML and assets. Existing keyrings, API issuer and database volumes must be preserved.
+
+## Customer logs, traces and metrics
+
+The optional [customer observability overlay](../infra/customer/observability/README.md) adds Collector, Jaeger, Prometheus, Loki and Grafana to the independent customer Compose deployment. Follow its startup, credentials, retention and verification instructions. Base API-only deployment stays independent; observability never gates authentication/readiness.
+
+## Same-host managed product routing
+
+Managed UIs use `/customer-identity/<deployment-id>` on the platform origin.
+Set UI `CUSTOMER_UI_BASE_PATH` and API `CUSTOMER_AUTH_UI_BASE_PATH` to the same
+validated mount, keeping both public-origin settings origin-only. Standalone
+deployments leave those paths empty. See the [gateway and migration procedure](../infra/platform/README.md#same-host-managed-product-routing)
+for cookie isolation, runtime asset materialization, existing provider callbacks
+and data-preserving image-pin updates.
+
+### Customer provider authorization upgrade
+
+The broker is a breaking replacement for connector action execution. Back up customer data and
+independent custody keys, stop executor-dependent runtimes, deploy compatible API/UI together,
+and obtain new application-bound provider consent. Legacy grants remain historical and never
+authorize token export. Follow [the migration procedure](customer-provider-authorization.md#upgrade-from-action-execution);
+this repository change does not automatically update managed image pins or live databases.
+
+## Public k0s deployment
+
+The [k0s/Argo runbook](../infra/kubernetes/README.md) owns the optional public platform, dynamic Kubernetes Customer Identity stacks, OVH custody profiles and Sales Genie delivery. Its example is blocked by offline preflight until immutable image pins, scoped credentials and measured capacity are approved. Existing Compose installations and localhost passkeys are preserved; there is no automatic migration or live rollout.

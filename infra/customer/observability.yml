@@ -1,0 +1,99 @@
+# Opt in with -f infra/customer/compose.yml -f infra/customer/observability.yml.
+# Docker's daemon (not the app container) connects to the Fluent Forward port.
+x-customer-logging: &customer-logging
+  driver: fluentd
+  options: &logging-options
+    fluentd-address: "127.0.0.1:${CUSTOMER_LOG_FORWARD_PORT:-24224}"
+    fluentd-async: "true"
+    fluentd-buffer-limit: "4096"
+    mode: non-blocking
+    max-buffer-size: "4m"
+    cache-max-size: "10m"
+    cache-max-file: "3"
+services:
+  customer-jaeger:
+    # 2.21/2.22 removed the query API used by Grafana's bundled Jaeger data source.
+    # Keep this overlay on the last compatible release until Grafana supports v3.
+    image: cr.jaegertracing.io/jaegertracing/jaeger:2.20.0
+    environment:
+      OTEL_TRACES_EXPORTER: none
+  customer-api:
+    environment:
+      CUSTOMER_TELEMETRY_ENABLED: "true"
+      CUSTOMER_TRACE_SAMPLE_RATIO: "1.0"
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://customer-collector:4318/v1/traces
+      OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://customer-collector:4318/v1/metrics
+    logging:
+      <<: *customer-logging
+      options:
+        <<: *logging-options
+        tag: customer-identity-api
+  customer-ui:
+    environment:
+      CUSTOMER_UI_TELEMETRY_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://customer-collector:4318/v1/traces
+    logging:
+      <<: *customer-logging
+      options:
+        <<: *logging-options
+        tag: customer-identity-ui
+  customer-collector:
+    image: otel/opentelemetry-collector-contrib:0.163.2
+    profiles: [customer-observability]
+    command: [--config=/etc/otel/config.yaml]
+    volumes:
+      - ./observability/collector.yaml:/etc/otel/config.yaml:ro
+    ports:
+      - "127.0.0.1:${CUSTOMER_LOG_FORWARD_PORT:-24224}:24224"
+    mem_limit: 384m
+    restart: unless-stopped
+  customer-prometheus:
+    image: prom/prometheus:v3.15.1
+    profiles: [customer-observability]
+    command:
+      [
+        --config.file=/etc/prometheus/prometheus.yml,
+        --storage.tsdb.path=/prometheus,
+        --storage.tsdb.retention.time=7d,
+        --storage.tsdb.retention.size=1GB,
+      ]
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - customer-prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${CUSTOMER_PROMETHEUS_PORT:-9091}:9090"
+    mem_limit: 512m
+    restart: unless-stopped
+  customer-loki:
+    image: grafana/loki:3.7.9
+    profiles: [customer-observability]
+    command: [-config.file=/etc/loki/config.yaml]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki/config.yaml:ro
+      - customer-loki-data:/loki
+    ports:
+      - "127.0.0.1:${CUSTOMER_LOKI_PORT:-3101}:3100"
+    mem_limit: 512m
+    restart: unless-stopped
+  customer-grafana:
+    image: grafana/grafana:13.2.4
+    profiles: [customer-observability]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${CUSTOMER_GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${CUSTOMER_GRAFANA_ADMIN_PASSWORD:?Set CUSTOMER_GRAFANA_ADMIN_PASSWORD in the Compose env file}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - customer-grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${CUSTOMER_GRAFANA_PORT:-3013}:3000"
+    mem_limit: 512m
+    restart: unless-stopped
+volumes:
+  customer-prometheus-data:
+  customer-loki-data:
+  customer-grafana-data:

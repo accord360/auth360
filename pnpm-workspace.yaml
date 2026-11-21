@@ -1,6 +1,12 @@
 packages:
-  - apps/auth360-web
+  - apps/auth360-ui
+  - apps/auth360-web-old
+  - apps/customer-identity-ui
+  - packages/identity-core-ui
+  - packages/customer-identity-console
+  - packages/auth360-platform-api-client
   - packages/api-client
+  - packages/customer-identity-api-client
 
 saveExact: true
 

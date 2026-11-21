@@ -1,13 +1,59 @@
 name: Publish Auth360 k0s images
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Exact source revision to build (empty uses selected ref)
+        type: string
+        default: ''
+      include_sales_genie:
+        description: Also publish the optional example image (does not deploy it)
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      source_ref:
+        type: string
+        default: ''
+      include_sales_genie:
+        type: boolean
+        default: false
+    outputs:
+      source_commit:
+        description: Exact checked-out source revision used by every image
+        value: ${{ jobs.source.outputs.commit }}
 permissions:
   contents: read
 concurrency:
   group: auth360-k0s-images-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  source:
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      components: ${{ steps.source.outputs.components }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source_ref || github.sha }}
+          persist-credentials: false
+      - name: Resolve immutable source
+        id: source
+        env:
+          INCLUDE_SALES_GENIE: ${{ inputs.include_sales_genie }}
+        shell: python
+        run: |
+          import json, os, re, runpy, subprocess
+          commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          assert re.fullmatch('[0-9a-f]{40}', commit)
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('commit=' + commit + '\n')
+              selected = runpy.run_path('scripts/auth360-release-components.py')['components'](os.environ['INCLUDE_SALES_GENIE'] == 'true')
+              output.write('components=' + json.dumps(selected) + '\n')
   publish:
+    needs: source
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -16,17 +62,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {name: platform_api, file: apps/auth360-api/Dockerfile, target: kubernetes-api, context: .}
-          - {name: worker, file: apps/auth360-api/Dockerfile, target: kubernetes-worker, context: .}
-          - {name: platform_ui, file: apps/auth360-ui/Dockerfile, target: '', context: .}
-          - {name: customer_api, file: apps/customer-identity-api/Dockerfile, target: '', context: .}
-          - {name: customer_ui, file: apps/customer-identity-ui/Dockerfile, target: '', context: .}
-          - {name: sales_genie, file: apps/examples/sales-genie/Dockerfile, target: '', context: .}
-          - {name: bootstrap, file: infra/platform/bootstrap/Dockerfile, target: kubernetes, context: infra/platform/bootstrap}
+        include: ${{ fromJSON(needs.source.outputs.components) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
@@ -53,7 +93,8 @@ jobs:
           target: ${{ matrix.target }}
           platforms: linux/amd64
           push: true
-          tags: ${{ steps.image.outputs.ref }}:sha-${{ github.sha }}
+          tags: ${{ steps.image.outputs.ref }}:sha-${{ needs.source.outputs.commit }}
+          labels: org.opencontainers.image.revision=${{ needs.source.outputs.commit }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=k0s-${{ matrix.name }}
@@ -73,7 +114,8 @@ jobs:
           name: pin-${{ matrix.name }}
           path: pin.json
   release:
-    needs: publish
+    timeout-minutes: 5
+    needs: [source, publish]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -81,15 +123,22 @@ jobs:
           pattern: pin-*
           path: pins
       - name: Combine pins
+        env:
+          SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
+          COMPONENTS: ${{ needs.source.outputs.components }}
         shell: python
         run: |
-          import json
+          import json, os
           from pathlib import Path
           release = {}
           for path in sorted(Path('pins').glob('*/pin.json')):
               release.update(json.loads(path.read_text()))
+          assert set(release) == {row['name'] for row in json.loads(os.environ['COMPONENTS'])}
+          Path('source.json').write_text(json.dumps({'source_commit': os.environ['SOURCE_COMMIT']}) + '\n')
           Path('release.json').write_text(json.dumps(release, sort_keys=True, indent=2) + '\n')
       - uses: actions/upload-artifact@v7
         with:
           name: auth360-k0s-release
-          path: release.json
+          path: |
+            release.json
+            source.json

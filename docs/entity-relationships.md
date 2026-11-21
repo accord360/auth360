@@ -584,12 +584,12 @@ or authorization objects. The retired Account/Workspace model is excluded.
 
 | Object area | API owner |
 | --- | --- |
-| Management login, signup and sessions | [management_identity.rs](../apps/auth360-api/src/management_identity.rs) |
-| Tenant membership, invitations, Realms and Groups | [tenant_directory.rs](../apps/auth360-api/src/tenant_directory.rs), [tenant_onboarding.rs](../apps/auth360-api/src/tenant_onboarding.rs), [tenant_realms.rs](../apps/auth360-api/src/tenant_realms.rs), [tenant_groups.rs](../apps/auth360-api/src/tenant_groups.rs) |
-| Management Roles, Resource Sets and effective permissions | [tenant_roles.rs](../apps/auth360-api/src/tenant_roles.rs), [tenant_resource_sets.rs](../apps/auth360-api/src/tenant_resource_sets.rs), [management_authorization.rs](../apps/auth360-api/src/management_authorization.rs) |
-| Realm Users, Groups, Roles and Client access | [realm_identity.rs](../apps/auth360-api/src/realm_identity.rs), [realm_groups.rs](../apps/auth360-api/src/realm_groups.rs), [realm_roles.rs](../apps/auth360-api/src/realm_roles.rs), [client_access.rs](../apps/auth360-api/src/client_access.rs) |
-| OAuth configuration, protocol and discovery | [realm_oauth_admin.rs](../apps/auth360-api/src/realm_oauth_admin.rs), [oauth.rs](../apps/auth360-api/src/oauth.rs), [discovery.rs](../apps/auth360-api/src/discovery.rs) |
-| Audit attribution | [plane_audit.rs](../apps/auth360-api/src/plane_audit.rs) |
+| Management login, signup and sessions | [management_identity.rs](../apps/auth360-api-old/src/management_identity.rs) |
+| Tenant membership, invitations, Realms and Groups | [tenant_directory.rs](../apps/auth360-api-old/src/tenant_directory.rs), [tenant_onboarding.rs](../apps/auth360-api-old/src/tenant_onboarding.rs), [tenant_realms.rs](../apps/auth360-api-old/src/tenant_realms.rs), [tenant_groups.rs](../apps/auth360-api-old/src/tenant_groups.rs) |
+| Management Roles, Resource Sets and effective permissions | [tenant_roles.rs](../apps/auth360-api-old/src/tenant_roles.rs), [tenant_resource_sets.rs](../apps/auth360-api-old/src/tenant_resource_sets.rs), [management_authorization.rs](../apps/auth360-api-old/src/management_authorization.rs) |
+| Realm Users, Groups, Roles and Client access | [realm_identity.rs](../apps/auth360-api-old/src/realm_identity.rs), [realm_groups.rs](../apps/auth360-api-old/src/realm_groups.rs), [realm_roles.rs](../apps/auth360-api-old/src/realm_roles.rs), [client_access.rs](../apps/auth360-api-old/src/client_access.rs) |
+| OAuth configuration, protocol and discovery | [realm_oauth_admin.rs](../apps/auth360-api-old/src/realm_oauth_admin.rs), [oauth.rs](../apps/auth360-api-old/src/oauth.rs), [discovery.rs](../apps/auth360-api-old/src/discovery.rs) |
+| Audit attribution | [plane_audit.rs](../apps/auth360-api-old/src/plane_audit.rs) |
 
 Managed Realm administration uses
 `/tenants/{tenant_id}/realms/{realm_id}/*`; standalone uses `/realm/{realm_id}/*`.
@@ -603,7 +603,7 @@ The ERDs describe persistence relationships; API DTOs are safe projections and
 do not expose every database column or table.
 
 The source of truth for keys and constraints is the forward-only
-[migration directory](../apps/auth360-api/migrations), especially the initial
+[migration directory](../apps/auth360-api-old/migrations), especially the initial
 Realm/OAuth schema (`20260808000001`), management identity (`20260817000001`),
 Realm identity (`20260817000002`), OAuth protocol (`20260817000003`), audit/control
 records (`20260817000004`), legacy cleanup (`20260817000008`), refresh revocation

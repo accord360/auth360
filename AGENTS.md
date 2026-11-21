@@ -20,7 +20,7 @@ The API needs PostgreSQL and `DATABASE_URL`; see its `.env.example`.
 ```sh
 vp install --frozen-lockfile
 vp dev
-cargo run -p auth360-api
+cargo run -p auth360-api-old
 vp check
 vp run typecheck
 vp test run
@@ -50,8 +50,21 @@ Don't reach for a higher tier by default — start at Sonnet 5 medium and escala
 
 ## Architecture
 
-The deployables are `apps/auth360-api` (Axum/PostgreSQL) and
-`apps/auth360-web` (TanStack Start/React/TypeScript SSR plus a thin server-only
+The new platform is composed by `apps/auth360-api` (API plus separate trusted
+worker) and `apps/auth360-ui` (Start SSR BFF). Policy/persistence live in
+`packages/auth360-platform`, and its independent generated contract is
+`packages/auth360-platform-api-client`. Platform principals are validated OIDC
+issuer/subject pairs from the dedicated Customer Identity dependency; workspace
+roles are Owner, Admin, Developer, Business Analyst and Viewer. Product identities
+and administrator sessions never grant platform authority. Only the worker has
+Docker access; it registers fixed managed resources in the root Compose override
+before external effects. Read `infra/platform/README.md` for actual runtime
+ownership and reset behavior. The Realm-based architecture below is preserved
+legacy behavior in the `-old` apps.
+
+
+The deployables are `apps/auth360-api-old` (Axum/PostgreSQL) and
+`apps/auth360-web-old` (TanStack Start/React/TypeScript SSR plus a thin server-only
 BFF). The API owns cross-cutting Rust definitions in `src/contracts`;
 `packages/api-client` contains complete mode-specific OpenAPI and generated
 TypeScript. The UI never imports the API crate or connects to the database.
@@ -59,19 +72,19 @@ API-owned schema annotations and deterministic export define its typed boundary.
 
 **Two identity planes that never touch.** Management Users (global; `users`, `user_identifiers`, `user_credentials`, `user_sessions`) administer Tenants and Realms via an opaque session cookie from `POST /authenticate`. Realm Users (Realm-local; `realm_users`, `realm_user_*`) authenticate to one Realm's OAuth Clients via `POST /realm/{realm_id}/authenticate`. The same email in two Realms is two unrelated Realm Users. Neither plane's identity, session, or permission model is ever visible to the other — a management User has no application identity in a Realm it administers, and a Realm User has no management authority anywhere. Every Realm-owned table carries `realm_id`, filtered on every query, with composite FKs making cross-Realm references structurally impossible rather than merely checked.
 
-**Standalone vs. managed is a deployment-mode switch over one shared Realm core**, not two implementations. `AUTH360_DEPLOYMENT_MODE` (`standalone` | `managed`) is required at startup; missing/invalid/retired flags fail closed. Standalone = management login + exactly one preconfigured Realm; managed = management login + Tenants + multi-Realm shell. Both mount the same Realm application services (`realm_identity.rs`, `realm_groups.rs`, `realm_roles.rs`, `client_access.rs`) under different route prefixes (`/realm/*` vs `/tenants/{tenant_id}/realms/{realm_id}/*`), and the Start UI shares feature components under `apps/auth360-web/src/features/realm/*`, receiving resolved Realm context from thin managed/standalone routes.
+**Standalone vs. managed is a deployment-mode switch over one shared Realm core**, not two implementations. `AUTH360_DEPLOYMENT_MODE` (`standalone` | `managed`) is required at startup; missing/invalid/retired flags fail closed. Standalone = management login + exactly one preconfigured Realm; managed = management login + Tenants + multi-Realm shell. Both mount the same Realm application services (`realm_identity.rs`, `realm_groups.rs`, `realm_roles.rs`, `client_access.rs`) under different route prefixes (`/realm/*` vs `/tenants/{tenant_id}/realms/{realm_id}/*`), and the Start UI shares feature components under `apps/auth360-web-old/src/features/realm/*`, receiving resolved Realm context from thin managed/standalone routes.
 
 **Authorization kernel.** Management authorization is resource-set scoped (`tenant_resource_sets.rs`): a role is always bound to exactly one resource set, which is either `exact` (one specific resource) or `all_of_kind` (every current and future resource of a kind in the Tenant); granting a custom role requires already holding every permission it carries, checked in-transaction against the caller's current authorization revision. Realm-plane authorization is the same shape one level down (`realm_roles.rs::resolve`, `client_access.rs::resolve`) — the same resolution function a console preview uses is the one issued tokens read from, so they can't disagree. Every mutation across both planes commits its audit event in the same transaction as the change (`plane_audit.rs`); attribution never crosses planes.
 
 **OAuth 2.1/OIDC is issued, not just registered.** `/oauth/authorize`, hosted login/consent, `/oauth/token`, revocation, and introspection are per-Realm and live, gated by protocol readiness (active Realm, usable signing key, a supported Client config) — discovery reports "not ready to issue" rather than advertising endpoints it can't serve (`discovery.rs`). PKCE (S256) is mandatory on every authorization request. Refresh tokens are opaque, rotate on use, and a replayed refresh revokes the whole token family.
 
-**API structure:** `AppState` (`lib.rs`) owns a cloneable `PgPool`; there's no repository layer — query functions live directly in the owning module. Most request/response contracts live locally in their handler module (e.g. `realm_identity::RealmUserSummary`) while cross-cutting values live in the API’s `src/contracts` modules (errors, secrets, permissions, Realm settings, OAuth/discovery and onboarding). Migrations are embedded in the binary (`apps/auth360-api/migrations/YYYYMMDDHHMMSS_description.sql`) and applied on startup; they are forward-only once shared — fix forward with a new migration, never edit or delete one that may have run.
+**API structure:** `AppState` (`lib.rs`) owns a cloneable `PgPool`; there's no repository layer — query functions live directly in the owning module. Most request/response contracts live locally in their handler module (e.g. `realm_identity::RealmUserSummary`) while cross-cutting values live in the API’s `src/contracts` modules (errors, secrets, permissions, Realm settings, OAuth/discovery and onboarding). Migrations are embedded in the binary (`apps/auth360-api-old/migrations/YYYYMMDDHHMMSS_description.sql`) and applied on startup; they are forward-only once shared — fix forward with a new migration, never edit or delete one that may have run.
 
 **Spec-driven changes:** behavioral/architectural work goes through OpenSpec (`openspec/specs` = accepted behavior, `openspec/changes` = in-flight proposals with `proposal.md`/`design.md`/`tasks.md`/spec deltas). Don't implement an active change whose planning artifacts are incomplete or unapproved; small fixes restoring already-specified behavior can proceed directly but still need tests. Use the `openspec` CLI to inspect state directly instead of re-deriving it: `openspec list` / `openspec list --specs` to see active changes and specs, `openspec show <item-name>` to read one, `openspec status <change>` for per-artifact completion, `openspec validate <change>` before implementation and again before archiving, and `openspec archive <change-name>` to fold an accepted delta into `openspec/specs`. Use the propose → apply → sync → archive workflow, loading the matching skill (`openspec-propose`, `openspec-apply-change`, `openspec-update-change`, `openspec-sync-specs`, `openspec-archive-change`) at each step.
 
 Full depth on any of the above — the exact env var contract, readiness diagnostics, bootstrap semantics, the permission/role/resource-set model, CI checks, and deployment topology — lives in `docs/architecture.md`, `docs/development.md`, `docs/management-authorization.md`, `docs/deployment.md`, and `docs/ci-cd.md`.
 
-## Web UI conventions (apps/auth360-web)
+## Web UI conventions (apps/auth360-web-old)
 
 - Preserve Start SSR and meaningful initial HTML; do not switch to SPA mode.
 - Put shared Realm/management components under `src/features`, thin file routes

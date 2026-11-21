@@ -35,7 +35,7 @@ any administrator can sign in), seed a key directly instead:
 
 ```sh
 AUTH360_SIGNING_BACKEND=local_dev AUTH360_DEV_KEY_ENCRYPTION_KEY=<key> \
-  DATABASE_URL=<url> cargo run -p auth360-api --bin seed_signing_key -- <realm_id>
+  DATABASE_URL=<url> cargo run -p auth360-api-old --bin seed_signing_key -- <realm_id>
 ```
 
 This inserts one `active` ES256 key for the named Realm (see the binary's own

@@ -12,3 +12,5 @@ Realm, Client, audience and scope setup.
 
 See the [application index](../README.md) and
 [protocol coverage](../../docs/standards.md) for the surrounding system.
+
+The [Sales Genie example](sales-genie/README.md) uses Python, uv, LangGraph and Gemini for customer chat, Calendar availability and reviewed Gmail drafts/sends. Auth360 handles customer login and provider authorization; the example owns Google API tools. Its optional Docker profile can use an independent Customer Identity deployment.

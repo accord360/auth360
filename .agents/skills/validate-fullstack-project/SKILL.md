@@ -57,8 +57,8 @@ web, full-web, standalone, standalone-web and test), build API and Start images
 from the root, and lint changed workflows with actionlint.
 
 ```sh
-docker build -f apps/auth360-api/Dockerfile -t auth360-api-check .
-docker build -f apps/auth360-web/Dockerfile -t auth360-web-migration-check .
+docker build -f apps/auth360-api-old/Dockerfile -t auth360-api-check .
+docker build -f apps/auth360-web-old/Dockerfile -t auth360-web-migration-check .
 python3 scripts/web-runtime-checks.py
 ```
 

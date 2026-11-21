@@ -1,9 +1,26 @@
 # Architecture
 
-Auth360 has two deployables: a Rust/Axum domain API and a TanStack Start
+The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
+Its [runtime guide](../infra/platform/README.md) documents the shared PostgreSQL
+schemas, dedicated Customer Identity issuer, five workspace roles, trusted worker
+and unified root Compose reset. Its [API inventory](platform-api.md) is independent
+of both product and legacy contracts. The detailed Realm-based material below
+continues to describe `apps/auth360-api-old` and `apps/auth360-web-old` unless
+explicitly marked as a platform section.
+
+Customer Identity passkeys use shared `identity-core-domain` ceremony/evidence
+values, `identity-core-application` orchestration and a maintained WebAuthn adapter.
+Customer libraries own scoped PostgreSQL state, email/code recovery and policy;
+`customer-identity-api` composes custody/RP configuration and
+`customer-identity-ui` retains grants in its server/BFF boundary. Only public
+options and transient authenticator responses reach the isolated non-hydrated
+browser controller. Product administrator and platform/workforce sessions are
+independent. See [passkey boundaries](customer-passkeys.md).
+
+The existing Auth360 platform has two deployables: a Rust/Axum domain API and a TanStack Start
 React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
-The [API README](../apps/auth360-api/README.md),
-[web README](../apps/auth360-web/README.md) and
+The [API README](../apps/auth360-api-old/README.md),
+[web README](../apps/auth360-web-old/README.md) and
 [contract package README](../packages/api-client/README.md) contain focused
 setup, ownership and verification instructions.
 
@@ -11,7 +28,7 @@ See [API entity relationships](entity-relationships.md) for diagrams of the
 objects, their mapping tables and cardinalities.
 
 ```text
-browser -> apps/auth360-web (Node SSR/BFF) -> apps/auth360-api -> PostgreSQL
+browser -> apps/auth360-web-old (Node SSR/BFF) -> apps/auth360-api-old -> PostgreSQL
 API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start functions
 ```
 
@@ -19,7 +36,8 @@ API-owned DTO annotations -> OpenAPI -> packages/api-client -> typed Start funct
 
 - The API owns cross-cutting Rust contracts and value types in `src/contracts`,
   grouped by errors, secrets, permissions, Realm settings, OAuth/discovery and
-  onboarding. There is no separate shared Rust crate.
+  onboarding. The separate `packages/identity-core` crates provide shared domain
+  values and application use cases, but are not yet integrated with this API.
 - The API owns HTTP/domain rules, persistence and forward-only migrations.
 - The web app owns presentation, SSR/hydration and a server-only BFF. It imports
   generated TypeScript contracts, never the API crate or database code.
@@ -88,7 +106,7 @@ cannot drift into two Realm implementations. See
 [`standalone-idp-deployment`](../openspec/specs/standalone-idp-deployment/spec.md)
 for the capability's full requirements.
 
-The Start UI shares `apps/auth360-web/src/features/realm/*` across thin routes
+The Start UI shares `apps/auth360-web-old/src/features/realm/*` across thin routes
 under `/realm/:realm_id` and `/tenants/:tenant_id/realms/:realm_id`. Server loaders
 resolve trusted context and permission evidence. The console shell keeps
 Management navigation separate from Realm resources, Clients, Users, Groups and
@@ -241,3 +259,52 @@ online Realm token operations. Provider disable and unlink invalidate sessions
 transactionally. Native Start forms handle account linking and optional password
 enrollment; Realm reminder recipients never cross into management notifications.
 See [federated authentication](federated-authentication.md) for the exact boundaries.
+
+## Independent customer identity API
+
+The [customer identity API](../apps/customer-identity-api/README.md) implements
+independent product administration, directory-local customers, organizations,
+groups/roles/client access, OAuth/OIDC and external identity linking. Its Rust
+libraries use inward dependencies: domain policy, focused application ports,
+infrastructure adapters, and a thin executable composition root. Domain/application
+import no HTTP, SQL or telemetry dependencies. Shared authentication mechanisms
+and method-aware evidence live in identity-core.
+
+Every owned table carries database-maintained timestamps. Security mutations and
+scoped audits commit together. Explicit custody, encrypted SMTP outboxes, bounded
+workers and readiness are independent of platform/workforce services. The hosted
+production UI remains a separate application; a native-form fixture verifies its
+integration contract. Existing platform runtime code and migrations are unchanged.
+See the [library guide](../packages/customer-identity/README.md) for checks and
+[operation inventory](customer-identity-api.md) for the implemented boundary.
+
+
+## Independent customer identity UI
+
+`apps/customer-identity-ui` is the customer product's independent SSR deployable.
+Administrator and directory-customer areas share presentation but use separate sealed
+session cookies and API authorization contexts. Its generated client comes from
+`packages/customer-identity-api-client`; it imports neither Rust nor the legacy web app.
+Native credential, proof, consent and external callback routes run only on the UI server.
+See the [customer UI guide](../apps/customer-identity-ui/README.md) for deployment and checks.
+
+### Customer provider authorization boundary
+
+Customer Identity brokers provider-defined permissions to authenticated confidential backends.
+The product adapters own app/customer grants and transactional audit; shared identity-core owns
+scope-set policy and renewable encrypted custody. Provider API tools execute in the consuming
+application. No connector action resource or permission alias is generated. First-party API scope
+resolution remains independent. See [provider authorization](customer-provider-authorization.md)
+for custody, revocation and migration details.
+
+## Customer Connected app configuration hierarchy
+
+Customer Identity stores directory-owned Connected app parents in
+`customer_connected_apps`. OAuth credential configurations remain in
+`customer_connector_registrations`, with an immutable `connected_app_id` relationship
+enforced by a composite directory/parent/adapter-kind foreign key. The parent is a
+catalog/configuration entity, not a customer identity or grant. Protocol adapters
+and local artwork remain code-backed; the UI reads app entities and configuration
+counts from authorized API projections. Existing customer connections, custody,
+agent bindings and approvals continue to reference the unchanged configuration ID.
+System/workload-owned provider authorization is outside this customer-delegated model.

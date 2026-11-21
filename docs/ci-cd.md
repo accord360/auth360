@@ -1,98 +1,115 @@
 # CI and delivery
 
-The workflows deliberately separate verification from delivery:
+Auth360 follows the checked FinSnap/Portfolio convention: branch CI, manual
+native Linux builds, GHCR publication and a reviewed proposal to the companion
+infra repository's `dev` branch. Branch promotion does not create a dev cluster;
+production remains the only live environment. Auth360 activation is separately
+manual because its generated workloads require private runtime configuration,
+independent identity keys and measured-capacity acceptance.
 
-- `.github/workflows/ci.yml` validates every pull request, merge queue entry,
-  and push to `main`.
-- `.github/workflows/cd.yml` publishes images from a GitHub release or a manual
-  run. It can optionally propose a production deployment in a separate GitOps
-  repository.
-- `.github/dependabot.yml` keeps Rust dependencies, GitHub Actions, and Docker
-  base images current.
+The workflows are in the **hidden** `.github/workflows` directory:
+
+| File | Responsibility |
+| --- | --- |
+| `ci.yml` | Branch pushes, pull requests and merge queue verification; never publishes/deploys |
+| `cd.yml` | Manual seven-image delivery, optionally proposing an infra `dev` PR |
+| `publish-k0s.yml` | Shared native image publisher, callable from CD or run directly |
 
 ## Continuous integration
 
-CI runs formatting, Clippy, and tests with PostgreSQL. It builds the API and Start SSR images. Cargo commands use the committed lockfile and warnings
-fail the build.
+Existing Rust/PostgreSQL and SSR/frontend/contract/browser checks remain intact.
+Cargo uses the lockfile with warnings denied. Frontend tools use the pinned
+Vite+/Node/pnpm setup; fixture databases are disposable and need CREATEDB.
+There is no frontend Rust/WASM requirement for Auth360's React/Start consoles.
+The Rust job omits dev/test debug symbols to keep the workspace and separate
+product fixture dependency graphs within hosted-runner disk capacity. Debug
+assertions and all test suites remain enabled; its cache is isolated from the
+former debug-symbol builds.
+Its 45-minute bound includes a cold workspace build, both product database
+fixture suites and the final cache save; the full tests previously completed
+just inside 30 minutes before cache cleanup exceeded the former job limit.
 
-The web job uses pinned Vite+ 1.3.0, Node from `.node-version`, and pnpm from
-`package.json` through `setup-vp`. It runs `vp check`, `vp run typecheck`,
-`vp test run`, `vp run contracts:check`, contract reference regression tests,
-and production browser journeys in both deployment modes. Python owns fixture
-orchestration and build/runtime secret canaries. The Start container also runs
-the isolated TLS/origin/cookie/correlation/shutdown check. Exact local commands
-and fixture prerequisites are in the [migration runbook](migrations/ui-migration.md).
+CI now covers branch pushes as FinSnap/Portfolio do, while preserving PR/fork and
+merge-queue checks. It validates the portable renderer and release-proposal
+failure cases offline, and builds all seven production deliverables without
+pushing. Hardened platform targets are `kubernetes-api` / `kubernetes-worker`.
+The two legacy API/web build checks and web runtime verification remain as
+regression coverage. No live credentials or deployment are needed for CI.
 
-Protect `main` in GitHub and require these checks before merging:
+## Manual publication
 
-- `Rust checks`
-- `Start SSR, contracts and browser journeys`
-- `Build API image`
-- `Build Start SSR image`
+Run **Build, Push & Propose Auth360 Images** from the intended source branch.
+`source_ref` may select an exact reviewed commit; empty uses the selected workflow
+revision. The shared publisher resolves it once and checks out that immutable
+commit for every matrix job. Tags and OCI revision labels identify the **built**
+commit, including when it differs from the workflow's own revision.
 
-Also require pull-request approval, dismiss stale approvals, block force pushes,
-require conversation resolution, and enable the merge queue if the repository
-receives concurrent changes.
+All builds run native `linux/amd64` on GitHub's Ubuntu runners:
 
-## Container publishing
-
-A published GitHub release builds and pushes:
-
-- `ghcr.io/<owner>/<repository>-api`
-- `ghcr.io/<owner>/<repository>-web`
-
-Each image receives an immutable `sha-<commit>` tag. Releases also receive the
-release's semantic-version tag, its `major.minor` tag, and `latest` for a
-non-prerelease. The workflow publishes BuildKit provenance, an SBOM, and a
-GitHub artifact attestation. Deployment output always uses the image digest,
-not a mutable tag.
-
-The default platform is `linux/amd64`. Set the repository variable
-`IMAGE_PLATFORMS` to a comma-separated value such as
-`linux/amd64,linux/arm64` when production needs a multi-architecture image.
-
-GitHub's `GITHUB_TOKEN` publishes packages without a separate registry secret.
-After the first publish, confirm the packages are linked to the repository and
-set their visibility and pull permissions for the target runtime.
-
-## Optional GitOps deployment proposal
-
-Delivery does not mutate a cluster directly. Following the pattern used by the
-reference repositories, it updates a Kustomize overlay with immutable digests,
-validates the rendered manifests, and opens a pull request. The job is skipped
-unless both of these repository variables exist:
-
-| Setting | Required | Meaning |
+| Component | Repository suffix | Build |
 | --- | --- | --- |
-| `INFRA_REPOSITORY` | yes | Infrastructure repository as `owner/name` |
-| `INFRA_KUSTOMIZE_DIR` | yes | Overlay directory within that repository |
-| `INFRA_BASE_BRANCH` | no | Target branch; defaults to `main` |
-| `API_KUSTOMIZE_NAME` | no | API image name in `kustomization.yaml`; defaults to `api` |
-| `UI_KUSTOMIZE_NAME` | no | UI image name in `kustomization.yaml`; defaults to `ui` |
+| Platform API | platform-api | apps/auth360-api/Dockerfile, kubernetes-api |
+| Worker | worker | apps/auth360-api/Dockerfile, kubernetes-worker |
+| Platform UI | platform-ui | apps/auth360-ui/Dockerfile |
+| Customer API | customer-api | apps/customer-identity-api/Dockerfile |
+| Customer UI | customer-ui | apps/customer-identity-ui/Dockerfile |
+| Sales Genie | sales-genie | apps/examples/sales-genie/Dockerfile |
+| Bootstrap | bootstrap | infra/platform/bootstrap/Dockerfile, kubernetes context/target |
 
-Add `INFRA_REPO_TOKEN` as a secret in the `production` GitHub environment. Use
-a fine-grained token or GitHub App token limited to contents and pull requests
-for the one infrastructure repository. The Kustomization must already contain
-image entries matching `API_KUSTOMIZE_NAME` and `UI_KUSTOMIZE_NAME`.
+Repository names are `ghcr.io/<owner>/<repo>-<suffix>`. Tags are
+`sha-<full-built-commit>`; deployment references use the returned manifest digests.
+BuildKit supplies SBOM/provenance. `GITHUB_TOKEN` needs package write permission;
+there is no SMTP/KMS credential in the build. Package visibility/pull access and
+fresh release vulnerability review must be verified before runtime use.
 
-Configure the `production` environment with required reviewers, prevent
-self-review, and limit deployment to protected tags/branches. On a release, the
-environment gate controls the proposal. On a manual run, select
-`propose_deployment` to request it.
+The `auth360-k0s-release` artifact contains seven immutable pins in `release.json`
+and the resolved source identity in `source.json`. PostgreSQL is separately
+operator-reviewed and is not built by this workflow. The prior two-image legacy
+release/semver publisher is replaced by this manual platform flow; publishing a
+GitHub release does not implicitly deploy the new platform.
 
-If no infrastructure repository is configured, delivery remains fully useful:
-it publishes verifiable images and skips only the deployment proposal.
+GitHub requires manual workflow registration on the default branch before it can
+be dispatched. Updating only the source branch does not register a new workflow.
+The existing `cd.yml` entry point avoids introducing another delivery entry point;
+its reusable publisher and helper must be present in the chosen workflow revision.
 
-## Release procedure
+## Optional infra proposal
 
-1. Merge a change only after all required CI checks pass.
-2. Create a semantic-version GitHub release from the intended commit.
-3. Approve the `production` environment when the image-publishing job finishes.
-4. Review and merge the generated infrastructure pull request.
-5. Let the deployment platform reconcile the approved digest change and verify
-   its health checks and rollback policy.
+The default `propose_deployment=false` publishes artifacts only. Opting in also
+requires a reviewed `postgres_image` with an immutable SHA-256 digest and
+`INFRA_REPO_TOKEN` available to the `production` environment. Scope that token to
+contents/pull requests for `awwwkshay-org/awwwkshay-infra`, and protect the
+production environment with reviewers before enabling proposals.
 
-For the strongest supply-chain policy, pin third-party GitHub Actions to full
-commit SHAs at repository adoption time and let Dependabot update those pins.
-The template uses readable major-version tags so new repositories receive the
-maintainers' compatible security fixes immediately.
+The proposal job checks out the exact built application source and the workflow's
+reviewed tooling separately, downloads this run's source/pin artifacts, and calls
+`scripts/prepare-k0s-deployment.py`. It rejects missing/foreign/mutable/zero pins,
+source mismatches, automatic Auth360 registration and approved activation flags
+before writes. The canonical renderer produces review manifests, then the normal
+portable sync exports only Auth360 workload files. No static Secrets are emitted.
+
+A run-specific branch opens a PR against infra **dev**, using a normal push that
+cannot overwrite an existing reviewed branch. It does not modify root Argo
+registration, DNS, other applications or live cluster state. Review manifests
+still have example runtime IDs, false DNS/secret/capacity gates and Sales Genie
+disabled. The PR explicitly says it is not deployable approval. Promote reviewed
+infra changes to `main`, complete private configuration/preflight and live
+acceptance, then authorize manual Argo sync; an image PR alone cannot activate
+Auth360. Workforce remains unavailable.
+
+## Local pipeline checks
+
+```sh
+python3 scripts/test-k0s-delivery.py
+python3 infra/kubernetes/test_render.py
+uv run ruff check scripts/prepare-k0s-deployment.py scripts/test-k0s-delivery.py
+uv run ruff format --check scripts/prepare-k0s-deployment.py scripts/test-k0s-delivery.py
+actionlint .github/workflows/ci.yml .github/workflows/cd.yml .github/workflows/publish-k0s.yml
+```
+
+Full source checks and actual image/release limitations are in the
+[verification record](../openspec/changes/deploy-auth360-on-k0s/verification.md),
+[security checkpoint](security/commit-readiness-2026-11-15.md) and
+[Kubernetes runbook](../infra/kubernetes/README.md). Changing workflow/tooling does
+not retrospectively establish a native build, passing remote CI or a production
+acceptance result.
