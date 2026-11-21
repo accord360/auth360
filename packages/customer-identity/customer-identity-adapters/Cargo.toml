@@ -21,20 +21,20 @@ tokio = { workspace = true, features = ["time", "sync"] }
 serde_json.workspace = true
 serde.workspace = true
 utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
-scalar_api_reference = { version = "=0.2.17", features = ["axum"] }
+scalar_api_reference = { version = "=0.2.26", features = ["axum"] }
 thiserror.workspace = true
 url.workspace = true
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["json"] }
-opentelemetry = "0.31"
-opentelemetry_sdk = "0.31"
-opentelemetry-otlp = { version = "0.31", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
-tracing-opentelemetry = "0.32"
+opentelemetry = "0.33"
+opentelemetry_sdk = "0.33"
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["trace", "metrics", "http-proto", "reqwest-blocking-client", "reqwest-rustls"] }
+tracing-opentelemetry = "0.34"
 reqwest = { workspace = true, features = ["blocking"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
 
 [dev-dependencies]
-opentelemetry_sdk = { version = "0.31", features = ["testing"] }
+opentelemetry_sdk = { version = "0.33", features = ["testing"] }
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 serde_cbor_2 = "0.13.0"
