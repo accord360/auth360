@@ -875,7 +875,10 @@ fn applied_federation_migration_remains_byte_identical() {
         "../../migrations/20261022000001_add_federated_authentication.sql"
     ));
     assert_eq!(
-        format!("{checksum:x}"),
+        checksum
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
         "8b085323947d5af6613ececbd7f764764619fa0bd930a7e65098a5973c5ef3c8c71815f078bf546691b68ad3c27878f9"
     );
 }

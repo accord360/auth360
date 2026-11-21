@@ -32,6 +32,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 tracing-opentelemetry = "0.34"
 reqwest = { workspace = true, features = ["blocking"] }
 lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls-tls"] }
+reqwest-otel = { version = "0.13", package = "reqwest", default-features = false, features = ["blocking", "rustls"] }
 
 [dev-dependencies]
 opentelemetry_sdk = { version = "0.33", features = ["testing"] }

@@ -5,7 +5,7 @@
 //! production API endpoint that manufactures identities or tokens. Do not run this against shared
 //! or production data.
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use ring::{
     aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey},
     digest,

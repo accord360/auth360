@@ -138,10 +138,10 @@ impl Telemetry {
                 0.0
             }));
         if let Some(endpoint) = &config.traces {
-            let client = reqwest::blocking::Client::builder()
+            let client = reqwest_otel::blocking::Client::builder()
                 .timeout(Duration::from_secs(3))
                 .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
+                .redirect(reqwest_otel::redirect::Policy::none())
                 .build()
                 .map_err(|_| TelemetryError)?;
             let exporter = opentelemetry_otlp::SpanExporter::builder()
@@ -167,10 +167,10 @@ impl Telemetry {
                 )
             });
         if let Some(endpoint) = &config.metrics {
-            let client = reqwest::blocking::Client::builder()
+            let client = reqwest_otel::blocking::Client::builder()
                 .timeout(Duration::from_secs(3))
                 .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
+                .redirect(reqwest_otel::redirect::Policy::none())
                 .build()
                 .map_err(|_| TelemetryError)?;
             let exporter = opentelemetry_otlp::MetricExporter::builder()

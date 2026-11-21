@@ -50,12 +50,12 @@ impl<E: SpanExporter> SpanExporter for SafeExporter<E> {
         self.outcome(self.inner.export(batch).await)
     }
     /// Forwards the bounded shutdown request.
-    fn shutdown_with_timeout(&mut self, timeout: Duration) -> OTelSdkResult {
+    fn shutdown_with_timeout(&self, timeout: Duration) -> OTelSdkResult {
         let result = self.inner.shutdown_with_timeout(timeout);
         self.outcome(result)
     }
     /// Forwards flush without exposing error payloads.
-    fn force_flush(&mut self) -> OTelSdkResult {
+    fn force_flush(&self) -> OTelSdkResult {
         let result = self.inner.force_flush();
         self.outcome(result)
     }

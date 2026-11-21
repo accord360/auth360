@@ -35,7 +35,7 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use chrono::{DateTime, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use ring::{digest, signature::ECDSA_P256_SHA256_FIXED};
 use sha2::Sha256;
 
