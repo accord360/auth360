@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: ["**"]
   merge_group:
 
 permissions:
@@ -19,10 +19,28 @@ env:
   RUSTFLAGS: -D warnings
 
 jobs:
+  kubernetes:
+    name: Offline Kubernetes release checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.37.2
+      - name: Verify render, release gates and export boundary
+        run: |
+          python3 infra/kubernetes/test_render.py
+          python3 scripts/test-k0s-delivery.py
+      - name: Render production context without cluster access
+        run: kubectl kustomize infra/kubernetes/overlays/prod > /dev/null
+
   rust:
     name: Rust checks
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     # #[sqlx::test] creates a temporary database per test using this connection
     # as an administrative database, so the CI user must be allowed to CREATE DATABASE.
@@ -43,6 +61,10 @@ jobs:
 
     env:
       DATABASE_URL: postgres://postgres@localhost:5432/postgres
+      # Workspace and product-specific fixture builds have different feature graphs.
+      # Omit debug symbols so both fit on hosted runners; assertions stay enabled.
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
 
     steps:
       - name: Checkout
@@ -59,7 +81,7 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ci
+          shared-key: ci-no-debuginfo-v1
 
       - name: Verify formatting
         run: cargo fmt --all --check
@@ -69,6 +91,16 @@ jobs:
 
       - name: Test API and shared crate
         run: cargo test --locked --workspace
+
+      - name: Test platform PostgreSQL boundaries
+        env:
+          PLATFORM_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+        run: cargo test --locked -p auth360-platform-adapters --lib --test postgres --test session_lifecycle --test kubernetes_admission --test security_admission -- --ignored
+
+      - name: Test Customer Identity PostgreSQL boundaries
+        env:
+          CUSTOMER_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres
+        run: cargo test --locked -p customer-identity-adapters --test postgres -- --ignored
 
 
   web:
@@ -125,10 +157,18 @@ jobs:
         run: vp test run
       - name: Verify complete contracts and drift
         run: vp run contracts:check
+      - name: Verify platform contract inventory
+        run: vp run platform:contracts:check
+      - name: Verify Customer Identity contract inventory
+        run: vp run customer-contracts:coverage
       - name: Test contract guard failures
         run: uv run scripts/test-api-contracts.py
       - name: Build production SSR
         run: vp build
+      - name: Build platform SSR
+        run: vp run build:platform
+      - name: Verify platform production stylesheet URLs
+        run: uv run scripts/test-platform-ui-assets.py --built
       - name: Install Chromium
         run: vp exec playwright install --with-deps chromium
       - name: Verify production browser journeys in both deployment modes
@@ -143,11 +183,36 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: API
+          - name: Platform API
             dockerfile: apps/auth360-api/Dockerfile
+            target: kubernetes-api
+            cache_scope: platform-api
+          - name: Platform worker
+            dockerfile: apps/auth360-api/Dockerfile
+            target: kubernetes-worker
+            cache_scope: platform-worker
+          - name: Platform Start SSR
+            dockerfile: apps/auth360-ui/Dockerfile
+            cache_scope: platform-ui
+          - name: Customer API
+            dockerfile: apps/customer-identity-api/Dockerfile
+            cache_scope: customer-api
+          - name: Customer UI
+            dockerfile: apps/customer-identity-ui/Dockerfile
+            cache_scope: customer-ui
+          - name: Sales Genie
+            dockerfile: apps/examples/sales-genie/Dockerfile
+            cache_scope: sales-genie
+          - name: Bootstrap
+            dockerfile: infra/platform/bootstrap/Dockerfile
+            context: infra/platform/bootstrap
+            target: kubernetes
+            cache_scope: bootstrap
+          - name: API
+            dockerfile: apps/auth360-api-old/Dockerfile
             cache_scope: api
           - name: Start SSR
-            dockerfile: apps/auth360-web/Dockerfile
+            dockerfile: apps/auth360-web-old/Dockerfile
             cache_scope: web
 
     steps:
@@ -162,8 +227,9 @@ jobs:
       - name: Build image
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ matrix.context || '.' }}
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           push: false
           load: ${{ matrix.cache_scope == 'web' }}
           tags: auth360-${{ matrix.cache_scope }}-check:latest

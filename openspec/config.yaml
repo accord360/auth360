@@ -1,17 +1,22 @@
 schema: spec-driven
 
 context: |
-  Rust 2024 API with Axum, PostgreSQL and SQLx; TanStack Start React/TypeScript
-  SSR web console. apps/auth360-api owns domain rules, HTTP, persistence and
-  forward-only migrations. apps/auth360-web owns presentation, hydration and a
-  thin server-only BFF. The API owns cross-cutting Rust types in src/contracts;
-  packages/api-client contains API-owned OpenAPI and generated TypeScript.
-  Use vp for pinned Node/pnpm, checks, tests and builds. Use shadcn Field for
-  visible form fields, TanStack Form with Zod, Tailwind and Lucide. Repository
-  scripts are Python. Preserve both managed and standalone deployment modes,
-  identity-plane isolation, compatible cookies, origin/CSRF guards, safe SSR
-  projections and non-hydrated credential/link forms. The UI never imports the
-  API crate or connects to PostgreSQL. Read AGENTS.md and docs/architecture.md.
+  Rust 2024 Axum/PostgreSQL platform API and worker composition roots live in
+  apps/auth360-api; TanStack Start SSR and its server-only BFF live in
+  apps/auth360-ui. Domain/application/adapters live in packages/auth360-platform.
+  The independent generated boundary is packages/auth360-platform-api-client.
+  apps/auth360-api-old and apps/auth360-web-old preserve the legacy applications.
+  Customer Identity deployables reuse packages/customer-identity and identity-core;
+  the platform never imports their persistence. Workforce Identity is catalog-only.
+  Platform authentication uses a dedicated Customer Identity OIDC installation.
+  Root app_deps starts that dependency and shared PostgreSQL with isolated platform
+  and platform_auth schemas. Managed customer stacks have isolated databases and
+  share root Compose ownership; plain docker compose down -v is a full reset.
+  Use vp for pinned Node tools and Python for repository automation. Preserve SSR,
+  origin/CSRF guards, opaque cookies and non-hydrated credential/link forms. Use
+  shared identity-core-ui, shadcn Field, TanStack Form and Zod. API authorization
+  governs Owner, Admin, Developer, Business Analyst and Viewer workspace roles.
+  Read AGENTS.md and the relevant app/package README and deployment guide.
 
 rules:
   proposal:

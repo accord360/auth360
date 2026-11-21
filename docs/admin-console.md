@@ -1,7 +1,7 @@
 # Auth360 admin console
 
 The console is TanStack Start/React/TypeScript SSR with a thin server-only BFF.
-Typed functions under `apps/auth360-web/src/server` use generated OpenAPI
+Typed functions under `apps/auth360-web-old/src/server` use generated OpenAPI
 contracts and forward to the Rust API. The browser never connects to PostgreSQL
 or becomes an authorization authority.
 

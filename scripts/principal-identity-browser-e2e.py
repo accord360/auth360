@@ -8,7 +8,7 @@
 Run with uv. Requires Chrome CDP plus E2E_REALM_ID, E2E_OTHER_REALM_ID,
 E2E_OPERATOR_PASSWORD and the legacy operator_role_assignments fixture tables.
 This is not the replacement management/Realm identity suite; current Start
-browser verification lives in apps/auth360-web/tests.
+browser verification lives in apps/auth360-web-old/tests.
 """
 
 import argparse

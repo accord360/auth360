@@ -1,0 +1,21 @@
+[project]
+name = "auth360-workspace"
+version = "0.1.0"
+description = "Shared Python development environment for Auth360"
+requires-python = ">=3.13,<3.15"
+dependencies = ["sales-genie"]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/examples/sales-genie"]
+
+[tool.uv.sources]
+sales-genie = { workspace = true }
+
+[dependency-groups]
+dev = ["ruff>=0.17.4", "ty>=0.0.99"]
+
+[tool.ty.src]
+include = ["apps/examples/sales-genie/src"]

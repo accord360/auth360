@@ -1,7 +1,18 @@
 [workspace]
 members = [
     "apps/auth360-api",
+    "packages/auth360-platform/auth360-platform-domain",
+    "packages/auth360-platform/auth360-platform-application",
+    "packages/auth360-platform/auth360-platform-adapters",
+    "apps/customer-identity-api",
+    "packages/customer-identity/customer-identity-domain",
+    "packages/customer-identity/customer-identity-application",
+    "packages/customer-identity/customer-identity-adapters",
+    "apps/auth360-api-old",
     "apps/examples/basic-example",
+    "packages/identity-core/identity-core-adapters",
+    "packages/identity-core/identity-core-application",
+    "packages/identity-core/identity-core-domain",
 ]
 resolver = "3"
 
@@ -11,6 +22,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+jiff = "0.2"
 axum = { version = "0.8", features = ["macros"] }
 argon2 = { version = "0.5", features = ["std"] }
 base64 = "0.22"

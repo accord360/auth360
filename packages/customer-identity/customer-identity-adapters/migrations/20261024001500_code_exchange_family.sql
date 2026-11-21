@@ -1,0 +1,6 @@
+ALTER TABLE customer_installation DROP CONSTRAINT customer_installation_schema_version_check;
+ALTER TABLE customer_installation ADD CONSTRAINT customer_installation_schema_version_check CHECK(schema_version BETWEEN 1 AND 16);
+ALTER TABLE customer_oauth_codes ADD COLUMN exchanged_grant_id UUID;
+ALTER TABLE customer_oauth_codes ADD CONSTRAINT customer_code_exchanged_family FOREIGN KEY(identity_directory_id,exchanged_grant_id,client_id) REFERENCES customer_oauth_grants(identity_directory_id,id,client_id);
+ALTER TABLE customer_oauth_codes ADD CONSTRAINT customer_code_exchange_consumed CHECK(exchanged_grant_id IS NULL OR consumed);
+UPDATE customer_installation SET schema_version=16;

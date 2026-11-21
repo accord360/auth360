@@ -1,0 +1,150 @@
+{
+  "uid": "customer-identity",
+  "title": "Customer Identity overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "API HTTP requests / second (native)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "customer-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(customer_http_requests_total[2m]))",
+          "legendFormat": "API requests/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "title": "UI requests / second (span-derived)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "customer-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(customer_span_calls_total{service_name=\"customer-identity-ui\"}[2m]))",
+          "legendFormat": "UI requests/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "title": "API mean HTTP latency (seconds, native)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "customer-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_request_duration_seconds_sum[2m])) / sum(rate(http_server_request_duration_seconds_count[2m]))",
+          "legendFormat": "Mean seconds"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "title": "UI error spans / second (span-derived)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "customer-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(customer_span_calls_total{service_name=\"customer-identity-ui\",status_code=\"STATUS_CODE_ERROR\"}[2m])) or vector(0)",
+          "legendFormat": "UI error spans/s"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "title": "API and UI structured logs \u2014 expand a line to open its trace",
+      "type": "logs",
+      "datasource": {
+        "type": "loki",
+        "uid": "customer-loki"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 12
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service_name=~\"customer-identity-(api|ui)\"}"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "sortOrder": "Descending"
+      }
+    }
+  ]
+}

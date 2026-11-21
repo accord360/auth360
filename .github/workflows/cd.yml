@@ -1,290 +1,134 @@
-name: Publish & Propose Deployment
+name: Build, Push & Propose Auth360 Images
 
-# Published releases produce semver-tagged production images automatically.
-# A manual run produces an immutable SHA-tagged build and can optionally open
-# the configured GitOps deployment PR.
+# Same delivery boundary as FinSnap/Portfolio: manual native builds -> GHCR ->
+# reviewed infra dev PR. Auth360 activation remains manual and preflight-gated.
 on:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
-      propose_deployment:
-        description: Open or update the configured infrastructure repository PR
-        required: true
+      source_ref:
+        description: Source branch, tag or exact commit to build (empty uses selected workflow ref)
+        type: string
+        default: ''
+      include_sales_genie:
+        description: Also publish the optional example image; separate deployment acceptance still required
         type: boolean
         default: false
-
+      propose_deployment:
+        description: Propose pinned review manifests to infra dev (does not deploy)
+        type: boolean
+        default: false
+      postgres_image:
+        description: Reviewed CNPG-compatible PostgreSQL image@sha256 digest (required for proposal)
+        type: string
+        default: ''
 permissions:
   contents: read
-
 concurrency:
-  group: delivery-${{ github.ref }}
+  group: auth360-delivery-${{ github.ref }}
   cancel-in-progress: false
-
-env:
-  REGISTRY: ghcr.io
-
 jobs:
   publish:
-    name: Publish production images
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
     permissions:
       contents: read
       packages: write
-      attestations: write
-      id-token: write
-    outputs:
-      short_sha: ${{ steps.refs.outputs.short_sha }}
-      api_image: ${{ steps.names.outputs.api }}
-      ui_image: ${{ steps.names.outputs.web }}
-      web_image: ${{ steps.names.outputs.web }}
-      api_digest: ${{ steps.api-build.outputs.digest }}
-      ui_digest: ${{ steps.web-build.outputs.digest }}
-      web_digest: ${{ steps.web-build.outputs.digest }}
-      api_digest_ref: ${{ steps.refs.outputs.api_digest_ref }}
-      ui_digest_ref: ${{ steps.refs.outputs.web_digest_ref }}
-      web_digest_ref: ${{ steps.refs.outputs.web_digest_ref }}
-
-    steps:
-      - name: Checkout release source
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Set up QEMU
-        if: contains(vars.IMAGE_PLATFORMS, ',')
-        uses: docker/setup-qemu-action@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Resolve lowercase image names
-        id: names
-        shell: python
-        run: |
-          import os
-          repository = os.environ["GITHUB_REPOSITORY"].lower()
-          registry = os.environ["REGISTRY"]
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              for component in ("api", "web"):
-                  output.write(f"{component}={registry}/{repository}-{component}\n")
-
-      - name: API image metadata
-        id: api-meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ steps.names.outputs.api }}
-          labels: |
-            org.opencontainers.image.title=${{ github.event.repository.name }} API
-            org.opencontainers.image.description=Axum domain API
-            org.opencontainers.image.licenses=MIT OR Apache-2.0
-          tags: |
-            type=sha,format=long,prefix=sha-
-            type=semver,pattern={{version}},enable=${{ github.event_name == 'release' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
-
-      - name: Start SSR image metadata
-        id: web-meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ steps.names.outputs.web }}
-          labels: |
-            org.opencontainers.image.title=${{ github.event.repository.name }} Start SSR
-            org.opencontainers.image.description=TanStack Start SSR web console
-            org.opencontainers.image.licenses=MIT OR Apache-2.0
-          tags: |
-            type=sha,format=long,prefix=sha-
-            type=semver,pattern={{version}},enable=${{ github.event_name == 'release' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ github.event_name == 'release' }}
-            type=raw,value=latest,enable=${{ github.event_name == 'release' && !github.event.release.prerelease }}
-
-      - name: Build and push API image
-        id: api-build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/auth360-api/Dockerfile
-          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
-          push: true
-          tags: ${{ steps.api-meta.outputs.tags }}
-          labels: ${{ steps.api-meta.outputs.labels }}
-          cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
-          provenance: mode=max
-          sbom: true
-
-      - name: Build and push Start SSR image
-        id: web-build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: apps/auth360-web/Dockerfile
-          platforms: ${{ vars.IMAGE_PLATFORMS || 'linux/amd64' }}
-          push: true
-          tags: ${{ steps.web-meta.outputs.tags }}
-          labels: ${{ steps.web-meta.outputs.labels }}
-          cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
-          provenance: mode=max
-          sbom: true
-
-      - name: Attest Start SSR image
-        uses: actions/attest@v4
-        with:
-          subject-name: ${{ steps.names.outputs.web }}
-          subject-digest: ${{ steps.web-build.outputs.digest }}
-          push-to-registry: true
-
-      - name: Attest API image
-        uses: actions/attest@v4
-        with:
-          subject-name: ${{ steps.names.outputs.api }}
-          subject-digest: ${{ steps.api-build.outputs.digest }}
-          push-to-registry: true
-
-      - name: Record immutable image references
-        id: refs
-        env:
-          API_IMAGE: ${{ steps.names.outputs.api }}
-          WEB_IMAGE: ${{ steps.names.outputs.web }}
-          API_DIGEST: ${{ steps.api-build.outputs.digest }}
-          WEB_DIGEST: ${{ steps.web-build.outputs.digest }}
-        shell: python
-        run: |
-          import os
-          references = {
-              "api": f"{os.environ['API_IMAGE']}@{os.environ['API_DIGEST']}",
-              "web": f"{os.environ['WEB_IMAGE']}@{os.environ['WEB_DIGEST']}",
-          }
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"short_sha={os.environ['GITHUB_SHA'][:12]}\n")
-              for component, reference in references.items():
-                  output.write(f"{component}_digest_ref={reference}\n")
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write("## Published images\n\n| Component | Immutable reference |\n| --- | --- |\n")
-              for component, reference in references.items():
-                  summary.write(f"| {component} | `{reference}` |\n")
-              summary.write("\nBoth images include provenance and SBOM attestations.\n")
+    uses: ./.github/workflows/publish-k0s.yml
+    with:
+      source_ref: ${{ inputs.source_ref }}
+      include_sales_genie: ${{ inputs.include_sales_genie }}
 
   propose:
-    name: Propose production deployment
-    needs: publish
-    if: >-
-      ${{ vars.INFRA_REPOSITORY != '' &&
-          vars.INFRA_KUSTOMIZE_DIR != '' &&
-          (github.event_name == 'release' || inputs.propose_deployment) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
     environment: production
+    if: inputs.propose_deployment
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
     env:
-      INFRA_REPO: ${{ vars.INFRA_REPOSITORY }}
-      BASE_BRANCH: ${{ vars.INFRA_BASE_BRANCH || 'main' }}
-      KUSTOMIZE_DIR: ${{ vars.INFRA_KUSTOMIZE_DIR }}
-      API_KUSTOMIZE_NAME: ${{ vars.API_KUSTOMIZE_NAME || 'api' }}
-      UI_KUSTOMIZE_NAME: ${{ vars.UI_KUSTOMIZE_NAME || 'ui' }}
-      API_IMAGE: ${{ needs.publish.outputs.api_image }}
-      UI_IMAGE: ${{ needs.publish.outputs.web_image }}
-      API_DIGEST: ${{ needs.publish.outputs.api_digest }}
-      UI_DIGEST: ${{ needs.publish.outputs.web_digest }}
-      SHORT_SHA: ${{ needs.publish.outputs.short_sha }}
-
+      INFRA_REPO: awwwkshay-org/awwwkshay-infra
+      BASE_BRANCH: dev
+      SOURCE_COMMIT: ${{ needs.publish.outputs.source_commit }}
+      POSTGRES_IMAGE: ${{ inputs.postgres_image }}
     steps:
-      - name: Checkout infrastructure repository
+      - name: Checkout reviewed workflow tooling
         uses: actions/checkout@v6
         with:
-          repository: ${{ env.INFRA_REPO }}
-          ref: ${{ env.BASE_BRANCH }}
+          persist-credentials: false
+          path: tooling
+      - name: Checkout exact built application source
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.publish.outputs.source_commit }}
+          persist-credentials: false
+          path: source
+      - name: Checkout infrastructure proposal branch
+        uses: actions/checkout@v6
+        with:
+          repository: awwwkshay-org/awwwkshay-infra
+          ref: dev
           token: ${{ secrets.INFRA_REPO_TOKEN }}
           path: infra
-          persist-credentials: true
-
-      - name: Install kustomize
-        env:
-          KUSTOMIZE_VERSION: v5.4.3
-        run: |
-          curl --fail --silent --show-error --location \
-            "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
-            --output "${RUNNER_TEMP}/kustomize.tar.gz"
-          tar -xzf "${RUNNER_TEMP}/kustomize.tar.gz" -C "${RUNNER_TEMP}"
-          echo "${RUNNER_TEMP}" >> "${GITHUB_PATH}"
-
-      - name: Pin image digests
-        working-directory: infra/${{ env.KUSTOMIZE_DIR }}
-        run: |
-          kustomize edit set image \
-            "${API_KUSTOMIZE_NAME}=${API_IMAGE}@${API_DIGEST}" \
-            "${UI_KUSTOMIZE_NAME}=${UI_IMAGE}@${UI_DIGEST}"
-          kustomize build . > /dev/null
-
-      - name: Detect manifest changes
-        id: diff
-        working-directory: infra
-        run: |
-          if git diff --quiet; then
-            echo "changed=false" >> "${GITHUB_OUTPUT}"
-          else
-            echo "changed=true" >> "${GITHUB_OUTPUT}"
-          fi
-
-      - name: Open or update deployment pull request
-        id: pr
-        if: steps.diff.outputs.changed == 'true'
+      - uses: actions/download-artifact@v8
+        with:
+          name: auth360-k0s-release
+          path: release
+      - name: Prepare bounded canonical release proposal
+        run: >-
+          python3 tooling/scripts/prepare-k0s-deployment.py
+          --auth360 source --infra infra --release release/release.json
+          --source-record release/source.json
+          --source-commit "$SOURCE_COMMIT" --repository "$GITHUB_REPOSITORY"
+          --postgres-image "$POSTGRES_IMAGE"
+      - uses: azure/setup-kubectl@v4
+        with:
+          version: v1.37.2
+      - name: Validate production render without cluster credentials
+        run: kubectl kustomize infra/k8s/argocd/workloads/auth360/overlays/prod > /dev/null
+      - name: Open or update reviewed infra proposal
         working-directory: infra
         env:
           GH_TOKEN: ${{ secrets.INFRA_REPO_TOKEN }}
-          API_DIGEST_REF: ${{ needs.publish.outputs.api_digest_ref }}
-          UI_DIGEST_REF: ${{ needs.publish.outputs.web_digest_ref }}
         run: |
-          branch="deploy/production-${SHORT_SHA}"
-          title="deploy(production): application ${SHORT_SHA}"
-          body_file="${RUNNER_TEMP}/deployment-pr.md"
-
-          git config user.name "release-bot[bot]"
-          git config user.email "release-bot@users.noreply.github.com"
-          git checkout -B "${branch}"
-          git add "${KUSTOMIZE_DIR}/kustomization.yaml"
-          git commit -m "${title}"
-
-          if git ls-remote --exit-code --heads origin "${branch}" >/dev/null; then
-            git fetch origin "${branch}:refs/remotes/origin/${branch}"
+          set -euo pipefail
+          scope=k8s/argocd/workloads/auth360
+          if git diff --quiet -- "$scope" && test -z "$(git ls-files --others --exclude-standard -- "$scope")"; then
+            echo "Infra already contains this candidate." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
-          git push --force-with-lease --set-upstream origin "${branch}"
-
-          {
-            echo "Automated deployment proposal from ${GITHUB_REPOSITORY}@${GITHUB_SHA}."
-            echo
-            echo "| Component | Immutable image |"
-            echo "| --- | --- |"
-            echo "| API | \`${API_DIGEST_REF}\` |"
-            echo "| UI | \`${UI_DIGEST_REF}\` |"
-            echo
-            echo "The workflow validated the rendered Kustomize manifests before opening this PR."
-          } > "${body_file}"
-
-          pr_url="$(gh pr list --repo "${INFRA_REPO}" --state open \
-            --base "${BASE_BRANCH}" --head "${branch}" --json url --jq '.[0].url')"
-
-          if [ -n "${pr_url}" ]; then
-            gh pr edit "${pr_url}" --repo "${INFRA_REPO}" \
-              --title "${title}" --body-file "${body_file}"
+          branch="deploy/auth360-${SOURCE_COMMIT}-${GITHUB_RUN_ID}"
+          git config user.name 'auth360-ci[bot]'
+          git config user.email 'auth360-ci@users.noreply.github.com'
+          git checkout -b "$branch"
+          git add -- "$scope"
+          git commit -m "deploy(prod): propose Auth360 ${SOURCE_COMMIT}"
+          # A run-specific branch and normal push never replace another reviewed branch.
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git fetch origin "$branch:refs/remotes/origin/$branch"
+            if test "$(git rev-parse HEAD^{tree})" != "$(git rev-parse "refs/remotes/origin/$branch^{tree}")"; then
+              echo "Existing proposal branch differs; preserve it for review." >&2
+              exit 1
+            fi
           else
-            pr_url="$(gh pr create --repo "${INFRA_REPO}" --base "${BASE_BRANCH}" \
-              --head "${branch}" --title "${title}" --body-file "${body_file}")"
+            git push --set-upstream origin "$branch"
           fi
-
-          echo "url=${pr_url}" >> "${GITHUB_OUTPUT}"
-          echo "Deployment PR: ${pr_url}" >> "${GITHUB_STEP_SUMMARY}"
-
-      - name: Report unchanged deployment
-        if: steps.diff.outputs.changed == 'false'
-        run: echo "Infrastructure already pins these image digests." >> "${GITHUB_STEP_SUMMARY}"
+          body_file="$RUNNER_TEMP/auth360-proposal.md"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          sha = os.environ['SOURCE_COMMIT']
+          Path(os.environ['RUNNER_TEMP'], 'auth360-proposal.md').write_text(
+              f'Auth360 source: `{sha}`. Native AMD64 images use immutable manifest digests.\n\n'
+              'Targets the infra `dev` branch for review and promotion to production. '
+              'This does not create a dev environment or activate Auth360.\n\n'
+              'Canonical example manifests are pinned; runtime identifiers/configuration remain examples. '
+              'DNS, secret inventory and measured-capacity gates remain false; Sales Genie remains disabled. '
+              'Private configuration, real service/identity/network/restore acceptance and manual Argo sync '
+              'are still required. No automatic root registration or unrelated app/DNS edits.\n')
+          PY
+          pr_url="$(gh pr list --repo "$INFRA_REPO" --state open --base "$BASE_BRANCH" --head "$branch" --json url --jq '.[0].url')"
+          if test -n "$pr_url"; then
+            gh pr edit "$pr_url" --repo "$INFRA_REPO" --title "deploy(prod): Auth360 ${SOURCE_COMMIT}" --body-file "$body_file"
+          else
+            pr_url="$(gh pr create --repo "$INFRA_REPO" --base "$BASE_BRANCH" --head "$branch" --title "deploy(prod): Auth360 ${SOURCE_COMMIT}" --body-file "$body_file")"
+          fi
+          echo "Review proposal: $pr_url. No deployment performed." >> "$GITHUB_STEP_SUMMARY"

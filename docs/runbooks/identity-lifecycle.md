@@ -11,12 +11,12 @@ embedded migrations). Supply `DATABASE_URL` through the process environment; the
 maintenance binary does not load `.env` files.
 
 ```sh
-cargo run --locked -p auth360-api --bin lifecycle-maintenance -- preflight
+cargo run --locked -p auth360-api-old --bin lifecycle-maintenance -- preflight
 ```
 
 This read-only command reports seven relationship names and invalid-row counts. It
 exits unsuccessfully if any count is nonzero. The same report is available as SQL in
-[identity-lifecycle-preflight.sql](../../apps/auth360-api/sql/identity-lifecycle-preflight.sql).
+[identity-lifecycle-preflight.sql](../../apps/auth360-api-old/sql/identity-lifecycle-preflight.sql).
 No subject IDs, session handles, token material or connection URLs are printed.
 
 For a nonzero count, stop the rollout and investigate the named relationship on a
@@ -85,9 +85,9 @@ The operator command runs one bounded batch. The default command is always dry-r
 even if the worker environment says `apply`:
 
 ```sh
-cargo run --locked -p auth360-api --bin lifecycle-maintenance -- cleanup
+cargo run --locked -p auth360-api-old --bin lifecycle-maintenance -- cleanup
 # Explicit destructive operation, after backup and count review:
-cargo run --locked -p auth360-api --bin lifecycle-maintenance -- cleanup --apply
+cargo run --locked -p auth360-api-old --bin lifecycle-maintenance -- cleanup --apply
 ```
 
 A dry-run changes only progress metadata. Counts are bounded candidate counts, not

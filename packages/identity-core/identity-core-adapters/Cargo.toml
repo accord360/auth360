@@ -1,0 +1,48 @@
+[package]
+name = "identity-core-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+url.workspace = true
+identity-core-application = { path = "../identity-core-application" }
+jiff.workspace = true
+identity-core-domain = { path = "../identity-core-domain" }
+argon2.workspace = true
+ring.workspace = true
+base64.workspace = true
+uuid.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+thiserror.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+webauthn-rs = { version = "=0.6.2", features = ["danger-allow-state-serialisation", "danger-credential-internals"], default-features = false }
+psl = "2"
+
+# Optional remote custody keeps the reusable local mechanisms lightweight.
+[features]
+aws-kms = ["dep:aws-sdk-kms", "dep:aws-config", "dep:p256"]
+
+[dev-dependencies]
+serde_cbor_2 = "0.13.0"
+tracing-subscriber = { workspace = true, features = ["fmt"] }
+
+[dependencies.aws-sdk-kms]
+version = "1.124.0"
+optional = true
+default-features = false
+features = ["default-https-client", "rt-tokio"]
+
+[dependencies.aws-config]
+version = "1.13.0"
+default-features = false
+features = ["rt-tokio", "default-https-client"]
+optional = true
+
+[dependencies.p256]
+version = "0.14.0"
+features = ["pkcs8"]
+optional = true

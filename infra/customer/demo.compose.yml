@@ -1,0 +1,37 @@
+# Optional independent relying party. Does not start, upgrade or depend on a platform/API stack.
+# Supply nonsecret settings with --env-file; credentials are mounted files.
+services:
+  sales-genie:
+    profiles: [customer-demo]
+    build:
+      context: ../..
+      dockerfile: apps/examples/sales-genie/Dockerfile
+    environment:
+      SALES_GENIE_ENVIRONMENT: ${SALES_GENIE_ENVIRONMENT:-production}
+      SALES_GENIE_PUBLIC_ORIGIN: ${SALES_GENIE_PUBLIC_ORIGIN:-http://localhost:3022}
+      SALES_GENIE_ISSUER: ${SALES_GENIE_ISSUER:?Set the compatible directory issuer}
+      SALES_GENIE_API_URL: ${SALES_GENIE_API_URL:-}
+      SALES_GENIE_AUTH_UI_ORIGIN: ${SALES_GENIE_AUTH_UI_ORIGIN:-}
+      SALES_GENIE_SIGNUP_URL: ${SALES_GENIE_SIGNUP_URL:-}
+      SALES_GENIE_CLIENT_ID: ${SALES_GENIE_CLIENT_ID:?Set the confidential application ID}
+      SALES_GENIE_CALENDAR_CONNECTOR_ID: ${SALES_GENIE_CALENDAR_CONNECTOR_ID:?Set Calendar connector ID}
+      SALES_GENIE_GMAIL_CONNECTOR_ID: ${SALES_GENIE_GMAIL_CONNECTOR_ID:?Set Gmail connector ID}
+      SALES_GENIE_GEMINI_MODEL: ${SALES_GENIE_GEMINI_MODEL:?Select a tool-capable Gemini model}
+      SALES_GENIE_JOURNAL_PATH: /app/data/operations.sqlite
+    secrets:
+      - source: sales_genie_client_secret
+        target: SALES_GENIE_CLIENT_SECRET
+      - source: sales_genie_gemini_key
+        target: SALES_GENIE_GEMINI_API_KEY
+    volumes: [sales-genie-journal:/app/data]
+    ports: ["127.0.0.1:3022:3022"]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    restart: unless-stopped
+secrets:
+  sales_genie_client_secret:
+    file: ${SALES_GENIE_CLIENT_SECRET_FILE:?Set a private application-secret file path}
+  sales_genie_gemini_key:
+    file: ${SALES_GENIE_GEMINI_API_KEY_FILE:?Set a private Gemini-key file path}
+volumes:
+  sales-genie-journal:

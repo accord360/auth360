@@ -1,0 +1,10 @@
+[package]
+name = "customer-identity-application"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+customer-identity-domain = { path = "../customer-identity-domain" }
+identity-core-domain = { path = "../../identity-core/identity-core-domain" }
+identity-core-application = { path = "../../identity-core/identity-core-application" }

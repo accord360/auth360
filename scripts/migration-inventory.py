@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-API = ROOT / "apps/auth360-api/src"
+API = ROOT / "apps/auth360-api-old/src"
 OUT = ROOT / "docs/migrations"
 REF = re.compile(
     r"\b((?:\w+::)*\w+)::((?:public_|self_service_|standalone_|management_)?router)\(\)"
@@ -150,7 +150,7 @@ def ui_inventory():
     # check its replacements against the maintained Start route files.
     baseline = json.loads((OUT / "ui-parity.json").read_text())
     routes = set()
-    for path in (ROOT / "apps/auth360-web/src/routes").glob("*.tsx"):
+    for path in (ROOT / "apps/auth360-web-old/src/routes").glob("*.tsx"):
         for route in re.findall(r'createFileRoute\(\s*"([^"]+)"', path.read_text()):
             route = re.sub(
                 r"\$([A-Za-z_]+)",
@@ -165,7 +165,7 @@ def ui_inventory():
             continue  # Root notFoundComponent; exercised by browser parity.
         if row["replacement"] not in routes:
             raise SystemExit(f"Missing replacement route: {row['replacement']}")
-    auth = (ROOT / "apps/auth360-web/src/server/auth.server.tsx").read_text()
+    auth = (ROOT / "apps/auth360-web-old/src/server/auth.server.tsx").read_text()
     for row in baseline["server_routes"]:
         if f'"{row["path"]}"' not in auth:
             raise SystemExit(f"Missing auth/form route: {row['path']}")

@@ -13,6 +13,7 @@
 **/.nitro/
 **/test-results/
 **/playwright-report/
+.playwright-mcp/
 
 # Claude Code runtime lock file
 **/.claude/scheduled_tasks.lock
@@ -35,6 +36,9 @@ Thumbs.db
 __pycache__/
 *.py[cod]
 .venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 .direnv/
 .envrc
 coverage/
@@ -49,3 +53,14 @@ lcov.info
 *.log
 *.tmp
 *.bak
+
+# Platform-owned dynamic Compose inventory (contains no secret values).
+docker-compose.override.yml
+.auth360-compose.lock
+docker-compose.override.yml.before-ui-upgrade
+# Local route-upgrade rollback snapshots
+/docker-compose.override.yml.before-routes-*
+
+/infra/kubernetes/private/
+/infra/kubernetes/config.local.json
+/infra/kubernetes/release.local.json
