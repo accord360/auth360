@@ -35,7 +35,7 @@ jobs:
       commit: ${{ steps.source.outputs.commit }}
       components: ${{ steps.source.outputs.components }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.source_ref || github.sha }}
           persist-credentials: false
@@ -64,7 +64,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.source.outputs.components) }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
