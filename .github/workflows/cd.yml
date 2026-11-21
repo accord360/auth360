@@ -51,18 +51,18 @@ jobs:
       POSTGRES_IMAGE: ${{ inputs.postgres_image }}
     steps:
       - name: Checkout reviewed workflow tooling
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
           path: tooling
       - name: Checkout exact built application source
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ needs.publish.outputs.source_commit }}
           persist-credentials: false
           path: source
       - name: Checkout infrastructure proposal branch
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: awwwkshay-org/awwwkshay-infra
           ref: dev
@@ -79,7 +79,7 @@ jobs:
           --source-record release/source.json
           --source-commit "$SOURCE_COMMIT" --repository "$GITHUB_REPOSITORY"
           --postgres-image "$POSTGRES_IMAGE"
-      - uses: azure/setup-kubectl@v4
+      - uses: azure/setup-kubectl@v5
         with:
           version: v1.37.2
       - name: Validate production render without cluster credentials
