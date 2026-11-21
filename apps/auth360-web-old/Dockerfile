@@ -1,6 +1,6 @@
 FROM node:24.22.0-bookworm-slim AS build
 WORKDIR /workspace
-RUN npm install --global vite-plus@1.3.0
+RUN npm install --global vite-plus@1.7.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version ./
 COPY apps/auth360-web-old/package.json apps/auth360-web-old/package.json
 COPY apps/auth360-ui/package.json apps/auth360-ui/package.json

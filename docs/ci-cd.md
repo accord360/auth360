@@ -113,3 +113,8 @@ Full source checks and actual image/release limitations are in the
 [Kubernetes runbook](../infra/kubernetes/README.md). Changing workflow/tooling does
 not retrospectively establish a native build, passing remote CI or a production
 acceptance result.
+
+Frontend tool updates must keep the Vite+ CLI, aliased Vite core and bundled
+Vitest versions aligned in the workspace overrides and container/CI setup.
+TypeScript remains on the API generator-supported 5.9 series while
+openapi-typescript declares its `^5.x` peer requirement.

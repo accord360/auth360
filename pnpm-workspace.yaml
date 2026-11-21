@@ -11,9 +11,9 @@ packages:
 saveExact: true
 
 overrides:
-  "vite@*": npm:@voidzero-dev/vite-plus-core@1.3.0
-  "vitest@*": "5.0.5"
+  "vite@*": npm:@voidzero-dev/vite-plus-core@8.3.8000
+  "vitest@*": "5.1.0"
 
 peerDependencyRules:
   allowedVersions:
-    vite: "1.3.0"
+    vite: "8.3.8000"
