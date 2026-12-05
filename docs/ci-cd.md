@@ -41,10 +41,10 @@ Run **CD** from the intended source branch. It is the only manually runnable
 workflow; CI runs automatically. By default CD publishes the six core images
 only. Enable `include_sales_genie` to also publish the optional example image,
 and `propose_deployment` to request the separate infrastructure review PR.
-`source_ref` may select an exact reviewed commit; empty uses the selected workflow
-revision. CD resolves it once and checks out that immutable
-commit for every matrix job. Tags and OCI revision labels identify the **built**
-commit, including when it differs from the workflow's own revision.
+Use GitHub's built-in **Use workflow from** selector to choose the branch or tag.
+CD checks out the exact event commit (`github.sha`) from that selection, resolves
+it once and checks out that immutable commit for every matrix job. Tags and OCI
+revision labels identify that same commit.
 
 All builds run native `linux/amd64` on GitHub's Ubuntu runners:
 
