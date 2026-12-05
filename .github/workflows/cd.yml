@@ -1,22 +1,18 @@
 name: CD
 
 # Same delivery boundary as FinSnap/Portfolio: manual native builds -> GHCR ->
-# reviewed infra dev PR. Auth360 activation remains manual and preflight-gated.
+# reviewed infra dev PR, promoted through qa to main. Auth360 activation remains manual and preflight-gated.
 on:
   workflow_dispatch:
     inputs:
-      include_sales_genie:
-        description: Also publish the optional example image; separate deployment acceptance still required
+      include_examples:
+        description: Also publish examples
         type: boolean
         default: false
       propose_deployment:
-        description: Propose pinned review manifests to infra dev (does not deploy)
+        description: Open or update an infra dev review PR for promotion through qa to main
         type: boolean
         default: false
-      postgres_image:
-        description: Reviewed CNPG-compatible PostgreSQL image@sha256 digest (required for proposal)
-        type: string
-        default: ''
 permissions:
   contents: read
 concurrency:
@@ -37,7 +33,7 @@ jobs:
       - name: Resolve immutable source
         id: source
         env:
-          INCLUDE_SALES_GENIE: ${{ inputs.include_sales_genie }}
+          INCLUDE_EXAMPLES: ${{ inputs.include_examples }}
         shell: python
         run: |
           import json, os, re, runpy, subprocess
@@ -45,7 +41,7 @@ jobs:
           assert re.fullmatch('[0-9a-f]{40}', commit)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('commit=' + commit + '\n')
-              selected = runpy.run_path('scripts/auth360-release-components.py')['components'](os.environ['INCLUDE_SALES_GENIE'] == 'true')
+              selected = runpy.run_path('scripts/auth360-release-components.py')['components'](os.environ['INCLUDE_EXAMPLES'] == 'true')
               output.write('components=' + json.dumps(selected) + '\n')
   publish:
     needs: source
@@ -147,10 +143,10 @@ jobs:
     permissions:
       contents: read
     env:
-      INFRA_REPO: awwwkshay-org/awwwkshay-infra
+      INFRA_REPO: accord360/accord360-infra
       BASE_BRANCH: dev
       SOURCE_COMMIT: ${{ needs.source.outputs.commit }}
-      POSTGRES_IMAGE: ${{ inputs.postgres_image }}
+      AUTH360_POSTGRES_IMAGE: ${{ vars.AUTH360_POSTGRES_IMAGE }}
     steps:
       - name: Checkout reviewed workflow tooling
         uses: actions/checkout@v7
@@ -166,7 +162,7 @@ jobs:
       - name: Checkout infrastructure proposal branch
         uses: actions/checkout@v7
         with:
-          repository: awwwkshay-org/awwwkshay-infra
+          repository: accord360/accord360-infra
           ref: dev
           token: ${{ secrets.INFRA_REPO_TOKEN }}
           path: infra
@@ -180,7 +176,7 @@ jobs:
           --auth360 source --infra infra --release release/release.json
           --source-record release/source.json
           --source-commit "$SOURCE_COMMIT" --repository "$GITHUB_REPOSITORY"
-          --postgres-image "$POSTGRES_IMAGE"
+
       - uses: azure/setup-kubectl@v5
         with:
           version: v1.37.2
@@ -220,7 +216,7 @@ jobs:
           sha = os.environ['SOURCE_COMMIT']
           Path(os.environ['RUNNER_TEMP'], 'auth360-proposal.md').write_text(
               f'Auth360 source: `{sha}`. Native AMD64 images use immutable manifest digests.\n\n'
-              'Targets the infra `dev` branch for review and promotion to production. '
+              'Targets Accord360 Infra `dev` for review and promotion through `qa` to `main`. '
               'This does not create a dev environment or activate Auth360.\n\n'
               'Canonical example manifests are pinned; runtime identifiers/configuration remain examples. '
               'DNS, secret inventory and measured-capacity gates remain false; Sales Genie remains disabled. '

@@ -27,8 +27,7 @@ OVH keys. Use `auth360cloud.com` for the platform and the separate identity/cust
 hostnames shown, or approved alternatives;
 never reuse portfolio or FinSnap hosts. Obtain Linux/amd64 image digests from the
 manually dispatched **CD** workflow. Leave `propose_deployment=false` for
-image publication only; enable `include_sales_genie` only when the optional
-example image is needed. It only publishes when an operator explicitly runs it.
+image publication only; enable `include_examples` only when example images are needed (currently Sales Genie). It only publishes when an operator explicitly runs it.
 Combine its `release.json` with a separately verified CNPG-compatible PostgreSQL image digest under `postgres` (the workflow
 does not publish PostgreSQL). No secret is a build argument.
 
@@ -36,8 +35,8 @@ does not publish PostgreSQL). No secret is a build argument.
 python3 infra/kubernetes/render.py --config /private/config.json --release /private/release.json
 kubectl kustomize infra/kubernetes/overlays/prod > /private/rendered.yaml
 python3 infra/kubernetes/render.py --config /private/config.json --release /private/release.json --preflight
-python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/awwwkshay-infra
-python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/awwwkshay-infra --check
+python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/accord360-infra
+python3 infra/kubernetes/sync.py --infra /Users/akshaypc/Developer/accord360-infra --check
 ```
 
 Rendering and preflight are offline. The approval booleans record operator
@@ -306,5 +305,5 @@ actually performed. See the active OpenSpec verification record in Auth360 for
 executed checks and any remaining implementation checks.
 
 Image publication defaults to the six core Auth360 components. The optional
-example image requires explicit `include_sales_genie=true`; publishing it does
+example image requires explicit `include_examples=true`; publishing it does
 not authorize its deployment. Core-only releases need no example image pin.

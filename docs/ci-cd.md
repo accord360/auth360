@@ -2,8 +2,7 @@
 
 Auth360 follows the checked FinSnap/Portfolio convention: branch CI, manual
 native Linux builds, GHCR publication and a reviewed proposal to the companion
-infra repository's `dev` branch. Branch promotion does not create a dev cluster;
-production remains the only live environment. Auth360 activation is separately
+`accord360/accord360-infra` repository's `dev` branch for review and promotion through `qa` to `main`. Auth360 activation is separately
 manual because its generated workloads require private runtime configuration,
 independent identity keys and measured-capacity acceptance.
 
@@ -39,8 +38,8 @@ regression coverage. No live credentials or deployment are needed for CI.
 
 Run **CD** from the intended source branch. It is the only manually runnable
 workflow; CI runs automatically. By default CD publishes the six core images
-only. Enable `include_sales_genie` to also publish the optional example image,
-and `propose_deployment` to request the separate infrastructure review PR.
+only. Enable `include_examples` to publish all publishable examples (currently
+Sales Genie), and `propose_deployment` to request the separate infrastructure review PR.
 Use GitHub's built-in **Use workflow from** selector to choose the branch or tag.
 CD checks out the exact event commit (`github.sha`) from that selection, resolves
 it once and checks out that immutable commit for every matrix job. Tags and OCI
@@ -80,10 +79,30 @@ for the complete release artifact and uses the same resolved source commit.
 ## Optional infra proposal
 
 The default `propose_deployment=false` publishes artifacts only. Opting in also
-requires a reviewed `postgres_image` with an immutable SHA-256 digest and
-`INFRA_REPO_TOKEN` available to the `production` environment. Scope that token to
-contents/pull requests for `awwwkshay-org/awwwkshay-infra`, and protect the
+requires `INFRA_REPO_TOKEN` available to the `production` environment. Scope that
+token to contents/pull requests for `accord360/accord360-infra`, and protect the
 production environment with reviewers before enabling proposals.
+
+CD has exactly two checkboxes: **Also publish examples** and **Open or update a
+infra dev review PR for promotion through qa to main**. GitHub's built-in workflow selector
+chooses the source; no source or PostgreSQL text input is needed.
+
+For proposals only, the helper reads the checked-out infra `dev` Auth360
+`release.json` (when present), CNPG Cluster `spec.imageName` values and worker
+`postgres_image` in `k8s/argocd/workloads/auth360/base/resources.json`. Existing
+non-placeholder pins must agree and take precedence over any environment value.
+A digest is the SHA-256 identity of the exact image content; PostgreSQL also keeps
+its numeric version tag so CNPG can validate upgrades. Conflicting or mutable
+production pins fail instead of being replaced.
+
+Before the first proposal, infrastructure currently has zero-digest placeholders
+and no approved PostgreSQL release pin. Configure the **production environment
+variable `AUTH360_POSTGRES_IMAGE`** once with a reviewed CNPG-compatible
+`image:version@sha256:<64 hex characters>` reference. Missing/zero/mutable pins
+fail before proposal writes. The observed older 16.4 candidate is unreviewed and
+is not used. No registry lookup or automatic database upgrade is performed.
+After a real pin is promoted into infra `dev`, subsequent proposals reuse it.
+Image-only publishing requires neither that variable nor infra credentials.
 
 The proposal job checks out the exact built application source and the workflow's
 reviewed tooling separately, downloads this run's source/pin artifacts, and calls
@@ -92,14 +111,17 @@ source mismatches, automatic Auth360 registration and approved activation flags
 before writes. The canonical renderer produces review manifests, then the normal
 portable sync exports only Auth360 workload files. No static Secrets are emitted.
 
-A run-specific branch opens a PR against infra **dev**, using a normal push that
+A run-specific branch opens a review PR against Accord360 Infra
+**dev**, using a normal push that
 cannot overwrite an existing reviewed branch. It does not modify root Argo
 registration, DNS, other applications or live cluster state. Review manifests
 still have example runtime IDs, false DNS/secret/capacity gates and Sales Genie
-disabled. The PR explicitly says it is not deployable approval. Promote reviewed
-infra changes to `main`, complete private configuration/preflight and live
-acceptance, then authorize manual Argo sync; an image PR alone cannot activate
-Auth360. Workforce remains unavailable.
+disabled. The PR explicitly says it is not deployable approval. Review and promote the infra PR through `dev` → `qa` → `main`, complete private
+configuration/preflight and live acceptance, then authorize manual Argo sync; an image PR alone cannot activate
+Auth360. Dev/QA promotions validate without deploying. A qualifying merge to
+infra `main` can automatically reconcile shared production infrastructure; review
+that workflow effect before merging even though Auth360 activation stays manual.
+Workforce remains unavailable.
 
 ## Local pipeline checks
 

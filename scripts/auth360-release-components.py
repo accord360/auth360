@@ -1,7 +1,7 @@
 """Explicit release selection; example publication is opt-in and never activation."""
 
 
-def components(include_sales_genie=False):
+def components(include_examples=False):
     rows = [
         {
             "name": "platform_api",
@@ -40,7 +40,7 @@ def components(include_sales_genie=False):
             "context": "infra/platform/bootstrap",
         },
     ]
-    if include_sales_genie:
+    if include_examples:
         rows.append(
             {
                 "name": "sales_genie",

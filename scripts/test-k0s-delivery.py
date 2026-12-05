@@ -91,7 +91,7 @@ class DeliveryTests(unittest.TestCase):
             with (
                 patch.dict(
                     os.environ,
-                    {"GITHUB_OUTPUT": str(output), "INCLUDE_SALES_GENIE": enabled},
+                    {"GITHUB_OUTPUT": str(output), "INCLUDE_EXAMPLES": enabled},
                 ),
                 patch("subprocess.check_output", return_value=self.commit + "\n"),
             ):
@@ -167,6 +167,148 @@ class DeliveryTests(unittest.TestCase):
             {r["name"] for r in select()}, delivery.COMPONENTS - {"sales_genie"}
         )
         self.assertEqual({r["name"] for r in select(True)}, delivery.COMPONENTS)
+
+    def write_production_postgres(self, *images):
+        base = self.target / "base"
+        base.mkdir(exist_ok=True)
+        (base / "resources.json").write_text(
+            json.dumps(
+                {
+                    "items": [
+                        {
+                            "apiVersion": "postgresql.cnpg.io/v1",
+                            "kind": "Cluster",
+                            "spec": {"imageName": image},
+                        }
+                        for image in images
+                    ]
+                }
+            )
+        )
+
+    def test_production_pin_is_reused_without_fallback_override(self):
+        self.write_production_postgres(self.postgres, self.postgres)
+        (self.target / "release.json").write_text(
+            json.dumps({"postgres": self.postgres})
+        )
+        self.assertEqual(delivery.resolve_postgres_image(self.infra), self.postgres)
+        self.assertEqual(
+            delivery.resolve_postgres_image(self.infra, "postgres:16"), self.postgres
+        )
+
+    def test_initial_placeholder_requires_reviewed_environment_pin(self):
+        placeholder = self.postgres.split("@", 1)[0] + "@sha256:" + "0" * 64
+        self.write_production_postgres(placeholder, placeholder)
+        with self.assertRaisesRegex(ValueError, "AUTH360_POSTGRES_IMAGE"):
+            delivery.resolve_postgres_image(self.infra)
+        self.assertEqual(
+            delivery.resolve_postgres_image(self.infra, self.postgres), self.postgres
+        )
+        for invalid in [
+            "postgres:latest",
+            "postgres:17",
+            placeholder,
+            "ghcr.io/cloudnative-pg/postgresql@sha256:" + "1" * 64,
+        ]:
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                delivery.resolve_postgres_image(self.infra, invalid)
+
+    def test_conflicting_or_mutable_production_pins_cannot_use_fallback(self):
+        for images in [
+            [self.postgres, self.postgres.replace("17.12", "16.4")],
+            ["ghcr.io/cloudnative-pg/postgresql:16.4"],
+        ]:
+            self.write_production_postgres(*images)
+            with self.subTest(images=images), self.assertRaises(ValueError):
+                delivery.resolve_postgres_image(self.infra, self.postgres)
+        self.write_production_postgres(self.postgres)
+        (self.target / "release.json").write_text(
+            json.dumps({"postgres": self.postgres.replace("17.12", "16.4")})
+        )
+        with self.assertRaises(ValueError):
+            delivery.resolve_postgres_image(self.infra, self.postgres)
+
+    def test_proposal_cli_uses_environment_pin_and_fails_before_writes_without_it(self):
+        import os
+        import subprocess
+        import sys
+
+        self.write_production_postgres(
+            self.postgres.split("@", 1)[0] + "@sha256:" + "0" * 64
+        )
+        release = Path(self.temp.name) / "release.json"
+        record = Path(self.temp.name) / "source.json"
+        release.write_text(json.dumps(self.release))
+        record.write_text(json.dumps(self.record))
+        command = [
+            sys.executable,
+            str(ROOT / "scripts/prepare-k0s-deployment.py"),
+            "--auth360",
+            str(self.source),
+            "--infra",
+            str(self.infra),
+            "--release",
+            str(release),
+            "--source-record",
+            str(record),
+            "--source-commit",
+            self.commit,
+            "--repository",
+            "awwwkshay-org/auth360",
+        ]
+        env = {**os.environ, "AUTH360_POSTGRES_IMAGE": ""}
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AUTH360_POSTGRES_IMAGE", result.stderr)
+        self.assertFalse((self.target / "release.json").exists())
+        env["AUTH360_POSTGRES_IMAGE"] = self.postgres
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads((self.target / "release.json").read_text())["postgres"],
+            self.postgres,
+        )
+
+    def test_proposal_destinations_and_manual_input_boundary(self):
+        workflow = (ROOT / ".github/workflows/cd.yml").read_text()
+        inputs = workflow.split("    inputs:\n", 1)[1].split("permissions:", 1)[0]
+        names = [
+            line.strip()[:-1]
+            for line in inputs.splitlines()
+            if line.startswith("      ") and not line.startswith("       ")
+        ]
+        self.assertEqual(names, ["include_examples", "propose_deployment"])
+        self.assertEqual(inputs.count("type: boolean"), 2)
+        self.assertIn("ref: ${{ github.sha }}", workflow)
+        self.assertNotIn("source_ref", workflow)
+        proposal = workflow.split("  propose:\n", 1)[1]
+        self.assertIn("if: inputs.propose_deployment", proposal)
+        self.assertIn("INFRA_REPO: accord360/accord360-infra", proposal)
+        self.assertIn("BASE_BRANCH: dev", proposal)
+        self.assertIn(
+            "repository: accord360/accord360-infra\n          ref: dev", proposal
+        )
+        self.assertIn('--base "$BASE_BRANCH"', proposal)
+        self.assertNotIn("awwwkshay-org/awwwkshay-infra", workflow)
+        self.assertNotIn("AUTH360_POSTGRES_IMAGE", workflow.split("  propose:\n", 1)[0])
+
+    def test_all_publishable_examples_are_selected(self):
+        import runpy
+
+        select = runpy.run_path(str(ROOT / "scripts/auth360-release-components.py"))[
+            "components"
+        ]
+        selected = {row["file"] for row in select(True)} - {
+            row["file"] for row in select(False)
+        }
+        self.assertEqual(
+            selected,
+            {
+                str(path.relative_to(ROOT))
+                for path in (ROOT / "apps/examples").rglob("Dockerfile")
+            },
+        )
+        self.assertEqual(selected, {"apps/examples/sales-genie/Dockerfile"})
 
     def test_core_release_without_example_image_is_complete(self):
         release = {k: v for k, v in self.release.items() if k != "sales_genie"}

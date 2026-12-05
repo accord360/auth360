@@ -3,6 +3,7 @@
 import argparse
 import importlib.util
 import json
+import os
 import re
 from pathlib import Path
 
@@ -15,6 +16,52 @@ COMPONENTS = {
     "sales_genie",
     "bootstrap",
 }
+
+
+def resolve_postgres_image(infra, fallback=""):
+    """Reuse the production pin; an approved environment pin bootstraps placeholders."""
+    target = infra / "k8s/argocd/workloads/auth360"
+    candidates = []
+    release = target / "release.json"
+    if release.is_file():
+        candidates.append(json.loads(release.read_text())["postgres"])
+    resources = json.loads((target / "base/resources.json").read_text())
+    for item in resources["items"]:
+        if item.get("kind") == "Cluster" and item.get("apiVersion", "").startswith(
+            "postgresql.cnpg.io/"
+        ):
+            candidates.append(item["spec"]["imageName"])
+        if item.get("kind") == "ConfigMap" and "worker.json" in item.get("data", {}):
+            candidates.append(json.loads(item["data"]["worker.json"])["postgres_image"])
+    pins = set()
+    for image in candidates:
+        validate_postgres_image(image, allow_placeholder=True)
+        if not image.endswith("@sha256:" + "0" * 64):
+            pins.add(image)
+    if len(pins) > 1:
+        raise ValueError(
+            "Conflicting production PostgreSQL pins; reconcile infrastructure first"
+        )
+    if pins:
+        return pins.pop()
+    if not fallback:
+        raise ValueError(
+            "Production has no approved PostgreSQL pin; configure production environment "
+            "variable AUTH360_POSTGRES_IMAGE with a reviewed version-tagged SHA-256 reference"
+        )
+    validate_postgres_image(fallback)
+    return fallback
+
+
+def validate_postgres_image(image, allow_placeholder=False):
+    digest = r"[0-9a-f]{64}" if allow_placeholder else r"(?!0{64}$)[0-9a-f]{64}"
+    if not isinstance(image, str) or not re.fullmatch(
+        r"[a-z0-9][a-z0-9./_-]*:[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9._-]+)?@sha256:" + digest,
+        image,
+    ):
+        raise ValueError(
+            "A reviewed version-tagged immutable PostgreSQL pin is required"
+        )
 
 
 def prepare(auth360, infra, release, source_record, commit, repository, postgres):
@@ -35,11 +82,7 @@ def prepare(auth360, infra, release, source_record, commit, repository, postgres
             re.escape(expected) + digest, image
         ):
             raise ValueError("Missing or foreign immutable application pin")
-    if not re.fullmatch(
-        r"[a-z0-9][a-z0-9./_-]*:[0-9]+(?:\.[0-9]+)?(?:-[a-z0-9._-]+)?" + digest,
-        postgres,
-    ):
-        raise ValueError("A separately reviewed immutable PostgreSQL pin is required")
+    validate_postgres_image(postgres)
     target = infra / "k8s/argocd/workloads/auth360"
     root = infra / "k8s/argocd/apps/kustomization.yaml"
     if not root.is_file() or not target.is_dir():
@@ -105,7 +148,6 @@ def main():
     parser.add_argument("--source-record", type=Path, required=True)
     parser.add_argument("--source-commit", required=True)
     parser.add_argument("--repository", required=True)
-    parser.add_argument("--postgres-image", required=True)
     args = parser.parse_args()
     try:
         prepare(
@@ -115,9 +157,11 @@ def main():
             json.loads(args.source_record.read_text()),
             args.source_commit,
             args.repository.lower(),
-            args.postgres_image,
+            resolve_postgres_image(
+                args.infra, os.environ.get("AUTH360_POSTGRES_IMAGE", "")
+            ),
         )
-    except (ValueError, KeyError) as error:
+    except (ValueError, KeyError, OSError, TypeError) as error:
         raise SystemExit(str(error)) from error
 
 
