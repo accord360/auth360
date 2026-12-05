@@ -12,8 +12,7 @@ The workflows are in the **hidden** `.github/workflows` directory:
 | File | Responsibility |
 | --- | --- |
 | `ci.yml` | Branch pushes, pull requests and merge queue verification; never publishes/deploys |
-| `cd.yml` | Manual seven-image delivery, optionally proposing an infra `dev` PR |
-| `publish-k0s.yml` | Shared native image publisher, callable from CD or run directly |
+| `cd.yml` | Manual image publication, optionally proposing an infra `dev` PR |
 
 ## Continuous integration
 
@@ -38,9 +37,12 @@ regression coverage. No live credentials or deployment are needed for CI.
 
 ## Manual publication
 
-Run **Build, Push & Propose Auth360 Images** from the intended source branch.
+Run **CD** from the intended source branch. It is the only manually runnable
+workflow; CI runs automatically. By default CD publishes the six core images
+only. Enable `include_sales_genie` to also publish the optional example image,
+and `propose_deployment` to request the separate infrastructure review PR.
 `source_ref` may select an exact reviewed commit; empty uses the selected workflow
-revision. The shared publisher resolves it once and checks out that immutable
+revision. CD resolves it once and checks out that immutable
 commit for every matrix job. Tags and OCI revision labels identify the **built**
 commit, including when it differs from the workflow's own revision.
 
@@ -53,7 +55,7 @@ All builds run native `linux/amd64` on GitHub's Ubuntu runners:
 | Platform UI | platform-ui | apps/auth360-ui/Dockerfile |
 | Customer API | customer-api | apps/customer-identity-api/Dockerfile |
 | Customer UI | customer-ui | apps/customer-identity-ui/Dockerfile |
-| Sales Genie | sales-genie | apps/examples/sales-genie/Dockerfile |
+| Sales Genie (opt-in) | sales-genie | apps/examples/sales-genie/Dockerfile |
 | Bootstrap | bootstrap | infra/platform/bootstrap/Dockerfile, kubernetes context/target |
 
 Repository names are `ghcr.io/<owner>/<repo>-<suffix>`. Tags are
@@ -62,7 +64,8 @@ BuildKit supplies SBOM/provenance. `GITHUB_TOKEN` needs package write permission
 there is no SMTP/KMS credential in the build. Package visibility/pull access and
 fresh release vulnerability review must be verified before runtime use.
 
-The `auth360-k0s-release` artifact contains seven immutable pins in `release.json`
+The `auth360-k0s-release` artifact contains six core immutable pins (seven when
+Sales Genie is selected) in `release.json`
 and the resolved source identity in `source.json`. PostgreSQL is separately
 operator-reviewed and is not built by this workflow. The prior two-image legacy
 release/semver publisher is replaced by this manual platform flow; publishing a
@@ -70,8 +73,9 @@ GitHub release does not implicitly deploy the new platform.
 
 GitHub requires manual workflow registration on the default branch before it can
 be dispatched. Updating only the source branch does not register a new workflow.
-The existing `cd.yml` entry point avoids introducing another delivery entry point;
-its reusable publisher and helper must be present in the chosen workflow revision.
+All source resolution, image builds, artifact assembly and the optional proposal
+run within `cd.yml`; there is no separate publisher workflow. The proposal waits
+for the complete release artifact and uses the same resolved source commit.
 
 ## Optional infra proposal
 
@@ -104,7 +108,7 @@ python3 scripts/test-k0s-delivery.py
 python3 infra/kubernetes/test_render.py
 uv run ruff check scripts/prepare-k0s-deployment.py scripts/test-k0s-delivery.py
 uv run ruff format --check scripts/prepare-k0s-deployment.py scripts/test-k0s-delivery.py
-actionlint .github/workflows/ci.yml .github/workflows/cd.yml .github/workflows/publish-k0s.yml
+actionlint .github/workflows/ci.yml .github/workflows/cd.yml
 ```
 
 Full source checks and actual image/release limitations are in the

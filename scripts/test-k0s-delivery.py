@@ -81,7 +81,7 @@ class DeliveryTests(unittest.TestCase):
         import textwrap
         from unittest.mock import patch
 
-        workflow = (ROOT / ".github/workflows/publish-k0s.yml").read_text()
+        workflow = (ROOT / ".github/workflows/cd.yml").read_text()
         block = workflow.split("      - name: Resolve immutable source\n", 1)[1].split(
             "\n  publish:", 1
         )[0]
@@ -107,6 +107,55 @@ class DeliveryTests(unittest.TestCase):
                 if enabled == "true"
                 else delivery.COMPONENTS - {"sales_genie"},
             )
+
+    def test_release_artifact_combines_selected_pins_and_rejects_incomplete_builds(
+        self,
+    ):
+        import os
+        import textwrap
+        from unittest.mock import patch
+
+        workflow = (ROOT / ".github/workflows/cd.yml").read_text()
+        block = workflow.split("      - name: Combine pins\n", 1)[1].split(
+            "      - uses:", 1
+        )[0]
+        script = textwrap.dedent(block.split("        run: |\n", 1)[1])
+        for include_example in [False, True]:
+            names = delivery.COMPONENTS - (
+                {"sales_genie"} if not include_example else set()
+            )
+            work = Path(self.temp.name) / str(include_example)
+            for name in names:
+                pin = work / "pins" / ("pin-" + name) / "pin.json"
+                pin.parent.mkdir(parents=True)
+                pin.write_text(json.dumps({name: self.release[name]}))
+            with (
+                patch.dict(
+                    os.environ,
+                    {
+                        "SOURCE_COMMIT": self.commit,
+                        "COMPONENTS": json.dumps([{"name": name} for name in names]),
+                    },
+                ),
+            ):
+                previous = Path.cwd()
+                os.chdir(work)
+                try:
+                    exec(compile(script, "release-step", "exec"), {})  # noqa: S102
+                    self.assertEqual(
+                        json.loads(Path("release.json").read_text()),
+                        {name: self.release[name] for name in names},
+                    )
+                    self.assertEqual(
+                        json.loads(Path("source.json").read_text()), self.record
+                    )
+                    Path("release.json").unlink()
+                    Path("pins/pin-worker/pin.json").unlink()
+                    with self.assertRaises(AssertionError):
+                        exec(compile(script, "release-step", "exec"), {})  # noqa: S102
+                    self.assertFalse(Path("release.json").exists())
+                finally:
+                    os.chdir(previous)
 
     def test_publisher_defaults_to_core_and_example_is_explicit(self):
         import runpy

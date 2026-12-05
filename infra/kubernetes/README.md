@@ -26,9 +26,10 @@ installation/profile/key UUIDs. Example IDs are illustrations, not provisioned
 OVH keys. Use `auth360cloud.com` for the platform and the separate identity/customer
 hostnames shown, or approved alternatives;
 never reuse portfolio or FinSnap hosts. Obtain Linux/amd64 image digests from the
-manually dispatched **Publish Auth360 k0s images** workflow. It only publishes
-when an operator explicitly runs it. Combine its `release.json` with a separately
-verified CNPG-compatible PostgreSQL image digest under `postgres` (the workflow
+manually dispatched **CD** workflow. Leave `propose_deployment=false` for
+image publication only; enable `include_sales_genie` only when the optional
+example image is needed. It only publishes when an operator explicitly runs it.
+Combine its `release.json` with a separately verified CNPG-compatible PostgreSQL image digest under `postgres` (the workflow
 does not publish PostgreSQL). No secret is a build argument.
 
 ```sh
