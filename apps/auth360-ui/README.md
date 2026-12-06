@@ -62,3 +62,15 @@ independent `https://login.auth360cloud.com` identity UI and
 mounted under the platform `/auth` path. Customer consoles are separate
 `<deployment-uuid>.customer.auth360cloud.com` origins. Live DNS/TLS activation
 is not implied by the configuration example.
+
+Kubernetes health checks use exact GET `/health/live` and `/health/ready` routes
+without the public browser-origin requirement. Liveness checks the UI process;
+readiness checks the configured platform API with a bounded timeout and no
+credentials. All browser and mutation routes retain the exact-origin gate.
+
+When TLS terminates at a trusted ingress, set
+`AUTH360_PLATFORM_UI_TRUST_PROXY=true` only with network policy restricting UI
+traffic to that ingress and ingress overwriting `X-Forwarded-Proto`. This opt-in
+normalizes HTTP requests only for the exact configured public host with a single
+`https` forwarded protocol. Other hosts and browser mutation origins stay blocked.
+The default does not trust forwarded headers.

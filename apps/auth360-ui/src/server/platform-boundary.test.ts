@@ -7,6 +7,7 @@ beforeEach(() => {
   vi.stubEnv("AUTH360_PLATFORM_API_URL", "http://localhost:3001");
   vi.stubEnv("AUTH360_PLATFORM_BFF_KEYS", "fixture-bff-key-canary-".repeat(3));
   vi.stubEnv("AUTH360_PLATFORM_BFF_KEYS_FILE", "");
+  vi.stubEnv("AUTH360_PLATFORM_UI_TRUST_PROXY", "");
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -319,4 +320,127 @@ it("returns a bounded unavailable page when platform configuration is incomplete
   expect(await response.text()).toContain("Unable to complete this request");
   expect(fetch).not.toHaveBeenCalled();
   expect(next).not.toHaveBeenCalled();
+});
+
+describe("production pod health probes", () => {
+  beforeEach(() => {
+    vi.stubEnv("AUTH360_PLATFORM_UI_ENVIRONMENT", "production");
+    vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", "https://auth360cloud.com");
+  });
+
+  it("serves internal liveness without an upstream request or session", async () => {
+    const fetch = vi.fn();
+    const next = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await secureRequest(new Request("http://10.244.3.42:3000/health/live"), next);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("alive");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.has("set-cookie")).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("checks the configured API for internal readiness without forwarding credentials", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response("ready"));
+    const next = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await secureRequest(new Request("http://10.244.3.42:3000/health/ready"), next);
+    expect(response.status).toBe(200);
+    expect(fetch).toHaveBeenCalledWith("http://localhost:3001/health/ready", {
+      signal: expect.any(AbortSignal),
+      redirect: "error",
+      cache: "no-store",
+    });
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it.each([503, 500])("keeps readiness unavailable when the API returns %s", async (status) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(null, { status })));
+    const response = await secureRequest(
+      new Request("http://10.244.3.42:3000/health/ready"),
+      vi.fn(),
+    );
+    expect(response.status).toBe(503);
+  });
+
+  it.each(["/", "/auth/start", "/health/ready/", "/health/ready?next=/workspaces"])(
+    "preserves the public origin gate for %s",
+    async (path) => {
+      const fetch = vi.fn();
+      const next = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      const response = await secureRequest(new Request("http://10.244.3.42:3000" + path), next);
+      expect(response.status).toBe(400);
+      expect(fetch).not.toHaveBeenCalled();
+      expect(next).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not exempt health-path mutations from the origin gate", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await secureRequest(
+      new Request("http://10.244.3.42:3000/health/ready", { method: "POST" }),
+      vi.fn(),
+    );
+    expect(response.status).toBe(400);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit HTTPS ingress forwarding", () => {
+  beforeEach(() => {
+    vi.stubEnv("AUTH360_PLATFORM_UI_ENVIRONMENT", "production");
+    vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", "https://auth360cloud.com");
+    vi.stubEnv("AUTH360_PLATFORM_UI_TRUST_PROXY", "true");
+  });
+
+  it("normalizes the exact public host only after explicit ingress opt-in", async () => {
+    const next = vi.fn((request: Request) => new Response(request.url));
+    const response = await secureRequest(
+      new Request("http://auth360cloud.com/", {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      next,
+    );
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("https://auth360cloud.com/");
+  });
+
+  it.each([
+    ["http://evil.example/", "https"],
+    ["http://auth360cloud.com/", "http"],
+    ["http://auth360cloud.com/", "https,http"],
+  ])("rejects an untrusted forwarded identity %s %s", async (url, proto) => {
+    const next = vi.fn();
+    const response = await secureRequest(
+      new Request(url, { headers: { "x-forwarded-proto": proto } }),
+      next,
+    );
+    expect(response.status).toBe(400);
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("does not trust forwarded headers by default", async () => {
+    vi.stubEnv("AUTH360_PLATFORM_UI_TRUST_PROXY", "");
+    const response = await secureRequest(
+      new Request("http://auth360cloud.com/", {
+        headers: { "x-forwarded-proto": "https" },
+      }),
+      vi.fn(),
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("retains exact browser-origin checks for forwarded mutations", async () => {
+    const response = await secureRequest(
+      new Request("http://auth360cloud.com/auth/logout", {
+        method: "POST",
+        headers: { "x-forwarded-proto": "https", origin: "https://evil.example" },
+      }),
+      vi.fn(),
+    );
+    expect(response.status).toBe(403);
+  });
 });
