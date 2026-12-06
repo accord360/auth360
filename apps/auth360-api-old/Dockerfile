@@ -1,4 +1,4 @@
-FROM rust:1.100.0-slim-bookworm AS builder
+FROM rust:1.100.1-slim-bookworm AS builder
 WORKDIR /app
 COPY . .
 RUN cargo build --locked --release -p auth360-api-old --bin auth360-api-old
