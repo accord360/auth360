@@ -177,7 +177,26 @@ export async function secureRequest(
   try {
     const c = config(),
       url = new URL(request.url);
-    if (url.origin !== c.origin) return statusResponse(request, 400);
+    // Kubelet probes address the pod over HTTP rather than the public HTTPS origin.
+    // Only exact, read-only health routes are exempt from the browser origin gate.
+    const healthProbe =
+      request.method === "GET" &&
+      !url.search &&
+      ["/health/live", "/health/ready"].includes(url.pathname);
+    // Enable only behind an ingress that overwrites X-Forwarded-Proto and whose
+    // network policy prevents direct public access to this HTTP listener.
+    if (
+      !healthProbe &&
+      process.env.AUTH360_PLATFORM_UI_TRUST_PROXY === "true" &&
+      url.protocol === "http:" &&
+      url.host === new URL(c.origin).host &&
+      c.secure &&
+      request.headers.get("x-forwarded-proto") === "https"
+    ) {
+      url.protocol = "https:";
+      request = new Request(url, request);
+    }
+    if (!healthProbe && url.origin !== c.origin) return statusResponse(request, 400);
     if (
       !["GET", "HEAD"].includes(request.method) &&
       (request.headers.get("origin") !== c.origin ||
@@ -196,7 +215,16 @@ export async function secureRequest(
     const handoff = url.pathname.match(
       /^\/workspaces\/([0-9a-f-]{36})\/deployments\/([0-9a-f-]{36})\/handoff$/,
     );
-    if (url.pathname === "/appearance" && request.method === "POST") {
+    if (healthProbe && url.pathname === "/health/live") {
+      response = new Response("alive");
+    } else if (healthProbe && url.pathname === "/health/ready") {
+      const ready = await fetch(c.api + "/health/ready", {
+        signal: AbortSignal.timeout(3000),
+        redirect: "error",
+        cache: "no-store",
+      });
+      response = new Response(ready.ok ? "ready" : "unavailable", { status: ready.ok ? 200 : 503 });
+    } else if (url.pathname === "/appearance" && request.method === "POST") {
       const reader = request.body?.getReader();
       let bytes = 0,
         text = "";
@@ -275,13 +303,6 @@ export async function secureRequest(
         ),
         { status: result.status, headers: { "content-type": "text/html; charset=utf-8" } },
       );
-    } else if (url.pathname === "/health/ready" && request.method === "GET") {
-      const ready = await fetch(c.api + "/health/ready", {
-        signal: AbortSignal.timeout(3000),
-        redirect: "error",
-        cache: "no-store",
-      });
-      response = new Response(ready.ok ? "ready" : "unavailable", { status: ready.ok ? 200 : 503 });
     } else if (url.pathname === "/auth/start" && request.method === "GET") {
       const result = await api(request, "/internal/auth/start", { return_path: "/workspaces" });
       if (result.status === 429) return statusResponse(request, 429);
