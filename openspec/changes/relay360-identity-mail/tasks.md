@@ -1,0 +1,4 @@
+- [x] 1. Implement explicit Relay360 configuration, shared client/rendering and runtime integration in both active outboxes and managed/local/production provisioning while preserving SMTP.
+- [x] 2. Add regression coverage for configuration, acceptance validation, retries, redaction and SMTP compatibility.
+- [x] 3. Run Rust checks and build the transport; verify Docker capture signup/recovery if available.
+- [x] 4. Document local/deployment configuration, failure semantics, verification and remaining external inputs.

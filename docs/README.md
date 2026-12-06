@@ -27,6 +27,7 @@ component-specific commands.
 | [Security review — 14 November 2026](security/review-2026-11-14.md) | Fixed findings, actual validation and public-launch blockers |
 | [Threat model](threat-model.md) | Trust boundaries and security properties |
 | [Customer observability](../infra/customer/observability/README.md) | Optional logs, traces, metrics, Grafana and end-to-end checks |
+| [Relay360 email](relay360-mail.md) | Complete active mail inventory, API transport, local capture and production configuration |
 | [Deployment](deployment.md) | Containers, managed/standalone setup, readiness and runtime limits |
 | [CI/CD](ci-cd.md) | Verification gates, image publication and deployment proposals |
 | [Identity lifecycle](runbooks/identity-lifecycle.md) | Context preflight, cleanup, retention and revocation boundaries |

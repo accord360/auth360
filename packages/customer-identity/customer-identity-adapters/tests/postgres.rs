@@ -4142,14 +4142,14 @@ async fn delivery_runtime_health_and_shutdown() {
     let config = DeliveryConfig {
         challenge_key: [3; 32],
         encryption_key: [4; 32],
-        smtp: SmtpSettings {
+        transport: customer_identity_adapters::relay_mail::MailSettings::Smtp(SmtpSettings {
             host: address.ip().to_string(),
             port: address.port(),
             security: SmtpSecurity::LocalFixture(address),
             credentials: None,
             from: "identity@example.test".into(),
             ui_origin: "http://127.0.0.1:3000".into(),
-        },
+        }),
     };
     let authentication = AuthenticationConfig {
         admin_key: [1; 32],

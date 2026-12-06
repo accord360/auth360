@@ -1,10 +1,8 @@
 //! Runtime lifecycle and readiness for the explicitly configured delivery worker.
 use crate::{
-    auth_config::AuthenticationConfig,
-    delivery_config::DeliveryConfig,
-    delivery_store::PgDeliveryQueue,
-    identity_store::PgIdentityStore,
-    mail::{EncryptedMailDelivery, SmtpMailTransport},
+    auth_config::AuthenticationConfig, delivery_config::DeliveryConfig,
+    delivery_store::PgDeliveryQueue, identity_store::PgIdentityStore, mail::EncryptedMailDelivery,
+    relay_mail::ConfiguredMailTransport,
 };
 use customer_identity_application::{ReadinessProbe, Unavailable, delivery::DeliveryWorker};
 use identity_core_adapters::envelope::LocalSecretEnvelope;
@@ -21,7 +19,7 @@ use std::{
 pub struct DeliveryReadiness<P> {
     /// Existing database/schema readiness.
     probe: P,
-    /// Last successful queue and SMTP probe, false before the first check or after shutdown.
+    /// Last successful queue and selected transport probe, false before the first check or after shutdown.
     healthy: Arc<AtomicBool>,
 }
 impl<P: ReadinessProbe> ReadinessProbe for DeliveryReadiness<P> {
@@ -65,7 +63,7 @@ impl DeliveryRuntime {
         pool: sqlx::PgPool,
         measurements: crate::telemetry::Measurements,
     ) -> Result<Self, Unavailable> {
-        let smtp = SmtpMailTransport::new(config.smtp).map_err(|_| Unavailable)?;
+        let transport = ConfiguredMailTransport::new(config.transport).map_err(|_| Unavailable)?;
         let worker = DeliveryWorker::new(
             PgDeliveryQueue::new(PgIdentityStore::new(
                 pool,
@@ -74,7 +72,7 @@ impl DeliveryRuntime {
             )),
             EncryptedMailDelivery::new(
                 LocalSecretEnvelope::new(&config.encryption_key).map_err(|_| Unavailable)?,
-                smtp.clone(),
+                transport.clone(),
             ),
         );
         let healthy = Arc::new(AtomicBool::new(false));
@@ -87,7 +85,7 @@ impl DeliveryRuntime {
                     _=&mut stopping=>break,
                     result=measurements.observe(crate::telemetry::Operation::Delivery, async {
                         worker.maintain().await?;
-                        smtp.check().await?;
+                        transport.check().await?;
                         worker.run_batch().await
                     })=>{state.store(result.is_ok_and(|v|v.failed==0),Ordering::Release);}
                 }

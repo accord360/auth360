@@ -59,7 +59,7 @@ pub async fn upgrade_vault(
         .bind(workspace).bind(deployment).fetch_one(&mut *tx).await.map_err(|_| "existing protected configuration required")?;
     let worker = Worker {
         kubernetes: None,
-        smtp: crate::notification::Smtp::from_env(false)
+        smtp: crate::notification::MailDelivery::from_env(false)
             .map_err(|_| "invalid mail configuration")?,
         envelope: LocalSecretEnvelope::with_keys(&config.encryption_keys)
             .map_err(|_| "custody unavailable")?,
@@ -471,7 +471,7 @@ mod recovery_tests {
         };
         let worker = Worker {
             kubernetes: None,
-            smtp: crate::notification::Smtp::from_env(false).unwrap(),
+            smtp: crate::notification::MailDelivery::from_env(false).unwrap(),
             pool: pool.clone(),
             envelope: LocalSecretEnvelope::with_keys(&config.encryption_keys).unwrap(),
             random: HmacTokenProtector::new(&[31; 32]),

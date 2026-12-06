@@ -631,3 +631,7 @@ directory proposals retain directory.write. Neither reads nor preview commit pol
 ## OVH remote custody
 
 Production signing and vault custody may explicitly select `ovh_kms` with distinct immutable key UUIDs and mounted scoped mTLS credentials. Startup proves remote signing/contextual envelopes and pins adopted remote/public identity; no local/AWS fallback occurs. Key staging accepts `key_reference` (OVH UUID or AWS ARN); `kms_key_arn` remains an exclusive compatibility alias. The [k0s custody guide](../../infra/kubernetes/README.md#ovh-custody-profiles) lists every setting and the provider contract. Forward migrations preserve existing backend discriminators and local data.
+
+## Relay360 transactional email
+
+For optional `CUSTOMER_MAIL_TRANSPORT=relay360`, secret-file settings, all message purposes and failure semantics, see the [shared Relay360 mail guide](../../docs/relay360-mail.md). SMTP remains available for existing installations.

@@ -27,3 +27,5 @@ in the existing encrypted protected-configuration map. Operator upgrades and key
 backup/recovery follow the [managed vault procedure](../../../infra/platform/README.md#managed-connected-apps-vault).
 
 The `kubernetes` adapter reuses durable jobs/admission/leases with a bounded in-cluster client, optimistic resource versions, ownership/fence checks, retained credentials/CNPG hibernation and fixed manifests. `runtime` pins trusted backend/public identity and reserves independent OVH profiles transactionally. Compose remains supported. See the [public deployment runbook](../../../infra/kubernetes/README.md).
+
+Workspace invitation delivery and managed Customer Identity provisioning support an explicit Relay360 API transport with stable logical-job idempotency and secret-file keys. SMTP remains compatible. See the [mail inventory and configuration](../../../docs/relay360-mail.md).

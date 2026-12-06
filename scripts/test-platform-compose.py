@@ -84,3 +84,34 @@ assert (
     == result["services"][api]["environment"]["CUSTOMER_AUTH_UI_ORIGIN"]
 )
 print("Managed local passkey origin template checks passed")
+
+# Explicit Relay360 managed configuration has no SMTP bypass and mounts only a file path.
+os.environ.update(
+    AUTH360_PLATFORM_MAIL_TRANSPORT="relay360",
+    AUTH360_PLATFORM_RELAY360_ENDPOINT="http://host.docker.internal:8109",
+    AUTH360_PLATFORM_RELAY360_SENDER_ID="identity-email",
+    AUTH360_PLATFORM_RELAY360_LOCAL="true",
+)
+relay = m.render(installation, [record], images)
+api = relay["services"]["customer-" + record["id"] + "-api"]
+assert api["environment"]["CUSTOMER_MAIL_TRANSPORT"] == "relay360"
+assert (
+    api["environment"]["CUSTOMER_RELAY360_SERVICE_KEY_FILE"]
+    == "/run/customer/relay360-service-key"
+)
+assert not any(k.startswith("CUSTOMER_SMTP_") for k in api["environment"])
+assert "SERVICE_KEY" not in api["environment"]
+os.environ["AUTH360_PLATFORM_RELAY360_LOCAL"] = "false"
+try:
+    m.render(installation, [record], images)
+except ValueError:
+    pass
+else:
+    raise AssertionError("Managed plaintext Relay360 without local opt-in")
+for name in list(os.environ):
+    if (
+        name.startswith("AUTH360_PLATFORM_RELAY360_")
+        or name == "AUTH360_PLATFORM_MAIL_TRANSPORT"
+    ):
+        del os.environ[name]
+print("Managed Relay360 transport template checks passed")

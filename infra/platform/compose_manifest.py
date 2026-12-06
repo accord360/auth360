@@ -151,6 +151,38 @@ def render(installation, records, images):
                 "retries": 30,
             },
         }
+        if os.environ.get("AUTH360_PLATFORM_MAIL_TRANSPORT") == "relay360":
+            endpoint = os.environ.get("AUTH360_PLATFORM_RELAY360_ENDPOINT", "")
+            sender = os.environ.get("AUTH360_PLATFORM_RELAY360_SENDER_ID", "")
+            from urllib.parse import urlsplit
+
+            url = urlsplit(endpoint)
+            if (
+                url.scheme not in {"https", "http"}
+                or not url.hostname
+                or url.username
+                or url.password
+                or url.query
+                or url.fragment
+                or url.path not in {"", "/"}
+                or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", sender)
+                or (
+                    url.scheme == "http"
+                    and os.environ.get("AUTH360_PLATFORM_RELAY360_LOCAL") != "true"
+                )
+            ):
+                raise ValueError("Invalid managed Relay360 settings")
+            services[api]["extra_hosts"] = ["host.docker.internal:host-gateway"]
+            environment = services[api]["environment"]
+            for key in list(environment):
+                if key.startswith("CUSTOMER_SMTP_"):
+                    del environment[key]
+            environment.update(
+                CUSTOMER_MAIL_TRANSPORT="relay360",
+                CUSTOMER_RELAY360_ENDPOINT=endpoint,
+                CUSTOMER_RELAY360_SENDER_ID=sender,
+                CUSTOMER_RELAY360_SERVICE_KEY_FILE="/run/customer/relay360-service-key",
+            )
         if record.get("vault", False):
             services[api]["environment"].update(
                 {

@@ -308,3 +308,7 @@ and local artwork remain code-backed; the UI reads app entities and configuratio
 counts from authorized API projections. Existing customer connections, custody,
 agent bindings and approvals continue to reference the unchanged configuration ID.
 System/workload-owned provider authorization is outside this customer-delegated model.
+
+### Independent transactional email handoff
+
+Customer Identity and platform invitation outboxes can select the shared Relay360 API client in `identity-core-adapters::relay_mail`. Products retain their encrypted queues, templates and Auth360 link authority. Relay360 validates a tenant-scoped service key and independently persists/dispatches without Auth360 or dashboard callbacks. SMTP is retained as an explicit transport. See [mail ownership and configuration](relay360-mail.md).

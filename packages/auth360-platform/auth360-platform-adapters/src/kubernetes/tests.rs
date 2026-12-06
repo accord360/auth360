@@ -212,6 +212,7 @@ impl Fixture {
                     backup_destination: "s3://fixture-profile".into(),
                 },
             )]),
+            relay360: None,
             smtp_host: "mail.example.test".into(),
             smtp_port: 465,
             smtp_security: "tls".into(),
@@ -670,4 +671,91 @@ async fn postgres_requires_version_tag_and_immutable_digest() {
         config.postgres_image = invalid;
         assert!(config.validate().is_err());
     }
+}
+
+/// Relay360 managed manifests carry only service-key files and exact private egress.
+#[tokio::test]
+async fn relay_manifests_preserve_secret_projection_and_private_egress() {
+    let fixture = Fixture::new().await;
+    let mut config = fixture.config();
+    config.smtp_host.clear();
+    config.smtp_security.clear();
+    config.smtp_port = 0;
+    config.smtp_from.clear();
+    config.smtp_username_file.clear();
+    config.smtp_password_file.clear();
+    config.relay360 = Some(super::RelayConfig {
+        endpoint: "https://relay.internal.test".into(),
+        sender_id: "identity-email".into(),
+        service_key_file: fixture.directory.join("password").to_str().unwrap().into(),
+        egress_cidr: "10.20.30.40/32".into(),
+    });
+    config.validate().unwrap();
+    let lease = lease();
+    let material = [
+        "database-password",
+        "admin-session-key",
+        "user-session-key",
+        "challenge-key",
+        "delivery-key",
+        "ui-session-key",
+        "bootstrap-verifier",
+        "administrator-identifier",
+    ]
+    .map(|s| (s.to_owned(), format!("fixture-{s}")))
+    .into_iter()
+    .collect();
+    let resources = manifests::render(
+        &config,
+        Uuid::new_v4(),
+        &lease,
+        1,
+        Uuid::from_u128(1),
+        "https://api.example.test",
+        &format!("https://{}.customer.example.test", lease.deployment_id),
+        &format!("/customer-identity/{}", lease.deployment_id),
+        &material,
+    )
+    .unwrap();
+    let api = resources
+        .iter()
+        .find(|r| {
+            r["kind"] == "Deployment" && r["metadata"]["name"].as_str().unwrap().ends_with("-api")
+        })
+        .unwrap();
+    let pod = &api["spec"]["template"]["spec"];
+    let env = pod["containers"][0]["env"].as_array().unwrap();
+    assert!(
+        env.iter()
+            .any(|v| v["name"] == "CUSTOMER_MAIL_TRANSPORT" && v["value"] == "relay360")
+    );
+    assert!(
+        !env.iter()
+            .any(|v| v["name"].as_str().unwrap().starts_with("CUSTOMER_SMTP_"))
+    );
+    let items = pod["volumes"][0]["secret"]["items"].as_array().unwrap();
+    assert!(items.iter().any(|v| v["key"] == "relay360-service-key"));
+    assert!(!items.iter().any(|v| v["key"] == "smtp-password"));
+    let secret = resources
+        .iter()
+        .find(|r| {
+            r["kind"] == "Secret"
+                && r["metadata"]["name"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("-material")
+        })
+        .unwrap();
+    assert!(secret["data"].get("relay360-service-key").is_some());
+    assert!(secret["data"].get("smtp-password").is_none());
+    let serialized = serde_json::to_string(
+        &resources
+            .iter()
+            .filter(|r| r["kind"] == "NetworkPolicy")
+            .collect::<Vec<_>>(),
+    )
+    .unwrap();
+    assert!(serialized.contains("10.20.30.40/32"));
+    config.relay360.as_mut().unwrap().egress_cidr = "10.0.0.0/8".into();
+    assert!(config.validate().is_err());
 }

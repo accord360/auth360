@@ -43,7 +43,7 @@ struct Worker {
     passwords: Argon2PasswordVerifier,
     images: BTreeMap<String, String>,
     kubernetes: Option<crate::kubernetes::Backend>,
-    smtp: crate::notification::Smtp,
+    smtp: crate::notification::MailDelivery,
 }
 async fn output(command: &mut tokio::process::Command) -> Result<Vec<u8>, Error> {
     use tokio::io::AsyncReadExt;
@@ -231,7 +231,16 @@ impl Worker {
         Ok(material)
     }
     async fn material(&self, lease: &Lease, identifier: &str) -> Result<(), Error> {
-        let material = self.protected_material(lease, identifier).await?;
+        let mut material = self.protected_material(lease, identifier).await?;
+        if std::env::var("AUTH360_PLATFORM_MAIL_TRANSPORT").as_deref() == Ok("relay360") {
+            let key = crate::config::setting_with(
+                &|name| std::env::var(name).ok(),
+                "AUTH360_PLATFORM_RELAY360_SERVICE_KEY",
+            )
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Invalid)?;
+            material.insert("relay360-service-key".into(), key);
+        }
         let directory = self.config.material.join(lease.deployment_id.to_string());
         std::fs::create_dir_all(&directory).map_err(|_| Error::Unavailable)?;
         for (name, value) in material {
@@ -246,6 +255,7 @@ impl Worker {
                 "bootstrap-verifier",
                 "administrator-identifier",
                 "vault-key",
+                "relay360-service-key",
             ]
             .contains(&name.as_str())
             {
@@ -676,7 +686,7 @@ pub async fn run(pool: PgPool, config: Config) -> Result<(), Error> {
             .await
             .map_err(|_| Error::Unavailable)?,
         images,
-        smtp: crate::notification::Smtp::from_env(kubernetes.is_some())?,
+        smtp: crate::notification::MailDelivery::from_env(kubernetes.is_some())?,
         kubernetes,
         pool,
         config,

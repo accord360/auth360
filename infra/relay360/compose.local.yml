@@ -1,0 +1,51 @@
+# Opt-in override for the existing root stack. Never starts or changes Relay360.
+# Run with root docker-compose.yml; requires a local sending API and secret file.
+services:
+  relay360-mail-key:
+    image: debian:bookworm-slim
+    profiles: [app_deps, apps, full]
+    user: "0:0"
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - 'test -f /input/service-key; test -s /input/service-key; test "$$(wc -c < /input/service-key)" -le 4096; install -d -o 65532 -g 65532 -m 0700 /run/relay360; install -o 65532 -g 65532 -m 0400 /input/service-key /run/relay360/service-key'
+    volumes:
+      - type: bind
+        source: ${AUTH360_RELAY360_SERVICE_KEY_FILE:?Set an absolute service key file path}
+        target: /input/service-key
+        read_only: true
+        bind:
+          create_host_path: false
+      - relay360-mail-key:/run/relay360
+    restart: "no"
+  platform-auth-api:
+    environment:
+      CUSTOMER_MAIL_TRANSPORT: relay360
+      CUSTOMER_RELAY360_ENDPOINT: ${AUTH360_RELAY360_ENDPOINT:-http://host.docker.internal:8109}
+      CUSTOMER_RELAY360_SENDER_ID: ${AUTH360_RELAY360_SENDER_ID:-identity-email}
+      CUSTOMER_RELAY360_SERVICE_KEY_FILE: /run/relay360/service-key
+      CUSTOMER_SMTP_HOST: !reset null
+      CUSTOMER_SMTP_PORT: !reset null
+      CUSTOMER_SMTP_SECURITY: !reset null
+      CUSTOMER_SMTP_FROM: !reset null
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - relay360-mail-key:/run/relay360:ro
+    depends_on:
+      relay360-mail-key:
+        condition: service_completed_successfully
+  platform-worker:
+    environment:
+      AUTH360_PLATFORM_MAIL_TRANSPORT: relay360
+      AUTH360_PLATFORM_RELAY360_ENDPOINT: ${AUTH360_RELAY360_ENDPOINT:-http://host.docker.internal:8109}
+      AUTH360_PLATFORM_RELAY360_SENDER_ID: ${AUTH360_RELAY360_SENDER_ID:-identity-email}
+      AUTH360_PLATFORM_RELAY360_SERVICE_KEY_FILE: /run/relay360/service-key
+      AUTH360_PLATFORM_RELAY360_LOCAL: "true"
+    volumes:
+      - relay360-mail-key:/run/relay360:ro
+    depends_on:
+      relay360-mail-key:
+        condition: service_completed_successfully
+
+volumes:
+  relay360-mail-key:

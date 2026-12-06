@@ -19,7 +19,7 @@ use std::{
 pub struct EncryptedMailDelivery<E, T> {
     /// Explicit custody; no key derivation or fallback occurs here.
     envelope: E,
-    /// Explicit SMTP or capture transport.
+    /// Explicitly selected outbound transport.
     transport: T,
 }
 impl<E: SecretEnvelope, T: MailTransport> EncryptedMailDelivery<E, T> {
@@ -66,7 +66,7 @@ impl<E: SecretEnvelope, T: MailTransport> EncryptedMailDelivery<E, T> {
     }
 }
 impl<E: SecretEnvelope, T: MailTransport> DeliverMessage for EncryptedMailDelivery<E, T> {
-    /// The total deadline includes custody and SMTP, safely below the sixty-second lease.
+    /// The total deadline includes custody and delivery, safely below the sixty-second lease.
     async fn deliver(&self, job: &DeliveryJob) -> Result<(), DeliveryUnavailable> {
         tokio::time::timeout(Duration::from_secs(10), self.send(job))
             .await
@@ -195,48 +195,7 @@ impl SmtpMailTransport {
             .recipient
             .parse::<Mailbox>()
             .map_err(|_| DeliveryUnavailable)?;
-        let mut link = self.ui_origin.clone();
-        let notice = message.purpose
-            == customer_identity_application::delivery::DeliveryPurpose::PasskeySecurityNotice;
-        let path = match message.scope {
-            IdentityScope::Management => format!("/admin/{}", message.purpose.as_str()),
-            IdentityScope::Application { directory_id } => format!(
-                "/identity-directories/{}/{}",
-                directory_id.as_uuid(),
-                if notice {
-                    "login"
-                } else {
-                    message.purpose.as_str()
-                }
-            ),
-        };
-        if !message.purpose.accepts_scope(message.scope) {
-            return Err(DeliveryUnavailable);
-        }
-        link.set_path(&format!(
-            "{}{}",
-            self.ui_origin.path().trim_end_matches('/'),
-            path
-        ));
-        let (subject, body) = if notice {
-            (
-                "Your passkey security settings changed",
-                format!(
-                    "Your Auth360 passkeys or recovery settings changed. If you recovered access, previous passkeys, recovery codes and sessions were revoked. Sign in with your current passkey:\n\n{link}\n\nIf you did not authorize this change, contact the service operator to suspend access. This message cannot grant access or override recovery policy.\n"
-                ),
-            )
-        } else {
-            link.query_pairs_mut()
-                .append_pair("token", message.token.expose_secret());
-            (
-                "Complete your identity request",
-                format!(
-                    "Use this single-use link to complete your {} request:\n\n{}\n\nIf you did not request this, ignore this message.\n",
-                    message.purpose.as_str(),
-                    link
-                ),
-            )
-        };
+        let (subject, body) = render_mail(&self.ui_origin, &message)?;
         Message::builder()
             .from(self.from.clone())
             .to(recipient)
@@ -249,6 +208,59 @@ impl SmtpMailTransport {
             .body(body)
             .map_err(|_| DeliveryUnavailable)
     }
+}
+/// Deterministic content shared by SMTP and the transactional API; never logs links.
+pub(crate) fn render_mail(
+    ui_origin: &url::Url,
+    message: &MailMessage,
+) -> Result<(&'static str, String), DeliveryUnavailable> {
+    message
+        .recipient
+        .parse::<Mailbox>()
+        .map_err(|_| DeliveryUnavailable)?;
+    let mut link = ui_origin.clone();
+    let notice = message.purpose
+        == customer_identity_application::delivery::DeliveryPurpose::PasskeySecurityNotice;
+    let path = match message.scope {
+        IdentityScope::Management => format!("/admin/{}", message.purpose.as_str()),
+        IdentityScope::Application { directory_id } => format!(
+            "/identity-directories/{}/{}",
+            directory_id.as_uuid(),
+            if notice {
+                "login"
+            } else {
+                message.purpose.as_str()
+            }
+        ),
+    };
+    if !message.purpose.accepts_scope(message.scope) {
+        return Err(DeliveryUnavailable);
+    }
+    link.set_path(&format!(
+        "{}{}",
+        ui_origin.path().trim_end_matches('/'),
+        path
+    ));
+    let (subject, body) = if notice {
+        (
+            "Your passkey security settings changed",
+            format!(
+                "Your Auth360 passkeys or recovery settings changed. If you recovered access, previous passkeys, recovery codes and sessions were revoked. Sign in with your current passkey:\n\n{link}\n\nIf you did not authorize this change, contact the service operator to suspend access. This message cannot grant access or override recovery policy.\n"
+            ),
+        )
+    } else {
+        link.query_pairs_mut()
+            .append_pair("token", message.token.expose_secret());
+        (
+            "Complete your identity request",
+            format!(
+                "Use this single-use link to complete your {} request:\n\n{}\n\nIf you did not request this, ignore this message.\n",
+                message.purpose.as_str(),
+                link
+            ),
+        )
+    };
+    Ok((subject, body))
 }
 impl MailTransport for SmtpMailTransport {
     /// Imposes a total send timeout in addition to the SMTP command timeout.
