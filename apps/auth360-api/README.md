@@ -55,3 +55,7 @@ use `<deployment-uuid>.customer.<platform-host>`. Their APIs keep a distinct
 configured issuer suffix. Existing persisted endpoints/RPs are not rewritten.
 
 For the trusted worker's Relay360 workspace-invitation transport and consistent platform-login/managed-customer email configuration, see the [mail guide](../../docs/relay360-mail.md).
+
+Login admission uses a separate transaction advisory lock from the worker's
+lifetime shared maintenance guard, so a running worker cannot block sign-in.
+The PostgreSQL session lifecycle regression covers this concurrency boundary.
