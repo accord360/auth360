@@ -149,3 +149,5 @@ there is no guessed lifetime or response-selected credential destination. See th
 for setup and failure behavior.
 
 `ovh_kms` provides bounded regional mTLS transport and independently allowlisted ES256/envelope custody. It validates non-extractable metadata, verifies raw ES256 locally and binds versioned `OVH1` envelopes to canonical context. The injectable transport is covered by real signature, context/tamper, malformed-key and timeout fixtures. See the [operator contract](../../../infra/kubernetes/README.md#ovh-custody-profiles); fixtures do not prove live OVH access.
+
+`relay_mail` provides the shared bounded transactional Relay360 client. Products own rendering, durable queues, idempotency identities and configuration secrets; the client owns private HTTPS handoff and strict receipt validation. See the [mail guide](../../../docs/relay360-mail.md).

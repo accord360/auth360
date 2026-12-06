@@ -42,6 +42,78 @@ class PortableReleaseTests(unittest.TestCase):
             for key, image in self.release.items()
         }
 
+    def test_relay_routes_static_and_managed_mail_without_smtp(self):
+        self.ready_fixture()
+        self.config.pop("smtp")
+        self.config["relay360"] = {
+            "endpoint": "https://relay.internal.test",
+            "sender_id": "identity-email",
+            "egress_cidr": "10.20.30.40/32",
+        }
+        self.assertEqual(render.preflight(self.config, self.release), [])
+        resources = render.render(self.config, self.release)["items"]
+        deployments = {
+            r["metadata"]["name"]: r for r in resources if r["kind"] == "Deployment"
+        }
+        for name, prefix in [
+            ("auth360-worker", "AUTH360_PLATFORM_"),
+            ("auth360-login-api", "CUSTOMER_"),
+        ]:
+            pod = deployments[name]["spec"]["template"]["spec"]
+            env = {v["name"]: v.get("value") for v in pod["containers"][0]["env"]}
+            self.assertEqual(env[prefix + "MAIL_TRANSPORT"], "relay360")
+            self.assertEqual(
+                env[prefix + "RELAY360_SERVICE_KEY_FILE"], "/mail/service-key"
+            )
+            self.assertFalse(any("SMTP" in key for key in env))
+            self.assertTrue(
+                any(
+                    v.get("secret", {}).get("secretName") == "auth360-relay360"
+                    for v in pod["volumes"]
+                )
+            )
+        config = next(
+            r
+            for r in resources
+            if r["kind"] == "ConfigMap"
+            and r["metadata"]["name"] == "auth360-runtime-config"
+        )
+        worker = json.loads(config["data"]["worker.json"])
+        self.assertEqual(worker["relay360"]["service_key_file"], "/mail/service-key")
+        self.assertFalse(any(key.startswith("smtp_") for key in worker))
+        policies = [r for r in resources if r["kind"] == "NetworkPolicy"]
+        for name in ["auth360-login-api", "auth360-worker"]:
+            policy = next(
+                p
+                for p in policies
+                if p["spec"]["podSelector"]
+                .get("matchLabels", {})
+                .get("app.kubernetes.io/name")
+                == name
+            )
+            self.assertTrue(
+                any(
+                    rule.get("to") == [{"ipBlock": {"cidr": "10.20.30.40/32"}}]
+                    for rule in policy["spec"]["egress"]
+                )
+            )
+        for field, bad in [
+            ("endpoint", "http://relay.internal.test"),
+            ("endpoint", "https://user:key@relay.internal.test"),
+            ("egress_cidr", "10.0.0.0/8"),
+        ]:
+            invalid = copy.deepcopy(self.config)
+            invalid["relay360"][field] = bad
+            self.assertIn(
+                "Invalid or conflicting mail transport settings",
+                render.preflight(invalid, self.release),
+            )
+        self.config["smtp"] = {"host": "smtp.example.test"}
+        self.assertIn(
+            "Invalid or conflicting mail transport settings",
+            render.preflight(self.config, self.release),
+        )
+
     def test_dedicated_backup_destinations_and_worker_contract(self):
         self.ready_fixture()
         self.assertEqual(render.preflight(self.config, self.release), [])

@@ -2,6 +2,7 @@
 
 import argparse
 import copy
+import ipaddress
 import json
 import re
 from pathlib import Path
@@ -211,7 +212,59 @@ def database(name, config, release, backup_secret, backup_destination):
     return [cluster, schedule]
 
 
+def relay_settings(c):
+    relay = c.get("relay360")
+    if relay is None:
+        return None
+    if c.get("smtp") is not None or set(relay) != {
+        "endpoint",
+        "sender_id",
+        "egress_cidr",
+    }:
+        raise ValueError("Choose exclusive SMTP or Relay360 configuration")
+    url = urlsplit(relay["endpoint"])
+    if (
+        url.scheme != "https"
+        or not url.hostname
+        or url.port not in {None, 443}
+        or url.username
+        or url.password
+        or url.query
+        or url.fragment
+        or url.path not in {"", "/"}
+        or not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", relay["sender_id"])
+        or ipaddress.ip_network(relay["egress_cidr"]).version != 4
+        or ipaddress.ip_network(relay["egress_cidr"]).prefixlen != 32
+    ):
+        raise ValueError("Invalid private Relay360 configuration")
+    return relay
+
+
+def mail_env(c, prefix):
+    relay = relay_settings(c)
+    if relay:
+        return {
+            prefix + "MAIL_TRANSPORT": "relay360",
+            prefix + "RELAY360_ENDPOINT": relay["endpoint"],
+            prefix + "RELAY360_SENDER_ID": relay["sender_id"],
+            prefix + "RELAY360_SERVICE_KEY_FILE": "/mail/service-key",
+        }
+    return {
+        **({prefix + "MAIL_TRANSPORT": "smtp"} if prefix == "CUSTOMER_" else {}),
+        prefix + "SMTP_HOST": c["smtp"]["host"],
+        prefix + "SMTP_PORT": c["smtp"]["port"],
+        prefix + "SMTP_SECURITY": c["smtp"]["security"],
+        prefix + "SMTP_FROM": c["smtp"]["from"],
+        prefix + "SMTP_USERNAME_FILE": "/smtp/username",
+        prefix + "SMTP_PASSWORD_FILE": "/smtp/password",
+    }
+
+
 def render(c, r):
+    relay = relay_settings(c)
+    mail_secret = "auth360-relay360" if relay else "auth360-smtp"
+    mail_volume = "mail" if relay else "smtp"
+    mail_path = "/mail" if relay else "/smtp"
     sales_enabled = c.get("sales_genie_enabled") is True
     hosts = c["hosts"]
     origin = "https://" + hosts["platform"]
@@ -411,17 +464,22 @@ def render(c, r):
         "postgres_image": r["postgres"],
         "registry_secret": "ghcr-pull-secret",
         "profiles": worker_profiles,
-        "smtp_host": c["smtp"]["host"],
-        "smtp_port": c["smtp"]["port"],
-        "smtp_security": c["smtp"]["security"],
-        "smtp_from": c["smtp"]["from"],
-        "smtp_username_file": "/smtp/username",
-        "smtp_password_file": "/smtp/password",
         "backup_endpoint": c["backup_endpoint"],
         "sales_genie_deployment": c.get("sales_genie_deployment")
         if sales_enabled
         else None,
     }
+    if relay:
+        worker["relay360"] = {**relay, "service_key_file": "/mail/service-key"}
+    else:
+        worker.update(
+            smtp_host=c["smtp"]["host"],
+            smtp_port=c["smtp"]["port"],
+            smtp_security=c["smtp"]["security"],
+            smtp_from=c["smtp"]["from"],
+            smtp_username_file="/smtp/username",
+            smtp_password_file="/smtp/password",
+        )
     config = obj("ConfigMap", "auth360-runtime-config")
     config["data"] = {
         "provisioning.json": json.dumps(public, sort_keys=True),
@@ -464,12 +522,7 @@ def render(c, r):
         {
             **common,
             "AUTH360_KUBERNETES_CONFIG_FILE": "/config/worker.json",
-            "AUTH360_PLATFORM_SMTP_HOST": c["smtp"]["host"],
-            "AUTH360_PLATFORM_SMTP_PORT": c["smtp"]["port"],
-            "AUTH360_PLATFORM_SMTP_SECURITY": c["smtp"]["security"],
-            "AUTH360_PLATFORM_SMTP_FROM": c["smtp"]["from"],
-            "AUTH360_PLATFORM_SMTP_USERNAME_FILE": "/smtp/username",
-            "AUTH360_PLATFORM_SMTP_PASSWORD_FILE": "/smtp/password",
+            **mail_env(c, "AUTH360_PLATFORM_"),
         }
     ) + [ref("AUTH360_PLATFORM_DATABASE_URL", "auth360-platform-db-app", "uri")]
     out.append(
@@ -481,7 +534,7 @@ def render(c, r):
             [
                 runtime_volume,
                 config_volume,
-                secret_volume("smtp", "auth360-smtp"),
+                secret_volume(mail_volume, mail_secret),
                 {
                     "name": "profiles",
                     "projected": {"defaultMode": 288, "sources": projections},
@@ -490,7 +543,7 @@ def render(c, r):
             [
                 mount("runtime", "/runtime"),
                 mount("config", "/config"),
-                mount("smtp", "/smtp"),
+                mount(mail_volume, mail_path),
                 mount("profiles", "/profiles"),
             ],
             token=True,
@@ -532,13 +585,7 @@ def render(c, r):
         "CUSTOMER_OVH_VAULT_WRAPPING_KEY": identity["vault_key"],
         "CUSTOMER_OVH_KMS_CERTIFICATE_FILE": "/ovh/tls.crt",
         "CUSTOMER_OVH_KMS_PRIVATE_KEY_FILE": "/ovh/tls.key",
-        "CUSTOMER_MAIL_TRANSPORT": "smtp",
-        "CUSTOMER_SMTP_HOST": c["smtp"]["host"],
-        "CUSTOMER_SMTP_PORT": c["smtp"]["port"],
-        "CUSTOMER_SMTP_SECURITY": c["smtp"]["security"],
-        "CUSTOMER_SMTP_FROM": c["smtp"]["from"],
-        "CUSTOMER_SMTP_USERNAME_FILE": "/smtp/username",
-        "CUSTOMER_SMTP_PASSWORD_FILE": "/smtp/password",
+        **mail_env(c, "CUSTOMER_"),
         "CUSTOMER_PASSKEY_RP_ID": hosts["identity_ui"],
         "CUSTOMER_PASSKEY_ALLOWED_ORIGINS": auth_ui,
     }
@@ -563,12 +610,12 @@ def render(c, r):
             [
                 secret_volume("identity", "auth360-login-runtime"),
                 secret_volume("ovh", identity["credentials_secret"]),
-                secret_volume("smtp", "auth360-smtp"),
+                secret_volume(mail_volume, mail_secret),
             ],
             [
                 mount("identity", "/identity"),
                 mount("ovh", "/ovh"),
-                mount("smtp", "/smtp"),
+                mount(mail_volume, mail_path),
             ],
         )
     )
@@ -795,7 +842,16 @@ def render(c, r):
             egress.append(
                 {
                     "to": [internet],
-                    "ports": [{"port": 443}, {"port": c["smtp"]["port"]}],
+                    "ports": [{"port": 443}]
+                    if relay
+                    else [{"port": 443}, {"port": c["smtp"]["port"]}],
+                }
+            )
+        if relay and name in {"auth360-login-api", "auth360-worker"}:
+            egress.append(
+                {
+                    "to": [{"ipBlock": {"cidr": relay["egress_cidr"]}}],
+                    "ports": [{"protocol": "TCP", "port": 443}],
                 }
             )
         if name == "auth360-worker":
@@ -971,6 +1027,10 @@ def render(c, r):
 
 def preflight(c, r):
     errors = []
+    try:
+        relay_settings(c)
+    except (ValueError, KeyError, TypeError):
+        errors.append("Invalid or conflicting mail transport settings")
     enabled = c.get("sales_genie_enabled", False)
     required_images = (
         REQUIRED_IMAGES if enabled is True else REQUIRED_IMAGES - {"sales_genie"}

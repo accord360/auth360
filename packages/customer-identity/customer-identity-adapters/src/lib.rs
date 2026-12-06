@@ -31,6 +31,7 @@ pub mod challenge_store;
 pub mod delivery_store;
 
 pub mod mail;
+pub mod relay_mail;
 
 pub mod delivery_config;
 pub mod delivery_runtime;

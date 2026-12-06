@@ -1,22 +1,31 @@
-//! Explicit delivery configuration; no SMTP, capture or key fallback.
+//! Explicit delivery configuration; no transport or key fallback.
 use crate::{
     auth_config::AuthenticationConfig,
     bootstrap::setting,
     config::ConfigError,
     mail::{SmtpMailTransport, SmtpSecurity, SmtpSettings},
+    relay_mail::{MailSettings, RelayMailSettings, RelayMailTransport},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 
-/// Dedicated challenge/outbox keys and an explicit SMTP transport, with no Debug implementation.
+/// Dedicated challenge/outbox keys and an explicit mail transport, with no Debug implementation.
 pub struct DeliveryConfig {
     /// Dedicated challenge MAC key; never interchangeable with sessions or encryption.
     pub challenge_key: [u8; 32],
     /// Dedicated authenticated-encryption key for transient delivery payloads.
     pub encryption_key: [u8; 32],
     /// Explicit mail relay and hosted-UI destination.
-    pub smtp: SmtpSettings,
+    pub transport: MailSettings,
 }
 impl DeliveryConfig {
+    /// The trusted UI destination belongs to either explicitly selected transport.
+    pub fn ui_origin(&self) -> &str {
+        match &self.transport {
+            MailSettings::Smtp(s) => &s.ui_origin,
+            MailSettings::Relay360(s) => &s.ui_origin,
+        }
+    }
+
     /// Missing delivery mode leaves onboarding unconfigured; partial input fails closed.
     pub fn parse(
         get: &impl Fn(&str) -> Option<String>,
@@ -27,6 +36,10 @@ impl DeliveryConfig {
         let encryption = setting(get, "CUSTOMER_DELIVERY_ENCRYPTION_KEY")?;
         if mode.is_none() && challenge.is_none() && encryption.is_none() {
             if [
+                "CUSTOMER_RELAY360_ENDPOINT",
+                "CUSTOMER_RELAY360_SENDER_ID",
+                "CUSTOMER_RELAY360_SERVICE_KEY",
+                "CUSTOMER_RELAY360_SERVICE_KEY_FILE",
                 "CUSTOMER_SMTP_HOST",
                 "CUSTOMER_SMTP_PORT",
                 "CUSTOMER_SMTP_SECURITY",
@@ -43,7 +56,7 @@ impl DeliveryConfig {
             }
             return Ok(None);
         }
-        if mode.as_deref() != Some("smtp") {
+        if !matches!(mode.as_deref(), Some("smtp" | "relay360")) {
             return Err(ConfigError("CUSTOMER_MAIL_TRANSPORT"));
         }
         let authentication = authentication.ok_or(ConfigError(
@@ -70,6 +83,53 @@ impl DeliveryConfig {
                     "CUSTOMER_CHALLENGE_KEY/CUSTOMER_DELIVERY_ENCRYPTION_KEY",
                 ));
             }
+        }
+        let ui_origin = format!(
+            "{}{}",
+            get("CUSTOMER_AUTH_UI_ORIGIN")
+                .ok_or(ConfigError("CUSTOMER_AUTH_UI_ORIGIN"))?
+                .trim_end_matches('/'),
+            get("CUSTOMER_AUTH_UI_BASE_PATH").unwrap_or_default()
+        );
+        if mode.as_deref() == Some("relay360") {
+            if [
+                "HOST",
+                "PORT",
+                "SECURITY",
+                "FROM",
+                "USERNAME",
+                "USERNAME_FILE",
+                "PASSWORD",
+                "PASSWORD_FILE",
+            ]
+            .iter()
+            .any(|suffix| get(&format!("CUSTOMER_SMTP_{suffix}")).is_some())
+            {
+                return Err(ConfigError("CUSTOMER_MAIL_TRANSPORT/CUSTOMER_SMTP"));
+            }
+            let relay = RelayMailSettings {
+                endpoint: get("CUSTOMER_RELAY360_ENDPOINT")
+                    .ok_or(ConfigError("CUSTOMER_RELAY360_ENDPOINT"))?,
+                sender_id: get("CUSTOMER_RELAY360_SENDER_ID")
+                    .ok_or(ConfigError("CUSTOMER_RELAY360_SENDER_ID"))?,
+                service_key: setting(get, "CUSTOMER_RELAY360_SERVICE_KEY")?
+                    .ok_or(ConfigError("CUSTOMER_RELAY360_SERVICE_KEY"))?,
+                ui_origin,
+                local: get("CUSTOMER_ENVIRONMENT").as_deref() == Some("local"),
+            };
+            RelayMailTransport::new(relay.clone())
+                .map_err(|_| ConfigError("CUSTOMER_RELAY360/CUSTOMER_AUTH_UI_ORIGIN"))?;
+            return Ok(Some(Self {
+                challenge_key,
+                encryption_key,
+                transport: MailSettings::Relay360(relay),
+            }));
+        }
+        if ["ENDPOINT", "SENDER_ID", "SERVICE_KEY", "SERVICE_KEY_FILE"]
+            .iter()
+            .any(|suffix| get(&format!("CUSTOMER_RELAY360_{suffix}")).is_some())
+        {
+            return Err(ConfigError("CUSTOMER_MAIL_TRANSPORT/CUSTOMER_RELAY360"));
         }
         let host = get("CUSTOMER_SMTP_HOST")
             .filter(|v| !v.is_empty() && v.len() <= 253)
@@ -111,20 +171,14 @@ impl DeliveryConfig {
             security,
             credentials,
             from: get("CUSTOMER_SMTP_FROM").ok_or(ConfigError("CUSTOMER_SMTP_FROM"))?,
-            ui_origin: format!(
-                "{}{}",
-                get("CUSTOMER_AUTH_UI_ORIGIN")
-                    .ok_or(ConfigError("CUSTOMER_AUTH_UI_ORIGIN"))?
-                    .trim_end_matches('/'),
-                get("CUSTOMER_AUTH_UI_BASE_PATH").unwrap_or_default()
-            ),
+            ui_origin,
         };
         SmtpMailTransport::new(smtp.clone())
             .map_err(|_| ConfigError("CUSTOMER_SMTP/CUSTOMER_AUTH_UI_ORIGIN"))?;
         Ok(Some(Self {
             challenge_key,
             encryption_key,
-            smtp,
+            transport: MailSettings::Smtp(smtp),
         }))
     }
 }

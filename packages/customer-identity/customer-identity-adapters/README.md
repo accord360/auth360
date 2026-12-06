@@ -107,3 +107,5 @@ retiring exclusively generated action resources. See the
 Schema version 34 adds application/authorization-bound backend delivery ciphertext. Existing
 connection ciphertext is authenticated in its original context before explicit resealing;
 revocation clears delivery custody and bounded cleanup removes expired copies.
+
+Mail delivery can explicitly select SMTP or the shared Relay360 transactional API client. Customer templates, encrypted payloads and attempts remain product-owned. See the [mail guide](../../../docs/relay360-mail.md).

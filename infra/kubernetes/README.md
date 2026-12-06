@@ -307,3 +307,7 @@ executed checks and any remaining implementation checks.
 Image publication defaults to the six core Auth360 components. The optional
 example image requires explicit `include_examples=true`; publishing it does
 not authorize its deployment. Core-only releases need no example image pin.
+
+## Relay360 mail alternative
+
+Use `config.relay360.example.json` and an independently provisioned `auth360-relay360` Secret (`service-key`) for all active login, platform invitation and managed customer email. Do not combine its `relay360` object with `smtp`. Exact private `/32` TCP443 egress and secret projections are generated. See the [mail guide](../../docs/relay360-mail.md) for offline validation, release inputs and rollout semantics.

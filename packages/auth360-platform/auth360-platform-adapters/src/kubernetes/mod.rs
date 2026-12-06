@@ -26,6 +26,46 @@ pub struct Profile {
     pub backup_secret: String,
     pub backup_destination: String,
 }
+/// Independently provisioned private sending service; key is read only from a file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RelayConfig {
+    pub endpoint: String,
+    pub sender_id: String,
+    pub service_key_file: String,
+    /// Exact private API IPv4 address permitted by the generated network policy.
+    pub egress_cidr: String,
+}
+impl RelayConfig {
+    fn validate(&self) -> Result<(), Error> {
+        let endpoint = url::Url::parse(&self.endpoint).map_err(|_| Error::Invalid)?;
+        if endpoint.port_or_known_default() != Some(443)
+            || !self.egress_cidr.ends_with("/32")
+            || self
+                .egress_cidr
+                .trim_end_matches("/32")
+                .parse::<std::net::Ipv4Addr>()
+                .is_err()
+        {
+            return Err(Error::Invalid);
+        }
+        let key = client::read(std::path::Path::new(&self.service_key_file))?;
+        let service_key = String::from_utf8(key)
+            .map_err(|_| Error::Invalid)?
+            .trim_end_matches(['\r', '\n'])
+            .to_owned();
+        identity_core_adapters::relay_mail::RelayClient::new(
+            identity_core_adapters::relay_mail::RelaySettings {
+                endpoint: self.endpoint.clone(),
+                sender_id: self.sender_id.clone(),
+                service_key,
+                local: false,
+            },
+        )
+        .map_err(|_| Error::Invalid)?;
+        Ok(())
+    }
+}
 /// Fixed worker templates and scoped custody files; never accepted from HTTP.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,12 +79,20 @@ pub struct Config {
     pub postgres_image: String,
     pub registry_secret: String,
     pub profiles: BTreeMap<Uuid, Profile>,
+    #[serde(default)]
     pub smtp_host: String,
+    #[serde(default)]
     pub smtp_port: u16,
+    #[serde(default)]
     pub smtp_security: String,
+    #[serde(default)]
     pub smtp_from: String,
+    #[serde(default)]
     pub smtp_username_file: String,
+    #[serde(default)]
     pub smtp_password_file: String,
+    #[serde(default)]
+    pub relay360: Option<RelayConfig>,
     pub backup_endpoint: String,
     pub sales_genie_deployment: Option<Uuid>,
 }
@@ -68,10 +116,6 @@ impl Config {
             }
         }
         if self.profiles.len() > 100
-            || !matches!(self.smtp_security.as_str(), "tls" | "starttls")
-            || self.smtp_port == 0
-            || self.smtp_host.is_empty()
-            || !self.smtp_from.contains('@')
             || !postgres_image(&self.postgres_image)
             || !self.backup_endpoint.starts_with("https://")
         {
@@ -100,8 +144,28 @@ impl Config {
                 let _ = client::read(std::path::Path::new(file))?;
             }
         }
-        for file in [&self.smtp_username_file, &self.smtp_password_file] {
-            let _ = client::read(std::path::Path::new(file))?;
+        if let Some(relay) = &self.relay360 {
+            if !self.smtp_host.is_empty()
+                || !self.smtp_security.is_empty()
+                || self.smtp_port != 0
+                || !self.smtp_from.is_empty()
+                || !self.smtp_username_file.is_empty()
+                || !self.smtp_password_file.is_empty()
+            {
+                return Err(Error::Invalid);
+            }
+            relay.validate()?;
+        } else {
+            if !matches!(self.smtp_security.as_str(), "tls" | "starttls")
+                || self.smtp_port == 0
+                || self.smtp_host.is_empty()
+                || !self.smtp_from.contains('@')
+            {
+                return Err(Error::Invalid);
+            }
+            for file in [&self.smtp_username_file, &self.smtp_password_file] {
+                let _ = client::read(std::path::Path::new(file))?;
+            }
         }
         Ok(())
     }

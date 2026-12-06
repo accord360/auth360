@@ -53,3 +53,5 @@ layout: platform entry/callback stay at `/auth/start` and `/auth/callback`,
 independent login UI/API hosts use `login`/`login-api`, and new customer consoles
 use `<deployment-uuid>.customer.<platform-host>`. Their APIs keep a distinct
 configured issuer suffix. Existing persisted endpoints/RPs are not rewritten.
+
+For the trusted worker's Relay360 workspace-invitation transport and consistent platform-login/managed-customer email configuration, see the [mail guide](../../docs/relay360-mail.md).

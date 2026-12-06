@@ -28,3 +28,6 @@ pub mod google_calendar;
 pub mod provider_token;
 
 pub mod oauth_connector;
+
+/// Shared outbound transactional email handoff; products own templates and queues.
+pub mod relay_mail;

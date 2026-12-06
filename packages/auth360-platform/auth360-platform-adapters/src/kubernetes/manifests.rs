@@ -54,13 +54,25 @@ pub(super) fn render(
     for (name, path) in [
         ("tls.crt", &profile.certificate_file),
         ("tls.key", &profile.private_key_file),
-        ("smtp-username", &config.smtp_username_file),
-        ("smtp-password", &config.smtp_password_file),
     ] {
         data.insert(
             name.into(),
             json!(STANDARD.encode(client::read(Path::new(path))?)),
         );
+    }
+    if let Some(relay) = &config.relay360 {
+        let key = client::read(Path::new(&relay.service_key_file))?;
+        data.insert("relay360-service-key".into(), json!(STANDARD.encode(key)));
+    } else {
+        for (name, file) in [
+            ("smtp-username", &config.smtp_username_file),
+            ("smtp-password", &config.smtp_password_file),
+        ] {
+            data.insert(
+                name.into(),
+                json!(STANDARD.encode(client::read(Path::new(file))?)),
+            );
+        }
     }
     // The application role is not a PostgreSQL superuser. CNPG owns bootstrap/rotation.
     let db_data = json!({"username":STANDARD.encode("customer"),"password":STANDARD.encode(get("database-password")?)});
@@ -138,6 +150,19 @@ pub(super) fn render(
             "/run/customer/smtp-password".into(),
         ),
     ]);
+    if let Some(relay) = &config.relay360 {
+        env.retain(|key, _| !key.starts_with("CUSTOMER_SMTP_"));
+        env.insert("CUSTOMER_MAIL_TRANSPORT".into(), "relay360".into());
+        env.insert("CUSTOMER_RELAY360_ENDPOINT".into(), relay.endpoint.clone());
+        env.insert(
+            "CUSTOMER_RELAY360_SENDER_ID".into(),
+            relay.sender_id.clone(),
+        );
+        env.insert(
+            "CUSTOMER_RELAY360_SERVICE_KEY_FILE".into(),
+            "/run/customer/relay360-service-key".into(),
+        );
+    }
     for (setting, file) in [
         ("CUSTOMER_ADMIN_SESSION_KEY", "admin-session-key"),
         ("CUSTOMER_USER_SESSION_KEY", "user-session-key"),
@@ -175,20 +200,26 @@ pub(super) fn render(
         let items = if role == "ui" {
             json!([{"key":"ui-session-key","path":"ui-session-key"}])
         } else {
+            let mut names = vec![
+                "admin-session-key",
+                "user-session-key",
+                "challenge-key",
+                "delivery-key",
+                "bootstrap-verifier",
+                "administrator-identifier",
+                "tls.crt",
+                "tls.key",
+            ];
+            if config.relay360.is_some() {
+                names.push("relay360-service-key");
+            } else {
+                names.extend(["smtp-username", "smtp-password"]);
+            }
             json!(
-                [
-                    "admin-session-key",
-                    "user-session-key",
-                    "challenge-key",
-                    "delivery-key",
-                    "bootstrap-verifier",
-                    "administrator-identifier",
-                    "tls.crt",
-                    "tls.key",
-                    "smtp-username",
-                    "smtp-password"
-                ]
-                .map(|s| json!({"key":s,"path":s}))
+                names
+                    .into_iter()
+                    .map(|s| json!({"key":s,"path":s}))
+                    .collect::<Vec<_>>()
             )
         };
         out.push(resource("apps/v1","Deployment",role,json!({"replicas":if running {1}else{0},"strategy":{"type":"Recreate"},"selector":{"matchLabels":selector},"template":{"metadata":{"labels":pod_labels},"spec":{
@@ -231,10 +262,21 @@ pub(super) fn render(
     out.push(resource("cilium.io/v2","CiliumNetworkPolicy","db-control",json!({"endpointSelector":{"matchLabels":{"auth360.io/deployment":lease.deployment_id,"auth360.io/role":"db"}},"egress":[{"toEntities":["kube-apiserver"],"toPorts":[{"ports":[{"port":"443","protocol":"TCP"},{"port":"6443","protocol":"TCP"}]}]}]})));
     for role in ["api", "ui", "db"] {
         let (ingress, egress) = match role {
-            "api" => (
-                json!([{"from":api_sources,"ports":[{"port":3002}]}]),
-                json!([dns,{"to":[peer("db")],"ports":[{"port":5432}]},internet(vec![443,config.smtp_port])]),
-            ),
+            "api" => (json!([{"from":api_sources,"ports":[{"port":3002}]}]), {
+                let mut rules = vec![
+                    dns.clone(),
+                    json!({"to":[peer("db")],"ports":[{"port":5432}]}),
+                    internet(if config.relay360.is_some() {
+                        vec![443]
+                    } else {
+                        vec![443, config.smtp_port]
+                    }),
+                ];
+                if let Some(relay) = &config.relay360 {
+                    rules.push(json!({"to":[{"ipBlock":{"cidr":relay.egress_cidr}}],"ports":[{"protocol":"TCP","port":443}]}));
+                }
+                json!(rules)
+            }),
             "ui" => (
                 json!([{"from":[ingress_peer,worker],"ports":[{"port":3012}]}]),
                 json!([dns,{"to":[peer("api")],"ports":[{"port":3002}]}]),

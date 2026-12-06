@@ -372,3 +372,7 @@ pinned RP/origin and proof-key identity on every restart.
 ## Public Kubernetes delivery
 
 The optional [k0s/Argo delivery context](../kubernetes/README.md) supplies a separate Kubernetes worker, public identity/SMTP and Sales Genie. It does not migrate or rewrite this local installation. Compose bootstrap remains the default image target; the `kubernetes` bootstrap target uses retained named Secrets instead of shared configuration volumes. Public activation requires separate approval and supplied credentials/capacity.
+
+## Relay360 mail integration
+
+The opt-in [mail guide](../../docs/relay360-mail.md) routes platform login, workspace invitations and managed Customer Identity mail through the independent sending API. Existing SMTP fixtures remain available. Rebuild the selected API/worker images before enabling the override.

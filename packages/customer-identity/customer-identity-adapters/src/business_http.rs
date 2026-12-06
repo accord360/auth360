@@ -240,7 +240,7 @@ impl BusinessState {
             None
         };
         Ok(Arc::new(Self {
-            ui_origin: delivery.map(|config| config.smtp.ui_origin.clone()),
+            ui_origin: delivery.map(|config| config.ui_origin().to_owned()),
             passkeys: None,
             deployment_id,
             vault_custody,
