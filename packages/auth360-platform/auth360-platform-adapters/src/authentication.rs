@@ -217,7 +217,8 @@ impl Authentication {
             .await
             .map_err(|_| Error::Unavailable)?;
         let mut tx = self.pool.begin().await.map_err(|_| Error::Unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(36032002)")
+        // Login admission must not share the worker's lifetime maintenance lock.
+        sqlx::query("SELECT pg_advisory_xact_lock(36032003)")
             .execute(&mut *tx)
             .await
             .map_err(|_| Error::Unavailable)?;

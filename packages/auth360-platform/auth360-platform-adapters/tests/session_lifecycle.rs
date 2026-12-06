@@ -366,3 +366,57 @@ async fn refresh_race_outage_revocation_expiry_and_logout() {
         .await
         .unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires PLATFORM_TEST_DATABASE_URL and CREATEDB"]
+async fn login_start_does_not_wait_for_the_worker_maintenance_guard() {
+    let url = std::env::var("PLATFORM_TEST_DATABASE_URL").unwrap();
+    let mut admin = PgConnection::connect(&url).await.unwrap();
+    let name = format!("platform_login_lock_fixture_{}", Uuid::new_v4().simple());
+    admin
+        .execute(format!("CREATE DATABASE {name}").as_str())
+        .await
+        .unwrap();
+    let database = format!("{}/{name}", url.rsplit_once('/').unwrap().0);
+    let installation = Uuid::new_v4();
+    let pool = initialize(&database, installation).await.unwrap();
+    let mut worker = PgConnection::connect(&database).await.unwrap();
+    // The production worker holds this shared lock for its whole lifetime.
+    sqlx::query("SELECT pg_advisory_lock_shared(36032002)")
+        .execute(&mut worker)
+        .await
+        .unwrap();
+    let auth = Authentication::new(
+        pool.clone(),
+        OidcConfig {
+            issuer: "http://localhost:3102/directories/test".into(),
+            internal_origin: "http://localhost:3102".into(),
+            client_id: "fixture-client".into(),
+            client_secret: "fixture-confidential-secret".into(),
+            redirect_uri: "http://localhost:3000/auth/callback".into(),
+        },
+        installation,
+        &[31; 32],
+        &[32; 32],
+    )
+    .unwrap();
+    let result =
+        tokio::time::timeout(std::time::Duration::from_secs(5), auth.start("/workspaces")).await;
+    worker.close().await.unwrap();
+    let succeeded = result.is_ok_and(|result| result.is_ok());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_login_transactions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    drop(auth);
+    pool.close().await;
+    admin
+        .execute(format!("DROP DATABASE {name}").as_str())
+        .await
+        .unwrap();
+    assert!(
+        succeeded,
+        "login must complete while the worker holds its maintenance guard"
+    );
+    assert_eq!(count, 1);
+}
