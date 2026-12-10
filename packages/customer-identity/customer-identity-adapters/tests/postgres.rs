@@ -13137,3 +13137,146 @@ async fn ovh_identity_is_pinned_without_rotating_existing_local_data() {
     probe.close().await;
     fixture.cleanup().await;
 }
+
+/// Losing a bootstrap handoff before rotation still requires a product recovery proof.
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL fixture role"]
+async fn administrator_recovery_before_initial_rotation() {
+    use customer_identity_adapters::{
+        delivery_store::PgDeliveryQueue,
+        identity_store::PgIdentityStore,
+        mail::{EncryptedMailDelivery, LocalMailCapture},
+    };
+    use customer_identity_application::delivery::{DeliveryPurpose, DeliveryWorker};
+    use identity_core_adapters::envelope::LocalSecretEnvelope;
+    use serde_json::json;
+    let fixture = Fixture::new().await;
+    let (probe, router) = business_router_configured(&fixture, true).await;
+    let pool = probe.pool();
+    let capture = LocalMailCapture::default();
+    let worker = DeliveryWorker::new(
+        PgDeliveryQueue::new(PgIdentityStore::new(pool.clone(), &[1; 32], &[2; 32])),
+        EncryptedMailDelivery::new(LocalSecretEnvelope::new(&[4; 32]).unwrap(), capture.clone()),
+    );
+    let old_login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":" correct café "}),
+    )
+    .await;
+    assert_eq!(old_login.0, 200);
+    let old_token = old_login.1["access_token"].as_str().unwrap();
+    let before =
+        business_request(&router, "GET", "/v1/admin/me", Some(old_token), json!(null)).await;
+    // A never-rotated administrator cannot read the normal profile yet.
+    assert_eq!(before.0, 403);
+    let must_rotate: bool = sqlx::query_scalar("SELECT must_rotate_credential FROM customer_administrators WHERE normalized_identifier='owner@example.test'")
+        .fetch_one(&pool).await.unwrap();
+    assert!(must_rotate);
+    // Initial credentials still cannot perform administration before rotation.
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/identity-directories",
+            Some(old_token),
+            json!({"name":"Blocked"})
+        )
+        .await
+        .0,
+        403
+    );
+    let recovery = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/recovery",
+        None,
+        json!({"identifier":"owner@example.test"}),
+    )
+    .await;
+    assert_eq!(recovery.0, 200);
+    assert_eq!(
+        recovery,
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/recovery",
+            None,
+            json!({"identifier":"unknown@example.test"})
+        )
+        .await
+    );
+    assert_eq!(worker.run_batch().await.unwrap().delivered, 1);
+    let proof = capture.take().unwrap().pop().unwrap();
+    assert_eq!(proof.purpose, DeliveryPurpose::AdministratorRecovery);
+    let complete =
+        json!({"token":proof.token.expose_secret(),"new_password":"recovered bootstrap password"});
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/recovery/complete",
+            None,
+            complete.clone()
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/recovery/complete",
+            None,
+            complete
+        )
+        .await
+        .0,
+        401
+    );
+    assert_eq!(
+        business_request(&router, "GET", "/v1/admin/me", Some(old_token), json!(null))
+            .await
+            .0,
+        401
+    );
+    assert_eq!(
+        business_request(
+            &router,
+            "POST",
+            "/v1/admin/auth/login",
+            None,
+            json!({"identifier":"owner@example.test","password":" correct café "})
+        )
+        .await
+        .0,
+        401
+    );
+    let login = business_request(
+        &router,
+        "POST",
+        "/v1/admin/auth/login",
+        None,
+        json!({"identifier":"owner@example.test","password":"recovered bootstrap password"}),
+    )
+    .await;
+    assert_eq!(login.0, 200);
+    let me = business_request(
+        &router,
+        "GET",
+        "/v1/admin/me",
+        login.1["access_token"].as_str(),
+        json!(null),
+    )
+    .await;
+    assert_eq!(me.0, 200);
+    let must_rotate: bool = sqlx::query_scalar("SELECT must_rotate_credential FROM customer_administrators WHERE normalized_identifier='owner@example.test'")
+        .fetch_one(&pool).await.unwrap();
+    assert!(!must_rotate);
+    pool.close().await;
+    drop(probe);
+    fixture.cleanup().await;
+}

@@ -1,3 +1,5 @@
+import { msg, translateKnown, currentLocale } from "@auth360/ui-localization";
+import { UIStrings } from "@auth360/identity-core-ui";
 import { PlatformShell } from "../features/platform-shell";
 import { useMatches, useRouterState } from "@tanstack/react-router";
 import { MotionConfig } from "motion/react";
@@ -25,7 +27,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Auth360 Platform" },
+      { title: msg("auth360Platform") },
     ],
     links: [
       { rel: "stylesheet", href: css },
@@ -36,14 +38,14 @@ export const Route = createRootRoute({
   component: PlatformOutlet,
   errorComponent: () => (
     <main className="p-10">
-      <h1>Unable to load this page</h1>
-      <a href="/">Return home</a>
+      <h1>{msg("unableToLoadPage")}</h1>
+      <a href="/">{msg("returnHome")}</a>
     </main>
   ),
   notFoundComponent: () => (
     <main className="p-10">
-      <h1>Page unavailable</h1>
-      <a href="/">Return home</a>
+      <h1>{msg("pageUnavailable")}</h1>
+      <a href="/">{msg("returnHome")}</a>
     </main>
   ),
 });
@@ -55,7 +57,7 @@ function Document({ children }: { children: React.ReactNode }) {
   };
   return (
     <html
-      lang="en"
+      lang={currentLocale()}
       className="platform-document"
       data-theme={appearance.mode}
       data-palette={appearance.palette}
@@ -65,10 +67,12 @@ function Document({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        <MotionConfig reducedMotion="user" transition={{ duration: 0.2, ease: "easeOut" }}>
-          <div className="platform-viewport">{children}</div>
-        </MotionConfig>
-        <Scripts />
+        <UIStrings translate={translateKnown}>
+          <MotionConfig reducedMotion="user" transition={{ duration: 0.2, ease: "easeOut" }}>
+            <div className="platform-viewport">{children}</div>
+          </MotionConfig>
+          <Scripts />
+        </UIStrings>
       </body>
     </html>
   );
@@ -98,7 +102,7 @@ function PlatformOutlet() {
       workspaceListIncomplete={!!rootData.me?.nextCursor || !!rootData.me?.unavailable}
       workspaceId={workspaceId}
       role={data?.workspace?.role}
-      title={data?.workspace?.name ?? (workspaceId ? "Workspace" : "All workspaces")}
+      title={data?.workspace?.name ?? (workspaceId ? msg("workspace") : msg("allWorkspaces"))}
     >
       <Outlet />
     </PlatformShell>

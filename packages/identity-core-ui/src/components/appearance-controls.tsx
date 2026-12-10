@@ -1,3 +1,4 @@
+import { useUIStrings } from "../lib/ui-text";
 import { useId, type ReactNode } from "react";
 import { Palette, ChevronDown } from "lucide-react";
 import { Field, FieldLabel } from "./field";
@@ -15,6 +16,7 @@ export function AppearanceControls({
   action: string;
   hidden?: ReactNode;
 }) {
+  const ui = useUIStrings();
   const id = useId();
   const { mode, palette } = appearance;
   const forms = (nativeFallback = false) => (
@@ -22,7 +24,7 @@ export function AppearanceControls({
       <form action={action} method="post" className="appearance-toggle">
         {hidden}
         <input type="hidden" name="palette" value={palette} />
-        <span id={id + "-mode"}>Dark mode</span>
+        <span id={id + "-mode"}>{ui("Dark mode")}</span>
         <button
           className="theme-switch"
           type="submit"
@@ -39,7 +41,7 @@ export function AppearanceControls({
         {hidden}
         <input type="hidden" name="mode" value={mode} />
         <Field>
-          <FieldLabel htmlFor={id + "-palette"}>Accent</FieldLabel>
+          <FieldLabel htmlFor={id + "-palette"}>{ui("Accent")}</FieldLabel>
           <div className="appearance-select">
             <select
               id={id + "-palette"}
@@ -49,14 +51,14 @@ export function AppearanceControls({
             >
               {palettes.map((value) => (
                 <option key={value} value={value}>
-                  {label(value)}
+                  {ui(label(value))}
                 </option>
               ))}
             </select>
             <ChevronDown aria-hidden="true" size={16} />
           </div>
         </Field>
-        {nativeFallback && <Button variant="outline">Apply accent</Button>}
+        {nativeFallback && <Button variant="outline">{ui("Apply accent")}</Button>}
       </form>
     </>
   );
@@ -67,23 +69,23 @@ export function AppearanceControls({
           <Button
             variant="ghost"
             className="appearance-trigger group"
-            aria-label="Appearance and theme"
+            aria-label={ui("Appearance and theme")}
           >
             <Palette size={15} />
-            Appearance
+            {ui("Appearance")}
             <ChevronDown
               size={13}
               className="group-data-[state=open]:rotate-180 motion-safe:transition-transform"
             />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="appearance-popover" aria-label="Appearance and theme">
+        <PopoverContent className="appearance-popover" aria-label={ui("Appearance and theme")}>
           {forms()}
         </PopoverContent>
       </Popover>
       <noscript>
         <details>
-          <summary>Appearance and theme</summary>
+          <summary>{ui("Appearance and theme")}</summary>
           {forms(true)}
         </details>
       </noscript>

@@ -1,3 +1,4 @@
+import { withLocale } from "@auth360/ui-localization/server";
 import {
   createServerEntry,
   createStartHandler,
@@ -6,5 +7,6 @@ import {
 import { secureRequest } from "./server/platform.server";
 const handle = createStartHandler(defaultStreamHandler);
 export default createServerEntry({
-  fetch: (request, options) => secureRequest(request, (safe) => handle(safe, options)),
+  fetch: (request, options) =>
+    withLocale(request, () => secureRequest(request, (safe) => handle(safe, options))),
 });

@@ -102,25 +102,39 @@ struct AuditPage {
 struct ErrorBody {
     error: String,
 }
-struct Failure(StatusCode);
+struct Failure {
+    status: StatusCode,
+    reason: Option<&'static str>,
+}
+impl Failure {
+    fn status(status: StatusCode) -> Self {
+        Self {
+            status,
+            reason: None,
+        }
+    }
+}
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
+        let status = self.status;
+        let reason = self.reason;
         (
-            self.0,
+            status,
             Json(ErrorBody {
-                error: match self.0 {
-                    StatusCode::UNAUTHORIZED => "unauthenticated",
-                    StatusCode::FORBIDDEN => "forbidden",
-                    StatusCode::UNPROCESSABLE_ENTITY => "product_unavailable",
-                    StatusCode::NOT_FOUND => "not_found",
-                    StatusCode::CONFLICT => "conflict",
-                    StatusCode::TOO_MANY_REQUESTS => "quota_exceeded",
-                    StatusCode::BAD_REQUEST
-                    | StatusCode::PAYLOAD_TOO_LARGE
-                    | StatusCode::UNSUPPORTED_MEDIA_TYPE => "invalid_request",
-                    _ => "unavailable",
-                }
-                .into(),
+                error: reason
+                    .unwrap_or(match status {
+                        StatusCode::UNAUTHORIZED => "unauthenticated",
+                        StatusCode::FORBIDDEN => "forbidden",
+                        StatusCode::UNPROCESSABLE_ENTITY => "invalid_request",
+                        StatusCode::NOT_FOUND => "not_found",
+                        StatusCode::CONFLICT => "conflict",
+                        StatusCode::TOO_MANY_REQUESTS => "quota_exceeded",
+                        StatusCode::BAD_REQUEST
+                        | StatusCode::PAYLOAD_TOO_LARGE
+                        | StatusCode::UNSUPPORTED_MEDIA_TYPE => "invalid_request",
+                        _ => "unavailable",
+                    })
+                    .into(),
             }),
         )
             .into_response()
@@ -128,7 +142,7 @@ impl IntoResponse for Failure {
 }
 impl From<Error> for Failure {
     fn from(error: Error) -> Self {
-        Self(match error {
+        Self::status(match error {
             Error::Unauthorized => StatusCode::UNAUTHORIZED,
             Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
             Error::RateLimited => StatusCode::TOO_MANY_REQUESTS,
@@ -139,14 +153,14 @@ fn bff(state: &StateData, headers: &HeaderMap) -> Result<(), Failure> {
     let supplied = headers
         .get("x-auth360-bff-key")
         .and_then(|v| v.to_str().ok())
-        .ok_or(Failure(StatusCode::UNAUTHORIZED))?;
+        .ok_or(Failure::status(StatusCode::UNAUTHORIZED))?;
     if supplied.len() > 256
         || !state
             .bff_keys
             .iter()
             .any(|key| bool::from(key.as_bytes().ct_eq(supplied.as_bytes())))
     {
-        return Err(Failure(StatusCode::UNAUTHORIZED));
+        return Err(Failure::status(StatusCode::UNAUTHORIZED));
     }
     Ok(())
 }
@@ -155,7 +169,7 @@ fn session(headers: &HeaderMap) -> Result<&str, Failure> {
         .get("x-auth360-session")
         .and_then(|v| v.to_str().ok())
         .filter(|v| v.len() <= 4096)
-        .ok_or(Failure(StatusCode::UNAUTHORIZED))
+        .ok_or(Failure::status(StatusCode::UNAUTHORIZED))
 }
 #[utoipa::path(post, path="/internal/auth/start", operation_id="platform_start", request_body=StartBody, responses((status=200,body=LoginStart,description="Completed"),(status=400,body=ErrorBody,description="Safe failure"),(status=401,body=ErrorBody,description="Safe failure"),(status=403,body=ErrorBody,description="Safe failure"),(status=404,body=ErrorBody,description="Safe failure"),(status=409,body=ErrorBody,description="Safe failure"),(status=413,body=ErrorBody,description="Safe failure"),(status=429,body=ErrorBody,description="Safe failure"),(status=503,body=ErrorBody,description="Safe failure")), security(("bff"=[])))]
 async fn start(
@@ -201,7 +215,7 @@ async fn me(
         .authenticate(session(&headers)?)
         .await?;
     let mut workspaces:Vec<Workspace>=sqlx::query_as("SELECT w.id,w.name,w.kind,m.role,w.revision FROM platform_workspaces w JOIN platform_memberships m ON m.workspace_id=w.id WHERE m.principal_id=$1 AND ($2::uuid IS NULL OR w.id>$2) ORDER BY w.id LIMIT 101")
-        .bind(principal.id).bind(page.after).fetch_all(&state.pool).await.map_err(|_|Failure(StatusCode::SERVICE_UNAVAILABLE))?;
+        .bind(principal.id).bind(page.after).fetch_all(&state.pool).await.map_err(|_|Failure::status(StatusCode::SERVICE_UNAVAILABLE))?;
     let next_cursor = if workspaces.len() > 100 {
         workspaces.truncate(100);
         workspaces.last().map(|w| w.id)
@@ -225,7 +239,7 @@ async fn workspace(
         .authentication
         .authenticate(session(&headers)?)
         .await?;
-    let value=sqlx::query_as("SELECT w.id,w.name,w.kind,m.role,w.revision FROM platform_workspaces w JOIN platform_memberships m ON m.workspace_id=w.id WHERE m.principal_id=$1 AND w.id=$2").bind(principal.id).bind(id).fetch_optional(&state.pool).await.map_err(|_|Failure(StatusCode::SERVICE_UNAVAILABLE))?.ok_or(Failure(StatusCode::NOT_FOUND))?;
+    let value=sqlx::query_as("SELECT w.id,w.name,w.kind,m.role,w.revision FROM platform_workspaces w JOIN platform_memberships m ON m.workspace_id=w.id WHERE m.principal_id=$1 AND w.id=$2").bind(principal.id).bind(id).fetch_optional(&state.pool).await.map_err(|_|Failure::status(StatusCode::SERVICE_UNAVAILABLE))?.ok_or(Failure::status(StatusCode::NOT_FOUND))?;
     Ok(Json(value))
 }
 #[utoipa::path(post, path="/v1/workspaces", operation_id="platform_create_team", request_body=TeamBody, responses((status=200,body=IdResponse,description="Completed"),(status=400,body=ErrorBody,description="Safe failure"),(status=401,body=ErrorBody,description="Safe failure"),(status=403,body=ErrorBody,description="Safe failure"),(status=404,body=ErrorBody,description="Safe failure"),(status=409,body=ErrorBody,description="Safe failure"),(status=413,body=ErrorBody,description="Safe failure"),(status=429,body=ErrorBody,description="Safe failure"),(status=503,body=ErrorBody,description="Safe failure")), security(("bff"=[],"session"=[])))]
@@ -242,7 +256,7 @@ async fn create_team(
     let id = crate::workspaces::create_team(&state.pool, principal.id, &body.name)
         .await
         .map_err(|error| {
-            Failure(match error {
+            Failure::status(match error {
                 crate::workspaces::Error::Invalid => StatusCode::BAD_REQUEST,
                 crate::workspaces::Error::NotFound => StatusCode::NOT_FOUND,
                 crate::workspaces::Error::Forbidden => StatusCode::FORBIDDEN,
@@ -267,15 +281,23 @@ struct CommandBody {
 }
 impl From<crate::deployments::Error> for Failure {
     fn from(error: crate::deployments::Error) -> Self {
-        Self(match error {
-            crate::deployments::Error::Forbidden => StatusCode::FORBIDDEN,
-            crate::deployments::Error::NotFound => StatusCode::NOT_FOUND,
-            crate::deployments::Error::ProductUnavailable => StatusCode::UNPROCESSABLE_ENTITY,
-            crate::deployments::Error::Invalid => StatusCode::BAD_REQUEST,
-            crate::deployments::Error::Conflict => StatusCode::CONFLICT,
-            crate::deployments::Error::Quota => StatusCode::TOO_MANY_REQUESTS,
-            crate::deployments::Error::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        })
+        use crate::deployments::Error as E;
+        let (status, reason) = match error {
+            E::Forbidden => (StatusCode::FORBIDDEN, "forbidden"),
+            E::NotFound => (StatusCode::NOT_FOUND, "not_found"),
+            E::ProductUnavailable => (StatusCode::UNPROCESSABLE_ENTITY, "product_unavailable"),
+            E::Invalid => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_request"),
+            E::Conflict => (StatusCode::CONFLICT, "conflict"),
+            E::Quota => (StatusCode::TOO_MANY_REQUESTS, "capacity_unavailable"),
+            E::EntitlementLimit => (StatusCode::TOO_MANY_REQUESTS, "entitlement_limit_reached"),
+            E::PolicyUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "policy_unavailable"),
+            E::SponsorshipUnresolved => (StatusCode::SERVICE_UNAVAILABLE, "sponsorship_unresolved"),
+            E::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+        };
+        Self {
+            status,
+            reason: Some(reason),
+        }
     }
 }
 #[utoipa::path(get, path="/v1/catalog", operation_id="platform_catalog", responses((status=200,body=Catalog,description="Completed"),(status=400,body=ErrorBody,description="Safe failure"),(status=401,body=ErrorBody,description="Safe failure"),(status=403,body=ErrorBody,description="Safe failure"),(status=404,body=ErrorBody,description="Safe failure"),(status=409,body=ErrorBody,description="Safe failure"),(status=413,body=ErrorBody,description="Safe failure"),(status=429,body=ErrorBody,description="Safe failure"),(status=503,body=ErrorBody,description="Safe failure")), security(("bff"=[],"session"=[])))]
@@ -324,7 +346,7 @@ async fn deployments(
     };
     Ok(Json(DeploymentPage { items, next_cursor }))
 }
-#[utoipa::path(post, path="/v1/workspaces/{workspace}/deployments", operation_id="platform_create_deployment", request_body=crate::deployments::CreateDeployment, params(("workspace" = Uuid, Path)), responses((status=422,body=ErrorBody,description="Product unavailable"),(status=202,body=IdResponse,description="Completed"),(status=400,body=ErrorBody,description="Safe failure"),(status=401,body=ErrorBody,description="Safe failure"),(status=403,body=ErrorBody,description="Safe failure"),(status=404,body=ErrorBody,description="Safe failure"),(status=409,body=ErrorBody,description="Safe failure"),(status=413,body=ErrorBody,description="Safe failure"),(status=429,body=ErrorBody,description="Safe failure"),(status=503,body=ErrorBody,description="Safe failure")), security(("bff"=[],"session"=[])))]
+#[utoipa::path(post, path="/v1/workspaces/{workspace}/deployments", operation_id="platform_create_deployment", request_body=crate::deployments::CreateDeployment, params(("workspace" = Uuid, Path)), responses((status=422,body=ErrorBody,description="Product unavailable"),(status=202,body=IdResponse,description="Completed"),(status=422,body=ErrorBody,description="Invalid fields or unavailable product"),(status=400,body=ErrorBody,description="Safe failure"),(status=401,body=ErrorBody,description="Safe failure"),(status=403,body=ErrorBody,description="Safe failure"),(status=404,body=ErrorBody,description="Safe failure"),(status=409,body=ErrorBody,description="Safe failure"),(status=413,body=ErrorBody,description="Safe failure"),(status=429,body=ErrorBody,description="Safe failure"),(status=503,body=ErrorBody,description="Safe failure")), security(("bff"=[],"session"=[])))]
 async fn create_deployment(
     State(state): State<Arc<StateData>>,
     headers: HeaderMap,
@@ -357,7 +379,7 @@ async fn deployment_command(
         "stop" => Command::Stop,
         "retry" => Command::Retry,
         "retire" if body.confirm_retained_retirement => Command::Retire,
-        _ => return Err(Failure(StatusCode::BAD_REQUEST)),
+        _ => return Err(Failure::status(StatusCode::BAD_REQUEST)),
     };
     crate::deployments::command(
         &state.pool,
@@ -427,7 +449,7 @@ async fn invitation_preview(
                 principal
                     .verified_email
                     .as_deref()
-                    .ok_or(Failure(StatusCode::FORBIDDEN))?,
+                    .ok_or(Failure::status(StatusCode::FORBIDDEN))?,
             )
             .await?,
     ))
@@ -447,7 +469,7 @@ async fn invitation_accept(
             principal
                 .verified_email
                 .as_deref()
-                .ok_or(Failure(StatusCode::FORBIDDEN))?,
+                .ok_or(Failure::status(StatusCode::FORBIDDEN))?,
             principal.id,
         )
         .await?;
@@ -465,8 +487,8 @@ async fn invite(
         .authentication
         .authenticate(session(&headers)?)
         .await?;
-    let role =
-        auth360_platform_domain::Role::parse(&body.role).ok_or(Failure(StatusCode::BAD_REQUEST))?;
+    let role = auth360_platform_domain::Role::parse(&body.role)
+        .ok_or(Failure::status(StatusCode::BAD_REQUEST))?;
     let id = state
         .invitations
         .create(
@@ -498,7 +520,7 @@ async fn revoke_invite(
     Ok(StatusCode::NO_CONTENT)
 }
 fn workspace_error(error: crate::workspaces::Error) -> Failure {
-    Failure(match error {
+    Failure::status(match error {
         crate::workspaces::Error::NotFound => StatusCode::NOT_FOUND,
         crate::workspaces::Error::Forbidden => StatusCode::FORBIDDEN,
         crate::workspaces::Error::Conflict => StatusCode::CONFLICT,
@@ -523,7 +545,8 @@ async fn change_member(
         .role
         .as_deref()
         .map(|value| {
-            auth360_platform_domain::Role::parse(value).ok_or(Failure(StatusCode::BAD_REQUEST))
+            auth360_platform_domain::Role::parse(value)
+                .ok_or(Failure::status(StatusCode::BAD_REQUEST))
         })
         .transpose()?;
     crate::workspaces::change_member(
@@ -591,14 +614,14 @@ async fn settings(
         .pool
         .begin()
         .await
-        .map_err(|_| Failure(StatusCode::SERVICE_UNAVAILABLE))?;
+        .map_err(|_| Failure::status(StatusCode::SERVICE_UNAVAILABLE))?;
     let role =
         crate::deployments::authorize(&mut tx, workspace, principal.id, Action::ReadStatus).await?;
     if !matches!(role, Role::Owner | Role::Admin) {
-        return Err(Failure(StatusCode::FORBIDDEN));
+        return Err(Failure::status(StatusCode::FORBIDDEN));
     }
-    let mut members:Vec<Member>=sqlx::query_as("SELECT m.principal_id,p.display_name,m.role FROM platform_memberships m JOIN platform_principals p ON p.id=m.principal_id WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.principal_id>$2) ORDER BY m.principal_id LIMIT 101").bind(workspace).bind(page.after).fetch_all(&mut *tx).await.map_err(|_|Failure(StatusCode::SERVICE_UNAVAILABLE))?;
-    let invitations:Vec<Invitation>=sqlx::query_as("SELECT id,recipient_email,role,expires_at FROM platform_invitations WHERE workspace_id=$1 AND consumed_by IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY id LIMIT 100").bind(workspace).fetch_all(&mut *tx).await.map_err(|_|Failure(StatusCode::SERVICE_UNAVAILABLE))?;
+    let mut members:Vec<Member>=sqlx::query_as("SELECT m.principal_id,p.display_name,m.role FROM platform_memberships m JOIN platform_principals p ON p.id=m.principal_id WHERE m.workspace_id=$1 AND ($2::uuid IS NULL OR m.principal_id>$2) ORDER BY m.principal_id LIMIT 101").bind(workspace).bind(page.after).fetch_all(&mut *tx).await.map_err(|_|Failure::status(StatusCode::SERVICE_UNAVAILABLE))?;
+    let invitations:Vec<Invitation>=sqlx::query_as("SELECT id,recipient_email,role,expires_at FROM platform_invitations WHERE workspace_id=$1 AND consumed_by IS NULL AND revoked_at IS NULL AND expires_at>now() ORDER BY id LIMIT 100").bind(workspace).fetch_all(&mut *tx).await.map_err(|_|Failure::status(StatusCode::SERVICE_UNAVAILABLE))?;
     let next_member_cursor = if members.len() > 100 {
         members.truncate(100);
         members.last().map(|m| m.principal_id)
@@ -635,7 +658,7 @@ async fn reports(
         .pool
         .begin()
         .await
-        .map_err(|_| Failure(StatusCode::SERVICE_UNAVAILABLE))?;
+        .map_err(|_| Failure::status(StatusCode::SERVICE_UNAVAILABLE))?;
     crate::deployments::authorize(
         &mut tx,
         workspace,
@@ -643,7 +666,7 @@ async fn reports(
         auth360_platform_domain::Action::ReadReports,
     )
     .await?;
-    let items:Vec<AuditEvent>=sqlx::query_as("SELECT id,actor_id,action,resource_id,created_at FROM platform_audit WHERE workspace_id=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM platform_audit WHERE workspace_id=$1 AND id=$2)) ORDER BY created_at DESC,id DESC LIMIT 100").bind(workspace).bind(page.after).fetch_all(&mut *tx).await.map_err(|_|Failure(StatusCode::SERVICE_UNAVAILABLE))?;
+    let items:Vec<AuditEvent>=sqlx::query_as("SELECT id,actor_id,action,resource_id,created_at FROM platform_audit WHERE workspace_id=$1 AND ($2::uuid IS NULL OR (created_at,id)<(SELECT created_at,id FROM platform_audit WHERE workspace_id=$1 AND id=$2)) ORDER BY created_at DESC,id DESC LIMIT 100").bind(workspace).bind(page.after).fetch_all(&mut *tx).await.map_err(|_|Failure::status(StatusCode::SERVICE_UNAVAILABLE))?;
     let next_cursor = if items.len() == 100 {
         items.last().map(|item| item.id)
     } else {
@@ -680,7 +703,7 @@ async fn security(request: axum::extract::Request, next: Next) -> Response {
     let started = std::time::Instant::now();
     let mut response = tokio::time::timeout(std::time::Duration::from_secs(15), next.run(request))
         .await
-        .unwrap_or_else(|_| Failure(StatusCode::SERVICE_UNAVAILABLE).into_response());
+        .unwrap_or_else(|_| Failure::status(StatusCode::SERVICE_UNAVAILABLE).into_response());
     if (response.status().is_client_error() || response.status().is_server_error())
         && !response
             .headers()
@@ -693,7 +716,7 @@ async fn security(request: axum::extract::Request, next: Next) -> Response {
             }
             status => status,
         };
-        response = Failure(status).into_response();
+        response = Failure::status(status).into_response();
     }
     response
         .headers_mut()
@@ -743,6 +766,11 @@ pub fn router(state: StateData) -> Result<Router, &'static str> {
             get(configuration),
         )
         .route("/v1/catalog", get(catalog))
+        .route("/v1/workspaces/{workspace}/entitlements", get(entitlements))
+        .route(
+            "/v1/workspaces/{workspace}/provisioning-context",
+            get(provisioning_context),
+        )
         .route("/v1/workspaces/{workspace}", get(workspace))
         .route("/internal/invitations/preview", post(invitation_preview))
         .route("/internal/invitations/accept", post(invitation_accept))
@@ -793,6 +821,39 @@ async fn configuration(
         crate::deployments::configuration(&state.pool, workspace, principal.id, id).await?,
     ))
 }
+
+#[utoipa::path(get,path="/v1/workspaces/{workspace}/provisioning-context",operation_id="platform_provisioning_context",params(("workspace"=Uuid,Path)),responses((status=200,body=crate::runtime::ProvisioningContext,description="Trusted presentation"),(status=401,body=ErrorBody,description="Unauthenticated"),(status=404,body=ErrorBody,description="Not found"),(status=503,body=ErrorBody,description="Unavailable")),security(("bff"=[],"session"=[])))]
+async fn provisioning_context(
+    State(state): State<Arc<StateData>>,
+    headers: HeaderMap,
+    Path(workspace): Path<Uuid>,
+) -> Result<Json<crate::runtime::ProvisioningContext>, Failure> {
+    bff(&state, &headers)?;
+    let principal = state
+        .authentication
+        .authenticate(session(&headers)?)
+        .await?;
+    Ok(Json(
+        crate::runtime::presentation(&state.pool, workspace, principal.id).await?,
+    ))
+}
+
+#[utoipa::path(get,path="/v1/workspaces/{workspace}/entitlements",operation_id="platform_entitlements",params(("workspace"=Uuid,Path)),responses((status=200,body=crate::entitlements::Summary,description="Account allowance snapshot"),(status=401,body=ErrorBody,description="Unauthenticated"),(status=404,body=ErrorBody,description="Not found"),(status=503,body=ErrorBody,description="Policy unavailable")),security(("bff"=[],"session"=[])))]
+async fn entitlements(
+    State(state): State<Arc<StateData>>,
+    headers: HeaderMap,
+    Path(workspace): Path<Uuid>,
+) -> Result<Json<crate::entitlements::Summary>, Failure> {
+    bff(&state, &headers)?;
+    let principal = state
+        .authentication
+        .authenticate(session(&headers)?)
+        .await?;
+    Ok(Json(
+        crate::entitlements::summary(&state.pool, workspace, principal.id).await?,
+    ))
+}
+
 struct SecuritySchemes;
 impl utoipa::Modify for SecuritySchemes {
     fn modify(&self, document: &mut utoipa::openapi::OpenApi) {
@@ -810,7 +871,7 @@ impl utoipa::Modify for SecuritySchemes {
     }
 }
 #[derive(utoipa::OpenApi)]
-#[openapi(info(title="Auth360 platform API",version="0.1.0",description="Independent platform boundary. All business operations require the trusted BFF and current platform session; product credentials grant no platform authority."),paths(configuration,start,complete,logout,me,workspace,create_team,catalog,deployments,create_deployment,deployment_command,handoff,invitation_preview,invitation_accept,invite,revoke_invite,change_member,rename_workspace,settings,reports,ready,liveness),modifiers(&SecuritySchemes))]
+#[openapi(info(title="Auth360 platform API",version="0.1.0",description="Independent platform boundary. All business operations require the trusted BFF and current platform session; product credentials grant no platform authority."),paths(entitlements,provisioning_context,configuration,start,complete,logout,me,workspace,create_team,catalog,deployments,create_deployment,deployment_command,handoff,invitation_preview,invitation_accept,invite,revoke_invite,change_member,rename_workspace,settings,reports,ready,liveness),modifiers(&SecuritySchemes))]
 struct ApiDocument;
 /// Deterministic platform-only API contract, independent of product inventories.
 pub fn openapi() -> utoipa::openapi::OpenApi {

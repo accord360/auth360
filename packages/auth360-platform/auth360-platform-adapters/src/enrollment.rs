@@ -44,6 +44,13 @@ pub(crate) async fn enroll_in_transaction(
     if !enabled {
         return Err(Unavailable);
     }
+    sqlx::query(
+        "INSERT INTO platform_entitlement_accounts(principal_id) VALUES($1) ON CONFLICT DO NOTHING",
+    )
+    .bind(principal_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| Unavailable)?;
     let existing: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM platform_workspaces WHERE personal_principal_id=$1")
             .bind(principal_id)
@@ -54,7 +61,7 @@ pub(crate) async fn enroll_in_transaction(
         id
     } else {
         let id = Uuid::new_v4();
-        sqlx::query("INSERT INTO platform_workspaces(id,kind,personal_principal_id,name) VALUES ($1,'personal',$2,'Personal workspace')")
+        sqlx::query("INSERT INTO platform_workspaces(id,kind,personal_principal_id,name,sponsor_id) VALUES ($1,'personal',$2,'Personal workspace',$2)")
             .bind(id).bind(principal_id).execute(&mut **tx).await.map_err(|_| Unavailable)?;
         sqlx::query("INSERT INTO platform_memberships(workspace_id,principal_id,role) VALUES($1,$2,'owner')")
             .bind(id).bind(principal_id).execute(&mut **tx).await.map_err(|_| Unavailable)?;

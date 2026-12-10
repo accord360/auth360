@@ -5,7 +5,7 @@ context: |
   apps/auth360-api; TanStack Start SSR and its server-only BFF live in
   apps/auth360-ui. Domain/application/adapters live in packages/auth360-platform.
   The independent generated boundary is packages/auth360-platform-api-client.
-  apps/auth360-api-old and apps/auth360-web-old preserve the legacy applications.
+  Retired Realm applications were removed; historical records are not active setup instructions.
   Customer Identity deployables reuse packages/customer-identity and identity-core;
   the platform never imports their persistence. Workforce Identity is catalog-only.
   Platform authentication uses a dedicated Customer Identity OIDC installation.

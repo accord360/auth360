@@ -17,6 +17,9 @@ pub enum Error {
     Invalid,
     Conflict,
     Quota,
+    EntitlementLimit,
+    PolicyUnavailable,
+    SponsorshipUnresolved,
     Unavailable,
 }
 /// Supported creation payload, with no image/command/mount inputs.
@@ -133,6 +136,9 @@ pub async fn create(
             .map_err(|_| Error::Invalid)?,
     );
     let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
+    crate::entitlements::check_authority(&mut tx, workspace, actor, Action::OperateDeployment)
+        .await?;
+    let account = crate::entitlements::lock(&mut tx, workspace, Some(actor)).await?;
     authorize(&mut tx, workspace, actor, Action::OperateDeployment).await?;
     let prior:Option<(Vec<u8>,Uuid)>=sqlx::query_as("SELECT payload_hash,deployment_id FROM platform_deployment_requests WHERE workspace_id=$1 AND actor_id=$2 AND idempotency_key=$3").bind(workspace).bind(actor).bind(&input.idempotency_key).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     if let Some((prior, id)) = prior {
@@ -141,6 +147,7 @@ pub async fn create(
         }
         return Ok(id);
     }
+    account.admit(&mut tx).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(36032000)")
         .execute(&mut *tx)
         .await
@@ -174,6 +181,9 @@ pub async fn create(
     };
     let ui_base_path = format!("/customer-identity/{id}");
     sqlx::query("INSERT INTO platform_deployments(workspace_id,id,name,product,administrator_identifier,status,desired_state,desired_version,api_port,ui_port,backend,custody_profile,api_origin,ui_origin,ui_base_path) VALUES($1,$2,$3,'customer_identity',$4,'requested','running',$6,32000+$5,33000+$5,$7,$8,$9,$10,$11)").bind(workspace).bind(id).bind(name).bind(identifier).bind(slot).bind(if backend=="kubernetes" {"kubernetes-v1"} else {"local-v1"}).bind(backend).bind(profile).bind(api_origin).bind(ui_origin).bind(ui_base_path).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    sqlx::query("INSERT INTO platform_server_reservations(workspace_id,deployment_id,account_id,policy_revision) VALUES($1,$2,$3,$4)")
+        .bind(workspace).bind(id).bind(account.id).bind(account.policy.as_ref().ok_or(Error::PolicyUnavailable)?.revision)
+        .execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
     sqlx::query("INSERT INTO platform_deployment_requests(workspace_id,actor_id,idempotency_key,payload_hash,deployment_id) VALUES($1,$2,$3,$4,$5)").bind(workspace).bind(actor).bind(input.idempotency_key).bind(hash.as_slice()).bind(id).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     sqlx::query("INSERT INTO platform_jobs(id,workspace_id,deployment_id,actor_id,command) VALUES($1,$2,$3,$4,'create')").bind(Uuid::new_v4()).bind(workspace).bind(id).bind(actor).execute(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     event(&mut tx, workspace, actor, id, "deployment.requested").await?;
@@ -197,6 +207,7 @@ pub async fn list(
 #[derive(Serialize, sqlx::FromRow, utoipa::ToSchema)]
 pub struct Configuration {
     pub id: Uuid,
+    pub backend: String,
     pub desired_version: String,
     pub installed_version: Option<String>,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -211,7 +222,7 @@ pub async fn configuration(
 ) -> Result<Configuration, Error> {
     let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
     authorize(&mut tx, workspace, actor, Action::ReadConfiguration).await?;
-    let value=sqlx::query_as("SELECT id,desired_version,installed_version,created_at,updated_at FROM platform_deployments WHERE workspace_id=$1 AND id=$2").bind(workspace).bind(id).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
+    let value=sqlx::query_as("SELECT id,backend,desired_version,installed_version,created_at,updated_at FROM platform_deployments WHERE workspace_id=$1 AND id=$2").bind(workspace).bind(id).fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?.ok_or(Error::NotFound)?;
     Ok(value)
 }
 /// Admit a lifecycle command with an exact revision and durable job/audit record.

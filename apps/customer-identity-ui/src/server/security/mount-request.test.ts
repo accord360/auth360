@@ -1,3 +1,5 @@
+import { withLocale } from "@auth360/ui-localization/server";
+import { msg } from "@auth360/ui-localization";
 import { it, expect, vi, afterEach } from "vitest";
 import { secureRequest } from "./request.server";
 vi.mock("../../styles/app.css?url", () => ({ default: "/assets/customer.css" }));
@@ -48,4 +50,37 @@ it.each(["light", "dark"])("preserves %s appearance and mount assets on errors",
     expect(html).toContain(`data-palette="${palette}"`);
     expect(html).toContain("/customer-identity/platform-auth/assets/");
   }
+});
+
+it("persists the shared language preference through a managed mount without forwarding platform authority", async () => {
+  vi.stubEnv("CUSTOMER_UI_ENVIRONMENT", "local");
+  vi.stubEnv("CUSTOMER_UI_PUBLIC_ORIGIN", "http://localhost:3000");
+  vi.stubEnv("CUSTOMER_UI_BASE_PATH", "/customer-identity/platform-auth");
+  vi.stubEnv("CUSTOMER_UI_SESSION_KEYS", Buffer.alloc(32, 1).toString("base64url"));
+  vi.stubEnv("API_URL", "http://api:3002");
+  const mount = "/customer-identity/platform-auth";
+  const post = new Request("http://localhost:3000" + mount + "/locale", {
+    method: "POST",
+    headers: { origin: "http://localhost:3000" },
+    body: new URLSearchParams({ locale: "hi", return: "/admin/account" }),
+  });
+  const saved = await withLocale(post, () => secureRequest(post, () => new Response("unexpected")));
+  expect(saved.status).toBe(303);
+  expect(saved.headers.get("location")).toBe(mount + "/admin/account");
+  expect(saved.headers.get("set-cookie")).toContain("auth360_locale=hi; Path=/;");
+  const request = new Request("http://localhost:3000" + mount + "/admin/account", {
+    headers: { cookie: "auth360_locale=hi; auth360_platform_session=private" },
+  });
+  const response = await withLocale(request, () =>
+    secureRequest(request, (safe) => {
+      expect(safe.headers.get("cookie")).toContain("auth360_locale=hi");
+      expect(safe.headers.get("cookie")).not.toContain("auth360_platform_session");
+      return new Response(`<html><body>${msg("locale.label")}</body></html>`, {
+        headers: { "content-type": "text/html" },
+      });
+    }),
+  );
+  const html = await response.text();
+  expect(html).toContain('lang="hi"');
+  expect(html).toContain("भाषा");
 });

@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Architecture
 
 The new Auth360 platform runs from `apps/auth360-api` and `apps/auth360-ui`.
@@ -17,7 +19,9 @@ options and transient authenticator responses reach the isolated non-hydrated
 browser controller. Product administrator and platform/workforce sessions are
 independent. See [passkey boundaries](customer-passkeys.md).
 
-The existing Auth360 platform has two deployables: a Rust/Axum domain API and a TanStack Start
+## Historical Realm application architecture
+
+The former Realm application had two deployables: a Rust/Axum domain API and a TanStack Start
 React/TypeScript SSR web server. PostgreSQL is the supporting datastore.
 The [API README](../apps/auth360-api-old/README.md),
 [web README](../apps/auth360-web-old/README.md) and
@@ -284,7 +288,7 @@ See the [library guide](../packages/customer-identity/README.md) for checks and
 `apps/customer-identity-ui` is the customer product's independent SSR deployable.
 Administrator and directory-customer areas share presentation but use separate sealed
 session cookies and API authorization contexts. Its generated client comes from
-`packages/customer-identity-api-client`; it imports neither Rust nor the legacy web app.
+`packages/customer-identity/customer-identity-api-client`; it imports neither Rust nor the legacy web app.
 Native credential, proof, consent and external callback routes run only on the UI server.
 See the [customer UI guide](../apps/customer-identity-ui/README.md) for deployment and checks.
 

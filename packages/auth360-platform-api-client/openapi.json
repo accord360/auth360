@@ -125,6 +125,9 @@
       "Configuration": {
         "description": "Sanitized configuration view; no bootstrap identifier, credentials or key paths.",
         "properties": {
+          "backend": {
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -149,6 +152,7 @@
         },
         "required": [
           "id",
+          "backend",
           "desired_version",
           "created_at",
           "updated_at"
@@ -523,6 +527,24 @@
         ],
         "type": "object"
       },
+      "ProvisioningContext": {
+        "description": "Bounded installation presentation; contains no custody or connection configuration.",
+        "properties": {
+          "backend": {
+            "description": "Supported backend, selected by the installation rather than the browser.",
+            "type": "string"
+          },
+          "presentation": {
+            "description": "managed or local_developer.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "backend",
+          "presentation"
+        ],
+        "type": "object"
+      },
       "RenameBody": {
         "additionalProperties": false,
         "properties": {
@@ -577,6 +599,78 @@
         },
         "required": [
           "return_path"
+        ],
+        "type": "object"
+      },
+      "Summary": {
+        "description": "Safe snapshot with aggregate counts only, no other workspace or account IDs.",
+        "properties": {
+          "can_create": {
+            "type": "boolean"
+          },
+          "eligible_products": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "is_sponsor": {
+            "type": "boolean"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "over_limit": {
+            "type": "boolean"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "policy_revision": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remaining": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "upgrade_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "used": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan",
+          "eligible_products",
+          "scope",
+          "used",
+          "limit",
+          "remaining",
+          "over_limit",
+          "policy_revision",
+          "can_create",
+          "is_sponsor",
+          "observed_at"
         ],
         "type": "object"
       },
@@ -2010,7 +2104,7 @@
                 }
               }
             },
-            "description": "Product unavailable"
+            "description": "Invalid fields or unavailable product"
           },
           "429": {
             "content": {
@@ -2364,6 +2458,71 @@
               }
             },
             "description": "Safe failure"
+          }
+        },
+        "security": [
+          {
+            "bff": [],
+            "session": []
+          }
+        ],
+        "tags": []
+      }
+    },
+    "/v1/workspaces/{workspace}/entitlements": {
+      "get": {
+        "operationId": "platform_entitlements",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            },
+            "description": "Account allowance snapshot"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Policy unavailable"
           }
         },
         "security": [
@@ -2743,6 +2902,71 @@
               }
             },
             "description": "Safe failure"
+          }
+        },
+        "security": [
+          {
+            "bff": [],
+            "session": []
+          }
+        ],
+        "tags": []
+      }
+    },
+    "/v1/workspaces/{workspace}/provisioning-context": {
+      "get": {
+        "operationId": "platform_provisioning_context",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningContext"
+                }
+              }
+            },
+            "description": "Trusted presentation"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unavailable"
           }
         },
         "security": [

@@ -1,3 +1,4 @@
+import { msg, enumLabel } from "@auth360/ui-localization";
 import { useId } from "react";
 import { Field, FieldLabel, FieldDescription } from "@auth360/identity-core-ui";
 import type { Workspace } from "../server/platform.server";
@@ -16,7 +17,7 @@ export function WorkspaceSelector({
   return (
     <div className="m-3 rounded-xl border bg-muted/30 p-3">
       <Field>
-        <FieldLabel htmlFor={id}>Workspace</FieldLabel>
+        <FieldLabel htmlFor={id}>{msg("workspace")}</FieldLabel>
         <select
           id={id}
           value={currentId ?? ""}
@@ -29,24 +30,24 @@ export function WorkspaceSelector({
           }}
         >
           <option value="" disabled>
-            Choose a workspace
+            {msg("chooseWorkspace")}
           </option>
           {currentId && !workspaces.some((workspace) => workspace.id === currentId) && (
             <option value={currentId}>{currentName}</option>
           )}
           {workspaces.map((workspace) => (
             <option key={workspace.id} value={workspace.id}>
-              {workspace.name} · {workspace.role.replaceAll("_", " ")}
+              {workspace.name} · {enumLabel(workspace.role)}
             </option>
           ))}
         </select>
         <FieldDescription id={`${id}-help`}>
           {incomplete
-            ? "More workspaces may be available in the full list."
-            : "Switch your workspace context."}
+            ? msg("moreWorkspacesMayBeAvailableInFullList")
+            : msg("switchYourWorkspaceContext")}
         </FieldDescription>
         <a className="text-xs text-primary underline" href="/workspaces">
-          View all workspaces
+          {msg("viewAllWorkspaces")}
         </a>
       </Field>
     </div>

@@ -38,3 +38,22 @@ it("uses persisted HTTPS endpoints for a ready Kubernetes server", () => {
   );
   expect(html).not.toContain("localhost");
 });
+it("keeps a ready console action when a different server is pending and retains retired guidance", () => {
+  const html = renderToStaticMarkup(
+    <GettingStarted
+      workspaceId="workspace"
+      role="owner"
+      items={[
+        server("provisioning"),
+        { ...server("ready"), ui_origin: "https://ready.example.test", ui_base_path: "/customer" },
+      ]}
+    />,
+  );
+  expect(html).toContain("Your server is running");
+  expect(html).toContain('href="https://ready.example.test/customer/admin/identity-directories"');
+  const retired = renderToStaticMarkup(
+    <GettingStarted workspaceId="workspace" role="owner" items={[server("retired")]} />,
+  );
+  expect(retired).toContain("retirement does not free a slot");
+  expect(retired).not.toContain('href="/workspaces/workspace/new"');
+});

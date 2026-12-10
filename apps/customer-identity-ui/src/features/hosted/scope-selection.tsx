@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { Field, FieldLabel, FieldDescription, Textarea } from "@auth360/identity-core-ui";
 import type { ScopeCatalog } from "../../server/scope-catalog.server";
 import { permissionLabel } from "./consent";
@@ -14,24 +15,22 @@ export function ScopeSelection({ catalog, value = "" }: { catalog: ScopeCatalog;
   const manual = [...selected].filter((value) => !known.has(value)).join("\n");
   return (
     <fieldset className="grid min-w-0 gap-4 rounded-xl border p-4">
-      <legend className="px-1 font-semibold">Provider scopes</legend>
+      <legend className="px-1 font-semibold">{msg("providerScopes")}</legend>
       <p className="text-sm text-muted-foreground">
-        Choose the permissions this OAuth configuration may request. Suggestions describe provider
-        support, not permissions already granted to your client or customers. Select at most 20
-        scopes.
+        {msg("choosePermissionsOauthConfigurationMayRequestSuggestionsDescribe")}
       </p>
       <input type="hidden" name="_scope_picker" value="1" />
       <p className="text-xs text-muted-foreground" role="status">
         {catalog.state === "published"
-          ? "Loaded from the provider’s published catalog."
+          ? msg("loadedFromProviderPublishedCatalog")
           : catalog.state === "fallback"
-            ? "The published catalog is unavailable. Showing bundled suggestions; manual entry remains available."
-            : "This service uses manual scope entry."}
+            ? msg("publishedCatalogIsUnavailableShowingBundledSuggestionsManual")
+            : msg("serviceUsesManualScopeEntry")}
       </p>
       {!!catalog.options.length && (
         <div
           className="grid max-h-72 gap-3 overflow-y-auto rounded-lg border bg-background p-3"
-          aria-label="Available provider scopes"
+          aria-label={msg("availableProviderScopes")}
         >
           {catalog.options.map((option, index) => {
             const knownLabel = permissionLabel(option.value);
@@ -59,7 +58,7 @@ export function ScopeSelection({ catalog, value = "" }: { catalog: ScopeCatalog;
         </div>
       )}
       <Field>
-        <FieldLabel htmlFor="scopes">Additional scopes (manual)</FieldLabel>
+        <FieldLabel htmlFor="scopes">{msg("additionalScopesManual")}</FieldLabel>
         <Textarea
           id="scopes"
           name="scopes"
@@ -69,9 +68,7 @@ export function ScopeSelection({ catalog, value = "" }: { catalog: ScopeCatalog;
           aria-describedby="manual-scopes-help"
         />
         <FieldDescription id="manual-scopes-help">
-          Enter exact scope tokens, one per line. Custom scopes are kept when editing. Checked and
-          manually entered scopes are combined without duplicates; saving does not expand existing
-          customer approvals.
+          {msg("enterExactScopeTokensOnePerLineCustom")}
         </FieldDescription>
       </Field>
       {catalog.source && (
@@ -81,7 +78,7 @@ export function ScopeSelection({ catalog, value = "" }: { catalog: ScopeCatalog;
           target="_blank"
           rel="noreferrer noopener"
         >
-          View published scope catalog
+          {msg("viewPublishedScopeCatalog")}
         </a>
       )}
     </fieldset>

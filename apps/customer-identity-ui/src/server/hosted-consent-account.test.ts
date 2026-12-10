@@ -66,7 +66,8 @@ it("shows the customer profile obtained with the directory session, never admini
   expect(html).toContain("Use a different account");
   expect(html).not.toContain("customer-session-canary");
   expect(html).not.toContain("administrator-session-canary");
-  expect(html).not.toContain("<script");
+  expect(html).not.toMatch(/<script[^>]*src=/);
+  expect(html).toContain('data-locale-auto-submit=""');
   expect(transport).toHaveBeenCalledTimes(2);
 });
 
@@ -314,7 +315,8 @@ it.each([
     expect(html).toContain("Read your calendars and events");
     expect(html).toContain('form="agent-consent-decision"');
     expect(html).not.toContain('name="duration_seconds"');
-    expect(html).not.toContain("<script");
+    expect(html).not.toMatch(/<script[^>]*src=/);
+    expect(html).toContain('data-locale-auto-submit=""');
     expect(html).not.toContain("customer-session-canary");
     const eligibility = calls.findIndex((r) => r.url.endsWith("/authentication"));
     const binding = calls.findIndex((r) => r.url.endsWith("/authenticate"));

@@ -73,3 +73,9 @@ operator readiness and actions; read-only users receive no editing form. A
 TanStack Form/Zod form submits non-secret choices to the host’s native safety
 preview; the API remains responsible for current revisions and lockout prevention.
 Directory settings no longer duplicates the passkey controls.
+
+Directory overview lifecycle actions distinguish Disabled (Enable available to writers)
+from terminal Retired (no enable/disable/retire controls). The server dispatcher and
+API still resolve current authority and revision; this restores existing behavior.
+
+Audit log tables use the API occurred_at_seconds instant, formatted in the viewer browser time zone, and show actor, target and localized attribution plane. Missing actors retain the standard unavailable marker; filtering and cursor pagination are unchanged.

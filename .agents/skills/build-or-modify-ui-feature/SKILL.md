@@ -5,12 +5,7 @@ description: Build or modify Auth360 web console routes, shared React features, 
 
 # Build or modify a web UI feature
 
-Select the owning app: `apps/auth360-ui` for the platform,
-`apps/customer-identity-ui` for the independent product, or
-`apps/auth360-web-old` for legacy Realm behavior. Read that app’s README first.
-Thin routes in `src/routes` resolve loaders into shared
-Realm or management features in `src/features`. Preserve the same Realm behavior
-under managed and standalone prefixes; API authorization remains authoritative.
+Select the owning app: `apps/auth360-ui` for the platform or `apps/customer-identity-ui` for the independent product. Read that app’s README first. Thin routes resolve loaders into shared features. Preserve API authorization, native hosted forms and request-local English/Hindi localization. Retired Realm applications are historical only.
 
 - Use shadcn controls, Tailwind semantic tokens and Lucide icons.
 - Every visible field uses shadcn Field with FieldLabel/FieldDescription/FieldError

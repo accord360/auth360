@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Relay360 email transport
 
 Auth360 can send all active product email through the standalone Relay360

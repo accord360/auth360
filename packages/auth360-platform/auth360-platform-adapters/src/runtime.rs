@@ -3,6 +3,50 @@ use crate::deployments::Error;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
+
+/// Bounded installation presentation; contains no custody or connection configuration.
+#[derive(Debug, PartialEq, Serialize, utoipa::ToSchema)]
+pub struct ProvisioningContext {
+    /// Supported backend, selected by the installation rather than the browser.
+    pub backend: String,
+    /// managed or local_developer.
+    pub presentation: String,
+}
+impl ProvisioningContext {
+    fn from_backend(backend: String) -> Result<Self, Error> {
+        let presentation = match backend.as_str() {
+            "compose" => "local_developer",
+            "kubernetes" => "managed",
+            _ => return Err(Error::Unavailable),
+        };
+        Ok(Self {
+            backend,
+            presentation: presentation.into(),
+        })
+    }
+}
+/// Resolve trusted presentation only for a current workspace member.
+pub async fn presentation(
+    pool: &PgPool,
+    workspace: Uuid,
+    actor: Uuid,
+) -> Result<ProvisioningContext, Error> {
+    let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
+    crate::deployments::authorize(
+        &mut tx,
+        workspace,
+        actor,
+        auth360_platform_domain::Action::ReadStatus,
+    )
+    .await?;
+    let backend: String =
+        sqlx::query_scalar("SELECT backend FROM platform_runtime WHERE singleton")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| Error::Unavailable)?;
+    ProvisioningContext::from_backend(backend)
+}
+
 /// Non-secret admission configuration; worker credentials are never stored here.
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

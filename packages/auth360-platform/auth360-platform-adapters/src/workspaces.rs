@@ -33,52 +33,11 @@ async fn audit(
     Ok(())
 }
 
-/// Create a team for an already authenticated, currently enabled principal.
-pub async fn create_team(pool: &PgPool, actor: Uuid, name: &str) -> Result<Uuid, Error> {
-    let name = name.trim();
-    if name.is_empty() || name.chars().count() > 120 {
-        return Err(Error::Invalid);
-    }
-    let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
-    let enabled: Option<bool> =
-        sqlx::query_scalar("SELECT enabled FROM platform_principals WHERE id=$1 FOR UPDATE")
-            .bind(actor)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| Error::Unavailable)?;
-    if enabled != Some(true) {
-        return Err(Error::Forbidden);
-    }
-    // Serialize on the creator, so parallel requests and ownership transfers
-    // cannot bypass the installation's lifetime team-creation safety bound.
-    let created: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM platform_audit a JOIN platform_workspaces w ON w.id=a.workspace_id WHERE a.actor_id=$1 AND a.action='workspace.created' AND w.kind='team'",
-    )
-    .bind(actor)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|_| Error::Unavailable)?;
-    if created >= 20 {
-        return Err(Error::Quota);
-    }
-    let workspace = Uuid::new_v4();
-    sqlx::query("INSERT INTO platform_workspaces(id,kind,name) VALUES($1,'team',$2)")
-        .bind(workspace)
-        .bind(name)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| Error::Unavailable)?;
-    sqlx::query(
-        "INSERT INTO platform_memberships(workspace_id,principal_id,role) VALUES($1,$2,'owner')",
-    )
-    .bind(workspace)
-    .bind(actor)
-    .execute(&mut *tx)
-    .await
-    .map_err(|_| Error::Unavailable)?;
-    audit(&mut tx, workspace, actor, "workspace.created", workspace).await?;
-    tx.commit().await.map_err(|_| Error::Unavailable)?;
-    Ok(workspace)
+/// Additional workspaces require an authoritative subscription entitlement system.
+/// Until that system exists, every caller is denied. Personal workspace enrollment
+/// uses its own atomic path and is unaffected.
+pub async fn create_team(_pool: &PgPool, _actor: Uuid, _name: &str) -> Result<Uuid, Error> {
+    Err(Error::Forbidden)
 }
 
 /// Change/remove an existing team member. Invitation acceptance is a separate

@@ -1,3 +1,5 @@
+import { enumLabel, msg, translateKnown, currentLocale } from "@auth360/ui-localization";
+import { UIStrings } from "@auth360/identity-core-ui";
 import { NativePlatformShell } from "../features/native-platform-shell";
 import type { Appearance } from "@auth360/identity-core-ui/lib/theme";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,48 +12,48 @@ export function invitationPage(
   return (
     "<!doctype html>" +
     renderToStaticMarkup(
-      <html lang="en" data-theme={appearance.mode} data-palette={appearance.palette}>
+      <html lang={currentLocale()} data-theme={appearance.mode} data-palette={appearance.palette}>
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width" />
-          <title>Workspace invitation · Auth360</title>
+          <title>{msg("workspaceInvitationAuth360")}</title>
           <link rel="stylesheet" href={css} />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
         </head>
         <body className="bg-background text-foreground">
-          <NativePlatformShell>
-            <h1 className="text-3xl font-semibold">
-              {preview ? `Join ${preview.workspace_name}` : "Invitation unavailable"}
-            </h1>
-            {preview ? (
-              <>
-                <p className="my-6">
-                  You have been invited as {preview.role.replaceAll("_", " ")}. Accepting adds this
-                  signed-in identity to the workspace. It does not merge accounts or grant product
-                  administrator access.
-                </p>
-                <form method="post" action="/invitations/accept">
-                  <Button type="submit">Accept invitation</Button>
-                </form>
-              </>
-            ) : (
-              <>
-                <p className="my-6">
-                  This invitation may have expired, been revoked, or belong to a different verified
-                  email address. Ask the workspace owner or an administrator for a new invitation if
-                  needed.
-                </p>
-                <form method="post" action="/auth/logout">
-                  <Button type="submit" variant="outline">
-                    Sign out to use another account
-                  </Button>
-                </form>
-              </>
-            )}
-            <a className="mt-8 inline-block text-primary underline" href="/workspaces">
-              Return to Auth360
-            </a>
-          </NativePlatformShell>
+          <UIStrings translate={translateKnown}>
+            <NativePlatformShell>
+              <h1 className="text-3xl font-semibold">
+                {preview
+                  ? msg("joinParameter", { v0: preview.workspace_name })
+                  : msg("invitationUnavailable")}
+              </h1>
+              {preview ? (
+                <>
+                  <p className="my-6">
+                    {msg("youHaveBeenInvitedAs")}
+                    {enumLabel(preview.role)}
+                    {msg("acceptingAddsSignedInIdentityToWorkspaceIt")}
+                  </p>
+                  <form method="post" action="/invitations/accept">
+                    <Button type="submit">{msg("acceptInvitation")}</Button>
+                  </form>
+                </>
+              ) : (
+                <>
+                  <p className="my-6">{msg("invitationMayHaveExpiredBeenRevokedOrBelong")}</p>
+                  <form method="post" action="/auth/logout">
+                    <Button type="submit" variant="outline">
+                      {msg("signOutToUseAnotherAccount")}
+                    </Button>
+                  </form>
+                </>
+              )}
+              <a className="mt-8 inline-block text-primary underline" href="/workspaces">
+                {msg("returnToAuth360")}
+              </a>
+            </NativePlatformShell>
+          </UIStrings>
         </body>
       </html>,
     )

@@ -26,7 +26,7 @@ is checked independently of generated operations. Real database checks:
 PLATFORM_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres cargo test --locked -p auth360-platform-adapters --test postgres -- --ignored
 ```
 
-Legacy API: `cargo run -p auth360-api-old`, using its original configuration.
+The former Realm API is retired; archived acceptance evidence remains historical.
 Acceptance progress: [implementation tasks](../../openspec/changes/archive/2026-10-26-rebuild-auth360-platform/tasks.md)
 and [recorded evidence](../../openspec/changes/archive/2026-10-26-rebuild-auth360-platform/verification.md).
 
@@ -59,3 +59,22 @@ For the trusted worker's Relay360 workspace-invitation transport and consistent 
 Login admission uses a separate transaction advisory lock from the worker's
 lifetime shared maintenance guard, so a running worker cannot block sign-in.
 The PostgreSQL session lifecycle regression covers this concurrency boundary.
+
+## Account admission and safe presentation
+
+Migration 8 adds sponsoring accounts and retained server reservations. Missing policy
+or unresolved legacy sponsorship blocks new creation without changing existing
+resources. Additional workspace creation remains denied with authenticated 403;
+Personal enrollment, existing teams and invitation rules are preserved.
+
+`GET /v1/workspaces/{workspace}/provisioning-context` authorizes status access and
+returns only backend and presentation category. `GET .../entitlements` projects the
+same account policy used by transactional create and pre-effect worker admission.
+The UI must not infer deployment environment from its host. Foreign resources return
+non-disclosing 404. Capacity and entitlement failures are distinct.
+
+Use the trusted `platform-entitlements` binary for read-only inventory and audited
+configuration/mapping/assignment/no-effect release, never browser claims. See the
+[cutover and recovery runbook](../../docs/platform-server-entitlements.md) before
+activation. No production policy, Paid allowance, upgrade destination or billing
+provider is supplied by the implementation.

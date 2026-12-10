@@ -1,3 +1,5 @@
+import { validationErrors, fieldLabel, msg } from "@auth360/ui-localization";
+import { ViewerInstant } from "@auth360/ui-localization/instant";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
 import { useRouter } from "@tanstack/react-router";
@@ -22,11 +24,7 @@ import {
 } from "../server/platform.functions";
 const roles = ["owner", "admin", "developer", "business_analyst", "viewer"] as const;
 type Role = (typeof roles)[number];
-const label = (role: string) =>
-  role
-    .split("_")
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
+const label = fieldLabel;
 export function Settings({
   workspace,
   members,
@@ -44,10 +42,7 @@ export function Settings({
     if (ok) {
       setError("");
       setNotice(message);
-    } else
-      setError(
-        "The request was rejected. Your role or the workspace may have changed; the last Owner cannot be removed.",
-      );
+    } else setError(msg("requestWasRejectedYourRoleOrWorkspaceMay"));
     await router.invalidate();
   }
   const nameForm = useForm({
@@ -58,9 +53,9 @@ export function Settings({
         const result = await renameWorkspace({
           data: { workspace: workspace.id, expected_revision: workspace.revision, ...value },
         });
-        await refresh(result.ok, "Workspace updated.");
+        await refresh(result.ok, msg("workspaceUpdated"));
       } catch {
-        setError("Workspace update unavailable.");
+        setError(msg("workspaceUpdateUnavailable"));
       }
     },
   });
@@ -68,7 +63,7 @@ export function Settings({
     defaultValues: { email: "", role: "viewer" as Role },
     validators: {
       onSubmit: z.object({
-        email: z.string().email("Enter a valid email address").max(320),
+        email: z.string().email(msg("enterValidEmailAddress")).max(320),
         role: z.enum(roles),
       }),
     },
@@ -77,22 +72,22 @@ export function Settings({
         const result = await inviteMember({
           data: { workspace: workspace.id, expected_revision: workspace.revision, ...value },
         });
-        await refresh(result.ok, "Invitation queued for delivery. It expires in seven days.");
+        await refresh(result.ok, msg("invitationQueuedForDeliveryItExpiresInSeven"));
         if (result.ok) inviteForm.reset();
       } catch {
-        setError("Invitation unavailable.");
+        setError(msg("invitationUnavailableSentence"));
       }
     },
   });
   return (
     <div className="mx-auto max-w-4xl py-4">
       <a className="text-primary" href={`/workspaces/${workspace.id}`}>
-        ← Back to {workspace.name}
+        {msg("backToNamedItemLink")}
+        {workspace.name}
       </a>
-      <h1 className="mt-8 text-3xl font-semibold">Workspace settings</h1>
+      <h1 className="mt-8 text-3xl font-semibold">{msg("workspaceSettings")}</h1>
       <p className="mt-3 text-muted-foreground">
-        Workspace roles control platform operations. Changing or removing a workspace membership
-        does not revoke separately granted product administrator access.
+        {msg("workspaceRolesControlPlatformOperationsChangingOrRemoving")}
       </p>
       {notice && (
         <p role="status" className="mt-5">
@@ -115,32 +110,31 @@ export function Settings({
           <nameForm.Field name="name">
             {(field) => (
               <Field>
-                <FieldLabel htmlFor="workspace-name">Workspace name</FieldLabel>
+                <FieldLabel htmlFor="workspace-name">{msg("workspaceName")}</FieldLabel>
                 <Input
                   id="workspace-name"
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}
                   onBlur={field.handleBlur}
                 />
-                <FieldDescription>Changes only the platform display name.</FieldDescription>
-                <FieldError errors={field.state.meta.errors} />
+                <FieldDescription>{msg("changesOnlyPlatformDisplayName")}</FieldDescription>
+                <FieldError errors={validationErrors(field.state.meta.errors)} />
               </Field>
             )}
           </nameForm.Field>
           <nameForm.Subscribe selector={(s) => s.isSubmitting}>
-            {(pending) => <Button disabled={pending}>Save name</Button>}
+            {(pending) => <Button disabled={pending}>{msg("saveName")}</Button>}
           </nameForm.Subscribe>
         </form>
       )}
       {workspace.kind === "personal" ? (
         <p className="mt-8 rounded-xl border p-6">
-          Your personal workspace stays owned by you. Create a team workspace from the overview to
-          invite collaborators.
+          {msg("yourPersonalWorkspaceStaysOwnedByYouAdditional")}
         </p>
       ) : (
         <>
           <section className="mt-10">
-            <h2 className="text-xl font-semibold">Members</h2>
+            <h2 className="text-xl font-semibold">{msg("members")}</h2>
             <div className="mt-4 space-y-4">
               {members.map((member) => (
                 <MemberRow
@@ -154,7 +148,7 @@ export function Settings({
             </div>
           </section>
           <section className="mt-10 rounded-xl border p-6">
-            <h2 className="text-xl font-semibold">Invite a collaborator</h2>
+            <h2 className="text-xl font-semibold">{msg("inviteCollaborator")}</h2>
             <form
               className="mt-5 space-y-4"
               onSubmit={(e) => {
@@ -165,7 +159,7 @@ export function Settings({
               <inviteForm.Field name="email">
                 {(field) => (
                   <Field>
-                    <FieldLabel htmlFor="invite-email">Verified email address</FieldLabel>
+                    <FieldLabel htmlFor="invite-email">{msg("verifiedEmailAddress")}</FieldLabel>
                     <Input
                       type="email"
                       id="invite-email"
@@ -174,16 +168,16 @@ export function Settings({
                       onBlur={field.handleBlur}
                     />
                     <FieldDescription>
-                      The recipient must sign in with this verified email and explicitly accept.
+                      {msg("recipientMustSignInWithVerifiedEmailAnd")}
                     </FieldDescription>
-                    <FieldError errors={field.state.meta.errors} />
+                    <FieldError errors={validationErrors(field.state.meta.errors)} />
                   </Field>
                 )}
               </inviteForm.Field>
               <inviteForm.Field name="role">
                 {(field) => (
                   <Field>
-                    <FieldLabel htmlFor="invite-role">Workspace role</FieldLabel>
+                    <FieldLabel htmlFor="invite-role">{msg("workspaceRole")}</FieldLabel>
                     <select
                       id="invite-role"
                       className="rounded-md border bg-background p-2"
@@ -197,22 +191,21 @@ export function Settings({
                       ))}
                     </select>
                     <FieldDescription>
-                      Admins can manage non-owner memberships. Developers operate deployments.
-                      Business Analysts read detailed status and reports. Viewers read basic status.
+                      {msg("adminsCanManageNonOwnerMembershipsDevelopersOperate")}
                     </FieldDescription>
-                    <FieldError errors={field.state.meta.errors} />
+                    <FieldError errors={validationErrors(field.state.meta.errors)} />
                   </Field>
                 )}
               </inviteForm.Field>
               <inviteForm.Subscribe selector={(s) => s.isSubmitting}>
-                {(pending) => <Button disabled={pending}>Send invitation</Button>}
+                {(pending) => <Button disabled={pending}>{msg("sendInvitation")}</Button>}
               </inviteForm.Subscribe>
             </form>
           </section>
           <section className="mt-10">
-            <h2 className="text-xl font-semibold">Pending invitations</h2>
+            <h2 className="text-xl font-semibold">{msg("pendingInvitations")}</h2>
             {invitations.length === 0 ? (
-              <p className="mt-3 text-muted-foreground">No pending invitations.</p>
+              <p className="mt-3 text-muted-foreground">{msg("noPendingInvitations")}</p>
             ) : (
               <ul className="mt-4 space-y-3">
                 {invitations.map((invite) => (
@@ -221,7 +214,8 @@ export function Settings({
                       {invite.recipient_email} · {label(invite.role)}
                     </p>
                     <p className="my-2 text-sm text-muted-foreground">
-                      Expires {invite.expires_at}
+                      {msg("inlineExpires")}
+                      {<ViewerInstant value={invite.expires_at} />}
                     </p>
                     {(workspace.role === "owner" || invite.role !== "owner") && (
                       <Button
@@ -241,7 +235,7 @@ export function Settings({
                           }
                         }}
                       >
-                        Revoke invitation
+                        {msg("revokeInvitation")}
                       </Button>
                     )}
                   </li>
@@ -282,9 +276,9 @@ function MemberRow({
             expected_revision: workspace.revision,
           },
         });
-        await done(result.ok, "Role updated.");
+        await done(result.ok, msg("roleUpdated"));
       } catch {
-        setError("Role update unavailable.");
+        setError(msg("roleUpdateUnavailable"));
       }
     },
   });
@@ -292,7 +286,7 @@ function MemberRow({
     <article className="rounded-xl border p-5">
       <h3 className="font-medium">{member.display_name}</h3>
       <div className="mt-2">
-        <CopyValue value={member.principal_id} label="member identifier" />
+        <CopyValue value={member.principal_id} label={msg("memberIdentifier")} />
       </div>
       {editable ? (
         <form
@@ -305,7 +299,7 @@ function MemberRow({
           <form.Field name="role">
             {(field) => (
               <Field>
-                <FieldLabel htmlFor={`role-${member.principal_id}`}>Role</FieldLabel>
+                <FieldLabel htmlFor={`role-${member.principal_id}`}>{msg("role")}</FieldLabel>
                 <select
                   id={`role-${member.principal_id}`}
                   className="rounded-md border bg-background p-2"
@@ -318,26 +312,23 @@ function MemberRow({
                     </option>
                   ))}
                 </select>
-                <FieldError errors={field.state.meta.errors} />
+                <FieldError errors={validationErrors(field.state.meta.errors)} />
               </Field>
             )}
           </form.Field>
           <form.Subscribe selector={(s) => s.isSubmitting}>
-            {(pending) => <Button disabled={pending}>Save role</Button>}
+            {(pending) => <Button disabled={pending}>{msg("saveRole")}</Button>}
           </form.Subscribe>
           <Button type="button" variant="outline" onClick={() => setRemove(true)}>
-            Remove member
+            {msg("removeMember")}
           </Button>
         </form>
       ) : (
-        <p className="mt-3">Owner — only an Owner can change this membership.</p>
+        <p className="mt-3">{msg("ownerOnlyOwnerCanChangeMembership")}</p>
       )}
       {remove && (
         <div className="mt-4 rounded-lg border p-4">
-          <p>
-            Remove this workspace membership? Separate product administrator access remains
-            unchanged.
-          </p>
+          <p>{msg("removeWorkspaceMembershipSeparateProductAdministratorAccessRemains")}</p>
           <div className="mt-3 flex gap-3">
             <Button
               variant="destructive"
@@ -362,10 +353,10 @@ function MemberRow({
                 }
               }}
             >
-              Confirm removal
+              {msg("confirmRemoval")}
             </Button>
             <Button variant="outline" disabled={removing} onClick={() => setRemove(false)}>
-              Cancel
+              {msg("cancel")}
             </Button>
           </div>
         </div>

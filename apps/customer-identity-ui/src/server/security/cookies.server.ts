@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import {
   createCipheriv,
   createDecipheriv,
@@ -61,7 +62,7 @@ export function setCookie(
   seconds: number,
   path = "/",
 ): string {
-  if (value.length > 3800) throw new Error("Cookie too large");
+  if (value.length > 3800) throw new Error(msg("cookieTooLarge"));
   if (config.basePath && name !== "auth360_appearance")
     name += "_mount_" + config.basePath.split("/").at(-1);
   return `${name}=${value}; Path=${name === "auth360_appearance" ? path : (config.basePath ?? "") + path}; HttpOnly; SameSite=Lax; Max-Age=${seconds}${config.origin.startsWith("https:") ? "; Secure" : ""}`;
@@ -93,7 +94,7 @@ export function assertSessionCapacity(request: Request, directory?: string): voi
       .filter((name) => /^customer_ui_[0-9a-f-]{36}$/.test(name)),
   );
   if (!names.has(sessionName(directory)) && names.size >= 4)
-    throw new Error("Sign out of another directory before starting another session");
+    throw new Error(msg("signOutOfAnotherDirectoryBeforeStartingAnother"));
 }
 
 /** Drop legacy/root and sibling cookies, then expose logical names to product handlers. */

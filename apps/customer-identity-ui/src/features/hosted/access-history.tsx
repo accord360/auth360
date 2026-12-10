@@ -1,3 +1,5 @@
+import { msg, messageRef, localized } from "@auth360/ui-localization";
+import { ViewerInstant } from "@auth360/ui-localization/instant";
 import type { components } from "@auth360/customer-identity-api-client";
 import { Button, Field, FieldLabel } from "@auth360/identity-core-ui";
 import { consentDuration, permissionLabel } from "./consent";
@@ -84,16 +86,16 @@ function HistoryFilter({
 }
 
 type Event = components["schemas"]["DelegationEvent"];
-const outcomes = {
-  consented: "Access approved",
-  denied: "Access declined",
-  revoked: "Access revoked",
-  credential_delivered: "Access supplied to application",
-  duration_configured: "Approval duration configured",
-  rejected: "Request rejected",
-};
+const outcomes = localized({
+  consented: messageRef("accessApproved"),
+  denied: messageRef("accessDeclined"),
+  revoked: messageRef("accessRevoked"),
+  credential_delivered: messageRef("accessSuppliedToApplication"),
+  duration_configured: messageRef("approvalDurationConfigured"),
+  rejected: messageRef("requestRejected"),
+});
 function date(value: number) {
-  return new Date(value * 1000).toLocaleString("en", { timeZone: "UTC", timeZoneName: "short" });
+  return <ViewerInstant value={value} />;
 }
 
 export function AccessHistory({
@@ -116,12 +118,12 @@ export function AccessHistory({
   const applications = new Map(
     filterOptions
       .filter((e) => e.client_id)
-      .map((e) => [e.client_id!, e.application ?? "Registered application"]),
+      .map((e) => [e.client_id!, e.application ?? msg("registeredApplication")]),
   );
   const services = new Map(
     filterOptions
       .filter((e) => e.connector_id)
-      .map((e) => [e.connector_id!, e.service ?? "Connected service"]),
+      .map((e) => [e.connector_id!, e.service ?? msg("connectedService")]),
   );
   for (const [key, values] of [
     ["client_id", applications],
@@ -129,39 +131,47 @@ export function AccessHistory({
   ] as const) {
     const selected = query.get(key);
     if (selected && !values.has(selected))
-      values.set(selected, key === "client_id" ? "Selected application" : "Selected service");
+      values.set(
+        selected,
+        key === "client_id" ? msg("selectedApplication") : msg("selectedService"),
+      );
   }
   const nextQuery = new URLSearchParams(query);
   if (next) nextQuery.set("cursor", next);
   const active = [
     {
       key: "client_id",
-      label: "Application",
+      label: msg("application"),
       value: applications.get(query.get("client_id") ?? ""),
     },
-    { key: "connector_id", label: "Service", value: services.get(query.get("connector_id") ?? "") },
+    {
+      key: "connector_id",
+      label: msg("service"),
+      value: services.get(query.get("connector_id") ?? ""),
+    },
     {
       key: "outcome",
-      label: "Activity",
+      label: msg("activity"),
       value: outcomes[query.get("outcome") as keyof typeof outcomes],
     },
   ].filter((filter) => query.get(filter.key));
   return (
     <>
       <a href={back} className="text-sm text-primary underline">
-        Back to {administrator ? "directory audit" : "Agent access"}
+        {msg("inlineBackTo")}
+        {administrator ? msg("directoryAudit") : msg("agentAccess")}
       </a>
       <p className="mt-4 text-sm leading-6 text-muted-foreground">
         {administrator
-          ? "Delegation activity in this directory."
-          : "Approvals and access supplied for your connected accounts."}{" "}
-        These records describe Auth360 authorization, not actions performed at the external service.
+          ? msg("delegationActivityInDirectory")
+          : msg("approvalsAndAccessSuppliedForYourConnectedAccounts")}{" "}
+        {msg("theseRecordsDescribeAuth360AuthorizationNotActions")}
       </p>
       <form method="get" action={path} className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <HistoryFilter
           id="history-app"
           name="client_id"
-          label="Application"
+          label={msg("application")}
           all="All applications"
           value={query.get("client_id") ?? ""}
           options={[...applications]}
@@ -171,7 +181,7 @@ export function AccessHistory({
         <HistoryFilter
           id="history-service"
           name="connector_id"
-          label="Service"
+          label={msg("service")}
           all="All services"
           value={query.get("connector_id") ?? ""}
           options={[...services]}
@@ -181,7 +191,7 @@ export function AccessHistory({
         <HistoryFilter
           id="history-outcome"
           name="outcome"
-          label="Activity"
+          label={msg("activity")}
           all="All activity"
           value={query.get("outcome") ?? ""}
           options={Object.entries(outcomes)}
@@ -189,21 +199,24 @@ export function AccessHistory({
           query={query}
         />
         <Button asChild variant="outline" className="self-end">
-          <a href={path}>Reset filters</a>
+          <a href={path}>{msg("resetFilters")}</a>
         </Button>
         <noscript>
           <Button type="submit" variant="outline">
-            Apply filters
+            {msg("applyFilters")}
           </Button>
         </noscript>
       </form>
       <div className="my-4 flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground" role="status">
           {active.length
-            ? `${active.length} active ${active.length === 1 ? "filter" : "filters"}`
-            : "Showing all activity"}
+            ? msg("activeItemCount", {
+                v0: active.length,
+                v1: active.length === 1 ? "filter" : "filters",
+              })
+            : msg("showingAllActivity")}
         </span>
-        <ul aria-label="Active filters" className="flex flex-wrap gap-2">
+        <ul aria-label={msg("activeFilters")} className="flex flex-wrap gap-2">
           {active.map((filter) => {
             const remaining = new URLSearchParams(query);
             remaining.delete(filter.key);
@@ -213,7 +226,7 @@ export function AccessHistory({
                 <a
                   className="inline-flex gap-2 rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-primary"
                   href={`${path}?${remaining}`}
-                  aria-label={`Remove ${filter.label.toLowerCase()} filter`}
+                  aria-label={msg("removeNamedFilter", { v0: filter.label.toLowerCase() })}
                 >
                   {filter.value ?? filter.label}
                   <span aria-hidden="true">×</span>
@@ -223,19 +236,19 @@ export function AccessHistory({
           })}
         </ul>
       </div>
-      <ol className="divide-y rounded-xl border" aria-label="Delegation audit events">
+      <ol className="divide-y rounded-xl border" aria-label={msg("delegationAuditEvents")}>
         {!items.length && (
-          <li className="p-5 text-sm text-muted-foreground">No matching access events.</li>
+          <li className="p-5 text-sm text-muted-foreground">{msg("noMatchingAccessEvents")}</li>
         )}
         {items.map((event) => (
           <li key={event.id} className="grid gap-4 p-5 sm:grid-cols-[1fr_auto]">
             <div className="min-w-0">
               <p className="font-semibold">
                 {outcomes[event.action.split(".")[1] as keyof typeof outcomes] ??
-                  "Delegation activity"}
+                  msg("delegationActivity")}
               </p>
               <p className="mt-1 break-words text-sm">
-                {event.application ?? "Registered application"}
+                {event.application ?? msg("registeredApplication")}
                 {event.service ? ` · ${event.service}` : ""}
               </p>
               {event.account_email && (
@@ -244,27 +257,32 @@ export function AccessHistory({
                 </p>
               )}
               <p className="mt-1 text-xs text-muted-foreground">
-                {administrator ? `By ${event.actor_name} · ${event.actor_kind}` : "Your account"}
+                {administrator
+                  ? msg("activityAttribution", { v0: event.actor_name, v1: event.actor_kind })
+                  : msg("yourAccount")}
               </p>
               {!!event.scopes.length && (
                 <p className="mt-2 break-words text-sm">
-                  Permissions: {event.scopes.map(permissionLabel).join(", ")}
+                  {msg("inlinePermissions")}
+                  {event.scopes.map(permissionLabel).join(", ")}
                 </p>
               )}
               {event.authorization_duration_seconds != null && (
                 <p className="mt-2 text-sm">
-                  Configured approval: {consentDuration(event.authorization_duration_seconds)}
+                  {msg("configuredApproval")}
+                  {consentDuration(event.authorization_duration_seconds)}
                 </p>
               )}
               {event.expires_at_seconds != null && (
                 <p className="mt-1 text-xs">
-                  Approval deadline: {date(event.expires_at_seconds)}. This is not a provider token
-                  cutoff.
+                  {msg("approvalDeadline")}
+                  {date(event.expires_at_seconds)}
+                  {msg("isNotProviderTokenCutoff")}
                 </p>
               )}
               <details className="mt-3 text-xs">
                 <summary className="cursor-pointer text-primary">
-                  Permissions and audit references
+                  {msg("permissionsAndAuditReferences")}
                 </summary>
                 <ul className="mt-2 space-y-1">
                   {event.scopes.map((scope) => (
@@ -274,40 +292,35 @@ export function AccessHistory({
                   ))}
                 </ul>
                 <dl className="mt-3 grid gap-1 break-all">
-                  <dt>Event reference</dt>
+                  <dt>{msg("eventReference")}</dt>
                   <dd>{event.id}</dd>
                   {event.actor_id && (
                     <>
-                      <dt>Actor reference</dt>
+                      <dt>{msg("actorReference")}</dt>
                       <dd>{event.actor_id}</dd>
                     </>
                   )}
                   {event.connection_generation != null && (
                     <>
-                      <dt>Connection generation</dt>
+                      <dt>{msg("connectionGeneration")}</dt>
                       <dd>{event.connection_generation}</dd>
                     </>
                   )}
                 </dl>
               </details>
             </div>
-            <time
-              className="text-xs text-muted-foreground"
-              dateTime={new Date(event.occurred_at_seconds * 1000).toISOString()}
-            >
-              {date(event.occurred_at_seconds)}
-            </time>
+            <ViewerInstant value={event.occurred_at_seconds} />
           </li>
         ))}
       </ol>
       {next && (
         <a className="mt-5 inline-block rounded-lg border px-4 py-2" href={`?${nextQuery}`}>
-          Older events
+          {msg("olderEvents")}
         </a>
       )}
       {query.has("cursor") && (
         <a className="ml-4 mt-5 inline-block text-sm underline" href="?">
-          Latest history
+          {msg("latestHistory")}
         </a>
       )}
     </>

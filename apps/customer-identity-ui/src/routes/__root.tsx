@@ -1,3 +1,5 @@
+import { translateKnown, msg, currentLocale } from "@auth360/ui-localization";
+import { UIStrings } from "@auth360/identity-core-ui";
 import { publicPath } from "../lib/base-path";
 import { HeadContent, Outlet, Scripts, createRootRoute } from "@tanstack/react-router";
 import css from "../styles/app.css?url";
@@ -6,7 +8,7 @@ export const Route = createRootRoute({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Customer Identity · Auth360" },
+      { title: msg("customerIdentityAuth360") },
     ],
     links: [
       { rel: "stylesheet", href: css },
@@ -14,27 +16,29 @@ export const Route = createRootRoute({
     ],
   }),
   shellComponent: ({ children }) => (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={currentLocale()} suppressHydrationWarning>
       <head>
         <HeadContent />
       </head>
       <body>
-        {children}
-        <Scripts />
+        <UIStrings translate={translateKnown}>
+          {children}
+          <Scripts />
+        </UIStrings>
       </body>
     </html>
   ),
   component: Outlet,
   errorComponent: () => (
     <main className="p-10">
-      <h1>Unable to load this page</h1>
-      <a href={publicPath("/")}>Return home</a>
+      <h1>{msg("unableToLoadPage")}</h1>
+      <a href={publicPath("/")}>{msg("returnHome")}</a>
     </main>
   ),
   notFoundComponent: () => (
     <main className="p-10">
-      <h1>Page unavailable</h1>
-      <a href={publicPath("/")}>Return home</a>
+      <h1>{msg("pageUnavailable")}</h1>
+      <a href={publicPath("/")}>{msg("returnHome")}</a>
     </main>
   ),
 });

@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Identity lifecycle integrity and cleanup
 
 The API enforces OAuth references within their Realm, User and refresh family.

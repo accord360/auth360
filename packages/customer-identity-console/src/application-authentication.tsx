@@ -1,3 +1,4 @@
+import { validationErrors, msg } from "@auth360/ui-localization";
 import { useRef } from "react";
 import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
@@ -33,23 +34,18 @@ export function ApplicationAuthentication({
   return (
     <section id="authentication" className="scroll-mt-6">
       <Panel
-        title="Application authentication"
-        description="A passkey requirement applies to sign-in for this application, independently of the directory's optional methods."
+        title={msg("applicationAuthentication")}
+        description={msg("passkeyRequirementAppliesToSignInForApplication")}
       >
         {policy.state === "unavailable" ? (
-          <p role="alert">
-            The current application requirement could not be loaded. Reload before making changes.
-          </p>
+          <p role="alert">{msg("currentApplicationRequirementCouldNotBeLoadedReload")}</p>
         ) : (
           <>
             <StatusBadge
               value={policy.required ? "Passkey required" : "Other permitted methods accepted"}
             />
             {!policy.directoryAllows && (
-              <p>
-                Directory passkeys are disabled. Enable them in Authentication methods before
-                requiring them here.
-              </p>
+              <p>{msg("directoryPasskeysAreDisabledEnableThemInAuthentication")}</p>
             )}
             {policy.canEdit && typeof client === "string" ? (
               <form
@@ -66,8 +62,8 @@ export function ApplicationAuthentication({
                   {(value) => (
                     <p role="status">
                       {value !== String(policy.required === true)
-                        ? "Unsaved changes. Preview does not save this requirement; only Apply changes commits it."
-                        : "The selection matches the saved application requirement."}
+                        ? msg("unsavedChangesPreviewDoesNotSaveRequirementOnly")
+                        : msg("selectionMatchesSavedApplicationRequirement")}
                     </p>
                   )}
                 </form.Subscribe>
@@ -78,11 +74,10 @@ export function ApplicationAuthentication({
                   {(field) => (
                     <Field>
                       <FieldLabel htmlFor="application-require-passkey">
-                        Require passkeys for this application
+                        {msg("requirePasskeysForApplication")}
                       </FieldLabel>
                       <FieldDescription id="application-passkey-description">
-                        Turn this off to accept other directory-permitted methods. Changes use a
-                        safety preview and current application revision.
+                        {msg("turnOffToAcceptOtherDirectoryPermittedMethods")}
                       </FieldDescription>
                       <select
                         id="application-require-passkey"
@@ -93,18 +88,18 @@ export function ApplicationAuthentication({
                         aria-describedby="application-passkey-description"
                         className="console-input"
                       >
-                        <option value="true">Required</option>
-                        <option value="false">Not required</option>
+                        <option value="true">{msg("required")}</option>
+                        <option value="false">{msg("notRequired")}</option>
                       </select>
-                      <FieldError errors={field.state.meta.errors} />
+                      <FieldError errors={validationErrors(field.state.meta.errors)} />
                     </Field>
                   )}
                 </form.Field>
-                <Button type="submit">Preview application policy</Button>
+                <Button type="submit">{msg("previewApplicationPolicy")}</Button>
               </form>
             ) : (
               <p className="mt-4">
-                Application write permission is required to change this requirement.
+                {msg("applicationWritePermissionIsRequiredToChangeRequirement")}
               </p>
             )}
           </>

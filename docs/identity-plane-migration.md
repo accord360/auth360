@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Identity-plane migration
 
 **This migration is complete.** It is recorded here as history and as the

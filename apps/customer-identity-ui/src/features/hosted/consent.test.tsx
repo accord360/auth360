@@ -15,7 +15,7 @@ it("explains standard scopes and preserves unknown permissions without interpret
   expect(html).toContain("custom:&lt;script&gt;");
   expect(html).not.toContain("<script>");
 });
-it("renders the branded consent document without hydration or executable scripts", async () => {
+it("renders the branded consent document without hydration and with a CSP-authorized locale enhancement", async () => {
   const response = document(
     "Example wants access",
     <ConsentPermissions scopes={["openid"]} />,
@@ -26,8 +26,9 @@ it("renders the branded consent document without hydration or executable scripts
   expect(html).toContain('aria-labelledby="consent-title"');
   expect(html).toContain("Auth360");
   expect(html).toContain("max-w-lg");
-  expect(html).not.toContain("<script");
-  expect(response.headers.get("Content-Security-Policy")).toContain("script-src 'none'");
+  expect(html).not.toMatch(/<script[^>]*src=/);
+  expect(html).toContain('data-locale-auto-submit=""');
+  expect(response.headers.get("Content-Security-Policy")).toContain("script-src 'sha256-");
 });
 
 it("labels the approving customer and escapes account details in a native switch form", () => {

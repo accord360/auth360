@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.11"
 # dependencies = ["openapi-spec-validator==0.9.0"]
@@ -18,13 +17,20 @@ validate_document = runpy.run_path(str(ROOT / "scripts/api-contracts.py"))[
 
 
 class ContractReferences(unittest.TestCase):
-    def document(self, mode="managed"):
+    def document(self, mode="platform"):
         return json.loads(
-            (ROOT / f"packages/api-client/openapi/openapi-{mode}.json").read_text()
+            (
+                ROOT
+                / (
+                    "packages/auth360-platform-api-client/openapi.json"
+                    if mode == "platform"
+                    else "packages/customer-identity/customer-identity-api-client/openapi.json"
+                )
+            ).read_text()
         )
 
     def test_both_complete_documents_resolve_without_external_services(self):
-        for mode in ("managed", "standalone"):
+        for mode in ("platform", "customer"):
             with self.subTest(mode=mode):
                 validate_document(self.document(mode))
 
@@ -32,10 +38,9 @@ class ContractReferences(unittest.TestCase):
         self,
     ):
         document = copy.deepcopy(self.document())
-        schema = document["paths"]["/authenticate"]["post"]["requestBody"]["content"][
-            "application/json"
-        ]
-        schema["schema"] = {"$ref": "#/components/schemas/DeliberatelyMissingSchema"}
+        document["components"]["schemas"]["BrokenRequest"] = {
+            "$ref": "#/components/schemas/DeliberatelyMissingSchema"
+        }
         with self.assertRaisesRegex(ValueError, "Unresolved API contract reference"):
             validate_document(document)
 

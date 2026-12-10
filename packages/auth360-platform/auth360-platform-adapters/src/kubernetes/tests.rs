@@ -470,6 +470,26 @@ async fn partial_create_retry_stop_start_retire_and_expired_lease() {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query("INSERT INTO platform_entitlement_accounts(principal_id) VALUES($1)")
+        .bind(actor)
+        .execute(&pool)
+        .await
+        .unwrap();
+    crate::entitlements::map_workspace(&pool, workspace, actor, "fixture")
+        .await
+        .unwrap();
+    crate::entitlements::configure(
+        &pool,
+        crate::entitlements::Policy {
+            revision: 1,
+            enabled: true,
+            paid_limit: None,
+            upgrade_url: None,
+        },
+        "fixture",
+    )
+    .await
+    .unwrap();
     let id = deployments::create(
         &pool,
         workspace,

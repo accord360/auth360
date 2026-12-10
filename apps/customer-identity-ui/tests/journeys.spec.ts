@@ -87,6 +87,52 @@ test.beforeAll(async ({ browser, request }) => {
       "PUT",
     );
 });
+test("directory lifecycle controls disable, enable and permanently retire", async ({
+  page,
+  request,
+}) => {
+  const created = await call(request, "/v1/admin/identity-directories", {
+    name: "Lifecycle browser",
+  });
+  const path = `/admin/identity-directories/${created.id}`;
+  await page.goto("/admin/login");
+  await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
+  await page.getByLabel("Password", { exact: true }).fill("fixture owner password");
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.goto(path);
+  for (const [label, status, revision] of [
+    ["Disable directory", "disabled", 2],
+    ["Enable directory", "active", 3],
+    ["Retire directory", "retired", 4],
+  ] as const) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    if (status === "retired") {
+      await expect(dialog).toContainText("This cannot be undone");
+      await expect(dialog).toContainText("Use Disable directory");
+    }
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    await expect(dialog).not.toBeVisible();
+    await expect(page.locator(".overview-summary")).toContainText(status);
+    const saved = await call(request, `/v1/admin/identity-directories/${created.id}`);
+    expect(saved.status).toBe(status);
+    expect(saved.revision).toBe(revision);
+    await page.reload();
+  }
+  await expect(page.getByText("Directory permanently retired", { exact: true })).toBeVisible();
+  for (const name of [
+    "Enable directory",
+    "Disable directory",
+    "Retire directory",
+    "Edit directory",
+  ])
+    await expect(page.getByRole("button", { name, exact: true })).toHaveCount(0);
+  const rejected = await request.post(`${api}/v1/admin/identity-directories/${created.id}/enable`, {
+    headers: { Authorization: `Bearer ${admin}` },
+    data: { expected_revision: 4 },
+  });
+  expect(rejected.status()).toBe(409);
+});
 test("administrator SSR, directory detail, editable forms and permission boundaries", async ({
   page,
 }) => {
@@ -217,9 +263,9 @@ test("native signup, activation, customer login and isolated account", async ({
   await expect(page).not.toHaveURL(/token=/);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.goto(`${ui}/identity-directories/${directory}/login`);
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Solo Founder", exact: true })).toBeVisible();
   const html = await page.content();
   expect(html).not.toContain("customer fixture password");
@@ -418,9 +464,9 @@ test("customer organizations, invitations, membership and ownership screens", as
   const ctx = await browser.newContext(),
     page = await ctx.newPage();
   await page.goto(`${ui}/identity-directories/${directory}/login`);
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   for (const suffix of [
     "organizations",
     `organizations/${org.id}`,
@@ -496,9 +542,9 @@ test("hosted authorization completes a real independently verified RP exchange w
     page = await ctx.newPage();
   await page.goto(rp + "/start");
   await expect(page).toHaveURL(new RegExp(`${directory}/login`));
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Independent RP wants access to your account" }),
   ).toBeVisible();
@@ -507,9 +553,9 @@ test("hosted authorization completes a real independently verified RP exchange w
   await expect(approvingAccount.getByText("solo@example.test", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Use a different account", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`${directory}/login`));
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("customer fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(approvingAccount.getByText("solo@example.test", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Allow access", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Signed in", exact: true })).toBeVisible();
@@ -581,7 +627,7 @@ test("native recovery replaces credentials and rejects replayed proofs", async (
   const ctx = await browser.newContext({ javaScriptEnabled: false }),
     page = await ctx.newPage();
   await page.goto(`${ui}/identity-directories/${directory}/recovery`);
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address", { exact: true }).fill("solo@example.test");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   let links: string[] = [];
   await expect
@@ -628,9 +674,9 @@ test("explicit linking, unlinking and provider denial preserve browser and ident
   const ctx = await browser.newContext({ javaScriptEnabled: false }),
     page = await ctx.newPage();
   await page.goto(`${ui}/identity-directories/${directory}/login`);
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.goto(`${ui}/identity-directories/${directory}/account/linked-identities`);
   await page.getByRole("button", { name: `Link ${provider.name}`, exact: true }).click();
   await expect(page.getByRole("heading", { name: "Solo Founder", exact: true })).toBeVisible();
@@ -711,9 +757,9 @@ test("session revocation, one-time credentials, stale revisions and responsive t
   const customer = await browser.newContext(),
     account = await customer.newPage();
   await account.goto(`${ui}/identity-directories/${directory}/login`);
-  await account.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await account.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await account.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await account.getByRole("button", { name: "Continue", exact: true }).click();
+  await account.getByRole("button", { name: "Sign in", exact: true }).click();
   const users = await call(request, base + "/users"),
     solo = users.items.find((v: { identifier: string }) => v.identifier === "solo@example.test");
   await call(request, `${base}/users/${solo.id}/sessions/revoke`, {
@@ -738,9 +784,9 @@ test("organization invitation survives login, rejects wrong recipient, and owner
     page = await ctx.newPage();
   await page.goto(invite);
   await expect(page).toHaveURL(/\/login$/);
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/organization_invitation$/);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Unable to complete request" })).toBeVisible();
@@ -769,9 +815,11 @@ test("organization invitation survives login, rejects wrong recipient, and owner
   await accepted.getByRole("button", { name: "Continue", exact: true }).click();
   await accepted.goto(invite);
   await expect(accepted).toHaveURL(/\/login$/);
-  await accepted.getByLabel("Identifier", { exact: true }).fill("future@example.test");
+  await accepted
+    .getByLabel("Email address or username", { exact: true })
+    .fill("future@example.test");
   await accepted.getByLabel("Password", { exact: true }).fill("future fixture password");
-  await accepted.getByRole("button", { name: "Continue", exact: true }).click();
+  await accepted.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(accepted).toHaveURL(/organization_invitation$/);
   const base = `/v1/admin/identity-directories/${directory}`,
     orgs = await call(request, base + "/organizations"),
@@ -795,9 +843,11 @@ test("organization invitation survives login, rejects wrong recipient, and owner
       ownerResponses.push(`${r.status()} ${new URL(r.url()).pathname}`);
   });
   await pageOwner.goto(`${ui}/identity-directories/${directory}/login`);
-  await pageOwner.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await pageOwner
+    .getByLabel("Email address or username", { exact: true })
+    .fill("solo@example.test");
   await pageOwner.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await pageOwner.getByRole("button", { name: "Continue", exact: true }).click();
+  await pageOwner.getByRole("button", { name: "Sign in", exact: true }).click();
   try {
     await expect(pageOwner).toHaveURL(new RegExp(`${directory}/account$`));
   } catch (error) {
@@ -828,7 +878,6 @@ test("all themes, keyboard navigation, concurrent SSR and restricted signup", as
   const owner = await browser.newContext({ viewport: { width: 390, height: 844 } }),
     page = await owner.newPage();
   await page.goto(ui + "/admin/login");
-  await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
   await expect(page.getByLabel("Identifier", { exact: true })).toBeFocused();
   await page.getByLabel("Identifier", { exact: true }).fill("owner@example.test");
@@ -1039,12 +1088,12 @@ test("organization-bound hosted consent preserves context, denies consent and re
     await page.goto(rp + "/start");
     await expect(page).toHaveURL(/\/login$/);
     await page
-      .getByLabel("Identifier", { exact: true })
+      .getByLabel("Email address or username", { exact: true })
       .fill(mode === "nonmember" ? "invited@example.test" : "solo@example.test");
     await page
       .getByLabel("Password", { exact: true })
       .fill(mode === "nonmember" ? "invited fixture password" : "replacement fixture password");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByText(`Organization: ${org.id}`, { exact: true })).toBeVisible();
     await page
       .getByRole("button", { name: mode === "deny" ? "Cancel" : "Allow access", exact: true })
@@ -1117,9 +1166,11 @@ test("native login reports real rate limiting without revealing account existenc
     page = await ctx.newPage();
   for (let i = 0; i < 11; i++) {
     await page.goto(`${ui}/identity-directories/${directory}/login`);
-    await page.getByLabel("Identifier", { exact: true }).fill("rate-limited@example.test");
+    await page
+      .getByLabel("Email address or username", { exact: true })
+      .fill("rate-limited@example.test");
     await page.getByLabel("Password", { exact: true }).fill("invalid fixture password");
-    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Unable to complete request" })).toBeVisible();
   }
   await expect(page.getByText("Too many attempts. Please wait before trying again.")).toBeVisible();
@@ -1156,7 +1207,7 @@ test("native verification resend and purpose-bound verification activate a pendi
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Unable to complete request" })).toBeVisible();
   await page.goto(`${ui}/identity-directories/${directory}/verification-resend`);
-  await page.getByLabel("Identifier", { exact: true }).fill("verify@example.test");
+  await page.getByLabel("Email address", { exact: true }).fill("verify@example.test");
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   let verification: string | undefined;
   await expect
@@ -1176,9 +1227,9 @@ test("native verification resend and purpose-bound verification activate a pendi
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByText("Request completed", { exact: true })).toBeVisible();
   await page.goto(`${ui}/identity-directories/${directory}/login`);
-  await page.getByLabel("Identifier", { exact: true }).fill("verify@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("verify@example.test");
   await page.getByLabel("Password", { exact: true }).fill("verification fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Verified Customer", exact: true })).toBeVisible();
   await ctx.close();
 });
@@ -1423,9 +1474,9 @@ test("polished customer workspace edits profile, creates teams and manages sessi
 }) => {
   const base = `${ui}/identity-directories/${directory}`;
   await page.goto(base + "/login");
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.locator(".topbar-label")).toHaveText("My account");
   await expect(page.locator('a[href^="/admin"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Edit profile", exact: true }).click();
@@ -1622,9 +1673,9 @@ test("native agent consent requires an owned connection and customer can revoke 
     connector_id: connector.id,
   }).toString();
   await page.goto(authorization.href);
-  await page.getByLabel("Identifier", { exact: true }).fill("SoLo@EXAMPLE.TEST");
+  await page.getByLabel("Email address or username", { exact: true }).fill("SoLo@EXAMPLE.TEST");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Allow for 10 minutes", exact: true }),
   ).toBeDisabled();
@@ -2248,9 +2299,9 @@ test("native service connection freshness returns through sign-in without replay
   const page = await ctx.newPage();
   const connections = ui + "/identity-directories/" + directory + "/account/connections";
   await page.goto(ui + "/identity-directories/" + directory + "/login");
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.goto(connections);
   const users = await call(request, `/v1/admin/identity-directories/${directory}/users`);
   const user = users.items.find(
@@ -2262,9 +2313,9 @@ test("native service connection freshness returns through sign-in without replay
   await page.getByRole("button", { name: "Connect Calendar test", exact: true }).click();
   await expect(page.getByRole("heading", { name: /Sign in to/ })).toBeVisible();
   await expect(page.getByText(/Sign in again to connect your service/)).toBeVisible();
-  await page.getByLabel("Identifier", { exact: true }).fill("solo@example.test");
+  await page.getByLabel("Email address or username", { exact: true }).fill("solo@example.test");
   await page.getByLabel("Password", { exact: true }).fill("replacement fixture password");
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(connections);
   await expect(page.getByRole("heading", { name: "Connections", exact: true })).toBeVisible();
   await page.route("https://accounts.google.com/**", (route) =>

@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Federated authentication
 
 Auth360 accepts Google, tenant-specific Microsoft Entra ID, and custom OpenID

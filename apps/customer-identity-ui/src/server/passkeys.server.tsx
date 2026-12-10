@@ -1,10 +1,17 @@
+import { msg } from "@auth360/ui-localization";
+import { NativeInstant } from "@auth360/ui-localization/instant";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Field, FieldDescription, FieldLabel } from "../components/ui/field";
 import { Input } from "../components/ui/input";
 import { Button } from "../components/ui/button";
 import { CopyValue, SecretInput } from "@auth360/identity-core-ui";
-import { document, externalNavigation } from "../features/hosted/document";
+import {
+  document,
+  documentFor,
+  type HostedPresentation,
+  externalNavigation,
+} from "../features/hosted/document";
 import { formText, uuid } from "../lib/operations";
 import { dispatch } from "./api/dispatch.generated";
 import { ApiError, requireData } from "./api/client.server";
@@ -66,12 +73,15 @@ function TextField({
           id={id}
           name={name}
           type={type}
-          autoComplete={type === "email" ? "email" : "off"}
+          autoComplete={name === "identifier" ? "username" : type === "email" ? "email" : "off"}
           maxLength={name === "name" ? 80 : 1024}
           required
+          aria-describedby={description ? `${id}-help` : undefined}
+          autoCapitalize={name === "identifier" ? "none" : undefined}
+          spellCheck={name === "identifier" ? false : undefined}
         />
       )}
-      {description && <FieldDescription>{description}</FieldDescription>}
+      {description && <FieldDescription id={`${id}-help`}>{description}</FieldDescription>}
     </Field>
   );
 }
@@ -79,7 +89,7 @@ function Form({
   action,
   csrf,
   children,
-  submit = "Continue",
+  submit = msg("continue"),
 }: {
   action: string;
   csrf: string;
@@ -94,14 +104,17 @@ function Form({
     </form>
   );
 }
-function ceremonyPage(path: string, csrf: string, options: Options, registration: boolean) {
-  return document(
-    registration ? "Create your passkey" : "Verify your passkey",
+function ceremonyPage(
+  path: string,
+  csrf: string,
+  options: Options,
+  registration: boolean,
+  render = document,
+) {
+  return render(
+    registration ? msg("createYourPasskey") : msg("verifyYourPasskey"),
     <>
-      <p>
-        Your device verifies you using its screen lock, PIN or biometrics. Auth360 receives a
-        cryptographic proof. Your fingerprint, face and private key stay with your authenticator.
-      </p>
+      <p>{msg("yourDeviceVerifiesYouUsingItsScreenLock")}</p>
       <form
         method="post"
         action={`${path}/finish`}
@@ -112,15 +125,12 @@ function ceremonyPage(path: string, csrf: string, options: Options, registration
         <input type="hidden" name="_csrf" value={csrf} />
         <input type="hidden" name="response" value="" />
         <Button type="button" data-passkey-start="">
-          {registration ? "Create passkey" : "Use passkey"}
+          {registration ? msg("createPasskey") : msg("usePasskey")}
         </Button>
         <p data-passkey-status="" role="status" aria-live="polite" />
-        <noscript>
-          JavaScript is required only for the device passkey prompt. Enable it in a supported
-          browser to continue, or use another permitted sign-in method.
-        </noscript>
+        <noscript>{msg("javascriptIsRequiredOnlyForDevicePasskeyPrompt")}</noscript>
       </form>
-      <a href={path.replace(/\/(register|login|action)$/, "/manage")}>Cancel and restart</a>
+      <a href={path.replace(/\/(register|login|action)$/, "/manage")}>{msg("cancelAndRestart")}</a>
     </>,
     200,
     false,
@@ -129,35 +139,37 @@ function ceremonyPage(path: string, csrf: string, options: Options, registration
     true,
   );
 }
-function kitPage(base: string, csrf: string, codes: string[], confirm: boolean) {
-  return document(
-    codes.length ? "Save your recovery codes" : "Activate your backup passkey",
+function kitPage(base: string, csrf: string, codes: string[], confirm: boolean, render = document) {
+  return render(
+    codes.length ? msg("saveYourRecoveryCodes") : msg("activateYourBackupPasskey"),
     <>
       <p>
         {codes.length
-          ? "Save these codes somewhere private and offline. Each works once, together with verification of your existing email. They will not be shown again. Losing every passkey and these codes means you cannot recover access through email alone."
-          : "Your current recovery codes remain valid. Activate the new passkey, then sign in again to check it works."}
+          ? msg("saveTheseCodesSomewherePrivateAndOfflineEach")
+          : msg("yourCurrentRecoveryCodesRemainValidActivateNew")}
       </p>
       {codes.length > 0 && (
         <div className="my-6">
-          <CopyValue native multiline label="One-time recovery codes" value={codes.join("\n")} />
+          <CopyValue
+            native
+            multiline
+            label={msg("oneTimeRecoveryCodes")}
+            value={codes.join("\n")}
+          />
         </div>
       )}
       {confirm ? (
         <Form
           action={`${base}/kit`}
           csrf={csrf}
-          submit={codes.length ? "I saved my codes — activate passkey" : "Activate backup passkey"}
+          submit={codes.length ? msg("iSavedMyCodesActivatePasskey") : msg("activateBackupPasskey")}
         >
           <input type="hidden" name="saved" value="true" />
         </Form>
       ) : (
-        <a href={`${base}/login`}>I saved my codes — sign in again</a>
+        <a href={`${base}/login`}>{msg("iSavedMyCodesSignInAgain")}</a>
       )}
-      <p>
-        Keep a second passkey on a separate authenticator. A “backed up” status is a signed device
-        report and does not prove that you can currently access another copy.
-      </p>
+      <p>{msg("keepSecondPasskeyOnSeparateAuthenticatorBackedUp")}</p>
     </>,
   );
 }
@@ -179,6 +191,8 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
   let flow = unseal<Flow>(config, purpose, cookie(request, name));
   if (flow?.browser !== b.id) flow = undefined;
   const actor = session(request, config, directory);
+  const presentation: HostedPresentation = { audience: "customer" };
+  const document = documentFor(presentation);
   const save = (response: Response, next?: Flow) => {
     response.headers.append(
       "Set-Cookie",
@@ -264,16 +278,13 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
       );
       return save(
         document(
-          "Check your email",
+          msg("checkYourEmail"),
           <>
-            <p>
-              If the account and request are eligible, a confirmation link has been sent. Open it in
-              this browser. This does not sign you in.
-            </p>
-            <a href={`${base}/login`}>Return to sign in</a>
+            <p>{msg("ifAccountAndRequestAreEligibleConfirmationLink")}</p>
+            <a href={`${base}/login`}>{msg("returnToSignIn")}</a>
             {config.localMailboxUrl && (
               <p>
-                <a href={config.localMailboxUrl}>Open development inbox</a>
+                <a href={config.localMailboxUrl}>{msg("openTestInbox")}</a>
               </p>
             )}
           </>,
@@ -443,7 +454,7 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
         }
         if (kind === "register") {
           const result = value as { grant: Grant; recovery_codes: string[] };
-          return save(kitPage(base, b.id, result.recovery_codes, true), {
+          return save(kitPage(base, b.id, result.recovery_codes, true, document), {
             ...flow,
             grant: result.grant.enrollment_grant,
             ceremony: undefined,
@@ -459,12 +470,12 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
           });
         const response = save(
           result.outcome === "recovery_codes"
-            ? kitPage(base, b.id, result.recovery_codes ?? [], false)
+            ? kitPage(base, b.id, result.recovery_codes ?? [], false, document)
             : document(
-                "Passkey updated",
+                msg("passkeyUpdated"),
                 <>
-                  <p>Your change committed. Sign in again with a current permitted method.</p>
-                  <a href={`${base}/login`}>Sign in with a passkey</a>
+                  <p>{msg("yourChangeCommittedSignInAgainWithCurrent")}</p>
+                  <a href={`${base}/login`}>{msg("signInWithPasskey")}</a>
                 </>,
               ),
         );
@@ -473,10 +484,10 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
       }
       if (kind === "login") {
         const { value } = await invoke("login_begin", {
-          identifier: z.string().email().max(1024).parse(formText(form, "identifier")),
+          identifier: z.string().min(1).max(1024).parse(formText(form, "identifier")),
         });
         const options = value as Options;
-        return save(ceremonyPage(path, b.id, options, false), {
+        return save(ceremonyPage(path, b.id, options, false, document), {
           browser: b.id,
           kind: "login",
           ceremony: options.ceremony_id,
@@ -487,7 +498,7 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
           name: z.string().trim().min(1).max(80).parse(formText(form, "name")),
         });
         const options = value as Options;
-        return save(ceremonyPage(path, b.id, options, true), {
+        return save(ceremonyPage(path, b.id, options, true, document), {
           ...flow!,
           ceremony: options.ceremony_id,
         });
@@ -512,7 +523,7 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
           : { action };
       const { value } = await invoke("management_begin", body, actor.token);
       const result = value as { grant: Grant; options: Options };
-      return save(ceremonyPage(`${base}/action`, b.id, result.options, false), {
+      return save(ceremonyPage(`${base}/action`, b.id, result.options, false, document), {
         browser: b.id,
         kind: "management",
         grant: result.grant.enrollment_grant,
@@ -524,12 +535,10 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
       await invoke("registration_confirm", { saved: formText(form, "saved") === "true" });
       const response = save(
         document(
-          "Passkey activated",
+          msg("passkeyActivated"),
           <>
-            <p>
-              Sign in with your new passkey to finish. You have not been signed in automatically.
-            </p>
-            <a href={`${base}/login`}>Sign in with your passkey</a>
+            <p>{msg("signInWithYourNewPasskeyToFinish")}</p>
+            <a href={`${base}/login`}>{msg("signInWithYourPasskey")}</a>
           </>,
         ),
       );
@@ -538,92 +547,101 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
     }
     throw new ApiError(400);
   }
-  if (kind === "login")
-    return save(
-      document(
-        "Sign in with a passkey",
-        <>
-          <Form action={path} csrf={b.id}>
-            <TextField name="identifier" label="Email address" type="email" />
-          </Form>
-          <p>Your account belongs to this identity directory.</p>
-          <nav className="grid gap-3">
-            <a href={`${base}/recovery`}>Lost all your passkeys?</a>
-            <a href={`${base}/signup`}>Create an account with a passkey</a>
-            <a href={`/identity-directories/${directory}/login`}>Other sign-in methods</a>
-          </nav>
-        </>,
-      ),
-    );
-  if (kind === "signup" || kind === "recovery") {
+  if (["login", "signup", "recovery"].includes(kind)) {
     const options = requireData(
       await dispatch(config, undefined, "authentication_options", {
         identity_directory_id: directory,
       }),
-    ) as { passkeys_allowed: boolean; signup_policy: string };
+    ) as { name?: string; passkeys_allowed: boolean; signup_policy: string };
+    presentation.productName = options.name?.trim() || undefined;
     if (!options.passkeys_allowed || (kind === "signup" && options.signup_policy !== "open"))
       throw new ApiError(403);
-    return save(
-      document(
-        kind === "signup" ? "Create an account with a passkey" : "Recover access to your passkeys",
-        <>
-          <p>
-            {kind === "signup"
-              ? "No password is created. First verify your email, then create a passkey and save your offline recovery codes."
-              : "You need one saved recovery code and access to your existing email. Email alone cannot replace your passkeys. Recovery creates a replacement passkey and retires previous keys, codes and sessions."}
-          </p>
-          <Form action={path} csrf={b.id}>
-            <TextField name="identifier" label="Email address" type="email" />
-            {kind === "signup" ? (
-              <TextField name="display_name" label="Display name" />
-            ) : (
-              <TextField name="recovery_code" label="Saved recovery code" secret />
-            )}
-          </Form>
-          <a href={`${base}/login`}>Return to sign in</a>
-        </>,
-      ),
-    );
+    if (kind === "login")
+      return save(
+        document(
+          presentation.productName
+            ? msg("passkeySignInToProduct", { v0: presentation.productName })
+            : msg("signInWithPasskey"),
+          <>
+            <Form action={path} csrf={b.id}>
+              <TextField
+                name="identifier"
+                label={msg("emailAddressOrUsername")}
+                description={msg("useEmailAddressOrUsernameForYourAccount")}
+              />
+            </Form>
+            <nav className="grid gap-3">
+              <a href={`${base}/recovery`}>{msg("lostAllYourPasskeys")}</a>
+              {options.signup_policy === "open" && (
+                <a href={`${base}/signup`}>{msg("createAnAccountWithPasskey")}</a>
+              )}
+              <a href={`/identity-directories/${directory}/login`}>{msg("otherSignInMethods")}</a>
+            </nav>
+          </>,
+        ),
+      );
+    if (kind === "signup" || kind === "recovery") {
+      return save(
+        document(
+          kind === "signup"
+            ? msg("createAnAccountWithPasskey")
+            : msg("recoverAccessToYourPasskeys"),
+          <>
+            <p>
+              {kind === "signup"
+                ? msg("noPasswordIsCreatedFirstVerifyYourEmail")
+                : msg("youNeedOneSavedRecoveryCodeAndAccess")}
+            </p>
+            <Form action={path} csrf={b.id}>
+              <TextField name="identifier" label={msg("emailAddress")} type="email" />
+              {kind === "signup" ? (
+                <TextField name="display_name" label={msg("displayName")} />
+              ) : (
+                <TextField name="recovery_code" label={msg("savedRecoveryCode")} secret />
+              )}
+            </Form>
+            <a href={`${base}/login`}>{msg("returnToSignIn")}</a>
+          </>,
+        ),
+      );
+    }
   }
   if (kind === "verify") {
     if (!flow?.proof) throw new ApiError(401);
     return document(
-      "Confirm your email request",
+      msg("confirmYourEmailRequest"),
       <>
         <p>
-          Continue only if you started this {flow.kind} request. This step grants passkey enrollment
-          only.
+          {msg("continueOnlyIfYouStarted")}
+          {flow.kind}
+          {msg("requestStepGrantsPasskeyEnrollmentOnly")}
         </p>
-        <Form action={path} csrf={b.id} submit="Confirm and continue" />
+        <Form action={path} csrf={b.id} submit={msg("confirmAndContinue")} />
       </>,
     );
   }
   if (kind === "register") {
     if (!flow?.grant) throw new ApiError(401);
     return document(
-      "Name your passkey",
+      msg("nameYourPasskey"),
       <>
         <Form action={path} csrf={b.id}>
           <TextField
             name="name"
-            label="Passkey name"
-            description="Use a name that helps you recognize this authenticator. Do not include secrets."
+            label={msg("passkeyName")}
+            description={msg("useNameHelpsYouRecognizeAuthenticatorDoNot")}
           />
         </Form>
-        <a href={`${base}/manage`}>Cancel enrollment</a>
+        <a href={`${base}/manage`}>{msg("cancelEnrollment")}</a>
       </>,
     );
   }
   if (kind === "kit")
     return document(
-      "Recovery codes are shown once",
+      msg("recoveryCodesAreShownOnce"),
       <>
-        <p>
-          The previous response contained your new codes. If you did not save them, restart
-          enrollment or sign in with an existing passkey to rotate the kit. They cannot be
-          retrieved.
-        </p>
-        <a href={`${base}/manage`}>Manage your passkeys</a>
+        <p>{msg("previousResponseContainedYourNewCodesIfYou")}</p>
+        <a href={`${base}/manage`}>{msg("manageYourPasskeys")}</a>
       </>,
       409,
     );
@@ -644,14 +662,11 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
     ).items;
     return save(
       document(
-        "Your passkeys",
+        msg("yourPasskeys"),
         <>
-          <p>
-            Add a backup on a separate authenticator. Renaming, removing and rotating recovery codes
-            require a fresh passkey prompt and sign you out after the change.
-          </p>
+          <p>{msg("addBackupOnSeparateAuthenticatorRenamingRemovingAnd")}</p>
           {items.length === 0 ? (
-            <a href={`${base}/enroll`}>Set up your first passkey</a>
+            <a href={`${base}/enroll`}>{msg("setUpYourFirstPasskey")}</a>
           ) : (
             <>
               <ul className="my-6 grid gap-6">
@@ -661,46 +676,43 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
                     <p>
                       {key.backup_eligible
                         ? key.backed_up
-                          ? "Authenticator reports this passkey is backed up."
-                          : "This passkey supports backup; it is not currently reported as backed up."
-                        : "This passkey is not reported as backup eligible."}
+                          ? msg("authenticatorReportsPasskeyIsBackedUp")
+                          : msg("passkeySupportsBackupItIsNotCurrentlyReported")
+                        : msg("passkeyIsNotReportedAsBackupEligible")}
                     </p>
                     <p>
-                      Last used:{" "}
-                      {key.last_used_at_seconds
-                        ? new Date(key.last_used_at_seconds * 1000).toISOString()
-                        : "Not yet used"}
+                      {msg("lastUsed")}{" "}
+                      {key.last_used_at_seconds ? (
+                        <NativeInstant value={key.last_used_at_seconds} />
+                      ) : (
+                        msg("notYetUsed")
+                      )}
                     </p>
-                    <Form action={path} csrf={b.id} submit="Verify and rename">
+                    <Form action={path} csrf={b.id} submit={msg("verifyAndRename")}>
                       <input type="hidden" name="action" value="rename" />
                       <input type="hidden" name="id" value={key.id} />
                       <input type="hidden" name="revision" value={key.revision} />
-                      <TextField name="name" label="New passkey name" />
+                      <TextField name="name" label={msg("newPasskeyName")} />
                     </Form>
-                    <Form action={path} csrf={b.id} submit="Verify and remove">
+                    <Form action={path} csrf={b.id} submit={msg("verifyAndRemove")}>
                       <input type="hidden" name="action" value="remove" />
                       <input type="hidden" name="id" value={key.id} />
                       <input type="hidden" name="revision" value={key.revision} />
-                      <p>
-                        Removing this passkey revokes existing access. You must keep another
-                        permitted sign-in method.
-                      </p>
+                      <p>{msg("removingPasskeyRevokesExistingAccessYouMustKeep")}</p>
                     </Form>
                   </li>
                 ))}
               </ul>
-              <Form action={path} csrf={b.id} submit="Verify and add a backup">
+              <Form action={path} csrf={b.id} submit={msg("verifyAndAddBackup")}>
                 <input type="hidden" name="action" value="add_backup" />
               </Form>
-              <Form action={path} csrf={b.id} submit="Verify and replace recovery codes">
+              <Form action={path} csrf={b.id} submit={msg("verifyAndReplaceRecoveryCodes")}>
                 <input type="hidden" name="action" value="rotate_recovery_kit" />
-                <p>
-                  This immediately invalidates all previous codes. Save the new kit when it appears.
-                </p>
+                <p>{msg("immediatelyInvalidatesAllPreviousCodesSaveNewKit")}</p>
               </Form>
             </>
           )}
-          <a href={`/identity-directories/${directory}/account`}>Return to your account</a>
+          <a href={`/identity-directories/${directory}/account`}>{msg("returnToYourAccount")}</a>
         </>,
       ),
     );
@@ -717,15 +729,12 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
     ) as { items: { provider_id: string; active: boolean; issuer: string }[] };
     return save(
       document(
-        "Set up your first passkey",
+        msg("setUpYourFirstPasskey"),
         <>
-          <p>
-            Verify a current permitted sign-in method to authorize this enrollment. Your existing
-            methods remain available if you cancel.
-          </p>
+          <p>{msg("verifyCurrentPermittedSignInMethodToAuthorize")}</p>
           {security.has_password && (
-            <Form action={path} csrf={b.id} submit="Verify password">
-              <TextField name="password" label="Current password" secret />
+            <Form action={path} csrf={b.id} submit={msg("verifyPassword")}>
+              <TextField name="password" label={msg("currentPassword")} secret />
             </Form>
           )}
           {links.items
@@ -735,12 +744,12 @@ async function nativePasskeyRoute(request: Request, config: Config): Promise<Res
                 key={link.provider_id}
                 action={`${base}/external/${link.provider_id}`}
                 csrf={b.id}
-                submit="Verify with linked provider"
+                submit={msg("verifyWithLinkedProvider")}
               >
                 <p>{link.issuer}</p>
               </Form>
             ))}
-          <a href={`${base}/manage`}>Cancel</a>
+          <a href={`${base}/manage`}>{msg("cancel")}</a>
         </>,
       ),
     );

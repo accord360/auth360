@@ -1,4 +1,7 @@
+import { currentLocale, msg } from "@auth360/ui-localization";
+import { localePreference } from "@auth360/ui-localization/server";
 import { passkeyRoute } from "../passkeys.server";
+import { createElement } from "react";
 import { assetResponse } from "../assets.server";
 import {
   modes,
@@ -6,13 +9,13 @@ import {
   readAppearance,
   appearanceCookieName,
 } from "@auth360/identity-core-ui/lib/theme";
-import { formText } from "../../lib/operations";
+import { formText, operations } from "../../lib/operations";
 import { readConfig } from "../config/config.server";
 import { nativeRoute, redirect, browser } from "../hosted.server";
 import { connectionRoute } from "../connections.server";
 import { externalRoute } from "../external.server";
 import { ApiError, errorMessage } from "../api/client.server";
-import { document } from "../../features/hosted/document";
+import { documentFor } from "../../features/hosted/document";
 import { cookie, session, sameSecret, setCookie, mountedCookies } from "./cookies.server";
 export async function secureRequest(
   request: Request,
@@ -20,6 +23,7 @@ export async function secureRequest(
 ): Promise<Response> {
   let response: Response;
   let mount = "";
+  let administrator = false;
   try {
     const config = readConfig(),
       url = new URL(request.url);
@@ -27,10 +31,18 @@ export async function secureRequest(
     const publicUrl = request.url;
     if (mount && url.pathname !== "/health/live" && url.pathname !== "/health/ready") {
       if (url.pathname !== mount && !url.pathname.startsWith(mount + "/"))
-        return new Response("Not found", { status: 404 });
+        return new Response(msg("notFound"), { status: 404 });
       url.pathname = url.pathname.slice(mount.length) || "/";
       request = new Request(url, request);
     }
+    administrator =
+      url.pathname.startsWith("/admin/") ||
+      (url.pathname.startsWith("/native/") &&
+        operations.some(
+          (operation) =>
+            operation.id === url.pathname.slice("/native/".length) &&
+            operation.path.startsWith("/v1/admin/"),
+        ));
     const asset = await assetResponse(url.pathname, request.method);
     if (asset) return asset;
     if (mount) {
@@ -96,7 +108,9 @@ export async function secureRequest(
         });
       }
     }
-    if (url.pathname === "/health/live") response = new Response("alive");
+    if (url.pathname === "/locale")
+      response = (await localePreference(request)) ?? new Response(null, { status: 404 });
+    else if (url.pathname === "/health/live") response = new Response("alive");
     else if (url.pathname === "/health/ready") {
       const upstream = await fetch(`${config.apiUrl}/health/ready`, {
         signal: AbortSignal.timeout(2000),
@@ -153,7 +167,19 @@ export async function secureRequest(
     response.headers.append("Set-Cookie", browser(request, config).header);
   } catch (error) {
     const status = error instanceof ApiError ? error.status : 503;
-    response = document("Unable to complete request", errorMessage(status), status);
+    const document = documentFor({ audience: administrator ? "administrator" : "customer" });
+    const message = administrator
+      ? errorMessage(status)
+      : status === 503
+        ? msg("signInIsTemporarilyUnavailablePleaseTryAgain")
+        : status === 404
+          ? msg("pageIsUnavailableStartAgainUsingYourApplication")
+          : errorMessage(status);
+    response = document(
+      msg("unableToCompleteRequest"),
+      createElement("p", { role: "alert" }, message),
+      status,
+    );
   }
   const theme = readAppearance((name) => cookie(request, name));
   if (response.headers.get("content-type")?.includes("text/html")) {
@@ -166,7 +192,7 @@ export async function secureRequest(
     response = new Response(
       html.replace(
         /<html\b[^>]*>/,
-        `<html lang="en" data-theme="${mode}" data-palette="${palette}">`,
+        `<html lang="${currentLocale()}" data-theme="${mode}" data-palette="${palette}">`,
       ),
       { status: response.status, headers: response.headers },
     );

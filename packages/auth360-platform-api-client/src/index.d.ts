@@ -244,6 +244,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace}/entitlements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["platform_entitlements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace}/invitations": {
         parameters: {
             query?: never;
@@ -286,6 +302,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["platform_change_member"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace}/provisioning-context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["platform_provisioning_context"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -364,6 +396,7 @@ export interface components {
         };
         /** @description Sanitized configuration view; no bootstrap identifier, credentials or key paths. */
         Configuration: {
+            backend: string;
             /** Format: date-time */
             created_at: string;
             desired_version: string;
@@ -507,6 +540,13 @@ export interface components {
             workspace_id: string;
             workspace_name: string;
         };
+        /** @description Bounded installation presentation; contains no custody or connection configuration. */
+        ProvisioningContext: {
+            /** @description Supported backend, selected by the installation rather than the browser. */
+            backend: string;
+            /** @description managed or local_developer. */
+            presentation: string;
+        };
         RenameBody: {
             /** Format: int64 */
             expected_revision: number;
@@ -520,6 +560,27 @@ export interface components {
         };
         StartBody: {
             return_path: string;
+        };
+        /** @description Safe snapshot with aggregate counts only, no other workspace or account IDs. */
+        Summary: {
+            can_create: boolean;
+            eligible_products: string[];
+            is_sponsor: boolean;
+            /** Format: int64 */
+            limit: number;
+            /** Format: date-time */
+            observed_at: string;
+            over_limit: boolean;
+            plan: string;
+            /** Format: int64 */
+            policy_revision: number;
+            reason?: string | null;
+            /** Format: int64 */
+            remaining: number;
+            scope: string;
+            upgrade_url?: string | null;
+            /** Format: int64 */
+            used: number;
         };
         TeamBody: {
             name: string;
@@ -1704,7 +1765,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Product unavailable */
+            /** @description Invalid fields or unavailable product */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1966,6 +2027,55 @@ export interface operations {
                 };
             };
             /** @description Safe failure */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    platform_entitlements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Account allowance snapshot */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Policy unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2258,6 +2368,55 @@ export interface operations {
                 };
             };
             /** @description Safe failure */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    platform_provisioning_context: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trusted presentation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvisioningContext"];
+                };
+            };
+            /** @description Unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

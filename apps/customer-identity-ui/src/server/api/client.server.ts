@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { traceHeader } from "../telemetry.server";
 import createClient from "openapi-fetch";
 import type { paths } from "@auth360/customer-identity-api-client";
@@ -47,20 +48,20 @@ export function requireData<T>(result: { data?: T; error?: unknown; response: Re
 }
 export function errorMessage(status: number, code?: string): string {
   if (code === "authorization_duration_unavailable")
-    return "This application requests more time than your sign-in session permits. Ask the application developer to configure a shorter approval period. No access was granted.";
+    return msg("approvalDurationExceedsSessionDeveloper");
   if (status === 503 && code === "vault_unavailable")
-    return "Connected apps require independent vault encryption. Ask the deployment operator to configure CUSTOMER_VAULT_BACKEND and its encryption key or KMS key, then restart the API. Enter Google client credentials here only after vault custody is available.";
+    return msg("connectedAppsRequireIndependentVaultEncryptionAskDeployment");
   if (status === 503 && code === "delivery_unavailable")
-    return "Email delivery is not configured for this deployment. Ask the operator to configure SMTP and the delivery encryption key before sending invitations or recovery emails.";
+    return msg("emailDeliveryIsNotConfiguredForDeploymentAsk");
   return (
     (
       {
-        400: "Check the supplied values and try again.",
-        401: "Please sign in again.",
-        403: "You do not have permission for this action, or recent sign-in is required.",
-        404: "This item is unavailable.",
-        409: "This item changed or has an active dependency. Reload before trying again.",
-        429: "Too many attempts. Please wait before trying again.",
+        400: msg("checkSuppliedValuesAndTryAgain"),
+        401: msg("pleaseSignInAgain"),
+        403: msg("youDoNotHavePermissionForActionOr"),
+        404: msg("itemIsUnavailable"),
+        409: msg("itemChangedOrHasActiveDependencyReloadBefore"),
+        429: msg("tooManyAttemptsPleaseWaitBeforeTryingAgain"),
       } as Record<number, string>
     )[status] ??
     "The service is temporarily unavailable. If you submitted a change, reload to check its status before retrying."

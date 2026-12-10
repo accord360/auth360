@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # API objects and entity relationships
 
 Auth360 has two identity planes. **Management Users administer Tenants and

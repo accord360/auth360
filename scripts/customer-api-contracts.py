@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "packages/customer-identity-api-client"
+PACKAGE = ROOT / "packages/customer-identity/customer-identity-api-client"
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options"}
 
 

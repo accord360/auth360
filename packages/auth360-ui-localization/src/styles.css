@@ -1,0 +1,23 @@
+@import "@accord360/ui/theme.css";
+
+/* Adapt Accord360's scoped control tokens to the current Auth360 appearance. */
+.auth360-locale.a360-root {
+  --a360-text: var(--foreground);
+  --a360-muted: var(--muted-foreground);
+  --a360-surface: var(--background);
+  --a360-canvas: var(--background);
+  --a360-border: var(--input);
+  --a360-control-border: var(--input);
+  --a360-focus: var(--ring);
+  --a360-radius-sm: var(--radius);
+  color-scheme: inherit;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+}
+
+/* The portable shared stylesheet already centers this icon with transform.
+   Tailwind's translate utility must not apply a second translation. */
+.auth360-locale [data-slot="native-select-icon"] {
+  translate: none;
+}

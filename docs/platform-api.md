@@ -30,3 +30,32 @@ accepted only by the UI BFF. Internal credentials alone grant no workspace acces
 
 | GET | /v1/workspaces/{workspace} | Current workspace and membership | — | Workspace |
 | GET | /v1/workspaces/{workspace}/deployments/{deployment} | Sanitized configuration for analysts/operators | — | Configuration |
+
+| GET | /v1/workspaces/{workspace}/provisioning-context | Trusted installation presentation for members | — | ProvisioningContext |
+
+| GET | /v1/workspaces/{workspace}/entitlements | Safe account allowance snapshot for current members | — | Summary |
+
+## Server admission and presentation
+
+Provisioning context contains only trusted `backend` (`compose` or `kubernetes`) and
+`presentation` (`local_developer` or `managed`). It requires a current workspace
+member and fails with 503 for missing configuration, without choosing a fallback.
+Existing configuration adds the persisted backend. Canonical endpoints remain
+unchanged.
+
+The allowance summary is a timestamped aggregate snapshot, never a slot hold. It
+contains plan, eligible products, sponsoring-account scope, used/limit/remaining,
+over-limit status, policy revision, can-create/reason, is-sponsor and a permitted
+upgrade-information URL. It contains no other workspace/account identifiers.
+
+Create returns `entitlement_limit_reached` (429), `capacity_unavailable` (429),
+`product_unavailable` (422), `invalid_request` (422 for domain field validation),
+`policy_unavailable` or `sponsorship_unresolved` (503), `forbidden` (403),
+`not_found` (404), or `conflict` (409). The existing `{error: string}` envelope stays
+compatible; older clients may keep generic 429 handling, but must not equate every
+429 with an upgrade. Other platform quota failures retain `quota_exceeded`.
+
+POST `/v1/workspaces` remains in the inventory and returns authenticated 403 until
+authoritative subscriptions are separately implemented. Caller-supplied Paid flags
+are rejected by closed request schemas. Server Paid assignment grants no workspace
+creation permission. See [allowance and cutover](platform-server-entitlements.md).

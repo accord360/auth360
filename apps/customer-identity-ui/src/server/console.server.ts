@@ -1,3 +1,4 @@
+import { messageRef, localized, msg } from "@auth360/ui-localization";
 import { integrationRelationships } from "./integration-relationships";
 import { readAppearance } from "@auth360/identity-core-ui/lib/theme";
 import type { components } from "@auth360/customer-identity-api-client";
@@ -22,28 +23,34 @@ import { allowed, context } from "./security/context.server";
 import { cookie, sameSecret } from "./security/cookies.server";
 import type { Action, Page, Json } from "@auth360/customer-identity-console/models";
 export type { Action, Page, Json } from "@auth360/customer-identity-console/models";
+function directoryActionAllowed(id: string, status: unknown): boolean {
+  if (status === "retired") return false;
+  if (id === "enable") return status === "disabled";
+  if (id === "disable") return status === "active";
+  return status === "active" || status === "disabled";
+}
 export function actionLabel(op: Operation): string {
   if (actionNames[op.id]) return actionNames[op.id];
-  const labels: Record<string, string> = {
-    admin_password: "Change password",
-    customer_password: "Change password",
-    admin_logout: "Sign out",
-    customer_logout: "Sign out",
-    admin_client_secret: "Rotate client secret",
-    provider_secret: "Replace provider secret",
-    signing_stage: "Stage signing key",
-    admin_group_add_member: "Add member",
-    admin_role_users_add: "Assign role",
-    admin_role_groups_add: "Assign role",
-    admin_assignment_users_add: "Assign customer",
-    admin_assignment_groups_add: "Assign group",
-  };
+  const labels: Record<string, string> = localized({
+    admin_password: messageRef("changePassword"),
+    customer_password: messageRef("changePassword"),
+    admin_logout: messageRef("signOut"),
+    customer_logout: messageRef("signOut"),
+    admin_client_secret: messageRef("rotateClientSecret"),
+    provider_secret: messageRef("replaceProviderSecret"),
+    signing_stage: messageRef("stageSigningKey"),
+    admin_group_add_member: messageRef("addMember"),
+    admin_role_users_add: messageRef("assignRole"),
+    admin_role_groups_add: messageRef("assignRole"),
+    admin_assignment_users_add: messageRef("assignCustomer"),
+    admin_assignment_groups_add: messageRef("assignGroup"),
+  });
   if (labels[op.id]) return labels[op.id];
   const tail = op.path.split("/").at(-1)!;
-  if (op.method === "DELETE") return "Remove";
-  if (op.method === "PATCH" || op.method === "PUT") return "Save changes";
-  if (op.id.includes("invite")) return "Send invitation";
-  if (op.id.includes("create") || op.id === "create") return "Create";
+  if (op.method === "DELETE") return msg("remove");
+  if (op.method === "PATCH" || op.method === "PUT") return msg("saveChanges");
+  if (op.id.includes("invite")) return msg("sendInvitation");
+  if (op.id.includes("create") || op.id === "create") return msg("create");
   return tail.replaceAll("-", " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 function safe(value: unknown): Json {
@@ -120,7 +127,7 @@ export async function loadPage(
     op.query.includes("client_id") &&
     !query.client_id &&
     !op.id.startsWith("delegation_")
-      ? { message: "Choose a client to preview effective access." }
+      ? { message: msg("chooseClientToPreviewEffectiveAccess") }
       : requireData(await dispatch(config, ctx.current.token, op.id, params, undefined, query));
   const admin = op.path.startsWith("/v1/admin/"),
     directory = params.identity_directory_id;
@@ -192,8 +199,8 @@ export async function loadPage(
     typeof (profile.data as unknown as { display_name?: unknown })?.display_name === "string"
       ? (profile.data as unknown as { display_name: string }).display_name
       : admin
-        ? "Administrator"
-        : "My account";
+        ? msg("administrator")
+        : msg("myAccount");
   const actions: Action[] = [];
   for (const candidate of operations) {
     if (
@@ -205,6 +212,7 @@ export async function loadPage(
     if (!workflows[op.id]?.actions.includes(candidate.id)) continue;
     if (op.id === "authentication_methods" && candidate.id === "passkey_policy_apply") continue;
     if (!permitted(candidate)) continue;
+    if (op.id === "read" && !directoryActionAllowed(candidate.id, obj.status)) continue;
     if (deletion?.retired === true) continue;
     if (candidate.id.endsWith("_disable") && obj.enabled === false) continue;
     if (["agent_delete", "connector_delete"].includes(candidate.id) && !deletion) continue;
@@ -237,15 +245,34 @@ export async function loadPage(
     actions.push({
       ...(deleting && deletion
         ? {
-            impact: `Permanently delete “${deletion.name}”? This cannot be undone. Affects ${deletion.agents} service bindings, ${deletion.connections} customer connections and ${deletion.grants} active approvals. ${deletion.owns_dependency ? "Its generated client or resource scopes will also be retired." : "Its existing shared or legacy client/resource will be preserved."} Audit history is retained. ${candidate.id === "connector_delete" ? "Local access stops immediately. Provider cleanup may remain pending for up to 24 hours or require removal at the provider. Other services remain connected." : "Customer provider connections remain available to other agents."}`,
+            impact: msg("confirmPermanentAgentDeletion", {
+              v0: deletion.name,
+              v1: deletion.agents,
+              v2: deletion.connections,
+              v3: deletion.grants,
+              v4: deletion.owns_dependency
+                ? "Its generated client or resource scopes will also be retired."
+                : "Its existing shared or legacy client/resource will be preserved.",
+              v5:
+                candidate.id === "connector_delete"
+                  ? "Local access stops immediately. Provider cleanup may remain pending for up to 24 hours or require removal at the provider. Other services remain connected."
+                  : "Customer provider connections remain available to other agents.",
+            }),
+          }
+        : {}),
+      ...(candidate.id === "retire"
+        ? {
+            impact: msg("confirmPermanentDirectoryRetirement", {
+              v0: typeof obj.name === "string" ? obj.name : "this directory",
+            }),
           }
         : {}),
       id: candidate.id,
       label:
         candidate.id === "provider_secret"
           ? obj.has_secret
-            ? "Replace client secret"
-            : "Add client secret"
+            ? msg("replaceClientSecret")
+            : msg("addClientSecret")
           : actionLabel(candidate),
       params,
       defaults,
@@ -274,7 +301,7 @@ export async function loadPage(
         if (typeof current === "string" && !values.some((value) => value.id === current))
           action.choices[key] = [
             ...values,
-            { id: current, name: "Current mapping (no longer eligible)" },
+            { id: current, name: msg("currentMappingNoLongerEligible") },
           ];
       }
     }
@@ -282,7 +309,7 @@ export async function loadPage(
   if (op.id === "administrator_grants")
     actions.push({
       id: "administrator_set_grant",
-      label: "Add grant",
+      label: msg("addGrant"),
       params: { ...params, grant_id: randomUUID() },
       defaults: { expected_revision: 0, deployment_owner: false, permissions: [] },
       native: false,
@@ -301,13 +328,10 @@ export async function loadPage(
   const connectionError = connectionReason
     ? (
         {
-          cancelled: "Provider connection was cancelled. No agent access was granted.",
-          invalid:
-            "This connection request expired or belongs to another browser session. Sign in again and start a new connection.",
-          changed:
-            "The connection changed or this account is already connected. Reload and use Reconnect for an existing account.",
-          unavailable:
-            "The connection could not be completed. Check your connections before trying again; ask your administrator to verify the service callback and credentials if this continues.",
+          cancelled: msg("providerConnectionWasCancelledNoAgentAccessWas"),
+          invalid: msg("connectionRequestExpiredOrBelongsToAnotherBrowser"),
+          changed: msg("connectionChangedOrAccountIsAlreadyConnectedReload"),
+          unavailable: msg("connectionCouldNotBeCompletedCheckYourConnections"),
         } as Record<string, string>
       )[connectionReason]
     : undefined;
@@ -335,7 +359,7 @@ export async function loadPage(
       if (index >= 0) actions.splice(index, 1);
       actions.push({
         id: "external_enroll_password",
-        label: "Create a password",
+        label: msg("createPassword"),
         params: { identity_directory_id: directory },
         defaults: {},
         native: true,
@@ -386,7 +410,7 @@ export async function loadPage(
           id: candidate.id,
           label:
             candidate.id === "agent_binding_create"
-              ? "Edit service approval"
+              ? msg("editServiceApproval")
               : actionLabel(candidate),
           params: bound,
           defaults,
@@ -400,34 +424,34 @@ export async function loadPage(
   const add = (label: string, href: string) => {
     if (!navigation.some((v) => v.href === href)) navigation.push({ label, href });
   };
-  if (admin && op.id === "agent_read") add("Connected services", path + "/bindings");
-  add("Account", admin ? "/admin/account" : `/identity-directories/${directory}/account`);
+  if (admin && op.id === "agent_read") add(msg("connectedServices"), path + "/bindings");
+  add(msg("account"), admin ? "/admin/account" : `/identity-directories/${directory}/account`);
   if (admin) {
-    add("Directories", "/admin/identity-directories");
-    if (ctx.authority?.deployment_owner) add("Administrators", "/admin/administrators");
-  } else add("Organizations", `/identity-directories/${directory}/organizations`);
+    add(msg("directories"), "/admin/identity-directories");
+    if (ctx.authority?.deployment_owner) add(msg("administrators"), "/admin/administrators");
+  } else add(msg("organizations"), `/identity-directories/${directory}/organizations`);
   if (admin && directory) {
     const href = `/admin/identity-directories/${directory}`;
     const entry = operations.find((o) => o.method === "GET" && matchPath(uiPath(o.path), href));
-    if (entry && ctx.authority && allowed(entry, ctx.authority, params)) add("Overview", href);
+    if (entry && ctx.authority && allowed(entry, ctx.authority, params)) add(msg("overview"), href);
   }
   if (admin && directory)
     for (const [part, label] of [
-      ["users", "Customers"],
-      ["organizations", "Organizations"],
-      ["groups", "Groups"],
-      ["resource-servers", "Resources"],
-      ["roles", "Roles"],
-      ["scope-catalog", "Scope catalog"],
-      ["clients", "Applications"],
-      ["identity-providers", "Identity providers"],
-      ["authentication-methods", "Authentication methods"],
-      ["connectors", "Connected apps"],
-      ["agents", "Agents"],
-      ["signing-keys", "Signing keys"],
-      ["audit-events", "Audit log"],
-      ["access-history", "Access history"],
-      ["settings", "Directory settings"],
+      ["users", msg("customers")],
+      ["organizations", msg("organizations")],
+      ["groups", msg("groups")],
+      ["resource-servers", msg("resources")],
+      ["roles", msg("roles")],
+      ["scope-catalog", msg("scopeCatalog")],
+      ["clients", msg("applications")],
+      ["identity-providers", msg("identityProviders")],
+      ["authentication-methods", msg("authenticationMethods")],
+      ["connectors", msg("connectedApps")],
+      ["agents", msg("agents")],
+      ["signing-keys", msg("signingKeys")],
+      ["audit-events", msg("auditLog")],
+      ["access-history", msg("accessHistory")],
+      ["settings", msg("directorySettings")],
     ]) {
       const href = `/admin/identity-directories/${directory}/${part}`;
       const entry = operations.find((o) => o.method === "GET" && matchPath(uiPath(o.path), href));
@@ -446,9 +470,9 @@ export async function loadPage(
   }
   if (!admin && directory && params.organization_id) {
     for (const [id, label] of [
-      ["organization_customer_members", "Members"],
-      ["organization_customer_invitations", "Invitations"],
-      ["organization_role", "Your role"],
+      ["organization_customer_members", msg("members")],
+      ["organization_customer_invitations", msg("invitations")],
+      ["organization_role", msg("yourRole")],
     ]) {
       const candidate = operation(id);
       if (permitted(candidate)) add(label, uiPath(fillAvailable(candidate.path, params)));
@@ -471,10 +495,10 @@ export async function loadPage(
   if (admin && directory && op.id === "read") {
     overview = await Promise.all(
       [
-        ["admin_client_list", "Applications", "clients"],
-        ["provider_list", "Identity providers", "identity-providers"],
-        ["signing_list", "Signing keys", "signing-keys"],
-        ["audit_events", "Recent activity", "audit-events"],
+        ["admin_client_list", msg("applications"), "clients"],
+        ["provider_list", msg("identityProviders"), "identity-providers"],
+        ["signing_list", msg("signingKeys"), "signing-keys"],
+        ["audit_events", msg("recentActivity"), "audit-events"],
       ].map(async ([id, label, part]) => {
         const href = `/admin/identity-directories/${directory}/${part}`;
         if (!permitted(operation(id))) return { label, href, state: "forbidden" as const };
@@ -513,16 +537,15 @@ export async function loadPage(
     protocol.checks = await Promise.all(
       (
         [
-          ["keys", "Signing keys", "signing_list", "signing-keys"],
-          ["applications", "Applications", "admin_client_list", "clients"],
+          ["keys", msg("signingKeys"), "signing_list", "signing-keys"],
+          ["applications", msg("applications"), "admin_client_list", "clients"],
         ] as const
       ).map(async ([kind, title, id, part]) => {
         const candidate = operation(id);
         if (!permitted(candidate))
           return {
             title,
-            message:
-              "You do not have permission to inspect this setup. Ask a directory administrator to review it.",
+            message: msg("youDoNotHavePermissionToInspectSetup"),
           };
         const href = `/admin/identity-directories/${directory}/${part}`;
         try {
@@ -545,8 +568,7 @@ export async function loadPage(
           return {
             title,
             href,
-            message:
-              "This check is unavailable. Reload to retry; missing configuration has not been confirmed.",
+            message: msg("checkIsUnavailableReloadToRetryMissingConfiguration"),
           };
         }
       }),
@@ -621,23 +643,23 @@ export async function loadPage(
           typeof obj.kind === "string" &&
           (
             {
-              salesforce: "Salesforce",
-              google_gmail: "Gmail",
-              google_calendar: "Google Calendar",
+              salesforce: msg("salesforce"),
+              google_gmail: msg("gmail"),
+              google_calendar: msg("googleCalendar"),
             } as Record<string, string>
           )[obj.kind]
         ? (
             {
-              salesforce: "Salesforce",
-              google_gmail: "Gmail",
-              google_calendar: "Google Calendar",
+              salesforce: msg("salesforce"),
+              google_gmail: msg("gmail"),
+              google_calendar: msg("googleCalendar"),
             } as Record<string, string>
           )[obj.kind]
         : typeof obj.name === "string"
           ? obj.name
           : typeof obj.display_name === "string"
             ? obj.display_name
-            : (path.split("/").at(-1) ?? "Overview")
+            : (path.split("/").at(-1) ?? msg("overview"))
     ).replaceAll("-", " "),
     path,
     directory,

@@ -1,6 +1,10 @@
 @import "tailwindcss";
+@source "../../../../packages/auth360-ui-localization/node_modules/@accord360/ui/dist/components/language-switcher.js";
+@source "../../../../packages/auth360-ui-localization/node_modules/@accord360/ui/dist/components/ui/native-select.js";
+@source "../../../../packages/auth360-ui-localization/src";
 @import "@auth360/identity-core-ui/theme.css";
 @import "@auth360/identity-core-ui/styles.css";
+@import "@auth360/ui-localization/styles.css";
 @source "../../../../packages/identity-core-ui/src";
 
 /* One viewport-sized shell; long pages scroll inside it, never beneath a second header. */

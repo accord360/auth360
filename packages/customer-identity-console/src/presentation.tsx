@@ -1,3 +1,5 @@
+import { messageRef, msg, localized, fieldLabel } from "@auth360/ui-localization";
+import { ViewerInstant, instantDate } from "@auth360/ui-localization/instant";
 import { useState, type ReactNode } from "react";
 import { ArrowUpRight, ArrowRight, Search } from "lucide-react";
 import { CopyValue, Panel, StatusBadge, ActionDialog } from "@auth360/identity-core-ui";
@@ -5,42 +7,56 @@ import { EditForm, actionDescription, type Operation, type Submit } from "./form
 import { destructive } from "./workflows";
 import type { Action, Json } from "./models";
 export const label = (value: string) =>
-  value === "authorization_duration_seconds"
-    ? "Approval duration (seconds)"
-    : value
-        .replaceAll("_", " ")
-        .replaceAll("-", " ")
-        .replace(/\b\w/g, (c) => c.toUpperCase());
+  value === "authorization_duration_seconds" ? msg("approvalDurationSeconds") : fieldLabel(value);
 export const text = (v: unknown): string =>
   v == null
     ? "—"
     : typeof v === "object"
       ? Array.isArray(v)
         ? v.map(text).join(", ")
-        : "Configured"
+        : msg("configured")
       : typeof v === "string" || typeof v === "number" || typeof v === "boolean"
         ? String(v)
         : "—";
 export const record = (v: unknown) =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, Json>) : {};
 export const rowName = (r: Record<string, Json>) =>
-  text(r.name ?? r.display_name ?? r.identifier ?? r.user_id ?? r.id ?? "Record");
+  text(r.name ?? r.display_name ?? r.identifier ?? r.user_id ?? r.id ?? msg("record"));
 const technical = (key: string) =>
   /(^id$|_id$|revision|issuer|uri|url|fingerprint|thumbprint|public_key)/.test(key);
-const titles: Record<string, string> = {
-  signup_policy: "Registration",
-  has_secret: "Client secret configured",
-  client_id: "Client ID",
-  kind: "Type",
-  enabled: "Status",
-  identity_directory_id: "Directory",
-  created_at: "Created",
-  expires_at: "Expires",
-  occurred_at_seconds: "Time (UTC)",
-};
-export function Value({ value }: { value: Json | undefined }) {
+const titles: Record<string, string> = localized({
+  signup_policy: messageRef("registration"),
+  has_secret: messageRef("clientSecretConfigured"),
+  client_id: messageRef("clientId"),
+  kind: messageRef("type"),
+  enabled: messageRef("status"),
+  identity_directory_id: messageRef("directory"),
+  created_at: messageRef("created"),
+  expires_at: messageRef("expires"),
+  occurred_at_seconds: messageRef("timeYourTimeZone"),
+  actor_id: messageRef("actorId"),
+  target_id: messageRef("targetId"),
+  plane: messageRef("auditAttributionPlane"),
+});
+export function Value({ value, field }: { value: Json | undefined; field?: string }) {
+  if (
+    field &&
+    /(?:_at|_at_seconds|_until|_until_seconds)$/.test(field) &&
+    (typeof value === "string" || typeof value === "number") &&
+    instantDate(value)
+  )
+    return <ViewerInstant value={value} />;
   if (value === null || value === undefined)
     return <span className="text-muted-foreground">—</span>;
+  if (field === "plane" && typeof value === "string") {
+    const planes: Record<string, string> = {
+      administrator: msg("auditPlaneAdministrator"),
+      customer: msg("auditPlaneCustomer"),
+      protocol: msg("auditPlaneProtocol"),
+      federation: msg("auditPlaneFederation"),
+    };
+    return <span>{planes[value] ?? value}</span>;
+  }
   if (value === "invite_only") return <StatusBadge value="invite_only" />;
   if (typeof value === "boolean") return <StatusBadge value={value ? "enabled" : "disabled"} />;
   if (Array.isArray(value))
@@ -48,12 +64,12 @@ export function Value({ value }: { value: Json | undefined }) {
       <div className="value-list">
         {value.map((v, i) => (
           <span key={i}>
-            <Value value={v} />
+            <Value value={v} field={field} />
           </span>
         ))}
       </div>
     ) : (
-      <span className="text-muted-foreground">None</span>
+      <span className="text-muted-foreground">{msg("none")}</span>
     );
   if (typeof value === "object")
     return (
@@ -65,6 +81,7 @@ export function Value({ value }: { value: Json | undefined }) {
               <dt>{titles[k] ?? label(k)}</dt>
               <dd>
                 <Value
+                  field={k}
                   value={
                     k === "has_secret" && typeof v === "boolean"
                       ? v
@@ -136,7 +153,7 @@ export function ActionControl({
         action.impact
           ? action.impact
           : destructive(action.id)
-            ? `Confirm ${action.label.toLowerCase()} for “${target}”. This can remove access or interrupt active integrations.`
+            ? msg("confirmDestructiveAction", { v0: action.label.toLowerCase(), v1: target })
             : actionDescription(action)
       }
       open={open}
@@ -209,7 +226,7 @@ export function Collection({
               <th key={k}>{titles[k] ?? label(k)}</th>
             ))}
             <th>
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{msg("actions")}</span>
             </th>
           </tr>
         </thead>
@@ -225,14 +242,15 @@ export function Collection({
                       </span>
                       <span>
                         {text(r[k])}
-                        <small>View details</small>
+                        <small>{msg("viewDetails")}</small>
                       </span>
                     </a>
                   ) : (
                     <Value
+                      field={k}
                       value={
                         k.endsWith("_at_seconds") && typeof r[k] === "number"
-                          ? new Date(Number(r[k]) * 1000).toISOString()
+                          ? (instantDate(Number(r[k]))?.toISOString() ?? "")
                           : r[k]
                       }
                     />
@@ -241,7 +259,7 @@ export function Collection({
               ))}
               <td className="row-actions">
                 {typeof r.__href === "string" ? (
-                  <a href={r.__href} aria-label={`Open ${rowName(r)}`}>
+                  <a href={r.__href} aria-label={msg("openNamedItem", { v0: rowName(r) })}>
                     <ArrowRight size={17} />
                   </a>
                 ) : (
@@ -256,11 +274,11 @@ export function Collection({
     </div>
   ) : (
     <Empty
-      title="No matching results"
-      description="Try another search term, or clear your search to see this page."
+      title={msg("noMatchingResults")}
+      description={msg("tryAnotherSearchTermOrClearYourSearch")}
       actions={
         <button type="button" className="console-button" onClick={clearSearch}>
-          Clear search
+          {"Clear search"}
         </button>
       }
     />
@@ -276,25 +294,25 @@ export function Detail({ object, kind }: { object: Record<string, Json>; kind: s
       <Panel
         title={
           kind === "admin_client_read"
-            ? "Application configuration"
+            ? msg("applicationConfiguration")
             : kind === "provider_read"
-              ? "Provider configuration"
-              : "Details"
+              ? msg("providerConfiguration")
+              : msg("details")
         }
       >
         <Value value={primary} />
       </Panel>
       {Object.keys(metadata).length > 0 && (
         <Panel
-          title={kind === "admin_client_read" ? "Integration details" : "Technical details"}
-          description="Identifiers and metadata for integrations and support."
+          title={kind === "admin_client_read" ? msg("integrationDetails") : msg("technicalDetails")}
+          description={msg("identifiersAndMetadataForIntegrationsAndSupport")}
         >
           <dl className="detail-fields">
             {Object.entries(metadata).map(([k, v]) => (
               <div key={k}>
                 <dt>{titles[k] ?? label(k)}</dt>
                 <dd>
-                  <Value value={v} />
+                  <Value value={v} field={k} />
                   {typeof v === "string" && <CopyValue value={v} />}
                 </dd>
               </div>

@@ -1,3 +1,6 @@
+import { instantDate } from "@auth360/ui-localization/instant";
+import { msg } from "@auth360/ui-localization";
+import { LocaleControls } from "@auth360/ui-localization/controls";
 import { SidebarAccount } from "@auth360/identity-core-ui/components/sidebar-account";
 import { useState, type ReactNode } from "react";
 import {
@@ -44,31 +47,31 @@ export function CustomerWorkspace({
   const linked = page.operationId === "external_links";
   const object = { ...record(page.data) };
   if (page.operationId === "agent_access_read" && typeof object.expires_at === "number")
-    object.expires_at = new Date(object.expires_at * 1000).toISOString();
+    object.expires_at = instantDate(object.expires_at)?.toISOString() ?? "";
   const items = Array.isArray(object.items)
     ? object.items.map((raw) => {
         const row = { ...record(raw) };
         if (page.operationId === "customer_sessions") {
-          row.status = row.revoked ? "revoked" : "Not revoked";
+          row.status = row.revoked ? "revoked" : msg("notRevoked");
           for (const field of ["issued_at", "expires_at"])
             if (typeof row[field] === "number")
-              row[field] = new Date(Number(row[field]) * 1000).toISOString();
+              row[field] = instantDate(Number(row[field]))?.toISOString() ?? "";
           if (row.revoked) row.__actions = [];
         }
         if (page.operationId === "organization_customer_members") {
-          row.status = row.active ? "active" : "Inactive";
+          row.status = row.active ? "active" : msg("inactive");
           if (!row.active) row.__actions = [];
         }
         if (page.operationId === "organization_customer_invitations") {
-          row.status = row.consumed ? "Accepted" : "Not accepted";
+          row.status = row.consumed ? msg("accepted") : msg("notAccepted");
           if (row.consumed) row.__actions = [];
         }
         if (page.operationId === "agent_access_list" && typeof row.expires_at === "number")
-          row.expires_at = new Date(row.expires_at * 1000).toISOString();
+          row.expires_at = instantDate(row.expires_at)?.toISOString() ?? "";
         if (linked) {
           row.provider_name =
             page.providers.find((provider) => provider.id === row.provider_id)?.name ?? row.issuer;
-          row.status = row.active ? "active" : "Disconnected";
+          row.status = row.active ? "active" : msg("disconnected");
           if (!row.active) row.__actions = [];
         }
         return row;
@@ -82,7 +85,7 @@ export function CustomerWorkspace({
       : (workflow?.title ?? page.title);
   const afterSave = async () => {
     await refresh();
-    setNotice("Changes saved.");
+    setNotice(msg("changesSaved"));
   };
   const control = (action: Action, target = heading) => (
     <ActionControl
@@ -104,27 +107,27 @@ export function CustomerWorkspace({
     />
   );
   const links = [
-    ["My profile", "/account", UserRound],
-    ["Organizations", "/organizations", Building2],
-    ["Linked identities", "/account/linked-identities", Fingerprint],
-    ["Connections", "/account/connections", Fingerprint],
-    ["Agent access", "/account/agent-grants", ShieldCheck],
-    ["Access history", "/account/access-history", ShieldCheck],
-    ["Security", "/account/security", ShieldCheck],
-    ["Sessions", "/account/sessions", Monitor],
+    [msg("myProfile"), "/account", UserRound],
+    [msg("organizations"), "/organizations", Building2],
+    [msg("linkedIdentities"), "/account/linked-identities", Fingerprint],
+    [msg("connections"), "/account/connections", Fingerprint],
+    [msg("agentAccess"), "/account/agent-grants", ShieldCheck],
+    [msg("accessHistory"), "/account/access-history", ShieldCheck],
+    [msg("security"), "/account/security", ShieldCheck],
+    [msg("sessions"), "/account/sessions", Monitor],
   ] as const;
   const sidebar = (
     <>
       <div className="console-context">
-        <span className="eyebrow">Your account</span>
-        <strong>{page.directoryName ?? "Customer workspace"}</strong>
+        <span className="eyebrow">{msg("yourAccount")}</span>
+        <strong>{page.directoryName ?? msg("customerWorkspace")}</strong>
         <p className="text-sm text-muted-foreground">
-          Personal details, team access and sign-in security.
+          {msg("personalDetailsTeamAccessAndSignInSecurity")}
         </p>
       </div>
-      <nav aria-label="Main navigation" className="console-nav">
+      <nav aria-label={msg("mainNavigation")} className="console-nav">
         <div className="nav-group">
-          <p>My workspace</p>
+          <p>{msg("myWorkspace")}</p>
           {links.map(([name, path, Icon]) => (
             <a
               key={path}
@@ -143,7 +146,7 @@ export function CustomerWorkspace({
         </div>
       </nav>
       <SidebarAccount
-        name={page.accountName ?? "My account"}
+        name={page.accountName ?? msg("myAccount")}
         accountHref={base + "/account"}
         signOutHref={`${routes.native}/customer_logout?identity_directory_id=${page.directory}`}
       ></SidebarAccount>
@@ -178,16 +181,24 @@ export function CustomerWorkspace({
   );
   return (
     <ConsoleShell
-      headerActions={<AppearanceControls page={page} />}
-      productName="Customer Identity"
+      headerActions={
+        <>
+          <LocaleControls
+            action={`${routes.native.replace(/\/native$/, "")}/locale`}
+            returnTo={page.path}
+          />
+          <AppearanceControls page={page} />
+        </>
+      }
+      productName={msg("customerIdentity")}
       sidebar={sidebar}
       brandHref={base + "/account"}
-      audience="My account"
-      breadcrumb={<span>{page.directoryName ?? "Personal workspace"}</span>}
+      audience={msg("myAccount")}
+      breadcrumb={<span>{page.directoryName ?? msg("personalWorkspace")}</span>}
     >
       <div className="page-heading">
         <div>
-          <p className="eyebrow">{profile ? "My profile" : "Personal workspace"}</p>
+          <p className="eyebrow">{profile ? msg("myProfile") : msg("personalWorkspace")}</p>
           <h1>{fullAction?.label ?? heading}</h1>
           <p className="page-description">
             {fullAction ? actionDescription(fullAction) : workflow?.description}
@@ -201,7 +212,8 @@ export function CustomerWorkspace({
         <>
           <a className="back-link" href={page.path}>
             <ArrowLeft size={15} />
-            Back to {heading.toLowerCase()}
+            {msg("inlineBackTo")}
+            {heading.toLowerCase()}
           </a>
           <Panel title={fullAction.label} description={actionDescription(fullAction)}>
             <EditForm
@@ -223,7 +235,7 @@ export function CustomerWorkspace({
               reloadHref={page.path}
             />
             <a className="console-button mt-4" href={page.path}>
-              Cancel
+              {msg("cancel")}
             </a>
           </Panel>
         </>
@@ -233,22 +245,16 @@ export function CustomerWorkspace({
             <div role="alert" className="connection-error">
               <AlertCircle size={17} aria-hidden="true" />
               <p>{page.connectionError}</p>
-              <a href={page.path} aria-label="Dismiss connection message">
-                Dismiss
+              <a href={page.path} aria-label={msg("dismissConnectionMessage")}>
+                {msg("dismiss")}
               </a>
             </div>
           )}
           {page.operationId.startsWith("agent_access_") && (
-            <Panel title="You control agent access">
-              <p>
-                Start from your application's Connect button to approve provider permissions for
-                your connected account. The application implements its own tools and may share
-                permitted data with its model.
-              </p>
+            <Panel title={msg("youControlAgentAccess")}>
+              <p>{msg("startFromYourApplicationConnectButtonToApprove")}</p>
               <p className="mt-3 text-sm text-muted-foreground">
-                Revoking blocks future credential delivery. Already delivered provider tokens may
-                remain usable until provider expiry or revocation. Your personal connection remains
-                available until you disconnect it. Reconnect requires fresh agent approval.
+                {msg("revokingBlocksFutureCredentialDeliveryAlreadyDeliveredProvider")}
               </p>
             </Panel>
           )}
@@ -267,8 +273,8 @@ export function CustomerWorkspace({
           )}
           {page.operationId === "connection_read" && (
             <Panel
-              title="Connection access"
-              description="Reconnect to restore permission or renew credentials for the same service account. Existing agent approvals become invalid and need fresh consent."
+              title={msg("connectionAccess")}
+              description={msg("reconnectToRestorePermissionOrRenewCredentialsFor")}
             >
               {typeof object.connector_id === "string" &&
                 typeof object.id === "string" &&
@@ -276,21 +282,18 @@ export function CustomerWorkspace({
                   <form method="post" action={`${base}/connections/${object.connector_id}/start`}>
                     <input type="hidden" name="_csrf" value={page.csrf} />
                     <input type="hidden" name="reconnect_id" value={object.id} />
-                    <Button>Reconnect account</Button>
+                    <Button>{msg("reconnectAccount")}</Button>
                   </form>
                 )}
               <p className="mt-3 break-words text-sm">
-                Provider-granted scopes:{" "}
+                {msg("providerGrantedScopes")}{" "}
                 {Array.isArray(object.scopes)
                   ? object.scopes.map(String).join(", ")
-                  : "Unavailable"}
-                . Application approval is separate.
+                  : msg("unavailable")}
+                {msg("applicationApprovalIsSeparate")}
               </p>
               <p className="mt-3 text-sm text-muted-foreground">
-                Disconnect stops future credential delivery. Already delivered provider tokens and
-                accepted requests follow the provider's expiry and revocation behavior. Upstream
-                revocation is tracked separately; you can also remove access in your provider’s
-                account permissions.
+                {msg("disconnectStopsFutureCredentialDeliveryAlreadyDeliveredProvider")}
               </p>
             </Panel>
           )}
@@ -301,7 +304,7 @@ export function CustomerWorkspace({
               <button
                 type="button"
                 className="icon-button"
-                aria-label="Dismiss notification"
+                aria-label={msg("dismissNotification")}
                 onClick={() => setNotice("")}
               >
                 <X size={16} />
@@ -309,15 +312,15 @@ export function CustomerWorkspace({
             </p>
           )}
           {organizationPath && (
-            <nav className="context-tabs" aria-label="Organization navigation">
-              <a href={base + "/organizations"}>All organizations</a>
-              <a href={organizationPath}>Overview</a>
+            <nav className="context-tabs" aria-label={msg("organizationNavigation")}>
+              <a href={base + "/organizations"}>{msg("allOrganizations")}</a>
+              <a href={organizationPath}>{msg("overview")}</a>
               {localLinks
                 .filter((l) => l.href !== organizationPath)
                 .map((l) => (
                   <a key={l.href} href={l.href}>
                     {l.label === "me"
-                      ? "Your role"
+                      ? msg("yourRole")
                       : l.label.charAt(0).toUpperCase() + l.label.slice(1)}
                   </a>
                 ))}
@@ -325,11 +328,8 @@ export function CustomerWorkspace({
           )}
           {page.operationId === "organization_customer_list" &&
             !page.actions.some((action) => action.id === "organization_customer_create") && (
-              <Panel title="Join an organization">
-                <p>
-                  This directory does not allow customers to create organizations. Ask an
-                  organization owner to invite you using your account’s email address.
-                </p>
+              <Panel title={msg("joinOrganization")}>
+                <p>{msg("directoryDoesNotAllowCustomersToCreateOrganizations")}</p>
               </Panel>
             )}
           {content ? (
@@ -338,19 +338,22 @@ export function CustomerWorkspace({
             <section className="console-table-panel customer-table-panel">
               <div className="table-toolbar">
                 <div>
-                  <strong>{items.length} on this page</strong>
-                  <p>Filtering applies to the loaded results only.</p>
+                  <strong>
+                    {items.length}
+                    {msg("onPage")}
+                  </strong>
+                  <p>{msg("filteringAppliesToLoadedResultsOnly")}</p>
                 </div>
                 {items.length > 0 && (
                   <Field className="table-search">
                     <FieldLabel className="sr-only" htmlFor="customer-page-search">
-                      Filter loaded results
+                      {msg("filterLoadedResults")}
                     </FieldLabel>
                     <div className="table-filter-control">
                       <Search size={16} aria-hidden="true" />
                       <Input
                         id="customer-page-search"
-                        placeholder="Filter loaded results…"
+                        placeholder={msg("filterLoadedResultsPlaceholder")}
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                       />
@@ -370,19 +373,19 @@ export function CustomerWorkspace({
                 <Empty
                   title={
                     linked
-                      ? "No linked identities"
-                      : `No ${workflow?.title.toLowerCase() ?? "records"} yet`
+                      ? msg("noLinkedIdentities")
+                      : msg("noItemsYet", { v0: workflow?.title.toLowerCase() ?? "records" })
                   }
                   description={
                     linked
-                      ? "Link a sign-in provider below to use it with this account. Your existing account and memberships stay together."
+                      ? msg("linkSignInProviderBelowToUseIt")
                       : page.operationId === "organization_customer_list"
                         ? page.actions.some(
                             (action) => action.id === "organization_customer_create",
                           )
-                          ? "Create an organization for your team, or ask an organization owner for an invitation."
-                          : "Organizations you join by invitation will appear here."
-                        : "New entries will appear here when they are available to your account."
+                          ? msg("createOrganizationForYourTeamOrAskOrganization")
+                          : msg("organizationsYouJoinByInvitationWillAppearHere")
+                        : msg("newEntriesWillAppearHereWhenTheyAre")
                   }
                   icon={linked ? <Fingerprint size={25} /> : <Building2 size={25} />}
                 />
@@ -392,7 +395,7 @@ export function CustomerWorkspace({
                   className="console-button"
                   href={`${page.path}?${new URLSearchParams({ ...page.query, cursor: object.next_cursor })}`}
                 >
-                  Next page
+                  {msg("nextPage")}
                 </a>
               )}
             </section>
@@ -400,52 +403,53 @@ export function CustomerWorkspace({
             <>
               {object.recent_authentication_required === true && (
                 <Panel
-                  title="Sign in again to make security changes"
-                  description="Some changes require a recent sign-in. Reauthenticate before changing passwords or linked identities."
+                  title={msg("signInAgainToMakeSecurityChanges")}
+                  description={msg("someChangesRequireRecentSignInReauthenticateBefore")}
                 >
                   <a className="console-button" href={base + "/login"}>
-                    Sign in again
+                    {msg("signInAgain")}
                   </a>
                 </Panel>
               )}
               <Panel
-                title="Passkeys"
-                description="Use your device screen lock, PIN or biometrics without sharing them with Auth360."
+                title={msg("passkeys")}
+                description={msg("useYourDeviceScreenLockPinOrBiometrics")}
               >
                 <p>
-                  {Number(object.passkey_count ?? 0)} active passkeys.{" "}
-                  {Number(object.remaining_recovery_codes ?? 0)} unspent recovery codes.
+                  {Number(object.passkey_count ?? 0)}
+                  {msg("activePasskeys")} {Number(object.remaining_recovery_codes ?? 0)}
+                  {msg("unspentRecoveryCodes")}
                 </p>
                 <a className="console-button" href={base + "/passkeys/manage"}>
-                  Manage passkeys and recovery
+                  {msg("managePasskeysAndRecovery")}
                 </a>
               </Panel>
               <Panel
-                title="Password"
+                title={msg("password")}
                 description={
                   object.has_password === true
-                    ? "A password is configured for this account. Use the secure form to change it."
+                    ? msg("passwordIsConfiguredForAccountUseSecureForm")
                     : Number(object.passkey_count ?? 0) > 0
-                      ? "No password is configured. Your passkeys and saved recovery kit protect access."
-                      : "You do not have a password configured. You can add one as another way to sign in."
+                      ? msg("noPasswordIsConfiguredYourPasskeysAndSaved")
+                      : msg("youDoNotHavePasswordConfiguredYouCan")
                 }
               >
                 <div className="heading-actions">{regular.map((a) => control(a))}</div>
               </Panel>
               <Panel
-                title="Sign-in methods"
-                description="Review external providers connected to your account. Linking always requires signing in with the provider."
+                title={msg("signInMethods")}
+                description={msg("reviewExternalProvidersConnectedToYourAccountLinking")}
               >
                 <a className="console-button" href={base + "/account/linked-identities"}>
-                  Manage linked identities
+                  {msg("manageLinkedIdentities")}
                 </a>
               </Panel>
               <Panel
-                title="Active sessions"
-                description="Review your sessions and revoke access you no longer recognize."
+                title={msg("activeSessions")}
+                description={msg("reviewYourSessionsAndRevokeAccessYouNo")}
               >
                 <a className="console-button" href={base + "/account/sessions"}>
-                  Review sessions
+                  {msg("reviewSessions")}
                 </a>
               </Panel>
             </>
@@ -453,18 +457,18 @@ export function CustomerWorkspace({
             <Panel
               title={
                 profile
-                  ? "Personal information"
+                  ? msg("personalInformation")
                   : page.operationId === "customer_session"
-                    ? "Current session"
-                    : "Overview"
+                    ? msg("currentSession")
+                    : msg("overview")
               }
             >
               <Value
                 value={Object.fromEntries(
                   Object.entries(primary).map(([key, value]) => [
                     key === "identifier" ? "email_address" : key,
-                    key.endsWith("_seconds") && typeof value === "number"
-                      ? new Date(value * 1000).toISOString()
+                    /(?:_at|_until)_seconds$/.test(key) && typeof value === "number"
+                      ? (instantDate(value)?.toISOString() ?? "")
                       : value,
                   ]),
                 )}
@@ -473,8 +477,8 @@ export function CustomerWorkspace({
           )}
           {linked && (
             <Panel
-              title="Connect a sign-in provider"
-              description="Choose a provider and sign in to confirm it belongs to you. Accounts are never linked just because their email addresses match."
+              title={msg("connectSignInProvider")}
+              description={msg("chooseProviderAndSignInToConfirmIt")}
             >
               {page.providers.length ? (
                 <div className="heading-actions">
@@ -485,26 +489,30 @@ export function CustomerWorkspace({
                       action={`${base}/external/${provider.id}/link`}
                     >
                       <input type="hidden" name="_csrf" value={page.browserCsrf} />
-                      <Button>Link {provider.name}</Button>
+                      <Button>
+                        {msg("link")}
+                        {provider.name}
+                      </Button>
                     </form>
                   ))}
                 </div>
               ) : (
                 <p className="text-muted-foreground">
-                  No providers are available for linking. Contact your administrator to configure a
-                  sign-in provider.
+                  {msg("noProvidersAreAvailableForLinkingContactYour")}
                 </p>
               )}
             </Panel>
           )}
           {page.operationId === "customer_sessions" && (
             <a className="console-button" href={base + "/account/session"}>
-              View current session
+              {msg("viewCurrentSession")}
             </a>
           )}
           {!items && Object.keys(metadata).length > 0 && (
             <details className="console-panel">
-              <summary className="cursor-pointer font-medium">Account and support details</summary>
+              <summary className="cursor-pointer font-medium">
+                {msg("accountAndSupportDetails")}
+              </summary>
               <div className="mt-4">
                 <Value value={metadata as Json} />
               </div>
@@ -512,8 +520,8 @@ export function CustomerWorkspace({
           )}
           {danger.length > 0 && (
             <Panel
-              title="Manage access"
-              description="These actions can interrupt access. Review the confirmation before continuing."
+              title={msg("manageAccess")}
+              description={msg("theseActionsCanInterruptAccessReviewConfirmationBefore")}
             >
               <div className="heading-actions">{danger.map((a) => control(a))}</div>
             </Panel>

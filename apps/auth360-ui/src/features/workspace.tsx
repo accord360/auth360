@@ -1,3 +1,7 @@
+import { msg, enumLabel } from "@auth360/ui-localization";
+import { ViewerInstant } from "@auth360/ui-localization/instant";
+import { EntitlementPanel } from "./entitlement-panel";
+import type { Entitlements } from "../server/platform.functions";
 import { GettingStarted } from "./getting-started";
 import { pollDeploymentStatus } from "./deployment-polling";
 import { AnimatedContent } from "./motion";
@@ -20,10 +24,12 @@ export function WorkspacePage({
   workspace,
   items,
   nextCursor,
+  entitlements,
 }: {
   workspace: Workspace;
   items: Deployment[];
   nextCursor: string | null;
+  entitlements: Entitlements | null;
 }) {
   const router = useRouter();
   const trigger = useRef<HTMLElement | null>(null);
@@ -64,7 +70,7 @@ export function WorkspacePage({
       else setConfirmation(null);
       await router.invalidate();
     } catch {
-      setError("The request was interrupted. Refresh to check its current status.");
+      setError(msg("requestWasInterruptedRefreshToCheckItsCurrent"));
     } finally {
       setPending(false);
     }
@@ -73,37 +79,50 @@ export function WorkspacePage({
     <>
       <AnimatedContent className="mx-auto max-w-5xl py-4">
         <a className="text-primary" href="/workspaces">
-          ← All workspaces
+          {msg("allWorkspacesBackLink")}
         </a>
         <header className="mt-8 flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-3xl font-semibold">{workspace.name}</h1>
             <p className="mt-2 text-muted-foreground">
-              {workspace.role.replaceAll("_", " ")} · Workspace access is separate from product
-              administration.
+              {enumLabel(workspace.role)}
+              {msg("workspaceAccessIsSeparateFromProductAdministration")}
             </p>
           </div>
-          {operate && (
+          {operate && entitlements?.can_create && (
             <a
               className="rounded-lg bg-primary px-5 py-3 text-primary-foreground"
               href={`/workspaces/${workspace.id}/new`}
             >
-              Create Customer Identity server
+              {msg("createCustomerIdentityServer")}
             </a>
           )}
         </header>
         <div className="mt-6">
-          <GettingStarted workspaceId={workspace.id} role={workspace.role} items={items} />
+          <GettingStarted
+            workspaceId={workspace.id}
+            role={workspace.role}
+            items={items}
+            canCreate={entitlements?.can_create ?? false}
+          />
+        </div>
+        <div className="mt-5">
+          <EntitlementPanel summary={entitlements} />
         </div>
         <section className="mt-10 space-y-5">
-          <h2 className="text-xl font-semibold">Customer Identity servers</h2>
+          <h2 className="text-xl font-semibold">{msg("customerIdentityServers")}</h2>
           {items.length === 0 ? (
             <p className="rounded-xl border p-8 text-muted-foreground">
-              No servers yet. Create a server to manage customer identities and applications.
+              {msg("noServersYetCustomerIdentityCreatesIndependentCustomer")}
             </p>
           ) : (
             items.map((item) => (
-              <article key={item.id} className="rounded-xl border bg-card p-6">
+              <article
+                id={`server-${item.id}`}
+                tabIndex={-1}
+                key={item.id}
+                className="rounded-xl border bg-card p-6"
+              >
                 <div className="flex flex-wrap justify-between gap-4">
                   <h3 className="text-xl font-medium">{item.name}</h3>
                   {workspace.role !== "viewer" && (
@@ -111,23 +130,49 @@ export function WorkspacePage({
                       className="text-primary underline"
                       href={`/workspaces/${workspace.id}/deployments/${item.id}`}
                     >
-                      View configuration
+                      {msg("viewConfiguration")}
                     </a>
                   )}
-                  <span className="text-sm">{item.status.replaceAll("_", " ")}</span>
+                  <span className="text-sm">{enumLabel(item.status)}</span>
                 </div>
                 <p className="mt-2 text-sm text-muted-foreground">
-                  Stage: {item.stage} · Desired state: {item.desired_state}
+                  {msg("stage")}
+                  {item.stage}
+                  {msg("desiredState")}
+                  {item.desired_state}
                 </p>
                 {item.observed_at && (
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Last checked: {item.observed_at}
+                    {msg("lastChecked")}
+                    {<ViewerInstant value={item.observed_at} />}
                   </p>
                 )}
-                {item.status === "failed" && item.safe_error && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  {item.backend === "kubernetes"
+                    ? msg("managedCustomerIdentityServer")
+                    : item.backend === "compose"
+                      ? msg("localDeveloperServer")
+                      : msg("deploymentEnvironmentUnavailable")}
+                </p>
+                {["requested", "provisioning", "starting"].includes(item.status) && (
+                  <p className="mt-3 text-sm">{msg("setupIsInProgressRefreshServerStatusRetry")}</p>
+                )}
+                {item.status === "stopped" && (
+                  <p className="mt-3 text-sm">
+                    {msg("customerSignInIsStoppedDataConfigurationAnd")}
+                  </p>
+                )}
+                {["stopping", "retiring"].includes(item.status) && (
+                  <p className="mt-3 text-sm">
+                    {msg("runtimeIsChangingStateDataAndAllowanceRemain")}
+                  </p>
+                )}
+                {item.safe_error === "entitlement_policy_held" && (
+                  <p role="status">{msg("executionIsHeldForSponsoringAccountPolicyReview")}</p>
+                )}
+                {item.status === "failed" && (
                   <p role="status" className="mt-3">
-                    Provisioning could not complete. Existing data is retained. Retry or contact
-                    your operator.
+                    {msg("provisioningCouldNotCompleteExistingDataIsRetained")}
                   </p>
                 )}
                 {item.status === "ready" && (
@@ -138,28 +183,29 @@ export function WorkspacePage({
                       target="_blank"
                       rel="noreferrer"
                     >
-                      Open Customer Identity console
+                      {msg("openCustomerIdentityConsole")}
                     </a>
                     <p className="text-sm text-muted-foreground">
-                      Sign in with the independent product administrator. The first password must be
-                      changed in that console.
+                      {msg("signInWithIndependentProductAdministratorFirstPassword")}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      If the console does not open, check that the local gateway and product server
-                      are running. On Colima, a host conflict on the platform port can remain
-                      invisible to container health checks.
+                      {msg("createDirectoryAndRegisterYourApplicationInProduct")}
                     </p>
+                    {item.backend === "compose" && (
+                      <p className="text-sm text-muted-foreground">
+                        {msg("localDeveloperServerCheckLocalGatewayAndRuntime")}
+                      </p>
+                    )}
                     {operate && (
                       <form
                         method="post"
                         action={`/workspaces/${workspace.id}/deployments/${item.id}/handoff`}
                       >
                         <p className="mb-2 text-sm">
-                          Reveal the initial password once, within 15 minutes of readiness. If
-                          already consumed or expired, use operator recovery.
+                          {msg("revealInitialPasswordOnceWithin15MinutesOf")}
                         </p>
                         <Button type="submit" variant="outline">
-                          Reveal initial administrator password
+                          {msg("revealInitialAdministratorPassword")}
                         </Button>
                       </form>
                     )}
@@ -171,17 +217,17 @@ export function WorkspacePage({
                       variant="outline"
                       onClick={() => show({ deployment: item, command: "stop" })}
                     >
-                      Stop
+                      {msg("stop")}
                     </Button>
                   )}
                   {operate && item.status === "stopped" && (
                     <Button onClick={() => show({ deployment: item, command: "start" })}>
-                      Start
+                      {msg("start")}
                     </Button>
                   )}
                   {operate && item.status === "failed" && (
                     <Button onClick={() => show({ deployment: item, command: "retry" })}>
-                      Retry
+                      {msg("retry")}
                     </Button>
                   )}
                   {workspace.role === "owner" &&
@@ -190,13 +236,13 @@ export function WorkspacePage({
                         variant="destructive"
                         onClick={() => show({ deployment: item, command: "retire" })}
                       >
-                        Retire
+                        {msg("retire")}
                       </Button>
                     )}
                 </div>
                 {item.status === "retired" && (
                   <p className="mt-4 text-sm">
-                    Runtime removed. Data is retained for operator recovery until a root full reset.
+                    {msg("runtimeRetiredDataAndAllowanceAreRetainedFor")}
                   </p>
                 )}
               </article>
@@ -208,12 +254,12 @@ export function WorkspacePage({
             className="mt-4 block text-primary underline"
             href={`/workspaces/${workspace.id}?after=${nextCursor}`}
           >
-            Next page of servers
+            {msg("nextPageOfServers")}
           </a>
         )}
         <section className="mt-10 rounded-xl border p-6">
-          <h2 className="text-xl font-semibold">Workforce Identity</h2>
-          <p className="mt-2 text-muted-foreground">Coming soon</p>
+          <h2 className="text-xl font-semibold">{msg("workforceIdentity")}</h2>
+          <p className="mt-2 text-muted-foreground">{msg("comingSoon")}</p>
         </section>
         <AlertDialog
           open={Boolean(confirmation)}
@@ -234,15 +280,15 @@ export function WorkspacePage({
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {confirmation.command === "retire"
-                  ? "This permanently retires the server and removes its containers. The database and retained storage remain until operator cleanup or root docker compose down -v."
+                  ? msg("retiresRuntimeCustomerDataRetainedStorageAndSponsoring")
                   : confirmation.command === "stop"
-                    ? "Customer sign-in and the product console will be unavailable. Stored identities and configuration are preserved."
-                    : "The worker will resume this server using its existing identity, endpoints and data."}
+                    ? msg("customerSignInAndProductConsoleWillBe")
+                    : msg("workerWillResumeServerUsingItsExistingIdentity")}
               </AlertDialogDescription>
               <AlertDialogFooter>
-                <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+                <AlertDialogCancel disabled={pending}>{msg("cancel")}</AlertDialogCancel>
                 <Button disabled={pending} onClick={() => void confirm()}>
-                  {pending ? "Submitting…" : "Confirm"}
+                  {pending ? msg("submitting") : msg("confirm")}
                 </Button>
               </AlertDialogFooter>
             </AlertDialogContent>

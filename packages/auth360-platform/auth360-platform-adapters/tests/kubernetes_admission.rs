@@ -20,6 +20,18 @@ async fn profile_reservation_races_retention_idempotency_and_drift() {
     let pool = postgres::initialize(&format!("{base}/{name}"), Uuid::new_v4())
         .await
         .unwrap();
+    auth360_platform_adapters::entitlements::configure(
+        &pool,
+        auth360_platform_adapters::entitlements::Policy {
+            revision: 1,
+            enabled: true,
+            paid_limit: Some(3),
+            upgrade_url: None,
+        },
+        "fixture",
+    )
+    .await
+    .unwrap();
     let profile = Uuid::new_v4();
     let mut config = Runtime {
         backend: "kubernetes".into(),
@@ -37,6 +49,14 @@ async fn profile_reservation_races_retention_idempotency_and_drift() {
         .await
         .unwrap();
     sqlx::query("INSERT INTO platform_memberships(workspace_id,principal_id,role) VALUES($1,$2,'developer')").bind(workspace).bind(actor).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO platform_entitlement_accounts(principal_id,plan) VALUES($1,'paid')")
+        .bind(actor)
+        .execute(&pool)
+        .await
+        .unwrap();
+    auth360_platform_adapters::entitlements::map_workspace(&pool, workspace, actor, "fixture")
+        .await
+        .unwrap();
     let input = |key: &str| CreateDeployment {
         product: "customer-identity".into(),
         name: "Fixture".into(),
@@ -242,6 +262,26 @@ async fn new_customer_namespace_preserves_adopted_identity() {
         .bind(workspace).bind(old).bind(config.profiles[0]).bind(format!("https://{old}.api.customer.auth360cloud.com"))
         .bind(&old_origin).bind(format!("/customer-identity/{old}")).execute(&pool).await.unwrap();
     runtime::initialize(&pool, &config).await.unwrap();
+    sqlx::query("INSERT INTO platform_entitlement_accounts(principal_id,plan) VALUES($1,'paid')")
+        .bind(actor)
+        .execute(&pool)
+        .await
+        .unwrap();
+    auth360_platform_adapters::entitlements::map_workspace(&pool, workspace, actor, "fixture")
+        .await
+        .unwrap();
+    auth360_platform_adapters::entitlements::configure(
+        &pool,
+        auth360_platform_adapters::entitlements::Policy {
+            revision: 1,
+            enabled: true,
+            paid_limit: Some(3),
+            upgrade_url: None,
+        },
+        "fixture",
+    )
+    .await
+    .unwrap();
     let new = deployments::create(
         &pool,
         workspace,

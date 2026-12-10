@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Auth360 admin console
 
 The console is TanStack Start/React/TypeScript SSR with a thin server-only BFF.

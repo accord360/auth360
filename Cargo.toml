@@ -8,7 +8,6 @@ members = [
     "packages/customer-identity/customer-identity-domain",
     "packages/customer-identity/customer-identity-application",
     "packages/customer-identity/customer-identity-adapters",
-    "apps/auth360-api-old",
     "apps/examples/basic-example",
     "packages/identity-core/identity-core-adapters",
     "packages/identity-core/identity-core-application",

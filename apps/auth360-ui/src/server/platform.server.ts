@@ -1,8 +1,10 @@
+import { msg } from "@auth360/ui-localization";
+import { localePreference } from "@auth360/ui-localization/server";
 import { statusPage } from "./status.server";
 import { logoutPage } from "./logout.server";
 import type { components } from "@auth360/platform-api-client";
 import { readFileSync } from "node:fs";
-import { handoffPage } from "./handoff.server";
+import { administratorBase, handoffPage } from "./handoff.server";
 import { invitationPage } from "./invitation.server";
 import {
   parseAppearance,
@@ -14,7 +16,7 @@ const bindingCookie = "auth360_platform_login";
 const invitationCookie = "auth360_platform_invitation";
 function setting(name: string): string {
   if (process.env[name] && process.env[`${name}_FILE`])
-    throw new Error("Conflicting platform configuration");
+    throw new Error(msg("conflictingPlatformConfiguration"));
   return process.env[`${name}_FILE`]
     ? readFileSync(process.env[`${name}_FILE`]!, "utf8").trim()
     : (process.env[name] ?? "");
@@ -32,15 +34,15 @@ function config() {
       value.hash ||
       value.pathname !== "/"
     )
-      throw new Error("Invalid platform origin");
+      throw new Error(msg("invalidPlatformOrigin"));
   }
   if (
     origin.protocol !== "https:" &&
     !(local && ["localhost", "127.0.0.1"].includes(origin.hostname))
   )
-    throw new Error("Secure platform origin required");
+    throw new Error(msg("securePlatformOriginRequired"));
   const key = setting("AUTH360_PLATFORM_BFF_KEYS").split(",")[0];
-  if (key.length < 43 || key.length > 256) throw new Error("Platform BFF key required");
+  if (key.length < 43 || key.length > 256) throw new Error(msg("platformBffKeyRequired"));
   return { origin: origin.origin, api: api.origin, key, secure: origin.protocol === "https:" };
 }
 function cookie(request: Request, name: string): string | undefined {
@@ -89,12 +91,37 @@ export async function api(request: Request, path: string, body?: unknown) {
       size += value.length;
       if (size > 131072) {
         await reader.cancel();
-        throw new Error("Platform response too large");
+        throw new Error(msg("platformResponseTooLarge"));
       }
       text += decoder.decode(value, { stream: true });
     }
   text += decoder.decode();
   return { status: response.status, value: text ? JSON.parse(text) : null };
+}
+// Read only the authorized workspace projection; never derive product addresses
+// from form fields, request hostnames, or caller-supplied redirect parameters.
+async function handoffAdministratorUrl(request: Request, workspace: string, deployment: string) {
+  let after: string | undefined;
+  const seen = new Set<string>();
+  for (;;) {
+    const result = await api(
+      request,
+      `/v1/workspaces/${workspace}/deployments${after ? `?after=${after}` : ""}`,
+    );
+    if (result.status !== 200) return undefined;
+    const item = (result.value.items as components["schemas"]["Deployment"][]).find(
+      (item) => item.id === deployment,
+    );
+    if (item)
+      return item.product === "customer-identity"
+        ? administratorBase(item.ui_origin, item.ui_base_path)
+        : undefined;
+    const next = result.value.next_cursor;
+    if (typeof next !== "string" || !/^[0-9a-f-]{36}$/.test(next) || seen.has(next))
+      return undefined;
+    seen.add(next);
+    after = next;
+  }
 }
 export type Workspace = components["schemas"]["Workspace"];
 export async function loadMe(
@@ -114,7 +141,7 @@ export async function loadMe(
       `/v1/me${after ? `?after=${encodeURIComponent(after)}` : ""}`,
     );
     if (result.status === 401) return { workspaces: [], signedIn: false, unavailable: false };
-    if (result.status !== 200) throw new Error("Unavailable");
+    if (result.status !== 200) throw new Error(msg("unavailable"));
     return {
       workspaces: result.value.workspaces,
       signedIn: true,
@@ -149,12 +176,12 @@ async function boundedMutation(request: Request): Promise<Request> {
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (expired) throw new Error("Request body timed out");
+      if (expired) throw new Error(msg("requestBodyTimedOut"));
       if (done) break;
       size += value.length;
       if (size > 65536) {
         void reader.cancel().catch(() => undefined);
-        throw new RangeError("Request body too large");
+        throw new RangeError(msg("requestBodyTooLarge"));
       }
       chunks.push(value);
     }
@@ -215,7 +242,9 @@ export async function secureRequest(
     const handoff = url.pathname.match(
       /^\/workspaces\/([0-9a-f-]{36})\/deployments\/([0-9a-f-]{36})\/handoff$/,
     );
-    if (healthProbe && url.pathname === "/health/live") {
+    if (url.pathname === "/locale") {
+      response = (await localePreference(request)) ?? statusResponse(request, 404);
+    } else if (healthProbe && url.pathname === "/health/live") {
       response = new Response("alive");
     } else if (healthProbe && url.pathname === "/health/ready") {
       const ready = await fetch(c.api + "/health/ready", {
@@ -236,7 +265,7 @@ export async function secureRequest(
           bytes += value.length;
           if (bytes > 1024) {
             await reader.cancel();
-            throw new Error("Body too large");
+            throw new Error(msg("bodyTooLarge"));
           }
           text += decoder.decode(value, { stream: true });
         }
@@ -244,7 +273,7 @@ export async function secureRequest(
       const form = new URLSearchParams(text);
       const raw = `${form.get("mode")}.${form.get("palette")}`;
       const value = parseAppearance(raw);
-      if (`${value.mode}.${value.palette}` !== raw) throw new Error("Invalid appearance");
+      if (`${value.mode}.${value.palette}` !== raw) throw new Error(msg("invalidAppearance"));
       const referer = request.headers.get("referer");
       const back = referer ? new URL(referer) : null;
       response = redirect(back?.origin === c.origin ? back.pathname : "/", [
@@ -257,7 +286,7 @@ export async function secureRequest(
     } else if (url.pathname === "/invitations/accept" && ["GET", "POST"].includes(request.method)) {
       const incoming = url.searchParams.get("token");
       if (incoming && request.method === "GET") {
-        if (!/^[A-Za-z0-9_.-]{1,4096}$/.test(incoming)) throw new Error("Invalid invitation");
+        if (!/^[A-Za-z0-9_.-]{1,4096}$/.test(incoming)) throw new Error(msg("invalidInvitation"));
         response = redirect("/invitations/accept", [setCookie(invitationCookie, incoming, 600)]);
       } else {
         const token = cookie(request, invitationCookie);
@@ -285,28 +314,33 @@ export async function secureRequest(
               invitationPage(result.status === 200 ? result.value : undefined, appearance(request)),
               { status: result.status, headers: { "content-type": "text/html; charset=utf-8" } },
             );
-          else throw new Error("Invitation unavailable");
+          else throw new Error(msg("invitationUnavailable"));
         }
       }
     } else if (handoff && request.method === "POST") {
+      // Resolve optional navigation before consuming the one-time credential.
+      const administratorUrl = await handoffAdministratorUrl(request, handoff[1], handoff[2]).catch(
+        () => undefined,
+      );
       const result = await api(
         request,
         `/v1/workspaces/${handoff[1]}/deployments/${handoff[2]}/handoff`,
         {},
       );
-      if (![200, 409].includes(result.status)) throw new Error("Handoff unavailable");
+      if (![200, 409].includes(result.status)) throw new Error(msg("handoffUnavailable"));
       response = new Response(
         handoffPage(
           handoff[1],
           result.status === 200 ? result.value.password : undefined,
           appearance(request),
+          administratorUrl,
         ),
         { status: result.status, headers: { "content-type": "text/html; charset=utf-8" } },
       );
     } else if (url.pathname === "/auth/start" && request.method === "GET") {
       const result = await api(request, "/internal/auth/start", { return_path: "/workspaces" });
       if (result.status === 429) return statusResponse(request, 429);
-      if (result.status !== 200) throw new Error("Unavailable");
+      if (result.status !== 200) throw new Error(msg("unavailable"));
       response = redirect(result.value.authorization_url, [
         setCookie(bindingCookie, result.value.binding, 600, "/auth"),
       ]);
@@ -330,9 +364,9 @@ export async function secureRequest(
         url.searchParams.getAll("code").length !== 1 ||
         url.searchParams.getAll("state").length !== 1
       )
-        throw new Error("Invalid callback");
+        throw new Error(msg("invalidCallback"));
       const result = await api(request, "/internal/auth/complete", { binding, code, state });
-      if (result.status !== 200) throw new Error("Authentication failed");
+      if (result.status !== 200) throw new Error(msg("authenticationFailed"));
       response = redirect(
         cookie(request, invitationCookie) ? "/invitations/accept" : "/workspaces",
         [
@@ -342,7 +376,7 @@ export async function secureRequest(
       );
     } else if (url.pathname === "/auth/logout" && request.method === "POST") {
       const result = await api(request, "/internal/auth/logout", {});
-      if (![204, 401].includes(result.status)) throw new Error("Logout unavailable");
+      if (![204, 401].includes(result.status)) throw new Error(msg("logoutUnavailable"));
       response = redirect("/", [setCookie(sessionCookie, "", 0)]);
     } else response = await next(request);
   } catch {

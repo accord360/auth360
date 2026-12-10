@@ -1,4 +1,11 @@
 {
   "files": [],
-  "references": [{ "path": "apps/auth360-web-old" }]
+  "references": [
+    {
+      "path": "apps/auth360-ui"
+    },
+    {
+      "path": "apps/customer-identity-ui"
+    }
+  ]
 }

@@ -1,3 +1,6 @@
+import { sourceText, msg } from "@auth360/ui-localization";
+import { LocaleControls } from "@auth360/ui-localization/controls";
+import { ViewerInstant } from "@auth360/ui-localization/instant";
 import { ApplicationAuthentication } from "./application-authentication";
 import { AuthenticationMethods } from "./authentication-methods";
 import { ProviderCatalog } from "./provider-catalog";
@@ -77,19 +80,19 @@ const navIcon = (name: string) =>
     "Directory settings": Settings2,
     Administrators: ShieldCheck,
     Account: Users,
-  })[name] ?? ChevronDown;
+  })[sourceText(name)] ?? ChevronDown;
 const groupFor = (name: string) =>
-  ["Directories", "Administrators"].includes(name)
-    ? "Deployment"
-    : ["Groups", "Roles", "Resources", "Scope catalog"].includes(name)
-      ? "Authorization"
-      : ["Identity providers", "Authentication methods"].includes(name)
-        ? "Authentication"
-        : ["Signing keys", "Audit log", "Access history"].includes(name)
-          ? "Security"
-          : ["Directory settings"].includes(name)
-            ? "Configuration"
-            : "Directory workspace";
+  [msg("directories"), msg("administrators")].includes(name)
+    ? msg("deployment")
+    : [msg("groups"), msg("roles"), msg("resources"), msg("scopeCatalog")].includes(name)
+      ? msg("authorization")
+      : [msg("identityProviders"), msg("authenticationMethods")].includes(name)
+        ? msg("authentication")
+        : [msg("signingKeys"), msg("auditLog"), msg("accessHistory")].includes(name)
+          ? msg("security")
+          : [msg("directorySettings")].includes(name)
+            ? msg("configuration")
+            : msg("directoryWorkspace");
 
 export function ManagementConsole({
   page,
@@ -165,7 +168,7 @@ export function ManagementConsole({
   );
   const afterSave = async () => {
     await refresh();
-    setNotice("Changes saved.");
+    setNotice(msg("changesSaved"));
   };
   const actionControl = (a: Action, target = heading) => (
     <ActionControl
@@ -182,29 +185,29 @@ export function ManagementConsole({
   const sidebar = (
     <>
       <div className="console-context">
-        <span className="eyebrow">Identity directory</span>
+        <span className="eyebrow">{msg("identityDirectory")}</span>
         {page.directory ? (
           readOnlyShell ? (
-            <strong>{page.directoryName ?? "Current directory"}</strong>
+            <strong>{page.directoryName ?? msg("currentDirectory")}</strong>
           ) : (
             <DirectorySwitcher page={page} adminBase={routes.admin} />
           )
         ) : (
-          <strong>Deployment workspace</strong>
+          <strong>{msg("deploymentWorkspace")}</strong>
         )}
         <a href={`${routes.admin}/identity-directories`}>
-          {page.directory ? "View all directories" : "Manage your identity service"}
+          {page.directory ? msg("viewAllDirectories") : msg("manageYourIdentityService")}
           <ArrowRight size={12} />
         </a>
       </div>
-      <nav aria-label="Main navigation" className="console-nav">
+      <nav aria-label={msg("mainNavigation")} className="console-nav">
         {[
-          "Deployment",
-          "Authentication",
-          "Directory workspace",
-          "Authorization",
-          "Security",
-          "Configuration",
+          msg("deployment"),
+          msg("authentication"),
+          msg("directoryWorkspace"),
+          msg("authorization"),
+          msg("security"),
+          msg("configuration"),
         ].map((group) => {
           const links = mainLinks.filter((l) => groupFor(l.label) === group);
           return links.length ? (
@@ -229,7 +232,7 @@ export function ManagementConsole({
         })}
       </nav>
       <SidebarAccount
-        name={page.accountName ?? "Administrator"}
+        name={page.accountName ?? msg("administrator")}
         accountHref={`${routes.admin}/account`}
         signOutHref={`${routes.native}/admin_logout`}
       ></SidebarAccount>
@@ -240,22 +243,32 @@ export function ManagementConsole({
   const fullAction = primary.find((a) => a.id === page.query.action && usesActionPage(a));
   return (
     <ConsoleShell
-      headerActions={readOnlyShell ? undefined : <AppearanceControls page={page} />}
-      productName="Customer Identity"
+      headerActions={
+        <>
+          <LocaleControls
+            action={`${routes.native.replace(/\/native$/, "")}/locale`}
+            returnTo={page.path}
+          />
+          {!readOnlyShell && <AppearanceControls page={page} />}
+        </>
+      }
+      productName={msg("customerIdentity")}
       brandHref={`${routes.admin}/identity-directories`}
       sidebar={sidebar}
-      breadcrumb={<span>{page.directoryName ?? "Workspace"}</span>}
+      breadcrumb={<span>{page.directoryName ?? msg("workspace")}</span>}
     >
       <div className="page-heading">
         <div>
-          <p className="eyebrow">{page.directory ? "Directory workspace" : "Customer identity"}</p>
+          <p className="eyebrow">
+            {page.directory ? msg("directoryWorkspace") : msg("customerIdentitySentenceCase")}
+          </p>
           <h1>{fullAction ? fullAction.label : heading}</h1>
           <p className="page-description">
             {fullAction
               ? actionDescription(fullAction)
               : page.selectedProvider
-                ? "Manage this provider's credential configurations and application permissions."
-                : (workflow?.description ?? "Manage your identity configuration.")}
+                ? msg("manageProviderCredentialConfigurationsAndApplicationPermissions")
+                : (workflow?.description ?? msg("manageYourIdentityConfiguration"))}
           </p>
         </div>
         <div className="heading-actions">
@@ -266,7 +279,7 @@ export function ManagementConsole({
               target="_blank"
               rel="noreferrer"
             >
-              Open customer login
+              {msg("openCustomerLogin")}
               <ArrowUpRight size={15} />
             </a>
           )}
@@ -279,15 +292,17 @@ export function ManagementConsole({
       </div>
       {obj.retired === true && (
         <Panel
-          title="Permanently deleted"
-          description="New access is blocked. Audit history is retained; this configuration cannot be restored."
+          title={msg("permanentlyDeleted")}
+          description={msg("newAccessIsBlockedAuditHistoryIsRetained")}
         >
           {page.operationId === "connector_read" && (
             <p>
-              {text(obj.cleanup_pending)} provider cleanups pending; {text(obj.cleanup_unsupported)}{" "}
-              unsupported; {text(obj.cleanup_unconfirmed)} unconfirmed. Pending cleanup is retried
-              for up to 24 hours. For unsupported or unconfirmed cleanup, remove this app’s access
-              in the provider account settings.
+              {text(obj.cleanup_pending)}
+              {msg("providerCleanupsPending")}
+              {text(obj.cleanup_unsupported)}
+              {msg("inlineUnsupported")}
+              {text(obj.cleanup_unconfirmed)}
+              {msg("unconfirmedPendingCleanupIsRetriedForUpTo")}
             </p>
           )}
         </Panel>
@@ -299,7 +314,7 @@ export function ManagementConsole({
           <button
             type="button"
             className="icon-button"
-            aria-label="Dismiss notification"
+            aria-label={msg("dismissNotification")}
             onClick={() => setNotice("")}
           >
             <X size={16} />
@@ -307,7 +322,7 @@ export function ManagementConsole({
         </p>
       )}
       {localLinks.length > 0 && (
-        <nav className="context-tabs" aria-label="Resource navigation">
+        <nav className="context-tabs" aria-label={msg("resourceNavigation")}>
           {localLinks.map((l) => (
             <a key={l.href} href={l.href}>
               {label(l.label)}
@@ -319,7 +334,8 @@ export function ManagementConsole({
         <>
           <a className="back-link" href={page.path}>
             <ArrowLeft size={15} />
-            Back to {workflow?.title.toLowerCase() ?? heading.toLowerCase()}
+            {msg("inlineBackTo")}
+            {workflow?.title.toLowerCase() ?? heading.toLowerCase()}
           </a>
           <Panel title={fullAction.label} description={actionDescription(fullAction)}>
             <EditForm
@@ -335,7 +351,7 @@ export function ManagementConsole({
               reloadHref={page.path}
             />
             <a className="console-button mt-4" href={page.path}>
-              Cancel
+              {msg("cancel")}
             </a>
           </Panel>
         </>
@@ -357,7 +373,7 @@ export function ManagementConsole({
                   <Input id={`filter-${k}`} name={k} defaultValue={page.query[k] ?? ""} />
                 </Field>
               ))}
-              <Button>Apply filter</Button>
+              <Button>{msg("applyFilter")}</Button>
             </form>
           )}
           {!content && <ApplicationAuthentication page={page} nativeBase={routes.native} />}
@@ -365,8 +381,8 @@ export function ManagementConsole({
           {["settings", "provider_list", "provider_read"].includes(page.operationId) &&
             page.navigation.some((link) => link.label === "Authentication methods") && (
               <Panel
-                title="Customer sign-in methods"
-                description="Manage password and passkey availability on the dedicated Authentication methods page."
+                title={msg("customerSignInMethods")}
+                description={msg("managePasswordAndPasskeyAvailabilityOnDedicatedAuthentication")}
               >
                 <a
                   className="console-button"
@@ -374,7 +390,7 @@ export function ManagementConsole({
                     page.navigation.find((link) => link.label === "Authentication methods")!.href
                   }
                 >
-                  Authentication methods
+                  {msg("authenticationMethods")}
                 </a>
               </Panel>
             )}
@@ -388,19 +404,22 @@ export function ManagementConsole({
             <section className="console-table-panel" aria-label={heading}>
               <div className="table-toolbar">
                 <div>
-                  <strong>{items.length} on this page</strong>
-                  <span>Results are loaded in pages of up to 25.</span>
+                  <strong>
+                    {items.length}
+                    {msg("onPage")}
+                  </strong>
+                  <span>{msg("resultsAreLoadedInPagesOfUpTo")}</span>
                 </div>
                 {items.length > 0 && (
                   <Field className="table-search">
                     <FieldLabel className="sr-only" htmlFor="page-search">
-                      Filter loaded results
+                      {msg("filterLoadedResults")}
                     </FieldLabel>
                     <div className="table-filter-control">
                       <Search size={16} aria-hidden="true" />
                       <Input
                         id="page-search"
-                        placeholder="Filter loaded results…"
+                        placeholder={msg("filterLoadedResultsPlaceholder")}
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
                       />
@@ -410,7 +429,7 @@ export function ManagementConsole({
               </div>
               {items.length === 0 ? (
                 <Empty
-                  title={`No ${workflow?.title.toLowerCase() ?? "items"} yet`}
+                  title={msg("noItemsYet", { v0: workflow?.title.toLowerCase() ?? "items" })}
                   description={emptyDescription(page.operationId, primary.length > 0)}
                   icon={<EmptyIcon size={25} />}
                   actions={primary.map((a) => actionControl(a))}
@@ -425,17 +444,17 @@ export function ManagementConsole({
                 />
               )}
               <div className="table-footer">
-                <span>Filtering applies to the loaded results only.</span>
+                <span>{msg("filteringAppliesToLoadedResultsOnly")}</span>
                 {typeof obj.next_cursor === "string" && (
                   <a
                     className="console-button"
                     href={`${page.path}?${new URLSearchParams({ ...page.query, cursor: obj.next_cursor })}`}
                   >
-                    Next page
+                    {msg("nextPage")}
                     <ArrowRight size={14} />
                   </a>
                 )}
-                {page.query.cursor && <a href={page.path}>First page</a>}
+                {page.query.cursor && <a href={page.path}>{msg("firstPage")}</a>}
               </div>
             </section>
           ) : !overview ? (
@@ -452,99 +471,66 @@ export function ManagementConsole({
               {page.operationId === "agent_read" && obj.retired !== true && (
                 <details className="mb-6 rounded-xl border p-5">
                   <summary className="cursor-pointer text-sm font-medium text-muted-foreground">
-                    Integration setup guide
+                    {msg("integrationSetupGuide")}
                   </summary>
                   <Panel
-                    title="Setup reference"
-                    description="Registration names the software actor; a customer must still approve every connected-service delegation."
+                    title={msg("setupReference")}
+                    description={msg("registrationNamesSoftwareActorCustomerMustStillApprove")}
                   >
                     <ol className="list-decimal pl-5 space-y-2">
+                      <li>{msg("guidedCreationFlowProvisionsConfidentialOauthClientWith")}</li>
                       <li>
-                        The guided creation flow provisions a confidential OAuth client with PKCE
-                        and your backend callbacks. Keep the one-time client secret in your agent
-                        server.
+                        {msg("selectedProviderScopesBecomeApplicationAllowanceAssignCustomers")}
                       </li>
-                      <li>
-                        Selected provider scopes become the application's allowance. Assign
-                        customers or groups to the application; each customer separately approves
-                        provider access.
-                      </li>
-                      <li>
-                        Enable the directory's connected-app policy and configure each connected
-                        service and its exact callback.
-                      </li>
-                      <li>
-                        Start Connect from the agent application. The customer connects their own
-                        service account, then separately approves the provider scopes, account and
-                        expiry. Test the application tools and credential revocation from that same
-                        session.
-                      </li>
+                      <li>{msg("enableDirectoryConnectedAppPolicyAndConfigureEach")}</li>
+                      <li>{msg("startConnectFromAgentApplicationCustomerConnectsTheir")}</li>
                     </ol>
-                    <p className="mt-3">
-                      Add multiple services to this agent. Each service requires separate customer
-                      consent; adding a service does not expand an existing approval.
-                    </p>
+                    <p className="mt-3">{msg("addMultipleServicesToAgentEachServiceRequires")}</p>
                   </Panel>
                 </details>
               )}
               {page.operationId === "connector_read" && obj.retired !== true && (
                 <Panel
-                  title="Set up this connected service"
-                  description="This connector configures provider OAuth authorization and the exact upstream scope catalog."
+                  title={msg("setUpConnectedService")}
+                  description={msg("connectorConfiguresProviderOauthAuthorizationAndExactUpstream")}
                 >
                   {typeof obj.connected_app_id === "string" && (
                     <a
                       className="inline-flex mb-4 text-sm text-primary hover:underline"
                       href={`${base}/connectors/apps/${obj.connected_app_id}`}
                     >
-                      ← View Connected app configurations
+                      {msg("viewConnectedAppConfigurations")}
                     </a>
                   )}
                   <p className="mb-4">
-                    Provider scopes:{" "}
+                    {msg("inlineProviderScopes")}{" "}
                     {Array.isArray(obj.scopes)
                       ? obj.scopes.map(String).join(", ")
-                      : "Not configured"}
-                    . Applications implement provider tools. Customer consent and backend
-                    authentication are required for token delivery.
+                      : msg("notConfigured")}
+                    {msg("applicationsImplementProviderToolsCustomerConsentAndBackend")}
                   </p>
                   <ol className="grid gap-4 list-decimal pl-5">
-                    <li>
-                      Register a confidential OAuth application with this service. Keep connection
-                      credentials separate from sign-in provider credentials.
-                    </li>
-                    <li>Register the callback URL below exactly, including its port and path.</li>
-                    <li>
-                      Configure its consent screen, PKCE S256, refresh access and the scopes
-                      declared for this connector.
-                    </li>
-                    <li>
-                      Use Configure connector to enter the client ID and client secret, then enable
-                      it. Stored secrets cannot be viewed.
-                    </li>
-                    <li>
-                      Create an agent and select this service, then test from its conversation.
-                      Saving these settings does not prove a successful provider connection.
-                    </li>
+                    <li>{msg("registerConfidentialOauthApplicationWithServiceKeepConnection")}</li>
+                    <li>{msg("registerCallbackUrlBelowExactlyIncludingItsPort")}</li>
+                    <li>{msg("configureItsConsentScreenPkceS256Refresh")}</li>
+                    <li>{msg("useConfigureConnectorToEnterClientIdAnd")}</li>
+                    <li>{msg("createAgentAndSelectServiceThenTestFrom")}</li>
                   </ol>
                   {typeof obj.callback_url === "string" && <CopyValue value={obj.callback_url} />}
-                  <p>
-                    Customers approve provider permissions and agent permissions separately.
-                    Connecting never grants an agent access automatically.
-                  </p>
+                  <p>{msg("customersApproveProviderPermissionsAndAgentPermissionsSeparately")}</p>
                 </Panel>
               )}
               {page.operationId === "admin_resource_read" &&
                 typeof obj.connector_id === "string" && (
                   <Panel
-                    title="Connected app"
-                    description="This legacy resource was generated for a retired connected-service action. Provider authorization now uses the provider scope catalog."
+                    title={msg("connectedApp")}
+                    description={msg("legacyResourceWasGeneratedForRetiredConnectedService")}
                   >
                     <a
                       className="console-button"
                       href={`${page.path.split("/resource-servers")[0]}/connectors/${obj.connector_id}`}
                     >
-                      View connected app
+                      {msg("viewConnectedApp")}
                     </a>
                   </Panel>
                 )}
@@ -560,8 +546,8 @@ export function ManagementConsole({
                 !["provider_secret", "provider_update"].includes(a.id),
             ) && (
               <Panel
-                title="Manage configuration"
-                description="Changes apply to this resource only."
+                title={msg("manageConfiguration")}
+                description={msg("changesApplyToResourceOnly")}
               >
                 <div className="action-list">
                   {primary
@@ -576,8 +562,8 @@ export function ManagementConsole({
             )}
           {danger.length > 0 && (
             <Panel
-              title="Lifecycle & access"
-              description="These actions can affect access. Review the confirmation before continuing."
+              title={msg("lifecycleAccess")}
+              description={msg("theseActionsCanAffectAccessReviewConfirmationBefore")}
             >
               <div className="action-list">{danger.map((a) => actionControl(a))}</div>
             </Panel>
@@ -589,35 +575,31 @@ export function ManagementConsole({
 }
 const policyLabel = (value: Json | undefined) =>
   value === "open"
-    ? "Open signup"
+    ? msg("openSignup")
     : value === "invite_only"
-      ? "Invitation only"
+      ? msg("invitationOnly")
       : value === "closed"
-        ? "Closed"
-        : "Unavailable";
+        ? msg("closed")
+        : msg("unavailable");
 
 function emptyDescription(operation: string, canCreate: boolean): string {
   if (!canCreate)
     return operation === "audit_events"
-      ? "Recorded activity will appear here as customers sign in and administrators make changes."
-      : "There are no records on this page. Records appear here when they are available to your account.";
+      ? msg("recordedActivityWillAppearHereAsCustomersSign")
+      : msg("thereAreNoRecordsOnPageRecordsAppear");
   return (
     (
       {
-        list: "Create your first directory to keep its customers, applications and sign-in policies together.",
-        admin_customer_list:
-          "Invite your first customer or create a test account to try your sign-in experience.",
-        organization_admin_list:
-          "Create an organization to bring a customer team and its memberships together.",
-        admin_client_list:
-          "Register your application to configure sign-in, redirect URLs and access.",
-        provider_list: "Connect an identity provider to offer customers another way to sign in.",
-        admin_group_list: "Create a group to organize customers and manage their access together.",
-        admin_role_list: "Create a role to define a reusable set of application permissions.",
-        admin_resource_list:
-          "Add a protected API, then define the scopes your applications can request.",
-        signing_list: "Stage a signing key, then review and activate it before issuing tokens.",
-        administrator_list: "Invite an administrator to help manage this identity service.",
+        list: msg("createYourFirstDirectoryToKeepItsCustomers"),
+        admin_customer_list: msg("inviteYourFirstCustomerOrCreateTestAccount"),
+        organization_admin_list: msg("createOrganizationToBringCustomerTeamAndIts"),
+        admin_client_list: msg("registerYourApplicationToConfigureSignInRedirect"),
+        provider_list: msg("connectIdentityProviderToOfferCustomersAnotherWay"),
+        admin_group_list: msg("createGroupToOrganizeCustomersAndManageTheir"),
+        admin_role_list: msg("createRoleToDefineReusableSetOfApplication"),
+        admin_resource_list: msg("addProtectedApiThenDefineScopesYourApplications"),
+        signing_list: msg("stageSigningKeyThenReviewAndActivateIt"),
+        administrator_list: msg("inviteAdministratorToHelpManageIdentityService"),
       } as Record<string, string>
     )[operation] ?? "Use the action below to add the first entry to this collection."
   );
@@ -638,109 +620,90 @@ function AuthenticationGuide({
     const destination = page.navigation.find((item) => item.label === name);
     return destination ? (
       <a className="text-link" href={destination.href}>
-        Manage {name.toLowerCase()}
+        {msg("manage")}
+        {name.toLowerCase()}
         <ArrowRight size={14} />
       </a>
     ) : null;
   };
   const onboarding =
     object.signup_policy === "open"
-      ? "Open signup is enabled. Register a dedicated test customer from the customer login screen, or invite one from Customers. Complete any required email verification or activation."
+      ? msg("openSignupIsEnabledRegisterDedicatedTestCustomer")
       : object.signup_policy === "invite_only"
-        ? "Registration is invitation only. Invite a dedicated test customer from Customers and complete the invitation and activation flow."
+        ? msg("registrationIsInvitationOnlyInviteDedicatedTestCustomer")
         : object.signup_policy === "closed"
-          ? "Public registration is closed. Provision a dedicated test customer from Customers and complete its account setup before trying sign-in."
-          : "Check Directory settings for the current signup policy before creating or inviting a dedicated test customer.";
+          ? msg("publicRegistrationIsClosedProvisionDedicatedTestCustomer")
+          : msg("checkDirectorySettingsForCurrentSignupPolicyBefore");
   return (
     <Panel
-      title="Test your authentication experience"
-      description="Walk through customer sign-in and organization access before connecting real users."
+      title={msg("testYourAuthenticationExperience")}
+      description={msg("walkThroughCustomerSignInAndOrganizationAccess")}
     >
       <p className="panel-note">
         <CircleHelp size={16} />
-        These are manual checks, not automated test results. Your administrator account is separate
-        from a customer account.
+        {msg("theseAreManualChecksNotAutomatedTestResults")}
       </p>
       <details className="auth-testing-guide">
         <summary>
-          Customer and organization test guide <ChevronDown size={16} />
+          {msg("customerAndOrganizationTestGuide")}
+          <ChevronDown size={16} />
         </summary>
         <ol className="auth-test-steps">
           <li>
-            <h3>Prepare a test customer</h3>
+            <h3>{msg("prepareTestCustomer")}</h3>
             <p>{onboarding}</p>
             <p>
-              <strong>Expected:</strong> the customer account is active in this directory and can
-              use its own credentials.
+              <strong>{msg("expected")}</strong>
+              {msg("customerAccountIsActiveInDirectoryAndCan")}
             </p>
-            {link("Customers")}
-            {link("Directory settings")}
+            {link(msg("customers"))}
+            {link(msg("directorySettings"))}
           </li>
           <li>
-            <h3>Try customer sign-in</h3>
-            <p>
-              Copy the customer login link and open it in a private browser window. Sign in with the
-              test customer, then sign out and try an incorrect password. Your administrator
-              credentials do not grant customer access.
-            </p>
+            <h3>{msg("tryCustomerSignIn")}</h3>
+            <p>{msg("copyCustomerLoginLinkAndOpenItIn")}</p>
             <div className="test-login-link">
               <a href={login} target="_blank" rel="noreferrer">
-                Open test customer login
+                {msg("openTestCustomerLogin")}
                 <ArrowUpRight size={14} />
               </a>
               <CopyLoginLink path={login} />
             </div>
             <p>
-              <strong>Expected:</strong> valid credentials open the customer account; incorrect
-              credentials are rejected. Customer login alone does not test your application's OAuth
-              callback.
+              <strong>{msg("expected")}</strong>
+              {msg("validCredentialsOpenCustomerAccountIncorrectCredentialsAre")}
             </p>
           </li>
           <li>
-            <h3>Test an organization journey</h3>
+            <h3>{msg("testOrganizationJourney")}</h3>
             <p>
               {object.allow_organization_creation === true
-                ? "The customer may create an organization in the customer portal. You can also provision one from Organizations."
+                ? msg("customerMayCreateOrganizationInCustomerPortalYou")
                 : object.allow_organization_creation === false
-                  ? "Customer organization creation is disabled. Provision an organization from Organizations and configure its memberships."
-                  : "Check Directory settings to see whether customers may create organizations; otherwise provision one from Organizations."}{" "}
-              Add or invite a second test customer and complete any invitation. Use a separate
-              browser session for each customer.
+                  ? msg("customerOrganizationCreationIsDisabledProvisionOrganizationFrom")
+                  : msg("checkDirectorySettingsToSeeWhetherCustomersMay")}{" "}
+              {msg("addOrInviteSecondTestCustomerAndComplete")}
             </p>
             <p>
-              <strong>Expected:</strong> members can access their organization, a non-member cannot,
-              and an ordinary member cannot perform owner-only actions. Membership is authorization
-              after sign-in; an organization does not have a shared login password.
+              <strong>{msg("expected")}</strong>
+              {msg("membersCanAccessTheirOrganizationNonMemberCannot")}
             </p>
-            {link("Organizations")}
+            {link(msg("organizations"))}
           </li>
           <li>
-            <h3>Verify sign-in from your application</h3>
+            <h3>{msg("verifySignInFromYourApplication")}</h3>
+            <p>{msg("registerYourApplicationExactCallbackUrlEnableIts")}</p>
             <p>
-              Register your application's exact callback URL, enable its supported interactive flow,
-              and review Protocol readiness. Start sign-in from the application using an OIDC client
-              with PKCE (S256), state and nonce. After the callback, verify the expected identity
-              and permissions in the application.
+              <strong>{msg("expected")}</strong>
+              {msg("intendedCustomerCanUseApplicationUnderItsConfigured")}
             </p>
-            <p>
-              <strong>Expected:</strong> the intended customer can use the application under its
-              configured access policy. Where assignments or roles restrict access, repeat with an
-              unassigned customer and confirm denial. Organization membership alone does not
-              automatically grant application access. For organization-specific sign-in, start your
-              application’s organization-bound flow and confirm that a member succeeds while a
-              non-member is denied.
-            </p>
-            {link("Applications")}
-            {link("Roles")}
+            {link(msg("applications"))}
+            {link(msg("roles"))}
           </li>
           <li>
-            <h3>Review and clean up</h3>
-            <p>
-              Review the recorded sign-in and administration events in Audit log. Sign out of test
-              sessions and suspend test customers when finished. Use a separate test directory for
-              changes that could interrupt real users.
-            </p>
-            {link("Audit log")}
+            <h3>{msg("reviewAndCleanUp")}</h3>
+            <p>{msg("reviewRecordedSignInAndAdministrationEventsIn")}</p>
+            {link(msg("auditLog"))}
           </li>
         </ol>
       </details>
@@ -749,7 +712,7 @@ function AuthenticationGuide({
 }
 /** Resolve the origin only on interaction so alternate hosts and SSR remain safe. */
 function CopyLoginLink({ path }: { path: string }) {
-  const [message, setMessage] = useState("Copy login link");
+  const [message, setMessage] = useState(msg("copyLoginLink"));
   return (
     <button
       type="button"
@@ -785,27 +748,37 @@ function DirectoryOverview({
     <>
       <div className="overview-summary">
         <div>
-          <span>Directory status</span>
+          <span>{msg("directoryStatus")}</span>
           <StatusBadge value={text(object.status)} />
         </div>
         <div>
-          <span>Customer registration</span>
+          <span>{msg("customerRegistration")}</span>
           <strong>{policyLabel(object.signup_policy)}</strong>
         </div>
         <div>
-          <span>Organizations</span>
+          <span>{msg("organizations")}</span>
           <strong>
             {object.allow_organization_creation
-              ? "Customer creation enabled"
-              : "Managed by administrators"}
+              ? msg("customerCreationEnabled")
+              : msg("managedByAdministrators")}
           </strong>
         </div>
       </div>
+      {object.status === "retired" && (
+        <Panel title={msg("directoryPermanentlyRetired")}>
+          <p>{msg("directoryCannotBeEnabledOrEditedAgainCustomer")}</p>
+        </Panel>
+      )}
+      {object.status === "disabled" && (
+        <p className="panel-note">
+          {msg("directoryIsDisabledAdministratorWithDirectoryWritePermission")}
+        </p>
+      )}
       <AuthenticationGuide page={page} object={object} customerBase={customerBase} />
       <ProtocolPanel page={page} />
       <Panel
-        title="Set up your customer experience"
-        description="Configure each building block before connecting your application."
+        title={msg("setUpYourCustomerExperience")}
+        description={msg("configureEachBuildingBlockBeforeConnectingYourApplication")}
       >
         <div className="setup-grid">
           {page.overview
@@ -819,23 +792,24 @@ function DirectoryOverview({
                   <h3>{p.label}</h3>
                   <p>
                     {p.label === "Applications"
-                      ? "Register an application and configure its redirect URLs and access."
+                      ? msg("registerApplicationAndConfigureItsRedirectUrlsAnd")
                       : p.label === "Identity providers"
-                        ? "Connect external sign-in methods for your customers."
-                        : "Configure signing custody and manage keys for issued tokens."}
+                        ? msg("connectExternalSignInMethodsForYourCustomers")
+                        : msg("configureSigningCustodyAndManageKeysForIssued")}
                   </p>
                   <span className="setup-state">
                     {p.state === "forbidden"
-                      ? "Requires additional permission"
+                      ? msg("requiresAdditionalPermission")
                       : p.state === "unavailable"
-                        ? "Status temporarily unavailable"
+                        ? msg("statusTemporarilyUnavailable")
                         : count
-                          ? "Configuration available"
-                          : "No configuration yet"}
+                          ? msg("configurationAvailable")
+                          : msg("noConfigurationYet")}
                   </span>
                   {p.state !== "forbidden" && (
                     <a href={p.href}>
-                      Manage {p.label.toLowerCase()}
+                      {msg("manage")}
+                      {p.label.toLowerCase()}
                       <ArrowRight size={14} />
                     </a>
                   )}
@@ -845,18 +819,17 @@ function DirectoryOverview({
         </div>
         <p className="panel-note">
           <CircleHelp size={14} />
-          Configuration presence does not guarantee token issuance readiness. Review application
-          settings and signing keys before integration.
+          {msg("configurationPresenceDoesNotGuaranteeTokenIssuanceReadiness")}
         </p>
       </Panel>
       {activity && (
         <Panel
-          title="Recent activity"
-          description="The latest available events for this directory."
+          title={msg("recentActivity")}
+          description={msg("latestAvailableEventsForDirectory")}
           action={
             activity.state !== "forbidden" ? (
               <a href={activity.href}>
-                View audit log
+                {"View audit log"}
                 <ArrowUpRight size={13} />
               </a>
             ) : undefined
@@ -865,8 +838,8 @@ function DirectoryOverview({
           {activity.state !== "available" ? (
             <p className="panel-note">
               {activity.state === "forbidden"
-                ? "Audit permission is required to view activity."
-                : "Activity is temporarily unavailable."}
+                ? msg("auditPermissionIsRequiredToViewActivity")
+                : msg("activityIsTemporarilyUnavailable")}
             </p>
           ) : (
             <div className="activity-list">
@@ -879,13 +852,14 @@ function DirectoryOverview({
                       <div>
                         <strong>{text(r.action ?? r.event_type ?? r.kind)}</strong>
                         <small>
-                          {text(
-                            r.created_at ??
-                              r.occurred_at ??
-                              (typeof r.occurred_at_seconds === "number"
-                                ? new Date(r.occurred_at_seconds * 1000).toISOString()
-                                : undefined),
-                          )}
+                          {(() => {
+                            const value = r.created_at ?? r.occurred_at ?? r.occurred_at_seconds;
+                            return typeof value === "string" || typeof value === "number" ? (
+                              <ViewerInstant value={value} />
+                            ) : (
+                              "—"
+                            );
+                          })()}
                         </small>
                       </div>
                     </div>
@@ -893,23 +867,23 @@ function DirectoryOverview({
                 })}
               {Array.isArray(record(activity.data).items) &&
                 (record(activity.data).items as Json[]).length === 0 && (
-                  <p>No recorded activity yet.</p>
+                  <p>{msg("noRecordedActivityYet")}</p>
                 )}
             </div>
           )}
         </Panel>
       )}
-      <Panel title="Directory details">
+      <Panel title={msg("directoryDetails")}>
         <dl className="detail-fields">
           <div>
-            <dt>Directory ID</dt>
+            <dt>{msg("directoryId")}</dt>
             <dd>
               {page.directory}
               <CopyValue value={page.directory!} />
             </dd>
           </div>
           <div>
-            <dt>Issuer</dt>
+            <dt>{msg("issuer")}</dt>
             <dd>
               {text(object.issuer)}
               {typeof object.issuer === "string" && <CopyValue value={object.issuer} />}
@@ -917,7 +891,7 @@ function DirectoryOverview({
           </div>
         </dl>
         <a className="text-link" href={`${base}/settings`}>
-          Manage registration policies
+          {msg("manageRegistrationPolicies")}
           <ArrowRight size={14} />
         </a>
       </Panel>
@@ -930,36 +904,24 @@ function ProtocolPanel({ page }: { page: Page }) {
   if (!p) return null;
   return (
     <Panel
-      title="Protocol readiness"
-      description="Current capabilities reported by the identity API."
+      title={msg("protocolReadiness")}
+      description={msg("currentCapabilitiesReportedByIdentityApi")}
     >
-      <p className="panel-note">
-        Google and other external providers sign customers in to this directory. These checks
-        concern this directory issuing tokens to your applications.
-      </p>
+      <p className="panel-note">{msg("googleAndOtherExternalProvidersSignCustomersIn")}</p>
       <div className="readiness-checks">
         {p.checks?.map((check) => (
           <section key={check.title}>
             <h3>{check.title}</h3>
             <p>{check.message}</p>
             {check.title === "Signing keys" ? (
-              <p>
-                Stage an ES256 signing key, then activate it. If an active key exists but discovery
-                remains unavailable, ask the deployment operator to check signing-backend
-                configuration and access.
-              </p>
+              <p>{msg("stageEs256SigningKeyThenActivateIt")}</p>
             ) : (
-              <p>
-                For customer sign-in, enable authorization code with PKCE, register the exact
-                callback URL and include the openid scope. Public clients use no shared secret;
-                confidential clients need a configured client secret. Enable the application when
-                its setup is complete. Machine clients need client credentials, a secret and an
-                enabled resource scope.
-              </p>
+              <p>{msg("forCustomerSignInEnableAuthorizationCodeWith")}</p>
             )}
             {check.href && (
               <a className="text-link" href={check.href}>
-                Review {check.title.toLowerCase()}
+                {msg("review")}
+                {check.title.toLowerCase()}
                 <ArrowRight size={14} />
               </a>
             )}
@@ -968,14 +930,14 @@ function ProtocolPanel({ page }: { page: Page }) {
       </div>
       {p.state === "unavailable" ? (
         <p className="panel-note">
-          Readiness is unavailable. Verify signing configuration and service availability.
+          {msg("readinessIsUnavailableVerifySigningConfigurationAndService")}
         </p>
       ) : (
         <>
           <p className="readiness-state">
             {p.tokenEndpoint
-              ? "Ready to issue tokens for the supported flows below."
-              : "Not ready to issue tokens. Review the setup checks above. Interactive flows also require the deployment’s hosted UI origin."}
+              ? msg("readyToIssueTokensForSupportedFlowsBelow")
+              : msg("notReadyToIssueTokensReviewSetupChecks")}
           </p>
           <div className="value-list">
             {p.grants.map((g) => (
@@ -985,7 +947,7 @@ function ProtocolPanel({ page }: { page: Page }) {
           {p.issuer && (
             <dl className="detail-fields">
               <div>
-                <dt>Discovery URL</dt>
+                <dt>{msg("discoveryUrl")}</dt>
                 <dd>
                   {p.issuer}/.well-known/openid-configuration
                   <CopyValue value={`${p.issuer}/.well-known/openid-configuration`} />
@@ -993,7 +955,7 @@ function ProtocolPanel({ page }: { page: Page }) {
               </div>
               {p.authorizationEndpoint && (
                 <div>
-                  <dt>Authorization endpoint</dt>
+                  <dt>{msg("authorizationEndpoint")}</dt>
                   <dd>
                     {p.authorizationEndpoint}
                     <CopyValue value={p.authorizationEndpoint} />
@@ -1002,7 +964,7 @@ function ProtocolPanel({ page }: { page: Page }) {
               )}
               {p.tokenEndpoint && (
                 <div>
-                  <dt>Token endpoint</dt>
+                  <dt>{msg("tokenEndpoint")}</dt>
                   <dd>
                     {p.tokenEndpoint}
                     <CopyValue value={p.tokenEndpoint} />

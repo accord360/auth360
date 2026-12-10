@@ -1,3 +1,7 @@
+> Retained generated contract snapshots only. Current generators and guards target the maintained platform and Customer Identity clients; the retired exporter is no longer runnable.
+
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Auth360 API client contracts
 
 Private workspace package `@auth360/api-client`. It contains API-owned OpenAPI

@@ -22,6 +22,40 @@ Use `http://localhost:3012/admin/login` for administration and
 must rotate their initial password. The landing page deliberately does not enumerate
 customer directories. Signup, invitations and recovery require the API's configured SMTP.
 
+Hosted customer pages use the application's sign-in link, not the identity-service
+landing page or `/admin/login`. Customer branding is non-interactive, including on
+consent, recovery and error pages, so it cannot lead into deployment administration.
+Titles and headings describe the customer task and trusted product name; missing
+display context uses neutral wording such as **Sign in to your account** rather
+than another directory's name or an administrator destination. The customer email
+sign-in field is labeled **Email address or username** and accepts either supported
+lookup form without email-only browser validation. Email-based signup and recovery
+use **Email address**; presentation does not change the API's accepted
+identifier lookup, verification or authentication policy.
+
+Hosted sign-in, signup, recovery, proof/error and passkey pages keep their language
+selector within the page header. Standard/wide consent and continuation cards use
+their own card header; administrator/customer consoles and native policy review use
+the console header actions. All render Accord360 UI's shared LanguageSwitcher via
+Auth360's locale preference adapter. Selecting English or हिन्दी immediately saves
+the preference and returns to the current route. Its native required-field messages and accessible
+inline feedback follow the selected language; no credential state is hydrated.
+Without JavaScript, a language submit button remains available and browser-owned
+validation messages follow the browser's language. Server validation is unchanged.
+Directory names and custom copy remain tenant-owned. Only the dedicated platform
+login deployment sets `CUSTOMER_UI_PLATFORM_AUTHENTICATION=true`: this translates
+the bootstrap default `Auth360 platform` through the catalog while preserving
+renamed directories. This presentation setting grants no authority.
+
+**Create an account**, password recovery, passkey recovery and other sign-in methods
+appear only when current policy permits them. Signup and recovery return to the
+same customer sign-in context. Password and recovery forms remain native and work
+without JavaScript; the existing WebAuthn device prompt needs JavaScript. For lost
+passkeys, follow the [passkey recovery guidance](../../docs/customer-passkeys.md#hosted-routes-and-troubleshooting).
+Administrator access continues through its documented independent entry and is
+enforced by the API even when customer and administrator emails match. These
+presentation changes require no hostname, issuer, callback or environment change.
+
 `API_URL` is the private runtime API address. `CUSTOMER_UI_PUBLIC_ORIGIN` is the canonical
 browser origin; set the API's `CUSTOMER_AUTH_UI_ORIGIN` to exactly the same origin.
 The API issuer/public origin remains unchanged. Native external callbacks use
@@ -54,6 +88,7 @@ address. Keep session keys and API secrets out of build arguments and frontend v
 | `CUSTOMER_UI_PUBLIC_ORIGIN` | Required canonical HTTPS origin; explicit local mode permits loopback HTTP |
 | `CUSTOMER_UI_LOCAL_MAILBOX_URL` | Optional loopback HTTP origin in local mode only; links signup/recovery acknowledgments to the development inbox |
 | `CUSTOMER_UI_ENVIRONMENT` | `local` enables loopback HTTP; other values retain production security |
+| `CUSTOMER_UI_PLATFORM_AUTHENTICATION` | Optional `true`/`false`, default false; localize the bootstrap default platform name only in the dedicated platform login deployment |
 | `CUSTOMER_UI_SESSION_KEYS` | Required comma-separated unpadded base64url 32-byte keys, current first, at most three |
 | `CUSTOMER_UI_SESSION_KEYS_FILE` | Alternative file source; cannot coexist with direct key setting |
 | `CUSTOMER_UI_TELEMETRY_ENABLED` | Optional `true` or `false`, default false |
@@ -472,3 +507,25 @@ scoped safety preview, clients.read/write permissions and current app revision.
 Saved cards and Current values are persisted state; query/form choices remain
 explicitly unsaved drafts until a successful Apply. Preview and Back to edit do
 not save either directory or application policy.
+
+## Display language
+
+The maintained UI supports English and हिन्दी. The language control saves a display preference; otherwise supported browser language preferences apply. Authentication routes and user data remain unchanged. See [localization guidance](../../packages/auth360-ui-localization/README.md) for catalog and verification details.
+
+## Interrupted administrator setup
+
+The platform’s native initial password handoff links to that server’s administrator
+sign-in and **Recover administrator access**, using the authorized deployment’s
+persisted `ui_origin` and `ui_base_path` (including local Compose mounts). With a
+saved password, sign in and complete any required rotation. An unavailable handoff
+is never redisplayed or regenerated over an initialized server.
+
+Recovery uses the independent `/admin/recovery` native form and the product
+administrator email address. An eligible active administrator can use its one-time
+email proof even before initial rotation. Completion sets a fresh password, satisfies
+rotation, revokes old sessions and proofs, and requires a separate sign-in.
+Responses do not disclose account existence; platform membership grants no product
+session or reset authority. Mail delivery must be configured and the intended
+administrator must control the inbox. Otherwise contact that server’s operator for
+the [offline recovery procedure](../customer-identity-api/README.md#offline-administrator-recovery),
+with identity verification outside platform workspace membership.

@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import type { components } from "@auth360/platform-api-client";
 import type { Workspace } from "./platform.server";
 import { createServerFn } from "@tanstack/react-start";
@@ -18,11 +19,12 @@ export const getWorkspace = createServerFn({ method: "GET" })
       request,
       `/v1/workspaces/${data.workspace}/deployments${data.after ? `?after=${data.after}` : ""}`,
     );
-    if (response.status !== 200) throw new Error("Deployments unavailable");
+    if (response.status !== 200) throw new Error(msg("deploymentsUnavailable"));
     return {
       workspace: current,
       items: response.value.items as Deployment[],
       nextCursor: response.value.next_cursor as string | null,
+      entitlements: await allowance(request, data.workspace),
     };
   });
 export type Deployment = components["schemas"]["Deployment"];
@@ -43,12 +45,25 @@ export const createDeployment = createServerFn({ method: "POST" })
     });
     return {
       ok: result.status === 202,
+      id: result.status === 202 ? (result.value.id as string) : null,
+      uncertain: result.status >= 500,
+      conflict: result.status === 409,
+      forbidden: result.status === 403 || result.status === 404,
       error:
         result.status === 409
-          ? "This request changed after submission. Start a new request."
-          : result.status === 429
-            ? "No server slot is available. Ask the operator to review capacity."
-            : "The server could not be created. Please try again.",
+          ? msg("requestChangedAfterSubmissionStartNewRequest")
+          : result.value.error === "entitlement_limit_reached"
+            ? msg("sponsoringAccountHasReachedItsRetainedServerAllowance")
+            : result.value.error === "policy_unavailable" ||
+                result.value.error === "sponsorship_unresolved"
+              ? msg("creationIsUnavailableUntilOperatorReviewsSponsoringAccount")
+              : result.status === 429
+                ? msg("infrastructureCapacityIsUnavailableAskOperatorToReview")
+                : result.status === 403 || result.status === 404
+                  ? msg("yourCurrentAccessCannotCreateServerReturnTo")
+                  : result.status === 422
+                    ? msg("reviewServerNameAndAdministratorEmailOnlyCustomer")
+                    : msg("acceptanceCouldNotBeConfirmedResumeSameRequestTo"),
     };
   });
 export const deploymentCommand = createServerFn({ method: "POST" })
@@ -73,8 +88,8 @@ export const deploymentCommand = createServerFn({ method: "POST" })
       ok: result.status === 204,
       error:
         result.status === 409
-          ? "The deployment changed. Refresh and review its current state."
-          : "This action could not be completed. Check your current role and try again.",
+          ? msg("deploymentChangedRefreshAndReviewItsCurrentState")
+          : msg("actionCouldNotBeCompletedCheckYourCurrent"),
     };
   });
 export const createTeam = createServerFn({ method: "POST" })
@@ -96,7 +111,7 @@ export const getSettings = createServerFn({ method: "GET" })
       getRequest(),
       `/v1/workspaces/${data.workspace}/settings${data.after ? `?after=${data.after}` : ""}`,
     );
-    if (result.status !== 200) throw new Error("Settings unavailable");
+    if (result.status !== 200) throw new Error(msg("settingsUnavailable"));
     return {
       workspace: current,
       members: result.value.members as Member[],
@@ -168,7 +183,7 @@ export const getReports = createServerFn({ method: "GET" })
       getRequest(),
       `/v1/workspaces/${data.workspace}/reports${data.after ? `?after=${data.after}` : ""}`,
     );
-    if (result.status !== 200) throw new Error("Reports unavailable");
+    if (result.status !== 200) throw new Error(msg("reportsUnavailable"));
     return {
       workspace: await loadWorkspace(getRequest(), data.workspace),
       items: result.value.items as AuditEvent[],
@@ -182,7 +197,7 @@ export const getAppearance = createServerFn({ method: "GET" }).handler(() =>
 
 async function loadWorkspace(request: Request, id: string): Promise<Workspace> {
   const result = await api(request, `/v1/workspaces/${id}`);
-  if (result.status !== 200) throw new Error("Workspace unavailable");
+  if (result.status !== 200) throw new Error(msg("workspaceUnavailable"));
   return result.value as Workspace;
 }
 
@@ -194,7 +209,7 @@ export const getDeploymentConfiguration = createServerFn({ method: "GET" })
       getRequest(),
       `/v1/workspaces/${data.workspace}/deployments/${data.id}`,
     );
-    if (result.status !== 200) throw new Error("Configuration unavailable");
+    if (result.status !== 200) throw new Error(msg("configurationUnavailable"));
     return {
       workspace: current,
       configuration: result.value as components["schemas"]["Configuration"],
@@ -204,3 +219,22 @@ export const getDeploymentConfiguration = createServerFn({ method: "GET" })
 export const getLandingSession = createServerFn({ method: "GET" }).handler(() =>
   landingSession(getRequest()),
 );
+
+export type Entitlements = components["schemas"]["Summary"];
+export type ProvisioningContext = components["schemas"]["ProvisioningContext"];
+async function allowance(request: Request, workspace: string): Promise<Entitlements | null> {
+  const result = await api(request, `/v1/workspaces/${workspace}/entitlements`);
+  return result.status === 200 ? (result.value as Entitlements) : null;
+}
+export const getCreationContext = createServerFn({ method: "GET" })
+  .validator(z.object({ workspace }))
+  .handler(async ({ data }) => {
+    const request = getRequest();
+    const current = await loadWorkspace(request, data.workspace);
+    const result = await api(request, `/v1/workspaces/${data.workspace}/provisioning-context`);
+    const context =
+      result.status === 200 && ["compose", "kubernetes"].includes(result.value.backend)
+        ? (result.value as ProvisioningContext)
+        : null;
+    return { workspace: current, context, entitlements: await allowance(request, data.workspace) };
+  });

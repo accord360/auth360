@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { createFileRoute } from "@tanstack/react-router";
 import { getSettings } from "../../server/platform.functions";
 import { Settings } from "../../features/settings";
@@ -16,7 +17,7 @@ export const Route = createFileRoute("/workspaces/$workspaceId_/settings")({
             className="block p-6 text-primary underline"
             href={`/workspaces/${data.workspace.id}/settings?after=${data.nextMemberCursor}`}
           >
-            Next members
+            {msg("nextMembers")}
           </a>
         )}
       </>

@@ -1609,3 +1609,38 @@
     flex: 1 1 0;
   }
 }
+
+/* Reserve the header actions while long translated breadcrumbs shrink on phones. */
+.topbar-breadcrumb {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar-actions {
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .topbar-breadcrumb {
+    flex: 1;
+  }
+  .topbar-actions {
+    gap: 8px;
+  }
+  .console-topbar > .lucide-chevron-right {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .console-topbar {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    padding-block: 12px;
+  }
+  .topbar-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+}

@@ -1,3 +1,4 @@
+import { useUIStrings } from "../lib/ui-text";
 import type { ReactNode } from "react";
 import { Avatar as AvatarPrimitive } from "radix-ui";
 import { LogOut } from "lucide-react";
@@ -18,6 +19,7 @@ export function SidebarAccount({
   children?: ReactNode;
   subtitle?: string;
 }) {
+  const ui = useUIStrings();
   const initials =
     name
       .trim()
@@ -40,7 +42,7 @@ export function SidebarAccount({
         </a>
         {signOutControl ?? (
           <Button asChild variant="ghost" size="icon" className="sidebar-signout">
-            <a href={signOutHref} aria-label="Sign out" title="Sign out">
+            <a href={signOutHref} aria-label={ui("Sign out")} title={ui("Sign out")}>
               <LogOut size={17} aria-hidden="true" />
             </a>
           </Button>

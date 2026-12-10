@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Development key rotation runbook
 
 This runbook applies only to the local `local_dev` signing backend

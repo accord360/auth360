@@ -1,3 +1,4 @@
+import { messageRef, localized, validationErrors, msg } from "@auth360/ui-localization";
 import { ProviderRegistrationHelp } from "./provider-setup";
 import { useState } from "react";
 import { useForm } from "@tanstack/react-form";
@@ -20,143 +21,160 @@ function scalar(v: unknown) {
   return typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 }
 function fieldSection(name: string): string {
-  if (/redirect|origin|uri/.test(name)) return "URLs & redirects";
+  if (/redirect|origin|uri/.test(name)) return msg("urlsRedirects");
   if (/grant|authorization_code|client_credentials|refresh|pkce|token|dpop/.test(name))
-    return "Authentication & token policy";
-  if (/scope|role|access|assignment|organization/.test(name)) return "Access & permissions";
-  return "General";
+    return msg("authenticationTokenPolicy");
+  if (/scope|role|access|assignment|organization/.test(name)) return msg("accessPermissions");
+  return msg("general");
 }
-const fieldCopy: Record<string, [string, string]> = {
+const fieldCopy: Record<string, [string, string]> = localized({
   authorization_duration_seconds: [
-    "Approval duration (seconds)",
-    "The customer accepts or declines this exact duration. Use 1–86,400 seconds, within the customer session's remaining lifetime. Saved service connections last separately.",
+    messageRef("approvalDurationSeconds"),
+    messageRef("customerAcceptsOrDeclinesExactDurationUse1"),
   ],
   admission: [
-    "Application admission",
-    "Assigned only requires explicit user or group assignment. Verified directory members allows verified active customers to sign in to an OIDC-only application; it grants no API scopes or management permissions.",
+    messageRef("applicationAdmission"),
+    messageRef("assignedOnlyRequiresExplicitUserOrGroupAssignment"),
   ],
-  display_name: ["Display name", "The name shown on this person's account."],
-  identifier: ["Email address", "The email address used for sign-in and account invitations."],
+  display_name: [messageRef("displayName"), messageRef("nameShownOnPersonAccount")],
+  identifier: [messageRef("emailAddress"), messageRef("emailAddressUsedForSignInAndAccount")],
   role: [
-    "Organization role",
-    "Administrators manage the organization. Members have ordinary membership; ownership is transferred separately.",
+    messageRef("organizationRole"),
+    messageRef("administratorsManageOrganizationMembersHaveOrdinaryMembershipOwnership"),
   ],
-  status: ["Status", "Choose whether this group is available for access assignments."],
+  status: [messageRef("status"), messageRef("chooseWhetherGroupIsAvailableForAccessAssignments")],
   permissions: [
-    "Administrative permissions",
-    "Select the actions this administrator may perform in the chosen directory. Leave empty for deployment ownership.",
+    messageRef("administrativePermissions"),
+    messageRef("selectActionsAdministratorMayPerformInChosenDirectory"),
   ],
   deployment_owner: [
-    "Deployment owner",
-    "Grant administration across this deployment. Directory-specific grants must leave this disabled.",
+    messageRef("deploymentOwner"),
+    messageRef("grantAdministrationAcrossDeploymentDirectorySpecificGrantsMust"),
   ],
   identity_directory_id: [
-    "Identity directory ID",
-    "The directory this grant applies to. Leave empty for deployment ownership.",
+    messageRef("identityDirectoryId"),
+    messageRef("directoryGrantAppliesToLeaveEmptyForDeployment"),
   ],
   owner_id: [
-    "Owner customer ID",
-    "The customer who will own this organization. Required when an administrator creates it.",
+    messageRef("ownerCustomerId"),
+    messageRef("customerWhoWillOwnOrganizationRequiredWhenAdministrator"),
   ],
   new_owner_id: [
-    "New owner customer ID",
-    "An existing active member who will become the organization's owner.",
+    messageRef("newOwnerCustomerId"),
+    messageRef("existingActiveMemberWhoWillBecomeOrganizationOwner"),
   ],
-  user_id: ["Customer ID", "An active customer in this identity directory."],
-  role_id: ["Role ID", "The role to assign from this directory's role catalog."],
+  user_id: [messageRef("customerId"), messageRef("activeCustomerInIdentityDirectory")],
+  role_id: [messageRef("roleId"), messageRef("roleToAssignFromDirectoryRoleCatalog")],
   slug: [
-    "Resource namespace",
-    "A lowercase namespace that identifies this resource in permission names.",
+    messageRef("resourceNamespace"),
+    messageRef("lowercaseNamespaceIdentifiesResourceInPermissionNames"),
   ],
   audience: [
-    "Audience URL",
-    "The resource API audience tokens will identify. Use HTTPS, or HTTP for a loopback development URL.",
+    messageRef("audienceUrl"),
+    messageRef("resourceApiAudienceTokensWillIdentifyUseHttps"),
   ],
-  description: ["Description", "Explain what this scope allows, using up to 1,000 characters."],
-  name: ["Name", "A recognizable name for your team."],
-  enabled: ["Enabled", "Allow this configuration to be used."],
+  description: [messageRef("description"), messageRef("explainWhatScopeAllowsUsingUpTo1")],
+  name: [messageRef("name"), messageRef("recognizableNameForYourTeam")],
+  enabled: [messageRef("enabled"), messageRef("allowConfigurationToBeUsed")],
   token_endpoint_auth_method: [
-    "Application credentials",
-    "Public apps cannot keep a secret. Server applications authenticate with a client secret.",
+    messageRef("applicationCredentials"),
+    messageRef("publicAppsCannotKeepSecretServerApplicationsAuthenticate"),
   ],
   authorization_code: [
-    "Customer sign-in",
-    "Allow customers to sign in through the authorization code flow.",
+    messageRef("customerSignIn"),
+    messageRef("allowCustomersToSignInThroughAuthorizationCode"),
   ],
   client_credentials: [
-    "Machine-to-machine access",
-    "Allow this application to access APIs without a signed-in customer.",
+    messageRef("machineToMachineAccess"),
+    messageRef("allowApplicationToAccessApisWithoutSignedIn"),
   ],
   refresh_token: [
-    "Refresh tokens",
-    "Allow sessions to obtain new access tokens using rotating refresh tokens.",
+    messageRef("refreshTokens"),
+    messageRef("allowSessionsToObtainNewAccessTokensUsing"),
   ],
-  require_pkce: ["Require PKCE", "Required for interactive sign-in. Keep this enabled."],
-  require_dpop: ["Require proof of possession", "Bind tokens to a client-held key using DPoP."],
+  require_pkce: [messageRef("requirePkce"), messageRef("requiredForInteractiveSignInKeepEnabled")],
+  require_dpop: [
+    messageRef("requireProofOfPossession"),
+    messageRef("bindTokensToClientHeldKeyUsingDpop"),
+  ],
   redirect_uris: [
-    "Redirect URLs",
-    "Exact URLs where your application receives the sign-in response.",
+    messageRef("redirectUrls"),
+    messageRef("exactUrlsWhereYourApplicationReceivesSignIn"),
   ],
   post_logout_redirect_uris: [
-    "Sign-out redirect URLs",
-    "Approved destinations after a customer signs out.",
+    messageRef("signOutRedirectUrls"),
+    messageRef("approvedDestinationsAfterCustomerSignsOut"),
   ],
   oidc_scopes: [
-    "Identity scopes",
-    "Request openid for identity tokens. Add email or profile only when needed.",
+    messageRef("identityScopes"),
+    messageRef("requestOpenidForIdentityTokensAddEmailOr"),
   ],
   scope_ids: [
-    "Resource scope IDs",
-    "Enter resource scope IDs from this directory's scope catalog.",
+    messageRef("resourceScopeIds"),
+    messageRef("enterResourceScopeIdsFromDirectoryScopeCatalog"),
   ],
   require_organization: [
-    "Require organization membership",
-    "Require a customer to select an organization they belong to.",
+    messageRef("requireOrganizationMembership"),
+    messageRef("requireCustomerToSelectOrganizationTheyBelongTo"),
   ],
   signup_policy: [
-    "Signup policy",
-    "Open signup allows self-registration. Invitation only requires an invitation. Closed disables new customer signup.",
+    messageRef("signupPolicy"),
+    messageRef("openSignupAllowsSelfRegistrationInvitationOnlyRequires"),
   ],
   allow_agent_delegation: [
-    "Connected apps and agent access",
-    "Allow customers to connect personal services and explicitly approve bounded agent access. Connecting a service alone grants no agent permission.",
+    messageRef("connectedAppsAndAgentAccess"),
+    messageRef("allowCustomersToConnectPersonalServicesAndExplicitly"),
   ],
   allow_organization_creation: [
-    "Customer organization creation",
-    "Allow customers to create their own organizations.",
+    messageRef("customerOrganizationCreation"),
+    messageRef("allowCustomersToCreateTheirOwnOrganizations"),
   ],
-  issuer: ["Issuer URL", "The exact issuer URL supplied by your identity provider."],
+  issuer: [messageRef("issuerUrl"), messageRef("exactIssuerUrlSuppliedByYourIdentityProvider")],
   connector_id: [
-    "Connected app ID",
-    "A connected service configured in this directory. Add more services from the agent’s Connected services page.",
+    messageRef("connectedAppId"),
+    messageRef("connectedServiceConfiguredInDirectoryAddMoreServices"),
   ],
   scope_id: [
-    "Action scope ID",
-    "An existing enabled resource scope already allowed for this application.",
+    messageRef("actionScopeId"),
+    messageRef("existingEnabledResourceScopeAlreadyAllowedForApplication"),
   ],
-  client_id: ["Client ID", "The application identifier registered with your identity provider."],
-  kind: ["Provider type", "Choose the service customers will use to sign in."],
-};
+  client_id: [
+    messageRef("clientId"),
+    messageRef("applicationIdentifierRegisteredWithYourIdentityProvider"),
+  ],
+  kind: [messageRef("providerType"), messageRef("chooseServiceCustomersWillUseToSignIn")],
+});
 /** Human-readable labels preserve the API wire values. */
 export function optionLabel(name: string, value: string): string {
-  const labels: Record<string, Record<string, string>> = {
-    signup_policy: { open: "Open signup", invite_only: "Invitation only", closed: "Closed" },
-    kind: { google: "Google", microsoft: "Microsoft", oidc: "OpenID Connect (OIDC)" },
-    role: { admin: "Administrator", member: "Member" },
+  const labels: Record<string, Record<string, string>> = localized({
+    signup_policy: {
+      open: messageRef("openSignup"),
+      invite_only: messageRef("invitationOnly"),
+      closed: messageRef("closed"),
+    },
+    kind: {
+      google: messageRef("google"),
+      microsoft: messageRef("microsoft"),
+      oidc: messageRef("openidConnectOidc"),
+    },
+    role: { admin: messageRef("administrator"), member: messageRef("member") },
     token_endpoint_auth_method: {
-      none: "Public application — no client secret",
-      client_secret_basic: "Server application — client secret",
+      none: messageRef("publicApplicationNoClientSecret"),
+      client_secret_basic: messageRef("serverApplicationClientSecret"),
     },
     oidc_scopes: {
-      openid: "OpenID — identity token",
-      profile: "Profile — basic profile information",
-      email: "Email — email address",
+      openid: messageRef("openidIdentityToken"),
+      profile: messageRef("profileBasicProfileInformation"),
+      email: messageRef("emailEmailAddress"),
     },
-  };
+  });
   if (labels[name]?.[value]) return labels[name][value];
   if (name === "permissions") {
     const [resource, verb] = value.split(".");
-    return `${verb === "read" ? "View" : "Manage"} ${resource.replaceAll("_", " ")}`;
+    return msg("adjacentTextParts", {
+      v0: verb === "read" ? "View" : "Manage",
+      v1: resource.replaceAll("_", " "),
+    });
   }
   return value.replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
 }
@@ -167,35 +185,30 @@ export function itemOptions(field: FieldSpec): readonly string[] | undefined {
     : undefined;
 }
 export function submitLabel(action: Action): string {
-  return /update|^update$/.test(action.id) ? "Save changes" : action.label;
+  return /update|^update$/.test(action.id) ? msg("saveChanges") : action.label;
 }
 export function actionDescription(action: Action): string {
   if (action.id === "agent_binding_create" && action.defaults.expected_revision)
-    return "Update this service's requested approval period and permissions. Existing customer approval is not expanded; changed registration invalidates stale consent and credential delivery under the previous revision.";
+    return msg("updateServiceRequestedApprovalPeriodAndPermissionsExisting");
   if (action.id === "agent_binding_create")
-    return "Choose a connected service. Its supported action scope is linked automatically; customers must separately approve access.";
-  if (action.id === "provider_create")
-    return "Step 1: register the provider. Next, add its client secret securely and configure the callback URL before enabling sign-in.";
-  if (action.id === "provider_update")
-    return "Enable sign-in only after saving the client secret and registering the exact callback URL with your provider.";
+    return msg("chooseConnectedServiceItsSupportedActionScopeIs");
+  if (action.id === "provider_create") return msg("step1RegisterProviderNextAddItsClient");
+  if (action.id === "provider_update") return msg("enableSignInOnlyAfterSavingClientSecret");
   if (action.id === "update_settings")
-    return "Control customer signup and whether customers can create their own organizations.";
-  if (action.id === "update") return "Change the directory name and customer signup policy.";
-  if (/update_member/.test(action.id)) return "Choose this member's role within the organization.";
-  if (/invite/.test(action.id)) return "Send an invitation to the recipient's email address.";
+    return msg("controlCustomerSignupAndWhetherCustomersCanCreate");
+  if (action.id === "update") return msg("changeDirectoryNameAndCustomerSignupPolicy");
+  if (/update_member/.test(action.id)) return msg("chooseMemberRoleWithinOrganization");
+  if (/invite/.test(action.id)) return msg("sendInvitationToRecipientEmailAddress");
   if (/grant/.test(action.id))
-    return "Choose deployment ownership or directory-specific administrative permissions.";
-  if (/profile|customer_update/.test(action.id))
-    return "Update the display name shown on this account.";
-  if (/group_update/.test(action.id))
-    return "Update the group name and whether it can participate in access assignments.";
-  if (/role_update/.test(action.id))
-    return "Update this role's name, availability and resource scopes.";
-  if (/scope/.test(action.id))
-    return "Describe the permission this scope grants and whether it is available.";
-  if (/organization.*update/.test(action.id)) return "Update the organization's display name.";
-  if (/create/.test(action.id)) return `Enter the details to ${action.label.toLowerCase()}.`;
-  return `Review the details below, then choose ${submitLabel(action)}.`;
+    return msg("chooseDeploymentOwnershipOrDirectorySpecificAdministrativePermissions");
+  if (/profile|customer_update/.test(action.id)) return msg("updateDisplayNameShownOnAccount");
+  if (/group_update/.test(action.id)) return msg("updateGroupNameAndWhetherItCanParticipate");
+  if (/role_update/.test(action.id)) return msg("updateRoleNameAvailabilityAndResourceScopes");
+  if (/scope/.test(action.id)) return msg("describePermissionScopeGrantsAndWhetherItIs");
+  if (/organization.*update/.test(action.id)) return msg("updateOrganizationDisplayName");
+  if (/create/.test(action.id))
+    return msg("enterDetailsForAction", { v0: action.label.toLowerCase() });
+  return msg("reviewDetailsThenChooseAction", { v0: submitLabel(action) });
 }
 export interface FieldSpec {
   name: string;
@@ -289,15 +302,15 @@ export function EditForm({
   });
   const complex = /client_(create|update)|provider_(create|update)/.test(action.id);
   const sections = [
-    "General",
-    "URLs & redirects",
-    "Authentication & token policy",
-    "Access & permissions",
+    msg("general"),
+    msg("urlsRedirects"),
+    msg("authenticationTokenPolicy"),
+    msg("accessPermissions"),
   ].filter((section) =>
     op.fields.some(
       (f) =>
         !["expected_revision", "snapshot"].includes(f.name) &&
-        (complex ? fieldSection(f.name) : "General") === section,
+        (complex ? fieldSection(f.name) : msg("general")) === section,
     ),
   );
   return (
@@ -310,11 +323,8 @@ export function EditForm({
     >
       {/client_(create|update)/.test(action.id) && (
         <div className="form-guidance">
-          <h3>Connect your application</h3>
-          <p>
-            Choose the application type, register exact redirect URLs, then select the allowed flows
-            and access policy. Interactive sign-in requires PKCE.
-          </p>
+          <h3>{msg("connectYourApplication")}</h3>
+          <p>{msg("chooseApplicationTypeRegisterExactRedirectUrlsThen")}</p>
         </div>
       )}
       {action.id === "provider_create" && (
@@ -329,7 +339,7 @@ export function EditForm({
             .filter(
               (f) =>
                 !["expected_revision", "snapshot"].includes(f.name) &&
-                (complex ? fieldSection(f.name) : "General") === section,
+                (complex ? fieldSection(f.name) : msg("general")) === section,
             )
             .sort((a, b) => (a.name === "name" ? -1 : b.name === "name" ? 1 : 0))
             .map((f) => (
@@ -342,10 +352,10 @@ export function EditForm({
                     <FieldLabel htmlFor={`${action.id}-${f.name}`}>
                       {f.name === "subject_id"
                         ? op.id.includes("groups")
-                          ? "Group ID"
-                          : "Customer ID"
+                          ? msg("groupId")
+                          : msg("customerId")
                         : action.id.startsWith("agent_") && f.name === "client_id"
-                          ? "Application ID"
+                          ? msg("applicationId")
                           : (fieldCopy[f.name]?.[0] ?? f.label)}
                     </FieldLabel>
                     {action.choices?.[f.name] ? (
@@ -359,7 +369,7 @@ export function EditForm({
                         className="border rounded px-3 py-2"
                         disabled={action.id === "agent_update"}
                       >
-                        <option value="">Choose…</option>
+                        <option value="">{msg("choose")}</option>
                         {action.choices[f.name].map((choice) => (
                           <option key={choice.id} value={choice.id}>
                             {choice.name}
@@ -376,8 +386,8 @@ export function EditForm({
                         onChange={(e) => field.handleChange(e.target.value === "true")}
                         className="border rounded px-3 py-2"
                       >
-                        {f.name !== "require_pkce" && <option value="false">No</option>}
-                        <option value="true">Yes</option>
+                        {f.name !== "require_pkce" && <option value="false">{msg("no")}</option>}
+                        <option value="true">{msg("yes")}</option>
                       </select>
                     ) : f.options?.length ? (
                       <select
@@ -389,7 +399,7 @@ export function EditForm({
                         onChange={(e) => field.handleChange(e.target.value)}
                         className="border rounded px-3 py-2"
                       >
-                        <option value="">Choose…</option>
+                        <option value="">{msg("choose")}</option>
                         {f.options.map((v) => (
                           <option key={v} value={v}>
                             {optionLabel(f.name, v)}
@@ -445,23 +455,25 @@ export function EditForm({
                     )}
                     <FieldDescription id={`${action.id}-${f.name}-description`}>
                       {f.name === "subject_id"
-                        ? "Enter the ID of the assignment target in this identity directory."
+                        ? msg("enterIdOfAssignmentTargetInIdentityDirectory")
                         : f.name === "name" && op.id.includes("scope")
-                          ? "A short ASCII permission name within this resource namespace."
+                          ? msg("shortAsciiPermissionNameWithinResourceNamespace")
                           : action.id.startsWith("agent_") && f.name === "client_id"
-                            ? "A confidential interactive application with a client secret and an exact registered callback URL."
+                            ? msg("confidentialInteractiveApplicationWithClientSecretAndExact")
                             : (fieldCopy[f.name]?.[1] ?? f.description)}
                       {itemOptions(f)?.length
-                        ? " Select multiple with Command/Ctrl or Shift and the arrow keys."
+                        ? msg("selectMultipleWithCommandCtrlOrShiftAnd")
                         : fieldType(f) === "array"
-                          ? " Enter one value per line."
+                          ? msg("enterOneValuePerLine")
                           : ""}
                     </FieldDescription>
                     <FieldError
                       id={`${action.id}-${f.name}-error`}
-                      errors={field.state.meta.errors.map((e) => ({
-                        message: typeof e === "string" ? e : (e as { message?: string })?.message,
-                      }))}
+                      errors={validationErrors(
+                        field.state.meta.errors.map((e) => ({
+                          message: typeof e === "string" ? e : (e as { message?: string })?.message,
+                        })),
+                      )}
                     />
                   </Field>
                 )}
@@ -472,13 +484,13 @@ export function EditForm({
       {error && (
         <div role="alert" className="form-error">
           <p>{error}</p>
-          <a href={reloadHref}>Reload current data</a>
+          <a href={reloadHref}>{msg("reloadCurrentData")}</a>
         </div>
       )}
       <form.Subscribe selector={(s) => s.isSubmitting}>
         {(pending) => (
           <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : submitLabel(action)}
+            {pending ? msg("saving") : submitLabel(action)}
           </Button>
         )}
       </form.Subscribe>

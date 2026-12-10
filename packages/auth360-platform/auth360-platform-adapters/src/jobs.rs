@@ -31,7 +31,7 @@ pub async fn claim(pool: &PgPool, worker: Uuid) -> Result<Option<Lease>, Error> 
     if active >= 2 {
         return Ok(None);
     }
-    let row:Option<Lease>=sqlx::query_as("SELECT id,workspace_id,deployment_id,actor_id,command,fence,attempts FROM platform_jobs WHERE (status='queued' OR (status='leased' AND lease_until<now())) AND available_at<=now() ORDER BY available_at,id FOR UPDATE SKIP LOCKED LIMIT 1").fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
+    let row:Option<Lease>=sqlx::query_as("SELECT id,workspace_id,deployment_id,actor_id,command,fence,attempts FROM platform_jobs WHERE (status='queued' OR (status='leased' AND lease_until<now())) AND available_at<=now() ORDER BY available_at,id LIMIT 1").fetch_optional(&mut *tx).await.map_err(|_|Error::Unavailable)?;
     let Some(mut lease) = row else {
         return Ok(None);
     };
@@ -56,6 +56,11 @@ pub async fn claim(pool: &PgPool, worker: Uuid) -> Result<Option<Lease>, Error> 
         )
         .await
     };
+    let valid: Option<Uuid> = sqlx::query_scalar("SELECT id FROM platform_jobs WHERE id=$1 AND (status='queued' OR (status='leased' AND lease_until<now())) AND available_at<=now() FOR UPDATE SKIP LOCKED")
+        .bind(lease.id).fetch_optional(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+    if valid.is_none() {
+        return Ok(None);
+    }
     if matches!(authorized, Err(Error::Unavailable)) {
         return Err(Error::Unavailable);
     }
@@ -144,6 +149,19 @@ pub async fn stage(pool: &PgPool, lease: &Lease, value: &str) -> Result<(), Erro
 /// restarted worker can reconcile that operation after its initiator leaves.
 pub async fn admit(pool: &PgPool, lease: &Lease) -> Result<(), Error> {
     let mut tx = pool.begin().await.map_err(|_| Error::Unavailable)?;
+    // Policy/account -> workspace -> job ordering also fences no-effect release.
+    let established: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_server_reservations WHERE deployment_id=$1 AND effects_started AND released_at IS NULL) OR EXISTS(SELECT 1 FROM platform_jobs WHERE deployment_id=$1 AND external_started_at IS NOT NULL)")
+        .bind(lease.deployment_id).fetch_one(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+    let account = if established {
+        None
+    } else {
+        Some(crate::entitlements::lock(&mut tx, lease.workspace_id, None).await?)
+    };
+    sqlx::query("SELECT id FROM platform_workspaces WHERE id=$1 FOR UPDATE")
+        .bind(lease.workspace_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| Error::Unavailable)?;
     let admitted: Option<bool> = sqlx::query_scalar("SELECT external_started_at IS NOT NULL FROM platform_jobs WHERE id=$1 AND fence=$2 AND status='leased' AND lease_until>now() FOR UPDATE")
         .bind(lease.id).bind(lease.fence).fetch_optional(&mut *tx).await.map_err(|_| Error::Unavailable)?;
     match admitted {
@@ -161,6 +179,17 @@ pub async fn admit(pool: &PgPool, lease: &Lease) -> Result<(), Error> {
                 },
             )
             .await?;
+            if let Some(account) = &account
+                && let Err(error) =
+                    crate::entitlements::admit_worker(&mut tx, account, lease.deployment_id).await
+            {
+                if matches!(error, Error::EntitlementLimit | Error::PolicyUnavailable) {
+                    sqlx::query("UPDATE platform_jobs SET status='queued',fence=fence+1,attempts=greatest(attempts-1,0),lease_owner=NULL,lease_until=NULL,available_at=now()+interval '30 seconds' WHERE id=$1").bind(lease.id).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+                    sqlx::query("UPDATE platform_deployments SET stage='policy_held',safe_error='entitlement_policy_held',updated_at=now() WHERE id=$1").bind(lease.deployment_id).execute(&mut *tx).await.map_err(|_| Error::Unavailable)?;
+                    tx.commit().await.map_err(|_| Error::Unavailable)?;
+                }
+                return Err(error);
+            }
             sqlx::query(
                 "UPDATE platform_jobs SET external_started_at=now(),updated_at=now() WHERE id=$1",
             )

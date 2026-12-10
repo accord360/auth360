@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 #[tokio::test]
 #[ignore = "requires PLATFORM_TEST_DATABASE_URL and CREATEDB"]
-async fn concurrent_login_and_team_admission_cannot_exceed_bounds() {
+async fn concurrent_login_is_bounded_and_additional_workspaces_are_denied() {
     let url = std::env::var("PLATFORM_TEST_DATABASE_URL").unwrap();
     let mut admin = PgConnection::connect(&url).await.unwrap();
     let name = format!("platform_security_fixture_{}", Uuid::new_v4().simple());
@@ -67,19 +67,12 @@ async fn concurrent_login_and_team_admission_cannot_exceed_bounds() {
     .await
     .unwrap()
     .principal_id;
-    for _ in 0..19 {
-        workspaces::create_team(&pool, actor, "Fixture")
-            .await
-            .unwrap();
-    }
     let (first, second) = tokio::join!(
-        workspaces::create_team(&pool, actor, "Twentieth"),
+        workspaces::create_team(&pool, actor, "Team"),
         workspaces::create_team(&pool, actor, "Concurrent")
     );
-    assert!(matches!(
-        (&first, &second),
-        (Ok(_), Err(workspaces::Error::Quota)) | (Err(workspaces::Error::Quota), Ok(_))
-    ));
+    assert_eq!(first, Err(workspaces::Error::Forbidden));
+    assert_eq!(second, Err(workspaces::Error::Forbidden));
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM platform_audit a JOIN platform_workspaces w ON w.id=a.workspace_id WHERE a.actor_id=$1 AND a.action='workspace.created' AND w.kind='team'",
     )
@@ -87,7 +80,15 @@ async fn concurrent_login_and_team_admission_cannot_exceed_bounds() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(count, 20);
+    assert_eq!(count, 0);
+    let personal: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM platform_workspaces WHERE personal_principal_id=$1",
+    )
+    .bind(actor)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(personal, 1);
     pool.close().await;
     // A closing backend can briefly outlive the pool; only remove our UUID fixture.
     admin

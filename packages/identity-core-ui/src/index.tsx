@@ -1,3 +1,5 @@
+import { useUIStrings } from "./lib/ui-text";
+export { UIStrings } from "./lib/ui-text";
 import type { ReactNode } from "react";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "./components/resizable";
 import { Dialog } from "radix-ui";
@@ -21,10 +23,11 @@ export function ConsoleShell({
   breadcrumb: ReactNode;
   children: ReactNode;
 }) {
+  const ui = useUIStrings();
   return (
     <div className="console-shell">
       <a className="skip-link" href="#main-content">
-        Skip to content
+        {ui("Skip to content")}
       </a>
       <ResizablePanelGroup orientation="horizontal" className="console-panels">
         <ResizablePanel
@@ -47,13 +50,13 @@ export function ConsoleShell({
             {sidebar}
           </aside>
         </ResizablePanel>
-        <ResizableHandle className="console-resize-handle" aria-label="Resize sidebar" />
+        <ResizableHandle className="console-resize-handle" aria-label={ui("Resize sidebar")} />
         <ResizablePanel id="workspace" minSize={320} className="console-workspace-panel">
           <div className="console-workspace">
             <header className="console-topbar">
               <div className="mobile-navigation">
                 <Dialog.Root>
-                  <Dialog.Trigger aria-label="Open navigation" className="icon-button">
+                  <Dialog.Trigger aria-label={ui("Open navigation")} className="icon-button">
                     <Menu size={20} />
                   </Dialog.Trigger>
                   <Dialog.Portal>
@@ -63,7 +66,7 @@ export function ConsoleShell({
                       <Dialog.Description className="sr-only">
                         Navigate your identity workspace.
                       </Dialog.Description>
-                      <Dialog.Close className="dialog-close" aria-label="Close navigation">
+                      <Dialog.Close className="dialog-close" aria-label={ui("Close navigation")}>
                         <X size={18} />
                       </Dialog.Close>
                       {sidebar}
@@ -73,7 +76,7 @@ export function ConsoleShell({
               </div>
               <span className="topbar-product">{productName}</span>
               <ChevronRight size={14} />
-              {breadcrumb}
+              <div className="topbar-breadcrumb">{breadcrumb}</div>
               <div className="topbar-actions">
                 <span className="topbar-label">{audience}</span>
                 {headerActions}
@@ -83,7 +86,7 @@ export function ConsoleShell({
               {children}
             </main>
             <footer className="console-footer">
-              Auth360 <span>Customer identity management</span>
+              Auth360 <span>{ui("Customer identity management")}</span>
             </footer>
           </div>
         </ResizablePanel>
@@ -93,6 +96,7 @@ export function ConsoleShell({
 }
 /** A semantic status indicator: meaning is conveyed by text as well as color. */
 export function StatusBadge({ value }: { value: string }) {
+  const ui = useUIStrings();
   const tone = ["active", "enabled", "open", "verified"].includes(value)
     ? "success"
     : ["suspended", "disabled", "retired", "revoked"].includes(value)
@@ -101,7 +105,7 @@ export function StatusBadge({ value }: { value: string }) {
   return (
     <span className={`status-badge status-${tone}`}>
       <span aria-hidden="true" />
-      {value === "invite_only" ? "Invitation only" : value.replaceAll("_", " ")}
+      {ui(value === "invite_only" ? "Invitation only" : value.replaceAll("_", " "))}
     </span>
   );
 }
@@ -146,6 +150,7 @@ export function ActionDialog({
   onOpenChange: (open: boolean) => void;
   destructive?: boolean;
 }) {
+  const ui = useUIStrings();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Trigger className={`console-button ${destructive ? "danger-button" : ""}`}>
@@ -158,7 +163,7 @@ export function ActionDialog({
           <Dialog.Description className="text-sm text-muted-foreground mt-2">
             {description}
           </Dialog.Description>
-          <Dialog.Close className="dialog-close" aria-label="Close dialog">
+          <Dialog.Close className="dialog-close" aria-label={ui("Close dialog")}>
             <X size={18} />
           </Dialog.Close>
           {children}
@@ -179,14 +184,15 @@ export { CopyValue } from "./components/copy-value";
 
 /** Native submit button using official, unmodified Google artwork for Google providers. */
 export function ProviderSignInButton({ kind, name }: { kind: string; name: string }) {
+  const ui = useUIStrings();
   if (kind !== "google")
     return (
       <button type="submit" className="provider-signin">
-        Continue with {name}
+        {ui("Continue with")} {name}
       </button>
     );
   return (
-    <button type="submit" className="google-signin" aria-label="Sign in with Google">
+    <button type="submit" className="google-signin" aria-label={ui("Sign in with Google")}>
       <img
         className="google-signin-light"
         src="/providers/google-signin-light.png"

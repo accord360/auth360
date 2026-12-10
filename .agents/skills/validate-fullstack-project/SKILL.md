@@ -22,21 +22,18 @@ vp check
 vp run typecheck
 vp test run
 vp build
+vp run --filter @auth360/customer-identity-ui build
 vp run contracts:check
 uv run scripts/test-api-contracts.py
 ```
 
-For SSR, auth, context, forms or routing changes, verify the affected production
-browser case. The full harness requires PostgreSQL with CREATEDB, creates only
-new randomly named databases, and runs both managed and standalone modes:
+For SSR, auth, context, forms or routing changes, build both maintained UIs and run the affected production browser case:
 
 ```sh
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/postgres uv run scripts/web-browser-journey.py --verify-build-secrets
+python3 scripts/web-browser-journey.py --verify-build-secrets
 ```
 
-It checks real API journeys, route parity, delayed context switches, secret
-canaries, themes and unavailable-service behavior. A skipped case is not passing
-coverage. See the migration runbook for optional retained-image rollback checks.
+The current harness starts disposable API fixtures and production UI processes, verifies platform/admin/hosted routes in English/Hindi, saved language preferences and browser IANA-zone rollover, scans public bundles for server configuration and stops its processes. It does not validate live APIs or provider integrations. Native authentication and consent guards have maintained UI tests. Retired managed/standalone TLS rehearsals are historical under docs/history/legacy-apps.
 
 ## Rust
 
@@ -46,24 +43,17 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-API tests using SQLx require DATABASE_URL and a role with CREATEDB. Build/check
-against explicit standalone and managed runtime fixtures where behavior differs.
+Database tests require the owning API guide’s explicitly selected disposable PostgreSQL fixture and appropriate CREATEDB privileges.
 There is no frontend Rust/WASM target or separate UI Cargo feature matrix.
 
 ## Containers and automation
 
-After infrastructure changes validate maintained profiles (apps, app_deps, full,
-web, full-web, standalone, standalone-web and test), build API and Start images
-from the root, and lint changed workflows with actionlint.
+After infrastructure changes, validate current Compose profiles with `docker compose config --quiet`, run offline Kubernetes render checks when relevant, and build affected current Dockerfiles from the root. Lint changed workflows with actionlint when available. Do not start services, remove volumes or deploy as a side effect of code checks.
 
 ```sh
-docker build -f apps/auth360-api-old/Dockerfile -t auth360-api-check .
-docker build -f apps/auth360-web-old/Dockerfile -t auth360-web-migration-check .
-python3 scripts/web-runtime-checks.py
+docker build -f apps/auth360-api/Dockerfile -t auth360-api-check .
+docker build -f apps/auth360-ui/Dockerfile -t auth360-platform-ui-check .
+docker build -f apps/customer-identity-ui/Dockerfile -t auth360-customer-ui-check .
 ```
 
-The runtime check verifies both modes through process-local trusted TLS, origin
-validation, secure cookies, readiness/configuration failures, request correlation
-and graceful shutdown. It does not deploy a public service. Run Python syntax,
-Ruff lint/format checks and relevant script behavior for automation changes.
-Document any unavailable prerequisite or unexecuted release action explicitly.
+Run Python syntax and relevant script behavior checks for automation edits. Report unavailable tooling and unexecuted container/TLS/provider checks explicitly.

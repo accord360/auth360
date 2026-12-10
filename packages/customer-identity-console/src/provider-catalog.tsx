@@ -1,3 +1,4 @@
+import { msg, number } from "@auth360/ui-localization";
 import { useEffect, useRef } from "react";
 import { ArrowUpRight, Plus, Plug, Search } from "lucide-react";
 import { Button, CopyValue, Field, FieldLabel, Input } from "@auth360/identity-core-ui";
@@ -55,18 +56,18 @@ export function ProviderCatalog({
       value.id.includes(search.toLocaleLowerCase()),
   );
   return (
-    <section aria-label="Connected app providers" className="space-y-5">
+    <section aria-label={msg("connectedAppProviders")} className="space-y-5">
       <form
         method="get"
         action={page.path}
         onSubmit={() => clearTimeout(searchTimer.current)}
         className="flex flex-wrap items-end gap-3"
         role="search"
-        aria-label={provider ? "Configuration search form" : "Provider search form"}
+        aria-label={provider ? msg("configurationSearchForm") : msg("providerSearchForm")}
       >
         <Field className="min-w-0 flex-1">
           <FieldLabel htmlFor="catalog-search">
-            {provider ? "Search OAuth configurations" : "Search connected apps"}
+            {provider ? msg("searchOauthConfigurations") : msg("searchConnectedApps")}
           </FieldLabel>
           <div className="relative">
             <Search
@@ -81,7 +82,7 @@ export function ProviderCatalog({
               defaultValue={search}
               maxLength={128}
               placeholder={
-                provider ? "Search by configuration name or key…" : "Search by provider name…"
+                provider ? msg("searchByConfigurationNameOrKey") : msg("searchByProviderName")
               }
               onChange={(event) => {
                 clearTimeout(searchTimer.current);
@@ -92,27 +93,28 @@ export function ProviderCatalog({
           </div>
         </Field>
         <Button type="submit" variant="outline">
-          Search
+          {msg("search")}
         </Button>
         {search && (
           <Button asChild variant="ghost">
-            <a href={page.path}>Reset search</a>
+            <a href={page.path}>{msg("resetSearch")}</a>
           </Button>
         )}
       </form>
       {search && (
         <p className="text-sm text-muted-foreground" role="status">
-          Search active: <span className="font-medium text-foreground">{search}</span>
+          {msg("searchActive")}
+          <span className="font-medium text-foreground">{search}</span>
         </p>
       )}
       {!provider && (
         <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-          <p>Choose a provider to manage its OAuth configurations.</p>
+          <p>{msg("chooseProviderToManageItsOauthConfigurations")}</p>
           {canCreate && (
             <Button asChild variant="ghost" size="sm">
               <a href={create("oauth2")}>
                 <Plus aria-hidden="true" />
-                Custom OAuth service
+                {msg("customOauthService")}
               </a>
             </Button>
           )}
@@ -122,7 +124,7 @@ export function ProviderCatalog({
         <div
           className="overflow-hidden rounded-xl border bg-card divide-y"
           role="group"
-          aria-label="Choose provider"
+          aria-label={msg("chooseProvider")}
         >
           {providerRows.map(({ id, name, artwork }) => {
             return (
@@ -146,8 +148,11 @@ export function ProviderCatalog({
                   <h2 className="text-base font-semibold">{name}</h2>
                 </div>
                 <Button asChild variant="outline" size="sm" className="justify-between">
-                  <a href={`${catalogPath}/apps/${id}`} aria-label={`View ${name} configurations`}>
-                    View configurations
+                  <a
+                    href={`${catalogPath}/apps/${id}`}
+                    aria-label={msg("viewProviderConfigurations", { v0: name })}
+                  >
+                    {msg("viewConfigurations")}
                     <ArrowUpRight aria-hidden="true" />
                   </a>
                 </Button>
@@ -155,39 +160,41 @@ export function ProviderCatalog({
             );
           })}
           {!providerRows.length && (
-            <p className="p-6 text-sm text-muted-foreground">
-              No connected apps match this search.
-            </p>
+            <p className="p-6 text-sm text-muted-foreground">{msg("noConnectedAppsMatchSearch")}</p>
           )}
         </div>
       )}
       {provider && (
         <>
           <a className="inline-flex text-sm text-primary hover:underline" href={catalogPath}>
-            ← All connected apps
+            {msg("allConnectedApps")}
           </a>
           <section
             id="provider-configurations"
-            aria-label={`${provider.name} configurations`}
+            aria-label={msg("configurationCount", { v0: provider.name })}
             className="overflow-hidden rounded-xl border bg-card"
           >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b p-5">
               <div>
-                <h2 className="text-base font-semibold">{provider.name} OAuth configurations</h2>
+                <h2 className="text-base font-semibold">
+                  {provider.name}
+                  {msg("oauthConfigurations")}
+                </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {provider.count} saved configurations · Showing {configurations.length} on this
-                  page
+                  {msg("savedConfigurationsOnPage", {
+                    total: number(provider.count),
+                    shown: number(configurations.length),
+                  })}
                 </p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Separate OAuth credentials for each environment or integration. Configuration keys
-                  remain stable when names change.
+                  {msg("separateOauthCredentialsForEachEnvironmentOrIntegration")}
                 </p>
               </div>
               {canCreate && (
                 <Button asChild size="sm">
                   <a href={create(provider.kind)}>
                     <Plus aria-hidden="true" />
-                    Add configuration
+                    {msg("addConfiguration")}
                   </a>
                 </Button>
               )}
@@ -195,8 +202,8 @@ export function ProviderCatalog({
             {!configurations.length && (
               <p className="p-6 text-sm text-muted-foreground">
                 {search
-                  ? "No configurations match this search."
-                  : "No configuration yet. Add OAuth credentials to make this provider available."}
+                  ? msg("noConfigurationsMatchSearch")
+                  : msg("noConfigurationYetAddOauthCredentialsToMake")}
               </p>
             )}
             <ul className="divide-y">
@@ -214,19 +221,19 @@ export function ProviderCatalog({
                           {scalar(configuration.name) || provider.name}
                         </h3>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <span>Configuration key</span>
-                          <CopyValue value={id} label="configuration key" />
+                          <span>{msg("configurationKey")}</span>
+                          <CopyValue value={id} label={msg("inlineConfigurationKey")} />
                         </div>
                       </div>
                       <div className="flex items-center gap-3">
                         <span
                           className={`rounded-full border px-2 py-0.5 text-xs ${configuration.enabled ? "border-primary/20 bg-primary/5 text-primary" : "text-muted-foreground"}`}
                         >
-                          {configuration.enabled ? "Enabled" : "Disabled"}
+                          {configuration.enabled ? msg("enabled") : msg("disabled")}
                         </span>
                         <Button asChild variant="outline" size="sm">
                           <a href={`${catalogPath}/${id}`}>
-                            View configuration
+                            {msg("viewConfiguration")}
                             <ArrowUpRight aria-hidden="true" />
                           </a>
                         </Button>
@@ -236,12 +243,12 @@ export function ProviderCatalog({
                       {page.integrations?.state !== "available" ? (
                         <p className="text-sm text-muted-foreground">
                           {page.integrations?.state === "forbidden"
-                            ? "You need agent read permission to view associations."
-                            : "Application associations are unavailable."}
+                            ? msg("youNeedAgentReadPermissionToViewAssociations")
+                            : msg("applicationAssociationsAreUnavailable")}
                         </p>
                       ) : !associated.length ? (
                         <p className="text-sm text-muted-foreground">
-                          Not assigned to an application.
+                          {msg("notAssignedToApplication")}
                         </p>
                       ) : (
                         <ul className="space-y-3">
@@ -257,10 +264,11 @@ export function ProviderCatalog({
                                     {agent.name} ↗
                                   </a>
                                   <p className="mt-1 text-xs text-muted-foreground">
-                                    {binding.enabled ? "Allowed" : "Disabled"} · Approval:{" "}
+                                    {binding.enabled ? msg("allowed") : msg("disabled")}{" "}
+                                    {msg("inlineApprovalLabel")}{" "}
                                     {binding.seconds % 60 === 0
-                                      ? `${binding.seconds / 60} min`
-                                      : `${binding.seconds} sec`}
+                                      ? msg("shortDurationMinutes", { v0: binding.seconds / 60 })
+                                      : msg("shortDurationSeconds", { v0: binding.seconds })}
                                   </p>
                                 </div>
                                 <ul className="flex flex-wrap content-start gap-1.5">
@@ -292,14 +300,14 @@ export function ProviderCatalog({
           <a
             href={`${page.path}?${new URLSearchParams({ ...(search ? { q: search } : {}), cursor: next })}`}
           >
-            Next page
+            {msg("nextPage")}
           </a>
         </Button>
       )}
       {provider && page.query.cursor && (
         <Button asChild variant="ghost">
           <a href={`${page.path}${search ? "?" + new URLSearchParams({ q: search }) : ""}`}>
-            First page
+            {msg("firstPage")}
           </a>
         </Button>
       )}

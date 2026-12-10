@@ -12,7 +12,8 @@
     "@auth360/identity-core-ui": "workspace:*",
     "@tanstack/react-form": "1.33.5",
     "lucide-react": "1.60.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "@auth360/ui-localization": "workspace:*"
   },
   "devDependencies": {
     "@types/react": "19.3.0",

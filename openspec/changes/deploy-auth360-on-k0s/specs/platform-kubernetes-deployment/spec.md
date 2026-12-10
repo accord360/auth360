@@ -46,7 +46,7 @@ Kubernetes reconciliation SHALL reuse current authorization, durable jobs, lease
 
 ### Requirement: Stable public identity
 
-API issuers, console links, callback paths and passkey RP/origins SHALL derive from validated operator configuration and remain persisted per deployment. Public deployments SHALL require HTTPS and SHALL NOT advertise localhost. Each new Kubernetes customer console SHALL use `<deployment-uuid>.customer.<platform-host>` as its HTTPS hostname and exact passkey RP, distinct from the platform, dedicated login, API issuer and other customer consoles. Existing persisted endpoint/RP identities SHALL remain unchanged on upgrade. The reserved `workforce` namespace SHALL NOT enable Workforce provisioning. Proxy headers SHALL not determine identity. Changing backend or origin for adopted data SHALL fail closed pending explicit migration.
+API issuers, console links, callback paths and passkey RP/origins SHALL derive from validated operator configuration and remain persisted per deployment. Public deployments SHALL require HTTPS and SHALL NOT advertise localhost.
 
 #### Scenario: Browser integration
 - **WHEN** a public deployment is ready
@@ -59,3 +59,20 @@ API issuers, console links, callback paths and passkey RP/origins SHALL derive f
 #### Scenario: Customer browser-origin compromise
 - **WHEN** a customer UI is compromised or attempts to set a parent-domain platform cookie
 - **THEN** its browser origin is distinct from the platform and other customer UIs, platform mutation origin checks reject its requests and platform authentication accepts only host-prefixed production cookies
+
+
+### Requirement: Independent customer browser origins
+
+Each new Kubernetes customer console SHALL use `<deployment-uuid>.customer.<platform-host>` as its HTTPS hostname and exact passkey RP, distinct from the platform, dedicated login, API issuer and other customer consoles. The reserved `workforce` namespace SHALL NOT enable Workforce provisioning. Proxy headers SHALL not determine identity.
+
+#### Scenario: Independent origin construction
+- **WHEN** a new customer deployment is admitted
+- **THEN** its configured hostname and exact RP are independent and neither proxy headers nor a reserved Workforce namespace enable another identity
+
+### Requirement: Preserve adopted public identity
+
+Existing persisted endpoint/RP identities SHALL remain unchanged on upgrade. Changing backend or origin for adopted data SHALL fail closed pending explicit migration.
+
+#### Scenario: Adopted public identity
+- **WHEN** an upgrade proposes a different backend or origin for adopted data
+- **THEN** it refuses implicit migration and retains the persisted endpoint and RP identity

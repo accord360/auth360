@@ -444,3 +444,77 @@ describe("explicit HTTPS ingress forwarding", () => {
     expect(response.status).toBe(403);
   });
 });
+
+describe("hosted handoff continuation", () => {
+  const workspace = "816da5da-72b7-498c-abcd-f1785106934b";
+  const deployment = "c7dbed32-a2b0-4e78-8b3b-fd5fc7de553c";
+  it.each([200, 409])(
+    "uses only the authorized persisted server address on handoff %s",
+    async (status) => {
+      const fetch = vi.fn(async (url: string, init: RequestInit) => {
+        expect(new Headers(init.headers).get("x-auth360-session")).toBe("fixture-session");
+        if (url.endsWith("/handoff"))
+          return Response.json(status === 200 ? { password: "handoff-canary" } : {}, { status });
+        return Response.json({
+          items: [
+            {
+              id: deployment,
+              product: "customer-identity",
+              ui_origin: "https://specific.example.test",
+              ui_base_path: "/customer-identity/server",
+            },
+          ],
+          next_cursor: null,
+        });
+      });
+      vi.stubGlobal("fetch", fetch);
+      const response = await secureRequest(
+        new Request(
+          `http://localhost:3000/workspaces/${workspace}/deployments/${deployment}/handoff?redirect=https://evil.test`,
+          {
+            method: "POST",
+            headers: {
+              origin: "http://localhost:3000",
+              cookie: "auth360_platform_session=fixture-session",
+            },
+          },
+        ),
+        () => new Response("unexpected"),
+      );
+      expect(response.status).toBe(status);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      const html = await response.text();
+      expect(html).toContain(
+        'href="https://specific.example.test/customer-identity/server/admin/login"',
+      );
+      expect(html).toContain(
+        'href="https://specific.example.test/customer-identity/server/admin/recovery"',
+      );
+      expect(html.includes("handoff-canary")).toBe(status === 200);
+      expect(html).not.toContain("evil.test");
+      expect(html).not.toContain("fixture-session");
+      expect(fetch).toHaveBeenCalledTimes(2);
+    },
+  );
+  it("preserves a revealed password when metadata cannot be read", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        url.endsWith("/handoff")
+          ? Response.json({ password: "saved-canary" })
+          : new Response(null, { status: 503 }),
+      ),
+    );
+    const response = await secureRequest(
+      new Request(
+        `http://localhost:3000/workspaces/${workspace}/deployments/${deployment}/handoff`,
+        { method: "POST", headers: { origin: "http://localhost:3000" } },
+      ),
+      () => new Response("unexpected"),
+    );
+    const html = await response.text();
+    expect(html).toContain("saved-canary");
+    expect(html).toContain("administrator address is unavailable");
+    expect(html).not.toContain('href="undefined');
+  });
+});

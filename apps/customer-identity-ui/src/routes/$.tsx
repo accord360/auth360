@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { publicPath } from "../lib/base-path";
 import { workflows, actionNames } from "@auth360/customer-identity-console/workflows";
 import { createFileRoute } from "@tanstack/react-router";
@@ -19,11 +20,14 @@ export const Route = createFileRoute("/$")({
       ? (page.query.action && actionNames[page.query.action]) ||
         (page.selectedProvider ? page.title : workflows[page.operationId]?.title) ||
         page.title
-      : "Page unavailable";
+      : msg("pageUnavailable");
     return {
       meta: [
         {
-          title: `${name}${page?.directoryName ? " · " + page.directoryName : ""} · Customer Identity`,
+          title: msg("customerIdentityTitleParts", {
+            v0: name,
+            v1: page?.directoryName ? " · " + page.directoryName : "",
+          }),
         },
       ],
     };
@@ -37,11 +41,11 @@ function Page() {
     <Console key={`${result.page.identity}:${result.page.path}`} page={result.page} />
   ) : (
     <main className="mx-auto max-w-xl p-10">
-      <h1 className="text-2xl">Page unavailable</h1>
+      <h1 className="text-2xl">{msg("pageUnavailable")}</h1>
       <p role="alert" className="my-5">
         {result.error}
       </p>
-      <a href={publicPath("/")}>Return home</a>
+      <a href={publicPath("/")}>{msg("returnHome")}</a>
     </main>
   );
 }

@@ -41,3 +41,5 @@ pub fn router() -> Router {
 pub mod runtime;
 
 pub mod kubernetes;
+
+pub mod entitlements;

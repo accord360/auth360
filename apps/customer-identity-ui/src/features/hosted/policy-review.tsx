@@ -1,3 +1,4 @@
+import { messageRef, localized, msg, plural, number } from "@auth360/ui-localization";
 import type { ReactNode } from "react";
 import { Panel, StatusBadge, Button } from "@auth360/identity-core-ui";
 export function PolicyReview({
@@ -22,11 +23,11 @@ export function PolicyReview({
   canReadApplications?: boolean;
 }) {
   const application = typeof proposed.client_id === "string";
-  const rows = [
+  const rows = localized([
     ...(!application
       ? [
           {
-            label: "Allow passwords",
+            label: messageRef("allowPasswords"),
             before: current.passwords_allowed === true,
             after:
               proposed.allow_passwords == null
@@ -35,7 +36,7 @@ export function PolicyReview({
             requirement: false,
           },
           {
-            label: "Allow passkeys",
+            label: messageRef("allowPasskeys"),
             before: current.passkeys_allowed === true,
             after: proposed.allow_passkeys === true,
             requirement: false,
@@ -43,65 +44,67 @@ export function PolicyReview({
         ]
       : []),
     {
-      label: "Require passkeys",
+      label: messageRef("requirePasskeys"),
       before: current.passkey_required === true,
       after: proposed.require_passkey === true,
       requirement: true,
     },
-  ];
+  ]);
   const value = (enabled: boolean, requirement: boolean) =>
-    requirement ? (enabled ? "Required" : "Not required") : enabled ? "Allowed" : "Disabled";
+    requirement
+      ? enabled
+        ? msg("required")
+        : msg("notRequired")
+      : enabled
+        ? msg("allowed")
+        : msg("disabled");
   return (
     <div className="grid gap-6">
       {blockers.length > 0 && (
         <Panel
-          title="Changes cannot be applied"
-          description="Resolve the issues below, then return to Authentication methods and preview again."
+          title={msg("changesCannotBeApplied")}
+          description={msg("resolveIssuesBelowThenReturnToAuthenticationMethods")}
         >
-          <p role="alert">
-            Apply changes is unavailable because this proposal conflicts with current sign-in
-            requirements.
-          </p>
+          <p role="alert">{msg("applyChangesIsUnavailableBecauseProposalConflictsWith")}</p>
           <Button type="button" disabled aria-describedby="policy-blocked-reason">
-            Apply changes — blocked
+            {msg("applyChangesBlocked")}
           </Button>
           <p id="policy-blocked-reason" className="mt-3">
             {blockingApplicationCount > 0
-              ? `${blockingApplicationCount} application${blockingApplicationCount === 1 ? " still requires" : "s still require"} passkeys. Review the application requirements below.`
-              : "The safety checks below explain what must change first."}
+              ? plural("policy.blockingApplications", blockingApplicationCount)
+              : msg("safetyChecksBelowExplainWhatMustChangeFirst")}
           </p>
           {blockingApplicationCount > 0 && (
             <section
-              aria-label="Applications blocking this change"
+              aria-label={msg("applicationsBlockingChange")}
               className="mt-5 rounded-lg border p-4"
             >
-              <h3 className="font-semibold">Applications requiring passkeys</h3>
+              <h3 className="font-semibold">{msg("applicationsRequiringPasskeys")}</h3>
               <p className="mt-2">
-                The directory cannot disable passkeys while these applications require them. Review
-                each requirement; no application setting is changed automatically.
+                {msg("directoryCannotDisablePasskeysWhileTheseApplicationsRequire")}
               </p>
               {canReadApplications ? (
                 <ul className="mt-3 space-y-3">
                   {blockingApplications.map((app) => (
                     <li key={app.id}>
                       <strong>{app.name}</strong>
-                      <span className="mx-2">— Passkeys required</span>
+                      <span className="mx-2">{msg("passkeysRequired")}</span>
                       <a className="console-button" href={app.href}>
-                        Review {app.name} authentication
+                        {msg("reviewApplicationAuthentication", { name: app.name })}
                       </a>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p>
-                  Application read permission is required to view their names. Ask an application
-                  administrator to review the requirements.
-                </p>
+                <p>{msg("applicationReadPermissionIsRequiredToViewTheir")}</p>
               )}
               {blockingApplicationCount > blockingApplications.length && canReadApplications && (
                 <p className="mt-3">
-                  Showing {blockingApplications.length} of {blockingApplicationCount} blocking
-                  applications. <a href={applicationsHref}>Open all applications</a>
+                  {msg("showingBlockingApplications", {
+                    shown: number(blockingApplications.length),
+                    total: number(blockingApplicationCount),
+                  })}
+                  <a href={applicationsHref}>{msg("openAllApplications")}</a>
                 </p>
               )}
             </section>
@@ -109,24 +112,24 @@ export function PolicyReview({
         </Panel>
       )}
       <Panel
-        title="Review authentication changes"
+        title={msg("reviewAuthenticationChanges")}
         description={
           application
-            ? `Application: ${String(proposed.client_id)}. Directory allowances are unchanged.`
-            : "Review the current and proposed policy for this identity directory before applying it."
+            ? msg("applicationPolicyAllowancesUnchanged", { v0: String(proposed.client_id) })
+            : msg("reviewCurrentAndProposedPolicyForIdentityDirectory")
         }
       >
         <div className="overflow-x-auto">
           <table
             className="policy-review-table"
-            aria-label="Current and proposed authentication policy"
+            aria-label={msg("currentAndProposedAuthenticationPolicy")}
           >
             <thead>
               <tr className="border-b">
-                <th className="p-3">Setting</th>
-                <th className="p-3">Current</th>
-                <th className="p-3">Proposed</th>
-                <th className="p-3">Change</th>
+                <th className="p-3">{msg("setting")}</th>
+                <th className="p-3">{msg("current")}</th>
+                <th className="p-3">{msg("proposed")}</th>
+                <th className="p-3">{msg("change")}</th>
               </tr>
             </thead>
             <tbody>
@@ -141,7 +144,7 @@ export function PolicyReview({
                   <td className="p-3">{value(row.before, row.requirement)}</td>
                   <td className="p-3 font-semibold">{value(row.after, row.requirement)}</td>
                   <td className="p-3">
-                    {row.before !== row.after ? <StatusBadge value="Changed" /> : "Unchanged"}
+                    {row.before !== row.after ? <StatusBadge value="Changed" /> : msg("unchanged")}
                   </td>
                 </tr>
               ))}
@@ -150,21 +153,23 @@ export function PolicyReview({
         </div>
       </Panel>
       <Panel
-        title="Impact and safety checks"
+        title={msg("impactAndSafetyChecks")}
         description={
           blockers.length
-            ? "Changes cannot be applied until these issues are resolved."
-            : "The current safety check allows this proposal. It will be checked again when you apply."
+            ? msg("changesCannotBeAppliedUntilTheseIssuesAre")
+            : msg("currentSafetyCheckAllowsProposalItWillBe")
         }
       >
         <dl className="grid gap-3 sm:grid-cols-2">
           <div>
-            <dt className="text-sm text-muted-foreground">Active customers without a passkey</dt>
+            <dt className="text-sm text-muted-foreground">
+              {msg("activeCustomersWithoutPasskey")}
+            </dt>
             <dd className="text-xl font-semibold">{Number(current.unenrolled_users)}</dd>
           </div>
           <div>
             <dt className="text-sm text-muted-foreground">
-              Customers relying only on passkeys under the proposal
+              {msg("customersRelyingOnlyOnPasskeysUnderProposal")}
             </dt>
             <dd className="text-xl font-semibold">{Number(current.passkey_only_users)}</dd>
           </div>
@@ -178,16 +183,15 @@ export function PolicyReview({
         )}
         <p className="mt-4">
           {application
-            ? "Applying this application policy revokes its existing grants."
-            : "Applying changed directory policy signs affected customers out."}{" "}
-          Customers must sign in using a permitted method. Passwords and passkeys are preserved;
-          application permissions and assignments stay in force.
+            ? msg("applyingApplicationPolicyRevokesItsExistingGrants")
+            : msg("applyingChangedDirectoryPolicySignsAffectedCustomersOut")}{" "}
+          {msg("customersMustSignInUsingPermittedMethodPasswords")}
         </p>
       </Panel>
       <div className="flex flex-wrap items-center gap-4">
         {actions}
         <a className="console-button" href={back}>
-          Back to edit
+          {msg("backToEdit")}
         </a>
       </div>
     </div>

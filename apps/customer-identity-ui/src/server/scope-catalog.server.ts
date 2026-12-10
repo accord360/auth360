@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 /** Public metadata assistance only. Provider/customer credentials never enter this module. */
 export interface ScopeOption {
   value: string;
@@ -58,7 +59,7 @@ export function parsePublishedScopes(kind: string, value: unknown): ScopeOption[
     options.length > 128 ||
     options.some((option) => typeof option.value !== "string" || !validScope(option.value))
   )
-    throw new Error("Invalid public scope catalog");
+    throw new Error(msg("invalidPublicScopeCatalog"));
   const combined = new Map(
     (bundled[kind] ?? []).map((value) => [value, { value, description: "" }]),
   );
@@ -73,7 +74,7 @@ export function mergeScopeSelection(form: FormData): string[] {
     (manual !== null && typeof manual !== "string") ||
     (typeof manual === "string" && manual.length > 8192)
   )
-    throw new Error("Invalid scopes");
+    throw new Error(msg("invalidScopes"));
   const values = [
     ...selected,
     ...(typeof manual === "string"
@@ -84,9 +85,9 @@ export function mergeScopeSelection(form: FormData): string[] {
       : []),
   ];
   if (values.some((value) => typeof value !== "string" || !validScope(value)))
-    throw new Error("Invalid scopes");
+    throw new Error(msg("invalidScopes"));
   const result = [...new Set(values as string[])].sort();
-  if (!result.length || result.length > 20) throw new Error("Invalid scopes");
+  if (!result.length || result.length > 20) throw new Error(msg("invalidScopes"));
   return result;
 }
 /** Fixed URLs, no redirects, no credentials, bounded lifetime/body and coalesced public cache. */
@@ -112,11 +113,11 @@ export function createScopeCatalogLoader(
           !response.ok ||
           !response.headers.get("content-type")?.toLowerCase().includes("application/json")
         )
-          throw new Error("Metadata unavailable");
+          throw new Error(msg("metadataUnavailable"));
         if (Number(response.headers.get("content-length") ?? 0) > 524288)
-          throw new Error("Metadata too large");
+          throw new Error(msg("metadataTooLarge"));
         const reader = response.body?.getReader();
-        if (!reader) throw new Error("Missing metadata");
+        if (!reader) throw new Error(msg("missingMetadata"));
         const chunks: Uint8Array[] = [];
         let length = 0;
         try {
@@ -124,7 +125,7 @@ export function createScopeCatalogLoader(
             const result = await reader.read();
             if (result.done) break;
             length += result.value.length;
-            if (length > 524288) throw new Error("Metadata too large");
+            if (length > 524288) throw new Error(msg("metadataTooLarge"));
             chunks.push(result.value);
           }
         } finally {

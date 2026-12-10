@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 interface Trace {
@@ -99,7 +100,7 @@ export async function traced(request: Request, next: () => Promise<Response>): P
       queue.push({
         traceId,
         spanId,
-        name: `${method} ${route(new URL(request.url).pathname)}`,
+        name: msg("adjacentTextParts", { v0: method, v1: route(new URL(request.url).pathname) }),
         kind: 2,
         startTimeUnixNano: start.toString(),
         endTimeUnixNano: (BigInt(Date.now()) * 1000000n).toString(),

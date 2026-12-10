@@ -1,3 +1,4 @@
+import { messageRef, localized, msg } from "@auth360/ui-localization";
 import { PolicyReview } from "../features/hosted/policy-review";
 import { ManagementConsole } from "@auth360/customer-identity-console";
 import { mountPage } from "../lib/mount-page";
@@ -11,7 +12,7 @@ import { connectorFields, connectorConfiguration } from "../features/hosted/conn
 import { ProviderSignInButton } from "@auth360/identity-core-ui";
 import { externalSignInError } from "../features/hosted/external-error";
 import { formText } from "../lib/operations";
-import { api, ApiError, requireData, errorMessage } from "./api/client.server";
+import { api, ApiError, requireData } from "./api/client.server";
 import { dispatch } from "./api/dispatch.generated";
 import type { Config } from "./config/config.server";
 import {
@@ -26,7 +27,13 @@ import {
   sessionName,
 } from "./security/cookies.server";
 import { context } from "./security/context.server";
-import { document, NativeForm, externalNavigation } from "../features/hosted/document";
+import {
+  document,
+  documentFor,
+  type HostedPresentation,
+  NativeForm,
+  externalNavigation,
+} from "../features/hosted/document";
 import { operation, parseForm, uuid } from "../lib/operations";
 
 async function policyDocument(
@@ -106,6 +113,10 @@ function publicOperation(id: string): boolean {
 export async function nativeRoute(request: Request, config: Config): Promise<Response | undefined> {
   const url = new URL(request.url),
     path = url.pathname;
+  const presentation: HostedPresentation = {
+    audience: path.startsWith("/admin/") ? "administrator" : "customer",
+  };
+  const document = documentFor(presentation);
   const entry = path.match(
     /^\/(admin|identity-directories\/([0-9a-f-]{36}))\/(login|signup|recovery|verification-resend|activation|verification|invitation|organization_invitation|administrator_invitation|administrator_recovery|rotate-password)$/,
   );
@@ -166,8 +177,11 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     const op = operation(id);
     if (op.fields.some((f) => f.name === "token") && !validProof)
       return document(
-        "Link unavailable",
-        <p>This link has expired or is incomplete. Request a new link and try again.</p>,
+        msg("linkUnavailable"),
+        <>
+          <p>{msg("linkHasExpiredOrIsIncompleteRequestNew")}</p>
+          <a href={`/${entry[1]}/login`}>{msg("returnToSignIn")}</a>
+        </>,
         400,
       );
     let options:
@@ -180,14 +194,45 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
           providers: { id: string; name: string; kind: string }[];
         }
       | undefined;
-    if (directory && ["login", "signup"].includes(kind))
+    if (
+      directory &&
+      (["login", "signup"].includes(kind) ||
+        (request.method === "GET" && ["recovery", "verification-resend"].includes(kind)))
+    )
       options = requireData(
         await dispatch(config, undefined, "authentication_options", params),
       ) as typeof options;
+    const productName = options?.name?.trim();
+    presentation.productName =
+      config.platformAuthentication && productName === "Auth360 platform"
+        ? msg("inlineAuth360Platform")
+        : productName || undefined;
+    presentation.signIn = !admin && kind === "login";
+    if (
+      !admin &&
+      kind === "recovery" &&
+      !validProof &&
+      (options?.passwords_allowed === false || options?.passkey_required)
+    )
+      return document(
+        msg("chooseRecoveryMethod"),
+        <>
+          <p>{msg("passwordRecoveryIsNotAvailableForAccountSign")}</p>
+          {options?.passkeys_allowed && (
+            <p>
+              <a href={`/identity-directories/${directory}/passkeys/recovery`}>
+                {msg("recoverWithSavedPasskeyCode")}
+              </a>
+            </p>
+          )}
+          <a href={`/${entry[1]}/login`}>{msg("returnToSignIn")}</a>
+        </>,
+        403,
+      );
     if (kind === "signup" && options?.signup_policy !== "open")
       return document(
-        "Signup unavailable",
-        <a href={`/${entry[1]}/login`}>Return to sign in</a>,
+        msg("signupUnavailable"),
+        <a href={`/${entry[1]}/login`}>{msg("returnToSignIn")}</a>,
         403,
       );
     if (kind === "organization_invitation" && !session(request, config, directory)) {
@@ -215,29 +260,52 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       const response = document(
         kind === "login"
           ? admin
-            ? "Administrator sign in"
-            : `Sign in to ${options?.name ?? "your account"}`
+            ? msg("administratorSignIn")
+            : msg("signInToProduct", { v0: presentation.productName ?? "your account" })
           : kind === "signup"
-            ? `Create your ${options?.name ?? "customer"} account`
-            : kind.replaceAll("_", " ").replaceAll("-", " "),
+            ? presentation.productName
+              ? msg("createProductAccount", { v0: presentation.productName })
+              : msg("createYourAccount")
+            : (
+                {
+                  recovery: validProof
+                    ? msg("chooseNewPassword")
+                    : admin
+                      ? msg("recoverAdministratorAccess")
+                      : msg("recoverYourAccount"),
+                  "verification-resend": msg("requestNewVerificationEmail"),
+                  activation: msg("activateYourAccount"),
+                  verification: msg("verifyYourEmailAddress"),
+                  invitation: msg("acceptYourInvitation"),
+                  organization_invitation: msg("acceptYourInvitation"),
+                  administrator_invitation: msg("acceptAdministratorInvitation"),
+                  administrator_recovery: msg("recoverAdministratorAccess"),
+                  "rotate-password": msg("changeYourPassword"),
+                } as Record<string, string>
+              )[kind],
         <>
           <p className="text-muted-foreground">
             {admin
-              ? "Manage this customer identity deployment."
+              ? msg("manageCustomerIdentityDeployment")
               : kind === "signup"
                 ? options?.passwords_allowed === false
-                  ? "Choose an available sign-in method to create your account."
+                  ? msg("chooseAvailableSignInMethodToCreateYour")
                   : options?.providers.length
-                    ? "Create an account with your email or use a sign-in provider below."
-                    : "Create an account with your email address."
-                : "Your account belongs to this identity directory."}
+                    ? msg("createAccountWithYourEmailOrUseSign")
+                    : msg("createAccountWithYourEmailAddress")
+                : kind === "login"
+                  ? msg("chooseHowToSignIn")
+                  : msg("followStepsBelowToContinue")}
           </p>
+          {admin && kind === "recovery" && !validProof && (
+            <>
+              <p>{msg("administratorRecoveryVerificationGuidance")}</p>
+              <p>{msg("administratorRecoveryOperatorFallback")}</p>
+            </>
+          )}
           {connectionReturn?.browser === b.id &&
             connectionReturn.path === `/identity-directories/${directory}/account/connections` && (
-              <p>
-                Sign in again to connect your service. Then choose Connect from your connections
-                page.
-              </p>
+              <p>{msg("signInAgainToConnectYourServiceThen")}</p>
             )}
           {kind === "login" &&
             !admin &&
@@ -251,54 +319,73 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
               op={op}
               action={path}
               csrf={b.id}
+              localizeRequired={!admin && kind === "login"}
               hidden={validProof ? { token: "" } : {}}
-              submit={kind === "signup" ? "Create account" : "Continue"}
+              submit={
+                kind === "signup"
+                  ? msg("createAccount")
+                  : kind === "login" && !admin
+                    ? msg("signIn")
+                    : msg("continue")
+              }
               fieldCopy={
                 kind === "signup"
                   ? {
                       display_name: {
-                        label: "Display name",
-                        description: "The name shown on your profile.",
+                        label: msg("displayName"),
+                        description: msg("nameShownOnYourProfile"),
                       },
                       identifier: {
-                        label: "Email address",
-                        description: "Use an email address you can access to verify your account.",
+                        label: msg("emailAddress"),
+                        description: msg("useEmailAddressYouCanAccessToVerify"),
                       },
                       password: {
-                        label: "Password",
-                        description: "Choose a strong, unique password for this account.",
+                        label: msg("password"),
+                        description: msg("chooseStrongUniquePasswordForAccount"),
                       },
                     }
-                  : undefined
+                  : !admin
+                    ? {
+                        identifier: {
+                          label:
+                            kind === "login" ? msg("emailAddressOrUsername") : msg("emailAddress"),
+                          description:
+                            kind === "login"
+                              ? msg("useEmailAddressOrUsernameForYourAccount")
+                              : msg("enterEmailAddressForYourAccount"),
+                          type: kind === "login" ? "text" : "email",
+                        },
+                      }
+                    : undefined
               }
             />
           )}
           {kind === "invitation" && !admin && (
             <a href={`/identity-directories/${directory}/passkeys/invitation`}>
-              Accept with a passkey instead of a password
+              {msg("acceptWithPasskeyInsteadOfPassword")}
             </a>
           )}
           {["login", "signup"].includes(kind) && (
             <nav className="grid gap-3">
               {options?.passkeys_allowed && (
                 <a href={`/identity-directories/${directory}/passkeys/${kind}`}>
-                  {kind === "signup" ? "Create account with a passkey" : "Sign in with a passkey"}
+                  {kind === "signup" ? msg("createAccountWithPasskey") : msg("signInWithPasskey")}
                 </a>
               )}
               {options?.passkeys_allowed && kind === "login" && (
                 <a href={`/identity-directories/${directory}/passkeys/recovery`}>
-                  Lost all your passkeys? Recover with a saved code
+                  {msg("lostAllYourPasskeysRecoverWithSavedCode")}
                 </a>
               )}
               {kind === "login" &&
                 (admin || (options?.passwords_allowed !== false && !options?.passkey_required)) && (
-                  <a href={`/${entry[1]}/recovery`}>Forgot password?</a>
+                  <a href={`/${entry[1]}/recovery`}>{msg("forgotPassword")}</a>
                 )}
               {kind === "signup" && (
-                <a href={`/${entry[1]}/login`}>Already have an account? Sign in</a>
+                <a href={`/${entry[1]}/login`}>{msg("alreadyHaveAccountSignIn")}</a>
               )}
               {kind === "login" && options?.signup_policy === "open" && (
-                <a href={`/${entry[1]}/signup`}>Create an account</a>
+                <a href={`/${entry[1]}/signup`}>{msg("createAnAccount")}</a>
               )}
               {!options?.passkey_required &&
                 options?.providers.map((p) => (
@@ -312,6 +399,11 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                   </form>
                 ))}
             </nav>
+          )}
+          {!["login", "signup"].includes(kind) && (
+            <p>
+              <a href={`/${entry[1]}/login`}>{msg("returnToSignIn")}</a>
+            </p>
           )}
         </>,
       );
@@ -379,12 +471,10 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       return response;
     }
     const response = document(
-      "Request completed",
+      msg("requestCompleted"),
       <>
-        <p>
-          The request was processed. If email delivery is required and the account is eligible,
-          check your inbox.
-        </p>
+        <p>{msg("requestWasProcessedIfEmailDeliveryIsRequired")}</p>
+        {id === "administrator_recovery" && <p>{msg("administratorRecoveryOperatorFallback")}</p>}
         {config.localMailboxUrl &&
           [
             "customer_signup",
@@ -393,15 +483,14 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
             "customer_verification_resend",
           ].includes(id) && (
             <p>
-              This local deployment captures email in its development inbox.{" "}
+              {msg("inTestEnvironmentEmailAppearsInTestInbox")}{" "}
               <a href={config.localMailboxUrl} target="_blank" rel="noreferrer">
-                Open local email inbox
+                {msg("openTestInbox")}
               </a>{" "}
-              and follow the verification or recovery link. Messages are not sent to your external
-              mailbox.
+              {msg("andFollowVerificationOrRecoveryLinkMessagesAre")}
             </p>
           )}
-        <a href={`/${entry[1]}/login`}>Return to sign in</a>
+        <a href={`/${entry[1]}/login`}>{msg("returnToSignIn")}</a>
       </>,
     );
     if (validProof) {
@@ -442,6 +531,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       policyScope ? operation("admin_client_update") : op,
       policyScope ? { ...params, client_id: policyScope } : params,
     );
+    presentation.audience = op.path.startsWith("/v1/admin/") ? "administrator" : "customer";
     const providerPath =
       id === "provider_secret"
         ? `/admin/identity-directories/${params.identity_directory_id}/identity-providers/${params.provider_id}`
@@ -452,7 +542,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         await dispatch(config, ctx.current.token, "connector_list", params),
       ) as { items: AgentServiceChoice[] };
       return document(
-        id === "agent_create" ? "Register existing agent" : "Create agent",
+        id === "agent_create" ? msg("registerExistingAgent") : msg("createAgent"),
         <AgentSetupForm
           existingApplication={id === "agent_create"}
           services={catalog.items}
@@ -475,18 +565,15 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
         typeof current?.kind === "string" ? current.kind : (url.searchParams.get("kind") ?? "");
       if (!kind)
         return document(
-          "Add connected app",
+          msg("addConnectedApp"),
           <>
-            <p>
-              Choose a service. Customers connect their own accounts and separately authorize each
-              agent.
-            </p>
-            <nav className="my-6 grid gap-4" aria-label="Connector catalog">
+            <p>{msg("chooseServiceCustomersConnectTheirOwnAccountsAnd")}</p>
+            <nav className="my-6 grid gap-4" aria-label={msg("connectorCatalog")}>
               {[
-                ["google_calendar", "Google Calendar"],
-                ["google_gmail", "Gmail"],
-                ["salesforce", "Salesforce"],
-                ["oauth2", "Custom OAuth 2.0 service"],
+                ["google_calendar", msg("googleCalendar")],
+                ["google_gmail", msg("gmail")],
+                ["salesforce", msg("salesforce")],
+                ["oauth2", msg("customOauth20Service")],
               ].map(([value, label]) => (
                 <a
                   className="rounded border p-4"
@@ -497,7 +584,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                 </a>
               ))}
             </nav>
-            <a href={connectorPath}>Cancel</a>
+            <a href={connectorPath}>{msg("cancel")}</a>
           </>,
         );
       if (!["google_calendar", "google_gmail", "salesforce", "oauth2"].includes(kind))
@@ -505,27 +592,23 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       const scopeCatalog = await loadScopeCatalog(kind);
       const providerName =
         kind === "google_calendar"
-          ? "Google Calendar"
+          ? msg("googleCalendar")
           : kind === "google_gmail"
-            ? "Gmail"
+            ? msg("gmail")
             : kind === "salesforce"
-              ? "Salesforce"
-              : "Custom OAuth 2.0 service";
+              ? msg("salesforce")
+              : msg("customOauth20Service");
       return document(
-        (current ? "Configure " : "Add ") + providerName,
+        (current ? msg("configure") : msg("add")) + providerName,
         <>
           <p>
             {["google_calendar", "google_gmail"].includes(kind)
-              ? "Create a Web application OAuth client in Google Cloud and configure its consent screen and test users."
+              ? msg("createWebApplicationOauthClientInGoogleCloud")
               : kind === "salesforce"
-                ? "Create an OAuth-enabled external client app in Salesforce. Enable the authorization-code flow with PKCE, require a client secret, and allow openid, profile and refresh_token scopes."
-                : "Register a confidential OAuth application with your service. It must support authorization code with PKCE S256, refresh tokens and a bearer-protected account identity endpoint."}
+                ? msg("createOauthEnabledExternalClientAppInSalesforce")
+                : msg("registerConfidentialOauthApplicationWithYourServiceIt")}
           </p>
-          <p className="my-4">
-            Save this configuration, copy the exact callback from its detail page into the provider
-            settings, then enable connections. Provider endpoints and the client ID are fixed after
-            creation; create a new connector to change them.
-          </p>
+          <p className="my-4">{msg("saveConfigurationCopyExactCallbackFromItsDetail")}</p>
           <NativeForm
             scopeCatalog={scopeCatalog}
             op={{
@@ -596,38 +679,34 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                   "Enable after registering the exact callback shown on the connector detail page.",
               },
             }}
-            submit={current ? "Save connector" : "Create connector"}
+            submit={current ? msg("saveConnector") : msg("createConnector")}
           />
-          <a href={connectorPath}>Cancel</a>
+          <a href={connectorPath}>{msg("cancel")}</a>
         </>,
       );
     }
 
     if (request.method === "GET" && providerPath)
       return document(
-        "Set identity provider client secret",
+        msg("setIdentityProviderClientSecret"),
         <>
-          <p>
-            Paste the client secret issued by your identity provider for this client ID. For
-            Microsoft, use the secret Value, not the secret ID.
-          </p>
+          <p>{msg("pasteClientSecretIssuedByYourIdentityProvider")}</p>
           <p className="mt-3 text-sm text-muted-foreground">
-            This replaces any existing secret. The stored value cannot be viewed. After saving,
-            return to setup to configure the callback and enable sign-in.
+            {msg("replacesAnyExistingSecretStoredValueCannotBe")}
           </p>
           <NativeForm
             op={op}
             action={path + url.search}
             csrf={ctx.current.csrf}
             params={params}
-            submit="Save client secret"
+            submit={msg("saveClientSecret")}
             hidden={
               url.searchParams.has("revision")
                 ? { expected_revision: url.searchParams.get("revision")! }
                 : {}
             }
           />
-          <a href={providerPath}>Back to provider setup</a>
+          <a href={providerPath}>{msg("backToProviderSetup")}</a>
         </>,
       );
     if (request.method === "GET" && id === "passkey_policy_apply")
@@ -641,7 +720,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     }
     if (request.method === "GET")
       return document(
-        op.id.includes("secret") ? "Issue or replace credential" : "Account security",
+        op.id.includes("secret") ? msg("issueOrReplaceCredential") : msg("accountSecurity"),
         <NativeForm
           op={op}
           action={path + url.search}
@@ -730,21 +809,22 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     ) as Record<string, unknown>;
     if (id === "passkey_policy_preview") {
       const blockers = Array.isArray(result.blockers) ? (result.blockers as string[]) : [];
-      const messages: Record<string, string> = {
-        no_authentication_methods: "Keep at least one configured sign-in method enabled.",
-        customers_would_lose_access:
-          "Some active customers would have no permitted sign-in method. Help them enroll an alternative before disabling their current method.",
-        passkeys_disabled: "Enable directory passkeys before requiring them.",
-        operator_configuration_missing:
-          "The operator must configure the passkey relying-party identity and origins first.",
-        users_need_passkey_enrollment:
-          "Some active customers need to enroll a passkey before a directory-wide requirement can be enabled.",
-        passkey_only_users_would_lose_access:
-          "Disabling passkeys would lock out customers who have no other usable sign-in method.",
-        applications_require_passkeys: "One or more applications still require passkeys.",
-        directory_passkeys_disabled:
-          "This directory must allow passkeys before an application can require them.",
-      };
+      const messages: Record<string, string> = localized({
+        no_authentication_methods: messageRef("keepAtLeastOneConfiguredSignInMethod"),
+        customers_would_lose_access: messageRef("someActiveCustomersWouldHaveNoPermittedSign"),
+        passkeys_disabled: messageRef("enableDirectoryPasskeysBeforeRequiringThem"),
+        operator_configuration_missing: messageRef(
+          "operatorMustConfigurePasskeyRelyingPartyIdentityAnd",
+        ),
+        users_need_passkey_enrollment: messageRef("someActiveCustomersNeedToEnrollPasskeyBefore"),
+        passkey_only_users_would_lose_access: messageRef(
+          "disablingPasskeysWouldLockOutCustomersWhoHave",
+        ),
+        applications_require_passkeys: messageRef("oneOrMoreApplicationsStillRequirePasskeys"),
+        directory_passkeys_disabled: messageRef(
+          "directoryMustAllowPasskeysBeforeApplicationCanRequire",
+        ),
+      });
       const apply = operation("passkey_policy_apply");
       const application = typeof input.client_id === "string";
       const hidden = {
@@ -765,7 +845,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       return policyDocument(
         request,
         params.identity_directory_id,
-        "Authentication policy preview",
+        msg("authenticationPolicyPreview"),
         <PolicyReview
           current={result}
           proposed={input}
@@ -797,7 +877,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                 csrf={ctx.current.csrf}
                 params={params}
                 hidden={hidden}
-                submit="Apply changes"
+                submit={msg("applyChanges")}
               />
             )
           }
@@ -809,12 +889,9 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
       return policyDocument(
         request,
         params.identity_directory_id,
-        "Authentication policy applied",
+        msg("authenticationPolicyApplied"),
         <>
-          <p>
-            The reviewed requirement is active. Existing permissions and assignments still control
-            access.
-          </p>
+          <p>{msg("reviewedRequirementIsActiveExistingPermissionsAndAssignments")}</p>
           <a
             href={
               policyScope
@@ -822,7 +899,7 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
                 : `/admin/identity-directories/${params.identity_directory_id}/authentication-methods`
             }
           >
-            {policyScope ? "Return to application" : "Return to authentication methods"}
+            {policyScope ? msg("returnToApplication") : msg("returnToAuthenticationMethods")}
           </a>
         </>,
         policyScope,
@@ -834,24 +911,21 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     if (id === "agent_provision") {
       const agent = result.agent as { id: string; client_id: string };
       return document(
-        "Agent created",
+        msg("agentCreated"),
         <>
-          <p>
-            Your agent and OAuth client are ready. Save this secret now in your agent backend; it
-            cannot be retrieved later.
+          <p>{msg("yourAgentAndOauthClientAreReadySave")}</p>
+          <p className="mt-4">
+            {msg("inlineClientId")}
+            {agent.client_id}
           </p>
-          <p className="mt-4">Client ID: {agent.client_id}</p>
           <pre className="my-4 whitespace-pre-wrap break-all rounded border p-4">
             {String(result.client_secret)}
           </pre>
-          <p>
-            Customer assignments and roles still control who can approve this agent. Configure them
-            from the linked application, then test customer consent.
-          </p>
+          <p>{msg("customerAssignmentsAndRolesStillControlWhoCan")}</p>
           <a
             href={`/admin/identity-directories/${params.identity_directory_id}/agents/${uuid.parse(agent.id)}`}
           >
-            Continue to agent setup
+            {msg("continueToAgentSetup")}
           </a>
         </>,
       );
@@ -861,15 +935,13 @@ export async function nativeRoute(request: Request, config: Config): Promise<Res
     if (providerPath) return redirect(providerPath);
     if (typeof result.client_secret === "string")
       return document(
-        "Save your new client secret",
+        msg("saveYourNewClientSecret"),
         <>
-          <p>
-            This value is displayed once. Select and save it in your secret manager before leaving.
-          </p>
+          <p>{msg("valueIsDisplayedOnceSelectAndSaveIt")}</p>
           <pre className="whitespace-pre-wrap break-all p-4 border rounded">
             {result.client_secret}
           </pre>
-          <a href="/admin/identity-directories">Done</a>
+          <a href="/admin/identity-directories">{msg("done")}</a>
         </>,
       );
     const response = redirect(
@@ -955,21 +1027,16 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
     );
     if (eligibility.status === "passkey_required")
       return document(
-        "This application requires a passkey",
+        msg("applicationRequiresPasskey"),
         <>
-          <p>
-            Sign in with a passkey for this customer account. If you have not enrolled one yet,
-            verify your existing sign-in method and set up your first passkey before returning to
-            this request.
-          </p>
+          <p>{msg("signInWithPasskeyForCustomerAccountIf")}</p>
           <nav className="my-6 grid gap-3">
-            <a href={`/identity-directories/${directory}/passkeys/login`}>Sign in with a passkey</a>
-            <a href={`/identity-directories/${directory}/passkeys/enroll`}>Set up a passkey</a>
+            <a href={`/identity-directories/${directory}/passkeys/login`}>
+              {msg("signInWithPasskey")}
+            </a>
+            <a href={`/identity-directories/${directory}/passkeys/enroll`}>{msg("setUpPasskey")}</a>
           </nav>
-          <p>
-            Existing permissions, organization membership and application assignments still apply.
-            An expired or already-bound request must be restarted from the application.
-          </p>
+          <p>{msg("existingPermissionsOrganizationMembershipAndApplicationAssignmentsStill")}</p>
         </>,
       );
     if (eligibility.status === "reauthentication_required") {
@@ -1007,18 +1074,15 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
           ),
         );
         response = document(
-          "Sign in with a different account",
+          msg("signInWithDifferentAccount"),
           <>
-            <p>This consent request has been canceled. No access was granted.</p>
-            <p className="mt-3">
-              Sign in with the other customer account, then restart sign-in or Connect from the
-              application.
-            </p>
+            <p>{msg("consentRequestHasBeenCanceledNoAccessWas")}</p>
+            <p className="mt-3">{msg("signInWithOtherCustomerAccountThenRestart")}</p>
             <a
               className="mt-5 inline-block text-primary underline"
               href={`/identity-directories/${directory}/login`}
             >
-              Continue to sign in
+              {msg("continueToSignIn")}
             </a>
           </>,
         );
@@ -1112,19 +1176,18 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
   }
   const connectionError = (
     {
-      cancelled:
-        "Service connection was canceled. You can retry or cancel this application request.",
-      changed:
-        "The connection changed. Reconnect the existing account below before approving access.",
-      invalid:
-        "The connection could not be verified. Start a new Connect request from the application.",
-      unavailable:
-        "The connection service is unavailable. Retry from this request; no application access has been approved.",
+      cancelled: msg("serviceConnectionWasCanceledYouCanRetryOr"),
+      changed: msg("connectionChangedReconnectExistingAccountBelowBeforeApproving"),
+      invalid: msg("connectionCouldNotBeVerifiedStartNewConnect"),
+      unavailable: msg("connectionServiceIsUnavailableRetryFromRequestNo"),
     } as Record<string, string>
   )[url.searchParams.get("connection_error") ?? ""];
   if (view.delegation)
     return document(
-      `${view.delegation.is_agent ? "Delegate access to" : "Allow access for"} ${view.delegation.name}`,
+      msg("adjacentTextParts", {
+        v0: view.delegation.is_agent ? "Delegate access to" : "Allow access for",
+        v1: view.delegation.name,
+      }),
       <AgentDelegationConsent
         delegation={view.delegation}
         loginScopes={view.scopes}
@@ -1136,21 +1199,17 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
         reconnects={[...reconnects.values()]}
         differentPermissions={differentPermissionConnection}
         durationUnavailable={durationUnavailable}
-        error={
-          durationUnavailable
-            ? errorMessage(400, "authorization_duration_unavailable")
-            : connectionError
-        }
+        error={durationUnavailable ? msg("approvalDurationExceedsSessionSupport") : connectionError}
       />,
       200,
       true,
       true,
     );
   return document(
-    `${view.client_name} wants access to your account`,
+    msg("applicationWantsAccountAccess", { v0: view.client_name }),
     <>
       <p className="mt-3 text-sm leading-6 text-muted-foreground">
-        Review what this application is requesting before you continue.
+        {msg("reviewWhatApplicationIsRequestingBeforeYouContinue")}
       </p>
       <ConsentAccount
         displayName={profile.display_name}
@@ -1160,32 +1219,35 @@ async function hostedInteraction(request: Request, config: Config): Promise<Resp
       />
       <ConsentPermissions scopes={view.scopes} />
       {view.organization_id && (
-        <p className="my-4 break-all text-sm">Organization: {view.organization_id}</p>
+        <p className="my-4 break-all text-sm">
+          {msg("organization")}
+          {view.organization_id}
+        </p>
       )}
       <details className="my-4 rounded-lg border bg-muted/30 p-3 text-sm">
-        <summary className="cursor-pointer font-medium">Request details</summary>
+        <summary className="cursor-pointer font-medium">{msg("requestDetails")}</summary>
         <dl className="mt-4 space-y-2">
-          <dt>Requested scopes</dt>
+          <dt>{msg("requestedScopes")}</dt>
           <dd className="break-all font-mono text-xs">{view.scopes.join(" ")}</dd>
-          <dt>Return address</dt>
+          <dt>{msg("returnAddress")}</dt>
           <dd className="break-all">{view.redirect_uri}</dd>
         </dl>
       </details>
       <form method="post" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <input type="hidden" name="_csrf" value={b.id} />
         <button className="rounded-lg border px-4 py-3" name="approve" value="false" formNoValidate>
-          Cancel
+          {msg("cancel")}
         </button>
         <button
           className="rounded-lg bg-primary px-4 py-3 text-primary-foreground"
           name="approve"
           value="true"
         >
-          Allow access
+          {msg("allowAccess")}
         </button>
       </form>
       <p className="mt-5 text-center text-xs text-muted-foreground">
-        Only continue if you trust this application with the access listed above.
+        {msg("onlyContinueIfYouTrustApplicationWithAccess")}
       </p>
     </>,
     200,

@@ -129,3 +129,11 @@ image has been published and no public-release approval is claimed.
 
 These are rollout gates, not skipped local checks labeled as passed. Workforce
 Identity, automatic rollout and destructive purge remain out of scope.
+
+## 10 December saved-checkout completion audit
+
+Strict validation initially failed on four oversized requirement paragraphs. Their existing normative clauses were redistributed into concise requirements/scenarios without dropping behavior; strict validation now passes. Auth360's controlled tests pass: 14 portable delivery gates, 14 render/policy cases, platform PostgreSQL admission/retention/upgrade cases, full Rust/Clippy and current UI/browser/contract checks.
+
+The former companion path `/Users/akshaypc/Developer/awwwkshay-infra` no longer exists. Its current checkout is `/Users/akshaypc/Developer/accord360-infra`, clean on dev at 610e00e. This pass only read it and ran four mocked backup-policy unit tests (all passed), without network or writes. Dedicated bucket declarations already match in the local dev/qa/main branches and cached remote refs (SHA-256 prefix 9b2d9b07de235f82); that declaration/promotion portion need not be reimplemented.
+
+Task 7.4 remains unchecked: current own-bucket HeadBucket, native Barman backup/isolated restore and foreign-bucket/object denial evidence is still required for platform, login and both managed profiles, followed by verified secret delivery and immutable release references. Companion readiness/handoff docs explicitly retain those gates. No live OVH, S3, Kubernetes, Secret Manager, Git promotion or deployment action was authorized/performed. Existing-app restore evidence is not Auth360 acceptance. Logs: `/private/tmp/auth360-openspec-resume-20261210`.

@@ -1,3 +1,4 @@
+import { validationErrors, msg } from "@auth360/ui-localization";
 import { useRef } from "react";
 import { useForm } from "@tanstack/react-form";
 import { z } from "zod";
@@ -39,65 +40,52 @@ export function AuthenticationMethods({ page, nativeBase }: { page: Page; native
     },
   });
   const fields = [
-    [
-      "allow_passwords",
-      "Allow passwords",
-      "Customers can create accounts and sign in with a password when passkeys are not required. Existing passwords are preserved when disabled.",
-    ],
-    [
-      "allow_passkeys",
-      "Allow passkeys",
-      "Offer passkey signup and sign-in. Allowing passkeys does not require customers to enroll one.",
-    ],
+    ["allow_passwords", msg("allowPasswords"), msg("customersCanCreateAccountsAndSignInWith")],
+    ["allow_passkeys", msg("allowPasskeys"), msg("offerPasskeySignupAndSignInAllowingPasskeys")],
     [
       "require_passkey",
-      "Require passkeys",
-      "Require a verified passkey for normal customer access. Preview checks enrollment and blocks changes that would lock customers out.",
+      msg("requirePasskeys"),
+      msg("requireVerifiedPasskeyForNormalCustomerAccessPreview"),
     ],
   ] as const;
   const providers = page.navigation.find((link) => link.label === "Identity providers");
   return (
     <div className="grid gap-6">
       <p className="text-sm font-medium text-muted-foreground">
-        Saved authentication methods — these values change only after Apply.
+        {msg("savedAuthenticationMethodsTheseValuesChangeOnlyAfter")}
       </p>
       <div
         role="region"
-        aria-label="Saved authentication methods"
+        aria-label={msg("savedAuthenticationMethods")}
         className="grid gap-6 lg:grid-cols-2"
       >
         <Panel
-          title="Passwords"
-          description="Email and password authentication for this identity directory."
+          title={msg("passwords")}
+          description={msg("emailAndPasswordAuthenticationForIdentityDirectory")}
         >
           <StatusBadge value={current.passwords_allowed === true ? "Allowed" : "Disabled"} />
           {current.passkey_required === true && (
-            <p>
-              Passkeys are required, so password sign-in is currently unavailable even when allowed.
-            </p>
+            <p>{msg("passkeysAreRequiredSoPasswordSignInIs")}</p>
           )}
         </Panel>
         <Panel
-          title="Passkeys"
-          description="Customers unlock their authenticator with their device's screen lock. Auth360 does not receive biometric data."
+          title={msg("passkeys")}
+          description={msg("customersUnlockTheirAuthenticatorWithTheirDeviceScreen")}
         >
           <StatusBadge value={current.passkeys_allowed === true ? "Allowed" : "Disabled"} />
           <p>
             {current.passkey_required === true
-              ? "Required for customer access."
-              : "Optional when allowed."}
+              ? msg("requiredForCustomerAccess")
+              : msg("optionalWhenAllowed")}
           </p>
           {current.passkeys_configured !== true && (
-            <p role="status">
-              The operator must configure the relying-party identity and hosted origins before
-              passkeys can be enabled.
-            </p>
+            <p role="status">{msg("operatorMustConfigureRelyingPartyIdentityAndHosted")}</p>
           )}
         </Panel>
       </div>
       <Panel
-        title="Directory authentication policy"
-        description="Preview the effect before applying changes. Existing application requirements and access permissions still apply."
+        title={msg("directoryAuthenticationPolicy")}
+        description={msg("previewEffectBeforeApplyingChangesExistingApplicationRequirements")}
       >
         {action ? (
           <form
@@ -120,11 +108,11 @@ export function AuthenticationMethods({ page, nativeBase }: { page: Page; native
                   <p role="status" className="rounded-lg border p-3">
                     {dirty ? (
                       <>
-                        <strong>Unsaved changes.</strong> These selections are a draft. Preview does
-                        not save them; only Apply changes updates the saved policy above.
+                        <strong>{msg("unsavedChanges")}</strong>
+                        {msg("theseSelectionsAreDraftPreviewDoesNotSave")}
                       </>
                     ) : (
-                      "No unsaved changes. The selections match the saved policy."
+                      msg("noUnsavedChangesSelectionsMatchSavedPolicy")
                     )}
                   </p>
                 );
@@ -154,37 +142,34 @@ export function AuthenticationMethods({ page, nativeBase }: { page: Page; native
                       aria-describedby={`method-${name}-description`}
                     >
                       <option value="true">
-                        {name === "require_passkey" ? "Required" : "Allowed"}
+                        {name === "require_passkey" ? msg("required") : msg("allowed")}
                       </option>
                       <option value="false">
-                        {name === "require_passkey" ? "Not required" : "Disabled"}
+                        {name === "require_passkey" ? msg("notRequired") : msg("disabled")}
                       </option>
                     </select>
-                    <FieldError errors={field.state.meta.errors} />
+                    <FieldError errors={validationErrors(field.state.meta.errors)} />
                   </Field>
                 )}
               </form.Field>
             ))}
-            <p>
-              Applying a change may sign customers out. The preview reports affected customers and
-              blocks unsafe changes; no credentials are deleted.
-            </p>
-            <Button type="submit">Preview changes</Button>
+            <p>{msg("applyingChangeMaySignCustomersOutPreviewReports")}</p>
+            <Button type="submit">{msg("previewChanges")}</Button>
           </form>
         ) : (
-          <p>You can view this policy. Directory write permission is required to change it.</p>
+          <p>{msg("youCanViewPolicyDirectoryWritePermissionIs")}</p>
         )}
       </Panel>
       <Panel
-        title="External sign-in providers"
-        description="Configure Google, Microsoft or another supported external sign-in provider separately. Provider availability and passkey requirements determine which options customers see."
+        title={msg("externalSignInProviders")}
+        description={msg("configureGoogleMicrosoftOrAnotherSupportedExternalSign")}
       >
         {providers ? (
           <a className="console-button" href={providers.href}>
-            Manage identity providers
+            {msg("manageIdentityProviders")}
           </a>
         ) : (
-          <p>Provider configuration requires the corresponding directory permission.</p>
+          <p>{msg("providerConfigurationRequiresCorrespondingDirectoryPermission")}</p>
         )}
       </Panel>
     </div>

@@ -237,6 +237,7 @@ services:
       CUSTOMER_UI_ENVIRONMENT: local
       CUSTOMER_UI_PUBLIC_ORIGIN: http://localhost:3112
       CUSTOMER_UI_LOCAL_MAILBOX_URL: http://localhost:3180
+      CUSTOMER_UI_PLATFORM_AUTHENTICATION: "true"
       CUSTOMER_UI_SESSION_KEYS_FILE: /secrets/ui-session-key
       HOST: 0.0.0.0
       PORT: "3012"
@@ -277,67 +278,6 @@ services:
       timeout: 3s
       retries: 15
 
-  # api:
-  #   profiles: ["api", "web", "apps", "full"]
-  #   build:
-  #     context: .
-  #     dockerfile: apps/auth360-api-old/Dockerfile
-  #   environment:
-  #     DATABASE_URL: postgres://postgres:postgres@postgres:5432/auth360
-  #     RUST_LOG: auth360_api=info,tower_http=info
-  #     ENVIRONMENT: local
-  #     AUTH360_DEPLOYMENT_MODE: managed
-  #     AUTH360_CLIENT_SECRET_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
-  #     AUTH360_SIGNING_BACKEND: local_dev
-  #     AUTH360_DEV_KEY_ENCRYPTION_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE
-  #     # Global management-User authentication. Keys must be distinct unpadded
-  #     # base64url encodings of exactly 32 bytes.
-  #     AUTH360_ACCOUNT_CREDENTIAL_PEPPER: BgcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc
-  #     AUTH360_ACCOUNT_SESSION_KEY: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
-  #     # Realm-local application-User authentication, separate from the
-  #     # management pepper/key above so the two identity planes' credentials
-  #     # and sessions never interchange.
-  #     AUTH360_REALM_CREDENTIAL_PEPPER: CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg
-  #     AUTH360_REALM_SESSION_KEY: CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk
-  #     # Managed mode's first management User and Tenant come from self-service
-  #     # signup (see the UI's /register page), not bootstrap. Set these two
-  #     # together (or their _FILE variants) only to also seed a
-  #     # platform-operator administrator with no customer Tenant.
-  #     # AUTH360_BOOTSTRAP_ADMIN_IDENTIFIER: admin@example.test
-  #     # AUTH360_BOOTSTRAP_ADMIN_PASSWORD_VERIFIER: $argon2id$...
-  #     AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
-  #     AUTH360_PUBLIC_PROTOCOL_ORIGIN: http://localhost:3001
-  #   ports:
-  #     - "3001:3001"
-  #   depends_on:
-  #     postgres:
-  #       condition: service_healthy
-  #   healthcheck:
-  #     test:
-  #       ["CMD", "curl", "--fail", "--silent", "http://localhost:3001/health"]
-  #     interval: 5s
-  #     timeout: 3s
-  #     retries: 10
-
-  # web:
-  #   profiles: ["web", "apps", "full"]
-  #   build:
-  #     context: .
-  #     dockerfile: apps/auth360-web-old/Dockerfile
-  #   environment:
-  #     API_URL: http://api:3001
-  #     ENVIRONMENT: local
-  #     HOST: 0.0.0.0
-  #     PORT: 3000
-  #     AUTH360_UI_ACCESS_MODE: management
-  #     AUTH360_PUBLIC_UI_ORIGIN: http://localhost:3000
-  #     AUTH360_UI_SECURE_COOKIES: "false"
-  #   ports:
-  #     - "3000:3000"
-  #   stop_grace_period: 30s
-  #   depends_on:
-  #     api:
-  #       condition: service_healthy
 
 networks:
   platform-product-edge:

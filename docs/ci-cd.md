@@ -31,8 +31,11 @@ CI now covers branch pushes as FinSnap/Portfolio do, while preserving PR/fork an
 merge-queue checks. It validates the portable renderer and release-proposal
 failure cases offline, and builds all seven production deliverables without
 pushing. Hardened platform targets are `kubernetes-api` / `kubernetes-worker`.
-The two legacy API/web build checks and web runtime verification remain as
-regression coverage. No live credentials or deployment are needed for CI.
+Retired API/web images are no longer built. Maintained production browser checks
+cover platform and Customer Identity routes, English/Hindi persistence and browser-zone
+display with disposable API fixtures. Native authentication guards and consent have
+current UI regression tests; legacy managed/standalone TLS rehearsals are historical.
+No live credentials or deployment are needed for CI.
 
 ## Manual publication
 

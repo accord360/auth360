@@ -2,18 +2,20 @@ FROM node:24.22.0-bookworm-slim AS build
 WORKDIR /workspace
 RUN npm install --global vite-plus@1.3.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version ./
-COPY apps/auth360-web-old/package.json apps/auth360-web-old/package.json
 COPY apps/auth360-ui/package.json apps/auth360-ui/package.json
 COPY apps/customer-identity-ui/package.json apps/customer-identity-ui/package.json
 COPY packages/api-client/package.json packages/api-client/package.json
-COPY packages/customer-identity-api-client/package.json packages/customer-identity-api-client/package.json
+COPY packages/customer-identity/customer-identity-api-client/package.json packages/customer-identity/customer-identity-api-client/package.json
 COPY packages/identity-core-ui/package.json packages/identity-core-ui/package.json
 COPY packages/customer-identity-console/package.json packages/customer-identity-console/package.json
 COPY packages/auth360-platform-api-client/package.json packages/auth360-platform-api-client/package.json
+COPY packages/auth360-ui-localization/package.json packages/auth360-ui-localization/package.json
+COPY vendor/accord360-ui-0.5.0.tgz vendor/accord360-ui-0.5.0.tgz
 RUN vp install --frozen-lockfile
+COPY packages/auth360-ui-localization packages/auth360-ui-localization
 COPY vite.config.ts tsconfig.json ./
 COPY apps/auth360-ui apps/auth360-ui
-COPY packages/customer-identity-api-client packages/customer-identity-api-client
+COPY packages/customer-identity/customer-identity-api-client packages/customer-identity/customer-identity-api-client
 COPY packages/identity-core-ui packages/identity-core-ui
 COPY packages/customer-identity-console packages/customer-identity-console
 COPY packages/auth360-platform-api-client packages/auth360-platform-api-client

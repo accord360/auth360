@@ -1,7 +1,9 @@
+import { msg } from "@auth360/ui-localization";
 /** Fixed, hash-authorized browser controller. Its only inputs are public WebAuthn
  * options and its only output is the transient public authenticator response.
  * Grants, passwords, email/recovery proofs and sessions remain server-side. */
-export const passkeyController = String.raw`(() => {
+export function passkeyController() {
+  return String.raw`(() => {
   const form = document.querySelector('form[data-passkey-kind]');
   if (!form) return;
   const button = form.querySelector('[data-passkey-start]');
@@ -13,12 +15,12 @@ export const passkeyController = String.raw`(() => {
   };
   if (!window.isSecureContext || !navigator.credentials || !window.PublicKeyCredential) {
     button.disabled = true;
-    status.textContent = 'Passkeys require a supported browser and a secure connection. Use another device or contact the service operator.';
+    status.textContent = ${JSON.stringify(msg("passkeysRequireSupportedBrowserAndSecureConnectionUse")).replace(/</g, "\\u003c")};
     return;
   }
   button.addEventListener('click', async () => {
     button.disabled = true;
-    status.textContent = 'Follow your device’s passkey prompt.';
+    status.textContent = ${JSON.stringify(msg("followYourDevicePasskeyPrompt")).replace(/</g, "\\u003c")};
     try {
       const options = JSON.parse(form.dataset.passkeyOptions).publicKey;
       options.challenge = decode(options.challenge);
@@ -41,8 +43,9 @@ export const passkeyController = String.raw`(() => {
       form.querySelector('[name="response"]').value = JSON.stringify(result);
       form.requestSubmit();
     } catch {
-      status.textContent = 'The passkey request was canceled or unavailable. Try again, or restart this step if it expired.';
+      status.textContent = ${JSON.stringify(msg("passkeyRequestWasCanceledOrUnavailableTryAgain")).replace(/</g, "\\u003c")};
       button.disabled = false;
     }
   });
 })();`;
+}

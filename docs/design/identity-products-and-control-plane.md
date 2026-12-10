@@ -1,3 +1,5 @@
+> Historical Realm references below describe retired applications. For maintained setup, use the root README and current app guides; paths to retired apps are records, not runnable instructions.
+
 # Identity products and the Auth360 control plane
 
 Status: proposed design, captured from product discussion. This document does

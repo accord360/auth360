@@ -6,7 +6,7 @@ Deliver the platform, its dedicated Customer Identity dependency and Sales Genie
 
 ### Requirement: Public bootstrap and real mail
 
-New public bootstrap examples SHALL use platform `https://auth360cloud.com`, independent login UI `https://login.auth360cloud.com`, independent issuer/API `https://login-api.auth360cloud.com` and exact platform `/auth/callback`; `/auth/start` SHALL redirect through that independent login origin rather than mounting the identity product under the platform `/auth` path. Public bootstrap SHALL use configured HTTPS issuers, UI origins and exact relying-party callbacks, preserve resumable secret issuance and reject adopted-identity drift. Platform and product mail SHALL use explicit authenticated TLS SMTP settings rather than public development inboxes. Sensitive pages SHALL retain native forms, scoped Secure cookies, CSRF and no-store boundaries. Production platform authentication cookies SHALL use `__Host-` names with Secure, HttpOnly, Path=/ and no Domain attribute; unprefixed legacy cookies SHALL not authenticate public platform requests.
+Public bootstrap SHALL use configured HTTPS issuers, UI origins and exact relying-party callbacks, preserve resumable secret issuance and reject adopted-identity drift. Platform and product mail SHALL use explicit authenticated TLS SMTP settings rather than public development inboxes.
 
 #### Scenario: First boot and repeat boot
 - **WHEN** approved configuration and supplied secrets initialize a fresh installation and bootstrap runs again
@@ -18,7 +18,7 @@ New public bootstrap examples SHALL use platform `https://auth360cloud.com`, ind
 
 ### Requirement: Reviewable GitOps delivery
 
-Portable manifests SHALL follow existing ingress, TLS, storage, registry and secret-delivery conventions. Installation-owned bootstrap resources and worker-owned customer resources SHALL have distinct ownership. Images SHALL be immutable, artifacts reproducible and initial application synchronization manual. No secret values SHALL enter Git, rendered public artifacts or build arguments. Public activation SHALL require verified domain/DNS authority and TLS coverage at each actual hostname depth; a TLS wildcard for the platform apex SHALL NOT be treated as coverage for customer console/API subdomains.
+Portable manifests SHALL follow existing ingress, TLS, storage, registry and secret-delivery conventions. Public activation SHALL require verified domain/DNS authority and TLS coverage at each actual hostname depth; a TLS wildcard for the platform apex SHALL NOT be treated as coverage for customer console/API subdomains.
 
 #### Scenario: Prepare without rollout
 - **WHEN** manifests and release configuration are rendered and validated locally
@@ -42,7 +42,7 @@ Sales Genie SHALL run with its independent public origin, exact Customer Identit
 
 ### Requirement: Dedicated backup buckets
 
-The public Kubernetes installation SHALL configure independent S3 backup buckets for its platform database, dedicated login database and every retained managed custody profile. Trusted configuration SHALL name each destination explicitly and reject missing, malformed or reused buckets without shared-root fallback. Native backup bucket checks and object operations SHALL succeed only within the identity's own bucket. Runtime identities SHALL NOT list, read or write other workloads' buckets or administer buckets. Profile backup destinations SHALL remain part of immutable custody identity; changes to adopted destinations SHALL fail closed rather than moving data. Existing Compose deployments and FinSnap/Portfolio storage SHALL remain unchanged.
+The public Kubernetes installation SHALL configure independent S3 backup buckets for its platform database, dedicated login database and every retained managed custody profile. Trusted configuration SHALL name each destination explicitly and reject missing, malformed or reused buckets without shared-root fallback.
 
 #### Scenario: Two managed profiles and static databases
 - **WHEN** an operator prepares platform, login and two managed profiles
@@ -67,3 +67,46 @@ an explicit opt-in independent of activation.
 - **WHEN** Sales Genie is disabled and its configuration, host and image are absent
 - **THEN** core release validation succeeds with otherwise valid prerequisites
 - **AND** no Sales Genie resources or worker deployment binding are emitted
+
+
+### Requirement: Independent public login entry
+
+New public bootstrap examples SHALL use platform `https://auth360cloud.com`, independent login UI `https://login.auth360cloud.com`, independent issuer/API `https://login-api.auth360cloud.com` and exact platform `/auth/callback`; `/auth/start` SHALL redirect through that independent login origin rather than mounting the identity product under the platform `/auth` path.
+
+#### Scenario: Start public sign-in
+- **WHEN** a user starts sign-in through /auth/start
+- **THEN** the configured independent login origin and exact platform callback are used
+
+### Requirement: Native public authentication boundaries
+
+Sensitive pages SHALL retain native forms, scoped Secure cookies, CSRF and no-store boundaries. Production platform authentication cookies SHALL use `__Host-` names with Secure, HttpOnly, Path=/ and no Domain attribute; unprefixed legacy cookies SHALL not authenticate public platform requests.
+
+#### Scenario: Unprefixed public cookie
+- **WHEN** a public platform request supplies only an unprefixed legacy authentication cookie
+- **THEN** it does not authenticate, while native forms and CSRF protections remain intact
+
+
+### Requirement: Reproducible secret-free ownership boundaries
+
+Installation-owned bootstrap resources and worker-owned customer resources SHALL have distinct ownership. Images SHALL be immutable, artifacts reproducible and initial application synchronization manual. No secret values SHALL enter Git, rendered public artifacts or build arguments.
+
+#### Scenario: Review release artifacts
+- **WHEN** installation and worker artifacts are prepared
+- **THEN** ownership is distinct, images immutable, artifacts reproducible, initial sync manual and secret values absent from public artifacts
+
+
+### Requirement: Backup authority isolation
+
+Native backup bucket checks and object operations SHALL succeed only within the identity's own bucket. Runtime identities SHALL NOT list, read or write other workloads' buckets or administer buckets.
+
+#### Scenario: Cross-bucket backup access
+- **WHEN** a runtime backup identity attempts another workload's bucket operations or bucket administration
+- **THEN** that access is denied while its own native backup operations remain available
+
+### Requirement: Immutable retained backup identity
+
+Profile backup destinations SHALL remain part of immutable custody identity; changes to adopted destinations SHALL fail closed rather than moving data. Existing Compose deployments and FinSnap/Portfolio storage SHALL remain unchanged.
+
+#### Scenario: Adopted destination drift
+- **WHEN** a retained profile's destination changes
+- **THEN** reconciliation refuses implicit migration and leaves Compose and unrelated storage unchanged

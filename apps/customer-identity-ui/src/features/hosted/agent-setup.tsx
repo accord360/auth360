@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { Field, FieldLabel, FieldDescription, Input, Button } from "@auth360/identity-core-ui";
 
 /** Safe catalog projection. Provider credentials never enter this form. */
@@ -26,29 +27,29 @@ export function AgentSetupForm({
     <>
       <p>
         {existingApplication
-          ? "Register a software actor on an existing confidential application and choose the services it may request. Its credentials and callbacks stay the same."
-          : "Create a software actor and choose the services it may request. We create its OAuth client and provider permission allowances automatically."}
+          ? msg("registerSoftwareActorOnExistingConfidentialApplicationAnd")
+          : msg("createSoftwareActorAndChooseServicesItMay")}
       </p>
       <form method="post" action={action} className="my-6 grid gap-6">
         <input type="hidden" name="_csrf" value={csrf} />
         <Field>
-          <FieldLabel htmlFor="name">Agent name</FieldLabel>
+          <FieldLabel htmlFor="name">{msg("agentName")}</FieldLabel>
           <Input id="name" name="name" required maxLength={120} aria-describedby="name-help" />
           <FieldDescription id="name-help">
-            A name customers recognize on the consent screen.
+            {msg("nameCustomersRecognizeOnConsentScreen")}
           </FieldDescription>
         </Field>
         {existingApplication ? (
           <Field>
-            <FieldLabel htmlFor="client_id">Existing application ID</FieldLabel>
+            <FieldLabel htmlFor="client_id">{msg("existingApplicationId")}</FieldLabel>
             <Input id="client_id" name="client_id" required aria-describedby="client-help" />
             <FieldDescription id="client-help">
-              The enabled confidential authorization-code application with PKCE to register.
+              {msg("enabledConfidentialAuthorizationCodeApplicationWithPkceTo")}
             </FieldDescription>
           </Field>
         ) : (
           <Field>
-            <FieldLabel htmlFor="redirect_uris">Backend callback URLs</FieldLabel>
+            <FieldLabel htmlFor="redirect_uris">{msg("backendCallbackUrls")}</FieldLabel>
             <textarea
               className="rounded border p-3"
               id="redirect_uris"
@@ -59,24 +60,21 @@ export function AgentSetupForm({
               aria-describedby="callback-help"
             />
             <FieldDescription id="callback-help">
-              One exact URL per line. Use HTTPS, or localhost HTTP for development. Your agent
-              backend exchanges the authorization code here using PKCE.
+              {msg("oneExactUrlPerLineUseHttpsOr")}
             </FieldDescription>
           </Field>
         )}
         <fieldset className="grid gap-4">
-          <legend className="mb-3 font-semibold">Connected apps and provider scopes</legend>
+          <legend className="mb-3 font-semibold">{msg("connectedAppsAndProviderScopes")}</legend>
           <p className="text-sm text-muted-foreground">
-            Select the exact provider permissions this application may request. Each service
-            requires its own customer connection and consent. Include openid for Google account
-            identity verification.
+            {msg("selectExactProviderPermissionsApplicationMayRequestEach")}
           </p>
           {available.map((service) => (
             <fieldset key={service.id} className="grid gap-3 rounded border p-4">
               <legend className="font-medium">{service.name}</legend>
               <Field>
                 <FieldLabel htmlFor={`duration-${service.id}`}>
-                  Approval duration (minutes)
+                  {msg("approvalDurationMinutes")}
                 </FieldLabel>
                 <Input
                   id={`duration-${service.id}`}
@@ -89,8 +87,7 @@ export function AgentSetupForm({
                   required
                 />
                 <FieldDescription>
-                  Requested by your application, not chosen on customer consent. Maximum 24 hours;
-                  the customer session must support the full duration.
+                  {msg("requestedByYourApplicationNotChosenOnCustomer")}
                 </FieldDescription>
               </Field>
               {service.scopes.map((scope, index) => (
@@ -105,26 +102,23 @@ export function AgentSetupForm({
                     <span className="break-all">{scope}</span>
                   </FieldLabel>
                   <FieldDescription>
-                    Provider-defined permission. Customer approval is still required.
+                    {msg("providerDefinedPermissionCustomerApprovalIsStillRequired")}
                   </FieldDescription>
                 </Field>
               ))}
             </fieldset>
           ))}
-          {!available.length && (
-            <p>No ready connected apps. Add and enable a connected app before creating an agent.</p>
-          )}
+          {!available.length && <p>{msg("noReadyConnectedAppsAddAndEnableConnected")}</p>}
         </fieldset>
         <p className="text-sm text-muted-foreground">
-          Creation does not grant access to customer accounts. Application assignments and customer
-          access policy still applies.
+          {msg("creationDoesNotGrantAccessToCustomerAccounts")}
           {!existingApplication &&
             " Save the generated client secret in your agent backend when shown."}
         </p>
         <Button type="submit" disabled={!available.length}>
-          {existingApplication ? "Register existing agent" : "Create agent"}
+          {existingApplication ? msg("registerExistingAgent") : msg("createAgent")}
         </Button>
-        <a href={cancel}>Cancel and return to agents</a>
+        <a href={cancel}>{msg("cancelAndReturnToAgents")}</a>
       </form>
     </>
   );

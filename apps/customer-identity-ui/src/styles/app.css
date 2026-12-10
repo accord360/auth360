@@ -1,6 +1,10 @@
 @import "tailwindcss";
+@source "../../../../packages/auth360-ui-localization/node_modules/@accord360/ui/dist/components/language-switcher.js";
+@source "../../../../packages/auth360-ui-localization/node_modules/@accord360/ui/dist/components/ui/native-select.js";
+@source "../../../../packages/auth360-ui-localization/src";
 @import "@auth360/identity-core-ui/theme.css";
 @import "@auth360/identity-core-ui/styles.css";
+@import "@auth360/ui-localization/styles.css";
 @source "../../../../packages/identity-core-ui/src";
 @source "../../../../packages/customer-identity-console/src";
 
@@ -37,27 +41,27 @@
   padding: 3px;
   scrollbar-gutter: stable;
 }
-.agent-consent-grid [aria-label="Requested permissions"] {
+.agent-consent-grid [data-consent-permissions] {
   margin-block: 12px;
   padding-inline: 12px;
 }
-.agent-consent-grid [aria-label="Requested permissions"] li {
+.agent-consent-grid [data-consent-permissions] li {
   padding-block: 9px;
 }
-.agent-consent-grid [aria-label="Requested permissions"] li > span {
+.agent-consent-grid [data-consent-permissions] li > span {
   padding: 6px;
 }
-.agent-consent-grid [aria-label="Requested permissions"] li p + p {
+.agent-consent-grid [data-consent-permissions] li p + p {
   margin-top: 2px;
 }
-.agent-consent-grid [aria-label="Signed-in customer"] {
+.agent-consent-grid [data-consent-account] {
   margin-bottom: 14px;
 }
-.agent-consent-grid [aria-label="Signed-in customer"] form {
+.agent-consent-grid [data-consent-account] form {
   margin-top: 8px;
 }
-.agent-consent-grid [aria-label="Signed-in customer"] > p:nth-child(2),
-.agent-consent-grid [aria-label="Signed-in customer"] > p:nth-child(3) {
+.agent-consent-grid [data-consent-account] > p:nth-child(2),
+.agent-consent-grid [data-consent-account] > p:nth-child(3) {
   display: inline-block;
   margin-right: 8px;
   margin-top: 4px;
@@ -67,13 +71,13 @@
   margin-top: 14px;
   line-height: 1.45;
 }
-.agent-consent-grid [aria-label="Approve delegation"] {
+.agent-consent-grid [data-consent-approval] {
   padding: 14px;
 }
-.agent-consent-grid [aria-label="Approve delegation"] > .mb-5 {
+.agent-consent-grid [data-consent-approval] > .mb-5 {
   margin-bottom: 14px;
 }
-.agent-consent-grid [aria-label="Approve delegation"] > p:last-child {
+.agent-consent-grid [data-consent-approval] > p:last-child {
   margin-top: 12px;
 }
 .agent-consent-actions {

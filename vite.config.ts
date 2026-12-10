@@ -1,7 +1,7 @@
 import { defineConfig } from "vite-plus";
 
 export default defineConfig({
-  defaultPackage: "./apps/auth360-web-old",
+  defaultPackage: "./apps/auth360-ui",
   lint: {
     options: { typeAware: true, typeCheck: true },
     ignorePatterns: ["**/routeTree.gen.ts", "**/*.d.ts"],
@@ -15,11 +15,10 @@ export default defineConfig({
       "README.md",
       "Cargo.toml",
       "docker-compose.yml",
-      "apps/auth360-api-old/**",
       "apps/examples/**",
       "packages/api-client/openapi/**",
       "packages/auth360-platform-api-client/openapi.json",
-      "packages/customer-identity-api-client/openapi.json",
+      "packages/customer-identity/customer-identity-api-client/openapi.json",
       "packages/customer-identity-console/coverage.generated.md",
       "openspec/**",
       "docs/**",
@@ -28,5 +27,5 @@ export default defineConfig({
       "pnpm-lock.yaml",
     ],
   },
-  test: { projects: ["apps/auth360-ui", "apps/auth360-web-old", "apps/customer-identity-ui"] },
+  test: { projects: ["apps/auth360-ui", "apps/customer-identity-ui"] },
 });

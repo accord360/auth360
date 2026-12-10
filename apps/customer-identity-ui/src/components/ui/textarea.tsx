@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 

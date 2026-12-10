@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { z } from "zod";
 import { catalog } from "./catalog.generated";
 export interface FieldSpec {
@@ -24,7 +25,7 @@ export const operations: readonly Operation[] = catalog;
 export const uuid = z.string().uuid();
 export function operation(id: string): Operation {
   const op = operations.find((v) => v.id === id);
-  if (!op) throw new Error("Unknown operation");
+  if (!op) throw new Error(msg("unknownOperation"));
   return op;
 }
 export function fieldType(field: FieldSpec): string {
@@ -56,7 +57,7 @@ export function parseForm(op: Operation, form: FormData): Record<string, unknown
   const value: Record<string, unknown> = {};
   for (const field of op.fields) {
     const raw = form.get(field.name);
-    if (raw instanceof File) throw new Error("Invalid field");
+    if (raw instanceof File) throw new Error(msg("invalidField"));
     if ((raw === null || raw === "") && !field.required) continue;
     const type = fieldType(field);
     value[field.name] =
@@ -99,6 +100,6 @@ export function matchPath(template: string, path: string): Record<string, string
 export function formText(form: FormData, name: string): string {
   const values = form.getAll(name);
   if (values.length > 1 || values.some((v) => typeof v !== "string"))
-    throw new Error("Invalid field");
+    throw new Error(msg("invalidField"));
   return (values[0] as string | undefined) ?? "";
 }

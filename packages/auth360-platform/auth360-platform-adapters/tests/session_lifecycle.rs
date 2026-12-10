@@ -218,6 +218,27 @@ async fn refresh_race_outage_revocation_expiry_and_logout() {
             .status(),
         StatusCode::OK,
     );
+    auth360_platform_adapters::entitlements::configure(
+        &pool,
+        auth360_platform_adapters::entitlements::Policy {
+            revision: 1,
+            enabled: true,
+            paid_limit: None,
+            upgrade_url: None,
+        },
+        "fixture",
+    )
+    .await
+    .unwrap();
+    let denied_team = client
+        .post(format!("http://{platform_address}/v1/workspaces"))
+        .header("x-auth360-bff-key", bff)
+        .header("x-auth360-session", &handle)
+        .json(&serde_json::json!({"name":"Additional workspace"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied_team.status().as_u16(), 403);
     let endpoint = format!("http://{platform_address}/v1/workspaces/{workspace}/deployments");
     for (product, status, code) in [
         ("unknown", 404, "not_found"),
@@ -233,6 +254,114 @@ async fn refresh_race_outage_revocation_expiry_and_logout() {
             assert_eq!(body["error"], code);
         }
     }
+
+    for (path, field, expected) in [
+        ("entitlements", "used", serde_json::json!(1)),
+        (
+            "provisioning-context",
+            "presentation",
+            serde_json::json!("local_developer"),
+        ),
+    ] {
+        let response = client
+            .get(format!(
+                "http://{platform_address}/v1/workspaces/{workspace}/{path}"
+            ))
+            .header("x-auth360-bff-key", bff)
+            .header("x-auth360-session", &handle)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let body: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(body[field], expected);
+        let foreign = client
+            .get(format!(
+                "http://{platform_address}/v1/workspaces/{}/{path}",
+                Uuid::new_v4()
+            ))
+            .header("x-auth360-bff-key", bff)
+            .header("x-auth360-session", &handle)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(foreign.status().as_u16(), 404);
+    }
+    let exhausted = client.post(&endpoint).header("x-auth360-bff-key",bff).header("x-auth360-session",&handle).json(&serde_json::json!({"product":"customer-identity","name":"Second","administrator_identifier":"operator@example.test","idempotency_key":"http-second-request"})).send().await.unwrap();
+    assert_eq!(exhausted.status().as_u16(), 429);
+    assert_eq!(
+        exhausted.json::<serde_json::Value>().await.unwrap()["error"],
+        "entitlement_limit_reached"
+    );
+    sqlx::query(
+        "UPDATE platform_memberships SET role='viewer' WHERE workspace_id=$1 AND principal_id=$2",
+    )
+    .bind(workspace)
+    .bind(principal)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let summary = client
+        .get(format!(
+            "http://{platform_address}/v1/workspaces/{workspace}/entitlements"
+        ))
+        .header("x-auth360-bff-key", bff)
+        .header("x-auth360-session", &handle)
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(summary["reason"], "forbidden");
+    assert_eq!(summary["can_create"], false);
+    sqlx::query(
+        "UPDATE platform_memberships SET role='owner' WHERE workspace_id=$1 AND principal_id=$2",
+    )
+    .bind(workspace)
+    .bind(principal)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Presentation reflects trusted runtime selection and fails closed on missing metadata.
+    sqlx::query("UPDATE platform_runtime SET backend='kubernetes' WHERE singleton")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let context = client
+        .get(format!(
+            "http://{platform_address}/v1/workspaces/{workspace}/provisioning-context"
+        ))
+        .header("x-auth360-bff-key", bff)
+        .header("x-auth360-session", &handle)
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(context["presentation"], "managed");
+    sqlx::query("DELETE FROM platform_runtime")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let missing = client
+        .get(format!(
+            "http://{platform_address}/v1/workspaces/{workspace}/provisioning-context"
+        ))
+        .header("x-auth360-bff-key", bff)
+        .header("x-auth360-session", &handle)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing.status().as_u16(), 503);
+    sqlx::query(
+        "INSERT INTO platform_runtime VALUES(true,'compose','http://localhost:3000','localhost')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_jobs")
         .fetch_one(&pool)
         .await

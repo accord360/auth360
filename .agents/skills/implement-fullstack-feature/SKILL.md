@@ -19,8 +19,7 @@ commands; all documented commands run from the repository root unless stated.
 2. Define the behavior, affected clients, failure cases, and acceptance checks.
 3. Search for the closest existing slice and identify every affected boundary.
 4. Keep request and response DTOs beside their API handlers. Place genuinely
-   cross-cutting definitions in the owning platform/product package (or
-   `apps/auth360-api-old/src/contracts` for legacy work). Keep database
+   cross-cutting definitions in the owning platform/product adapter package. Keep database
    rows and internal state in their owning API features.
 5. If persistence changes, read
    `../evolve-database-schema/SKILL.md` before editing migrations or queries.

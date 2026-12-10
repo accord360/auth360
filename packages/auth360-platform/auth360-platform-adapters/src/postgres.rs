@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 /// Latest platform schema required for serving business requests.
-pub const SCHEMA_VERSION: i32 = 7;
+pub const SCHEMA_VERSION: i32 = 8;
 const INITIALIZATION_LOCK: i64 = 0x504C4154464F524D;
 
 /// Safe initialization failure; database URLs and driver details are not exposed.
@@ -29,7 +29,7 @@ pub async fn initialize(url: &str, installation: Uuid) -> Result<PgPool, Unavail
             if !tables.iter().any(|name| name == "platform_installation") {
                 return Err(Unavailable);
             }
-            let compatible: bool = sqlx::query_scalar("SELECT count(*) = 1 AND coalesce(bool_and(singleton AND product = 'auth360-platform' AND installation_id = $1 AND schema_version IN (1,2,3,4,5,6,7)), false) FROM platform_installation")
+            let compatible: bool = sqlx::query_scalar("SELECT count(*) = 1 AND coalesce(bool_and(singleton AND product = 'auth360-platform' AND installation_id = $1 AND schema_version IN (1,2,3,4,5,6,7,8)), false) FROM platform_installation")
                 .bind(installation).fetch_one(&mut connection).await.map_err(|_| Unavailable)?;
             if !compatible || tables.iter().any(|name| !name.starts_with("platform_") && name != "_sqlx_migrations") {
                 return Err(Unavailable);
@@ -39,7 +39,7 @@ pub async fn initialize(url: &str, installation: Uuid) -> Result<PgPool, Unavail
         // crash during first initialization. Migrator supports an outer transaction.
         let mut tx = connection.begin().await.map_err(|_| Unavailable)?;
         MIGRATIONS.run(&mut *tx).await.map_err(|_| Unavailable)?;
-        sqlx::query("INSERT INTO platform_installation(singleton, product, installation_id, schema_version) VALUES (true, 'auth360-platform', $1, 7) ON CONFLICT (singleton) DO NOTHING")
+        sqlx::query("INSERT INTO platform_installation(singleton, product, installation_id, schema_version) VALUES (true, 'auth360-platform', $1, 8) ON CONFLICT (singleton) DO NOTHING")
             .bind(installation).execute(&mut *tx).await.map_err(|_| Unavailable)?;
         tx.commit().await.map_err(|_| Unavailable)?;
         connection.close().await.map_err(|_| Unavailable)?;

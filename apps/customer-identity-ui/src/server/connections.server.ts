@@ -1,3 +1,4 @@
+import { msg } from "@auth360/ui-localization";
 import { createHash } from "node:crypto";
 import { formText, uuid } from "../lib/operations";
 import { externalNavigation } from "../features/hosted/document";

@@ -1,3 +1,5 @@
+import { msg, number } from "@auth360/ui-localization";
+import { ViewerInstant } from "@auth360/ui-localization/instant";
 import { AlertCircle, CheckCircle2, ChevronDown, Plug, Plus, RefreshCw } from "lucide-react";
 import { Button, CopyValue } from "@auth360/identity-core-ui";
 import type { Json } from "./models";
@@ -20,33 +22,34 @@ function accountLabel(connection: Connection) {
   return subject.includes("@")
     ? subject
     : subject
-      ? `Account ending ${subject.slice(-4)}`
-      : "Connected account";
+      ? msg("accountEndingDigits", { v0: subject.slice(-4) })
+      : msg("connectedAccount");
 }
 function recordedCount(value: Json | undefined) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
-    ? value.toLocaleString("en")
-    : "Unavailable";
+    ? number(value)
+    : msg("unavailable");
 }
 
 function permissionLabel(connection: Connection, index: number) {
   const scopes = connectionScopes(connection);
   const labels: string[] = [];
   if (scopes.includes("https://www.googleapis.com/auth/calendar.freebusy"))
-    labels.push("Calendar availability");
+    labels.push(msg("calendarAvailability"));
   if (scopes.includes("https://www.googleapis.com/auth/calendar.readonly"))
-    labels.push("Calendar events");
-  if (scopes.includes("https://www.googleapis.com/auth/gmail.readonly")) labels.push("Read email");
+    labels.push(msg("calendarEvents"));
+  if (scopes.includes("https://www.googleapis.com/auth/gmail.readonly"))
+    labels.push(msg("readEmail"));
   if (scopes.includes("https://www.googleapis.com/auth/gmail.compose"))
-    labels.push("Create email drafts");
-  if (scopes.includes("https://www.googleapis.com/auth/gmail.send")) labels.push("Send email");
+    labels.push(msg("createEmailDrafts"));
+  if (scopes.includes("https://www.googleapis.com/auth/gmail.send")) labels.push(msg("sendEmail"));
   if (!labels.length && scopes.some((scope) => ["id", "profile", "email"].includes(scope)))
-    labels.push("Account profile");
+    labels.push(msg("accountProfile"));
   return labels.length
     ? labels.join(" and ")
     : scopes.every((scope) => scope === "openid")
-      ? "Confirm account identity"
-      : `Additional permissions ${index + 1}`;
+      ? msg("confirmAccountIdentity")
+      : msg("additionalPermissionsCount", { v0: index + 1 });
 }
 
 function accountGroups(connections: Connection[]) {
@@ -88,15 +91,15 @@ export function CustomerConnections({
     ) {
       services.push({
         id: connection.connector_id,
-        name: text(connection.name, "Unavailable service"),
+        name: text(connection.name, msg("unavailableService")),
       });
     }
   }
   return (
-    <section className="connection-services" aria-label="Available services">
+    <section className="connection-services" aria-label={msg("availableServices")}>
       <div className="connection-services-intro">
-        <h2>Your services</h2>
-        <p>Connect an account, then choose which applications can use it.</p>
+        <h2>{msg("yourServices")}</h2>
+        <p>{msg("connectAccountThenChooseWhichApplicationsCanUse")}</p>
       </div>
       <div className="connection-service-list">
         {services.map((connector) => {
@@ -125,21 +128,25 @@ export function CustomerConnections({
                           <AlertCircle size={13} aria-hidden="true" />
                         )}{" "}
                         {!ready
-                          ? "Connection needs attention"
+                          ? msg("connectionNeedsAttention")
                           : accounts.length === 1
-                            ? "Account connected"
-                            : `${accounts.length} accounts connected`}
+                            ? msg("accountConnected")
+                            : msg("connectedAccountCount", { v0: accounts.length })}
                       </>
                     ) : (
-                      "Not connected"
+                      msg("notConnected")
                     )}
                   </p>
                 </div>
                 {!owned.length && available && (
                   <form method="post" action={`${base}/connections/${connector.id}/start`}>
                     <input type="hidden" name="_csrf" value={csrf} />
-                    <Button size="sm" aria-label={`Connect ${connector.name}`}>
-                      <Plus size={14} /> Connect
+                    <Button
+                      size="sm"
+                      aria-label={msg("connectNamedProvider", { v0: connector.name })}
+                    >
+                      <Plus size={14} />
+                      {msg("inlineConnect")}
                     </Button>
                   </form>
                 )}
@@ -166,8 +173,13 @@ export function CustomerConnections({
                   <form method="post" action={`${base}/connections/${connector.id}/start`}>
                     <input type="hidden" name="_csrf" value={csrf} />
                     <input type="hidden" name="reconnect_account_id" value={text(item.id)} />
-                    <Button size="sm" variant="outline" aria-label={`Reconnect ${label}`}>
-                      <RefreshCw size={13} /> Reconnect
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={msg("reconnectNamedProvider", { v0: label })}
+                    >
+                      <RefreshCw size={13} />
+                      {msg("inlineReconnect")}
                     </Button>
                   </form>
                 );
@@ -179,52 +191,47 @@ export function CustomerConnections({
                     </div>
                     <div className="connection-activity">
                       <p>
-                        Last connected:{" "}
+                        {msg("lastConnected")}{" "}
                         {typeof connection.last_connected_at_seconds === "number" ? (
-                          <time
-                            dateTime={new Date(
-                              connection.last_connected_at_seconds * 1000,
-                            ).toISOString()}
-                          >
-                            {new Date(connection.last_connected_at_seconds * 1000).toLocaleString(
-                              "en",
-                              { timeZone: "UTC", timeZoneName: "short" },
-                            )}
-                          </time>
+                          <ViewerInstant value={connection.last_connected_at_seconds} />
                         ) : (
-                          "Unavailable"
+                          msg("unavailable")
                         )}
                       </p>
                       <dl className="connection-activity-counts">
                         <div>
-                          <dt>Provider tokens obtained</dt>
+                          <dt>{msg("providerTokensObtained")}</dt>
                           <dd>{recordedCount(connection.provider_tokens_obtained)}</dd>
                         </div>
                         <div>
-                          <dt>Access supplied to apps</dt>
+                          <dt>{msg("accessSuppliedToApps")}</dt>
                           <dd>{recordedCount(connection.access_deliveries)}</dd>
                         </div>
                       </dl>
                       <p className="connection-service-muted">
-                        Recorded successful activity. Repeated access deliveries can use the same
-                        token.
+                        {msg("recordedSuccessfulActivityRepeatedAccessDeliveriesCanUse")}
                       </p>
                     </div>
                     {!text(connection.account_email) &&
                       connection.account_label_supported === true && (
                         <p className="connection-service-muted text-xs">
-                          Account email is unavailable.
+                          {msg("accountEmailIsUnavailable")}
                         </p>
                       )}
                     {
-                      <div className="connection-permissions" aria-label="Account permission sets">
-                        <p className="connection-service-muted">Permissions</p>
+                      <div
+                        className="connection-permissions"
+                        aria-label={msg("accountPermissionSets")}
+                      >
+                        <p className="connection-service-muted">{msg("permissions")}</p>
                         {displayedPermissions.map((item, index) => (
                           <div className="connection-permission-row" key={text(item.id)}>
                             <span>
                               {permissionLabel(item, index)}
                               {item.status !== "ready" && (
-                                <span className="connection-service-muted"> · Needs attention</span>
+                                <span className="connection-service-muted">
+                                  {msg("needsAttention")}
+                                </span>
                               )}
                             </span>
                           </div>
@@ -233,33 +240,39 @@ export function CustomerConnections({
                     }
                     <details className="connection-account-details">
                       <summary>
-                        Manage account <ChevronDown size={13} aria-hidden="true" />
+                        {msg("manageAccount")}
+                        <ChevronDown size={13} aria-hidden="true" />
                       </summary>
                       <div className="connection-account-settings">
                         <dl>
-                          <dt>Provider account ID</dt>
+                          <dt>{msg("providerAccountId")}</dt>
                           <dd>
                             <CopyValue
                               value={text(connection.account_subject, "Unavailable")}
-                              label="provider account ID"
+                              label={msg("inlineProviderAccountId")}
                             />
                           </dd>
                         </dl>
                         {permissions.map((item, index) => (
                           <div key={text(item.id)}>
                             {multiple && <p>{permissionLabel(item, index)}</p>}
-                            <p className="connection-service-muted">Status: {text(item.status)}</p>
-                            <ul aria-label="Provider-granted permissions">
+                            <p className="connection-service-muted">
+                              {msg("inlineStatus")}
+                              {text(item.status)}
+                            </p>
+                            <ul aria-label={msg("providerGrantedPermissions")}>
                               {connectionScopes(item).map((scope) => (
                                 <li key={scope}>
-                                  <CopyValue value={scope} label="provider permission" />
+                                  <CopyValue value={scope} label={msg("providerPermission")} />
                                 </li>
                               ))}
                             </ul>
                             <a href={`${base}/account/connections/${text(item.id)}`}>
                               {multiple
-                                ? `${permissionLabel(item, index)}: permissions and disconnect`
-                                : "Permissions and disconnect"}
+                                ? msg("providerPermissionsAndDisconnect", {
+                                    v0: permissionLabel(item, index),
+                                  })
+                                : msg("permissionsAndDisconnect")}
                             </a>
                           </div>
                         ))}
@@ -275,8 +288,13 @@ export function CustomerConnections({
                   action={`${base}/connections/${connector.id}/start`}
                 >
                   <input type="hidden" name="_csrf" value={csrf} />
-                  <Button size="sm" variant="ghost" aria-label={`Connect ${connector.name}`}>
-                    <Plus size={13} /> Connect another account
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={msg("connectNamedProvider", { v0: connector.name })}
+                  >
+                    <Plus size={13} />
+                    {msg("connectAnotherAccount")}
                   </Button>
                 </form>
               )}
@@ -286,17 +304,13 @@ export function CustomerConnections({
       </div>
       {!services.length && (
         <p className="connection-service-note">
-          No services are available yet. Ask your administrator to enable a connected app.
+          {msg("noServicesAreAvailableYetAskYourAdministrator")}
         </p>
       )}
-      <p className="connection-service-note">
-        Auth360 securely saves the ability to renew these connections until you disconnect or the
-        service ends access. Connections remain saved after an application's approval expires. Each
-        application needs your current approval to obtain access.
-      </p>
+      <p className="connection-service-note">{msg("auth360SecurelySavesAbilityToRenewThese")}</p>
       {nextHref && (
         <a className="console-button" href={nextHref}>
-          More accounts
+          {msg("moreAccounts")}
         </a>
       )}
     </section>

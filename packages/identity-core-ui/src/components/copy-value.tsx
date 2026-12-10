@@ -1,3 +1,4 @@
+import { useUIStrings } from "../lib/ui-text";
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { Button } from "./button";
@@ -15,6 +16,7 @@ export function CopyValue({
   /** Selectable server-only presentation for sensitive pages without hydration. */
   native?: boolean;
 }) {
+  const ui = useUIStrings();
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copy = async () => {
     try {
@@ -27,7 +29,7 @@ export function CopyValue({
   if (native && multiline)
     return (
       <textarea
-        aria-label={label ?? "Value to copy"}
+        aria-label={label ?? ui("Value to copy")}
         readOnly
         value={value}
         rows={Math.min(12, value.split("\n").length)}
@@ -37,7 +39,7 @@ export function CopyValue({
   if (native)
     return (
       <input
-        aria-label={label ?? "Value to copy"}
+        aria-label={label ?? ui("Value to copy")}
         readOnly
         value={value}
         className="w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
@@ -45,10 +47,14 @@ export function CopyValue({
     );
   if (!label)
     return (
-      <button type="button" className="copy-value" aria-label="Copy value" onClick={copy}>
+      <button type="button" className="copy-value" aria-label={ui("Copy value")} onClick={copy}>
         {status === "copied" ? <Check size={14} /> : <Copy size={14} />}
         <span role="status">
-          {status === "copied" ? "Copied" : status === "failed" ? "Select to copy" : "Copy"}
+          {status === "copied"
+            ? ui("Copied")
+            : status === "failed"
+              ? ui("Select to copy")
+              : ui("Copy")}
         </span>
       </button>
     );
@@ -67,7 +73,7 @@ export function CopyValue({
         {status === "copied" ? <Check /> : <Copy />}
       </Button>
       <span role="status" className="text-sm text-muted-foreground">
-        {status === "copied" ? "Copied" : status === "failed" ? "Unable to copy" : ""}
+        {status === "copied" ? ui("Copied") : status === "failed" ? ui("Unable to copy") : ""}
       </span>
     </span>
   );

@@ -50,6 +50,17 @@ See [the archived verification record](../openspec/changes/archive/2026-11-14-ad
 
 The directory login/signup pages link to passkeys when current policy allows them. Dedicated native routes are `/passkeys/signup`, `/passkeys/login`, `/passkeys/enroll`, `/passkeys/manage` and `/passkeys/recovery` under `/identity-directories/<id>`. Email links are captured on GET without consuming authority and require a confirmed native POST. Passwords, email proofs, recovery codes and restricted grants are never React hydration data. Ceremony pages run only the fixed hash-authorized local controller; unsupported browsers and disabled JavaScript receive explicit guidance. Public options and transient authenticator responses never enter analytics or browser storage.
 
+These remain customer pages: their task titles use trusted product context when
+available and neutral customer wording otherwise. The brand mark is non-interactive
+and does not open deployment administration. **Other sign-in methods** returns to
+the same directory's customer login, and available signup/recovery links follow
+current policy. Email-based enrollment and recovery use **Email address** wording;
+copy changes neither identifier acceptance nor existing passkey sequencing. Use
+the application's customer sign-in link to restart an expired flow, rather than
+the service landing page or administrator login. No hostname or RP configuration
+change is needed for this presentation update; the pinned-origin migration
+constraints above continue to apply independently.
+
 - **No passkey choice:** check operator RP configuration, then directory policy. A configured API with disabled directory policy is intentional.
 - **Wrong origin or no device prompt:** use the exact configured hostname and port, HTTPS in production, and a top-level browser window. `127.0.0.1` and `localhost` differ. Do not bypass certificate/origin checks.
 - **Expired or changed step:** restart enrollment/sign-in; proof lifetimes are bounded and current account, policy, source session and credential generations are checked again at commit.

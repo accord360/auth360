@@ -1,3 +1,4 @@
+import { msg, enumLabel } from "@auth360/ui-localization";
 import { SignOutDialog } from "../../features/sign-out-dialog";
 import { createFileRoute, useLoaderData } from "@tanstack/react-router";
 
@@ -17,34 +18,37 @@ function Workspaces() {
       <section className="mx-auto max-w-4xl space-y-8">
         <header>
           <p className="text-primary font-medium">AUTH360</p>
-          <h1 className="text-4xl font-semibold mt-3">Your workspaces</h1>
+          <h1 className="text-4xl font-semibold mt-3">{msg("yourWorkspaces")}</h1>
           <p className="text-muted-foreground mt-4">
-            Choose a workspace or create a team to manage your identity servers.
+            {msg("yourPersonalWorkspaceWasCreatedAutomaticallyAndIs")}
           </p>
         </header>
         {me.unavailable ? (
-          <p role="alert">Your workspace is temporarily unavailable. Please try again.</p>
+          <p role="alert">{msg("yourWorkspaceIsTemporarilyUnavailablePleaseTryAgain")}</p>
         ) : me.signedIn ? (
           <section className="space-y-4">
-            <h2 className="text-2xl font-semibold">Your workspaces</h2>
+            <h2 className="text-2xl font-semibold">{msg("yourWorkspaces")}</h2>
             <ul className="space-y-3">
               {me.workspaces.map((workspace) => (
                 <li key={workspace.id} className="rounded-xl border bg-card p-5">
                   <h3 className="font-medium">
                     <a className="text-primary underline" href={`/workspaces/${workspace.id}`}>
                       {workspace.name}
+                      {msg("openWorkspace")}
                     </a>
                   </h3>
                   <p className="text-sm text-muted-foreground mt-2">
-                    {workspace.kind === "personal" ? "Personal workspace" : "Team workspace"} ·{" "}
-                    {workspace.role.replaceAll("_", " ")}
+                    {workspace.kind === "personal"
+                      ? msg("personalWorkspace")
+                      : msg("teamWorkspace")}{" "}
+                    · {enumLabel(workspace.role)}
                   </p>
                 </li>
               ))}
             </ul>
             {me.nextCursor && (
               <a className="text-primary underline" href={`/workspaces?after=${me.nextCursor}`}>
-                Next workspaces
+                {msg("nextWorkspaces")}
               </a>
             )}
             <SignOutDialog />
@@ -54,30 +58,30 @@ function Workspaces() {
             href="/auth/start"
             className="inline-flex rounded-lg bg-primary px-6 py-3 text-primary-foreground"
           >
-            Sign in or create an account
+            {msg("signInOrCreateAccount")}
           </a>
         )}
         {me.signedIn && <TeamCreate />}
         <div className="grid gap-6 md:grid-cols-2">
           <article className="rounded-xl border bg-card p-6">
-            <h2 className="text-xl font-semibold">Customer Identity</h2>
+            <h2 className="text-xl font-semibold">{msg("customerIdentity")}</h2>
             <p className="text-muted-foreground mt-3">
-              Customer accounts, organizations and application authentication on your
-              infrastructure.
+              {msg("separateServerForYourApplicationCustomerAccountsOrganizations")}
             </p>
-            <p className="mt-6 text-sm">Create a local server from a workspace.</p>
+            <p className="mt-6 text-sm">
+              {msg("openWorkspaceToDiscoverCustomerIdentityAndReview")}
+            </p>
           </article>
           <article className="rounded-xl border bg-card p-6">
-            <h2 className="text-xl font-semibold">Workforce Identity</h2>
+            <h2 className="text-xl font-semibold">{msg("workforceIdentity")}</h2>
             <p className="text-muted-foreground mt-3">
-              Employee identity and access for your organization.
+              {msg("employeeIdentityAndAccessForYourOrganization")}
             </p>
-            <p className="mt-6 text-sm">Coming soon</p>
+            <p className="mt-6 text-sm">{msg("comingSoon")}</p>
           </article>
         </div>
         <p className="text-sm text-muted-foreground">
-          Your platform workspace is separate from the customer accounts and administrators in each
-          Customer Identity server.
+          {msg("yourPlatformWorkspaceIsSeparateFromCustomerAccounts")}
         </p>
       </section>
     </div>

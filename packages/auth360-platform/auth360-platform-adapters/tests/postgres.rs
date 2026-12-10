@@ -22,6 +22,18 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
     );
     let first = first.expect("first migration");
     let second = second.expect("concurrent restart");
+    auth360_platform_adapters::entitlements::configure(
+        &first,
+        auth360_platform_adapters::entitlements::Policy {
+            revision: 1,
+            enabled: true,
+            paid_limit: Some(60),
+            upgrade_url: None,
+        },
+        "fixture",
+    )
+    .await
+    .unwrap();
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_installation")
         .fetch_one(&first)
         .await
@@ -85,6 +97,9 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
         enroll_validated_human(&second, "https://issuer.test/directory", "subject-a")
     );
     let a = a.unwrap();
+    auth360_platform_adapters::entitlements::assign(&first, a.principal_id, "paid", "fixture")
+        .await
+        .unwrap();
     assert_eq!(a, b.unwrap());
     let other = enroll_validated_human(&first, "https://issuer.test/other", "subject-a")
         .await
@@ -207,6 +222,11 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
         .await
         .unwrap();
     assert_eq!(intents, 1);
+    let charges: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_server_reservations")
+        .fetch_one(&first)
+        .await
+        .unwrap();
+    assert_eq!(charges, 1, "audit failure rolls back the allowance too");
     let queued: i64 = sqlx::query_scalar("SELECT count(*) FROM platform_jobs")
         .fetch_one(&first)
         .await
@@ -338,9 +358,9 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
     let purged:bool=sqlx::query_scalar("SELECT protected_handoff IS NULL AND handoff_consumed_by IS NOT NULL FROM platform_deployment_secrets WHERE deployment_id=$1").bind(deployment_id).fetch_one(&first).await.unwrap();
     assert!(purged);
 
-    use auth360_platform_adapters::workspaces::{Error, change_member, create_team};
+    use auth360_platform_adapters::workspaces::{Error, change_member};
     use auth360_platform_domain::Role;
-    let team = create_team(&first, a.principal_id, "Team").await.unwrap();
+    let team = legacy_team(&first, a.principal_id, "Team").await;
     assert_eq!(
         change_member(&first, a.principal_id, team, a.principal_id, None, 1).await,
         Err(Error::Conflict)
@@ -423,9 +443,7 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
         opaque_token::{TokenContext, TokenPurpose},
     };
     use identity_core_domain::identity::{IdentityId, IdentityScope};
-    let invited_team = create_team(&first, a.principal_id, "Invited team")
-        .await
-        .unwrap();
+    let invited_team = legacy_team(&first, a.principal_id, "Invited team").await;
     let invitations = Invitations::new(
         first.clone(),
         &[31; 32],
@@ -664,6 +682,9 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
     let paging = enroll_validated_human(&first, "https://issuer.test/paging", "paging-owner")
         .await
         .unwrap();
+    auth360_platform_adapters::entitlements::assign(&first, paging.principal_id, "paid", "fixture")
+        .await
+        .unwrap();
     for index in 0..51 {
         let mut request = input();
         request.idempotency_key = format!("pagination-fixture-{index}");
@@ -777,4 +798,24 @@ async fn ownership_restart_concurrent_startup_and_foreign_rejection() {
         .execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str())
         .await
         .unwrap();
+}
+
+// Existing teams remain supported; seed legacy data without invoking creation.
+async fn legacy_team(pool: &sqlx::PgPool, owner: Uuid, name: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO platform_workspaces(id,kind,name) VALUES($1,'team',$2)")
+        .bind(id)
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO platform_memberships(workspace_id,principal_id,role) VALUES($1,$2,'owner')",
+    )
+    .bind(id)
+    .bind(owner)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
 }

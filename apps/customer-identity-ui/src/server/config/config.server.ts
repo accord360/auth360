@@ -6,14 +6,21 @@ export interface Config {
   local: boolean;
   keys: Buffer[];
   localMailboxUrl?: string;
+  platformAuthentication?: boolean;
 }
 function secret(env: NodeJS.ProcessEnv, name: string): string {
-  if (env[name] && env[`${name}_FILE`]) throw new Error(`Conflicting ${name} sources`);
+  if (env[name] && env[`${name}_FILE`])
+    throw new Error(`Conflicting configuration sources: ${name}`);
   return env[`${name}_FILE`]
     ? readFileSync(env[`${name}_FILE`]!, "utf8").trim()
     : (env[name] ?? "");
 }
 export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  if (
+    env.CUSTOMER_UI_PLATFORM_AUTHENTICATION &&
+    !["true", "false"].includes(env.CUSTOMER_UI_PLATFORM_AUTHENTICATION)
+  )
+    throw new Error("Invalid platform authentication presentation setting");
   const local = env.CUSTOMER_UI_ENVIRONMENT === "local";
   if (
     env.CUSTOMER_UI_TELEMETRY_ENABLED &&
@@ -35,7 +42,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
   function origin(name: string, internal = false) {
     const value = env[name];
-    if (!value) throw new Error(`Missing ${name}`);
+    if (!value) throw new Error(`Missing field: ${name}`);
     const url = new URL(value);
     if (
       url.username ||
@@ -48,7 +55,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
         url.protocol !== "https:" &&
         !(local && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
     )
-      throw new Error(`Invalid ${name}`);
+      throw new Error(`Invalid field value: ${name}`);
     return url.origin;
   }
   const keys = secret(env, "CUSTOMER_UI_SESSION_KEYS")
@@ -87,6 +94,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   )
     throw new Error("Invalid UI base path");
   return {
+    platformAuthentication: env.CUSTOMER_UI_PLATFORM_AUTHENTICATION === "true",
     basePath,
     localMailboxUrl,
     apiUrl: origin("API_URL", true),

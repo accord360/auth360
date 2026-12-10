@@ -60,7 +60,7 @@ async function register(page: Page, name: string) {
 }
 async function login(page: Page, email: string) {
   await page.goto(`/identity-directories/${directory}/passkeys/login`);
-  await page.getByLabel("Email address", { exact: true }).fill(email);
+  await page.getByLabel("Email address or username", { exact: true }).fill(email);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Use passkey", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/identity-directories/${directory}/account$`));
@@ -247,7 +247,7 @@ test("passkeys: password-free signup, backup, rotation, lost-all recovery and fr
   await page.goto(rp + "/start");
   await expect(page).toHaveURL(/\/login$/);
   await page.getByRole("link", { name: "Sign in with a passkey", exact: true }).click();
-  await page.getByLabel("Email address", { exact: true }).fill(email);
+  await page.getByLabel("Email address or username", { exact: true }).fill(email);
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Use passkey", exact: true }).click();
   await expect(page.getByText(`Organization: ${org.id}`, { exact: true })).toBeVisible();
@@ -277,9 +277,9 @@ test("passkeys: existing password account enrollment preserves its password", as
   await page.goto(await mail(request, email, "activation"));
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.goto(base + "/login");
-  await page.getByLabel("Identifier", { exact: true }).fill(email);
+  await page.getByLabel("Email address or username", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.goto(base + "/passkeys/enroll");
   await page.getByLabel("Current password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Verify password", exact: true }).click();

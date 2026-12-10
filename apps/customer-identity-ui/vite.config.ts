@@ -14,6 +14,7 @@ function styleVersion(): string {
     "src",
     "../../packages/identity-core-ui/src",
     "../../packages/customer-identity-console/src",
+    "../../packages/auth360-ui-localization/src",
   ]) {
     const dir = fileURLToPath(new URL(root, import.meta.url));
     for (const file of readdirSync(dir, { recursive: true }).map(String).sort()) {

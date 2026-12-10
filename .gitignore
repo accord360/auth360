@@ -64,3 +64,6 @@ docker-compose.override.yml.before-ui-upgrade
 /infra/kubernetes/private/
 /infra/kubernetes/config.local.json
 /infra/kubernetes/release.local.json
+
+# Local pnpm content-addressed dependency cache
+/.pnpm-store/

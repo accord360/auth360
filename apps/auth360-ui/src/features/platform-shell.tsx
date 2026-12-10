@@ -1,3 +1,6 @@
+import { msg } from "@auth360/ui-localization";
+import { currentPath } from "@auth360/ui-localization";
+import { LocaleControls } from "@auth360/ui-localization/controls";
 import { SignOutDialog } from "./sign-out-dialog";
 import { WorkspaceSelector } from "./workspace-selector";
 import type { Workspace } from "../server/platform.server";
@@ -50,51 +53,52 @@ export function PlatformNavigation({
         currentName={title}
         incomplete={workspaceListIncomplete}
       />
-      <nav className="space-y-5 p-3" aria-label="Platform navigation">
+      <nav className="space-y-5 p-3" aria-label={msg("platformNavigation")}>
         <section>
           <h2 className="px-3 mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Platform
+            {msg("platform")}
           </h2>
-          {link("/workspaces", "All workspaces", Layers)}
-          {link("/workspaces/guide", "Getting started", BookOpen)}
+          {link("/workspaces", msg("allWorkspaces"), Layers)}
+          {link("/workspaces/guide", msg("gettingStarted"), BookOpen)}
         </section>
         <section>
           <h2 className="px-3 mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Products
+            {msg("products")}
           </h2>
           {workspaceId ? (
-            link(`/workspaces/${workspaceId}`, "Customer Identity", Server)
+            link(`/workspaces/${workspaceId}`, msg("customerIdentity"), Server)
           ) : (
             <p className="px-3 py-2 text-sm text-muted-foreground">
-              Choose a workspace to manage products
+              {msg("chooseWorkspaceToManageProducts")}
             </p>
           )}
           <div className="flex items-center gap-3 px-3 py-2 text-sm text-muted-foreground">
             <UsersRound size={17} aria-hidden="true" />
             <span>
-              Workforce Identity<span className="block text-xs">Coming soon</span>
+              {msg("workforceIdentity")}
+              <span className="block text-xs">{msg("comingSoon")}</span>
             </span>
           </div>
         </section>
         {workspaceId && (
           <section>
             <h2 className="px-3 mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Workspace
+              {msg("workspace")}
             </h2>
             {["owner", "admin", "developer"].includes(role ?? "") &&
-              link(`/workspaces/${workspaceId}/new`, "Create server", Plus)}
+              link(`/workspaces/${workspaceId}/new`, msg("createServer"), Plus)}
             {["owner", "admin"].includes(role ?? "") &&
-              link(`/workspaces/${workspaceId}/settings`, "Members and settings", Settings)}
+              link(`/workspaces/${workspaceId}/settings`, msg("membersAndSettings"), Settings)}
             {role &&
               role !== "viewer" &&
-              link(`/workspaces/${workspaceId}/reports`, "Activity and reports", Activity)}
+              link(`/workspaces/${workspaceId}/reports`, msg("activityAndReports"), Activity)}
           </section>
         )}
       </nav>
       <SidebarAccount
-        name="Platform account"
+        name={msg("platformAccount")}
         accountHref="/workspaces"
-        subtitle="Workspace overview"
+        subtitle={msg("workspaceOverview")}
         signOutHref="/auth/logout"
         signOutControl={<SignOutDialog icon />}
       />
@@ -105,7 +109,7 @@ export function PlatformShell({
   children,
   workspaceId,
   role,
-  title = "All workspaces",
+  title = msg("allWorkspaces"),
   workspaces = [],
   workspaceListIncomplete = false,
 }: {
@@ -120,9 +124,14 @@ export function PlatformShell({
     <ConsoleShell
       brandHref="/workspaces"
       productName="Auth360"
-      audience="Platform workspace"
+      audience={msg("platformWorkspace")}
       breadcrumb={title}
-      headerActions={<PlatformAppearance />}
+      headerActions={
+        <>
+          <LocaleControls returnTo={currentPath()} />
+          <PlatformAppearance />
+        </>
+      }
       sidebar={
         <PlatformNavigation
           workspaceId={workspaceId}
