@@ -108,8 +108,8 @@ it("ignores old root cookies and sibling mounts while retaining the current sess
   const pair = setCookie(config, "customer_ui_browser", "current", 60).split(";")[0];
   expect(
     mountedCookies(
-      `customer_ui_browser=old; ${pair}; customer_ui_browser_mount_other=foreign; auth360_appearance=dark.indigo; auth360_platform_session=private`,
+      `customer_ui_browser=old; ${pair}; customer_ui_browser_mount_other=foreign; auth360_appearance=dark.indigo; auth360_locale=hi; auth360_platform_session=private`,
       config,
     ),
-  ).toBe("customer_ui_browser=current; auth360_appearance=dark.indigo");
+  ).toBe("customer_ui_browser=current; auth360_appearance=dark.indigo; auth360_locale=hi");
 });

@@ -23,6 +23,9 @@ void test("gateway streams product responses without forwarding platform credent
       `customer_passkey_${id}_mount_${id}=wrong-path; Path=/; HttpOnly`,
       `customer_passkey_${id}_mount_${id}=foreign-domain; Path=${mount}/; Domain=localhost; HttpOnly`,
       "auth360_appearance=dark.indigo; Path=/; HttpOnly",
+      "auth360_locale=hi; Path=/; SameSite=Lax",
+      `auth360_locale=wrong-path; Path=${mount}/; SameSite=Lax`,
+      "auth360_locale=foreign-domain; Path=/; Domain=localhost",
     ]);
     res.end("product alive");
   });
@@ -47,7 +50,7 @@ void test("gateway streams product responses without forwarding platform credent
             headers: {
               Host: "localhost",
               Authorization: "Bearer platform-secret",
-              Cookie: `platform_session=secret; customer_ui_admin=product; customer_proof_admin_login=proof; customer_passkey_${id}_mount_${id}=restricted-grant; auth360_appearance=dark.indigo`,
+              Cookie: `platform_session=secret; customer_ui_admin=product; customer_proof_admin_login=proof; customer_passkey_${id}_mount_${id}=restricted-grant; auth360_appearance=dark.indigo; auth360_locale=hi; auth360_locale_untrusted=bad`,
               "X-Auth360-Bff": "secret",
             },
           },
@@ -66,7 +69,10 @@ void test("gateway streams product responses without forwarding platform credent
     assert(!observed.cookie.includes("platform_session"));
     assert(observed.cookie.includes("customer_proof_admin_login"));
     assert(observed.cookie.includes(`customer_passkey_${id}_mount_${id}=restricted-grant`));
-    assert.equal(result.headers["set-cookie"].length, 3);
+    assert(observed.cookie.includes("auth360_locale=hi"));
+    assert(!observed.cookie.includes("auth360_locale_untrusted"));
+    assert.equal(result.headers["set-cookie"].length, 4);
+    assert(result.headers["set-cookie"].includes("auth360_locale=hi; Path=/; SameSite=Lax"));
     assert(
       result.headers["set-cookie"].some((value) =>
         value.startsWith(`customer_passkey_${id}_mount_${id}=rotated-grant;`),

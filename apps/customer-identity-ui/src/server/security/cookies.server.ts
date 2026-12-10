@@ -107,7 +107,7 @@ export function mountedCookies(value: string, config: Config): string {
       const index = pair.indexOf("=");
       if (index < 1) return [];
       const name = pair.slice(0, index);
-      if (name === "auth360_appearance") return [pair];
+      if (name === "auth360_appearance" || name === "auth360_locale") return [pair];
       if (!name.startsWith("customer_") || !name.endsWith(suffix)) return [];
       return [name.slice(0, -suffix.length) + pair.slice(index)];
     })

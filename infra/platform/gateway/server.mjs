@@ -35,7 +35,7 @@ export function productCookies(value = "") {
     .split(";")
     .map((v) => v.trim())
     .filter((v) =>
-      /^(?:customer_ui_[a-zA-Z0-9_-]+|customer_(?:external|connection|flow|proof|return|interaction|passkey)[a-zA-Z0-9_-]*|auth360_appearance)=/.test(
+      /^(?:customer_ui_[a-zA-Z0-9_-]+|customer_(?:external|connection|flow|proof|return|interaction|passkey)[a-zA-Z0-9_-]*|auth360_(?:appearance|locale))=/.test(
         v,
       ),
     )
@@ -116,7 +116,7 @@ export function createGateway({
           if (key === "set-cookie" && target.mount) {
             outgoing[key] = value.filter((cookie) => {
               const name = cookie.split("=")[0];
-              if (name === "auth360_appearance")
+              if (name === "auth360_appearance" || name === "auth360_locale")
                 return /; Path=\/(?:;|$)/i.test(cookie) && !/;\s*Domain=/i.test(cookie);
               return (
                 productCookies(cookie.split(";")[0]) &&
