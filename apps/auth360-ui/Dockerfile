@@ -1,4 +1,4 @@
-FROM node:24.22.0-bookworm-slim AS build
+FROM node:26.14.0-bookworm-slim AS build
 WORKDIR /workspace
 RUN npm install --global vite-plus@1.3.0
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version ./
@@ -21,7 +21,7 @@ COPY packages/customer-identity-console packages/customer-identity-console
 COPY packages/auth360-platform-api-client packages/auth360-platform-api-client
 RUN vp run --filter @auth360/platform-ui build
 
-FROM node:24.22.0-bookworm-slim AS runtime
+FROM node:26.14.0-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 SERVER_SHUTDOWN_TIMEOUT=10
 COPY --from=build --chown=node:node /workspace/apps/auth360-ui/.output ./.output
