@@ -28,6 +28,7 @@ USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/auth360-worker"]
 
 FROM kubernetes-runtime AS kubernetes-api
+COPY --from=builder /app/target/release/platform-entitlements /usr/local/bin/platform-entitlements
 COPY --from=builder /app/target/release/auth360-api /usr/local/bin/auth360-api
 COPY --from=builder /app/target/release/rewrap-platform-secrets /usr/local/bin/rewrap-platform-secrets
 EXPOSE 3001
