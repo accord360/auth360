@@ -3,6 +3,8 @@ import { createRequire } from "node:module";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url)).replace(/\/$/, "");
@@ -177,7 +179,7 @@ const en = load(root + "/packages/auth360-ui-localization/src/en.json"),
     const port = reserve.address().port;
     await new Promise((r) => reserve.close(r));
     const origin = `http://localhost:${port}`;
-    const log = fs.openSync("/private/tmp/auth360-hindi-browser-" + app + ".log", "w");
+    const log = fs.openSync(join(tmpdir(), "auth360-hindi-browser-" + app + ".log"), "w");
     logs.push(log);
     let entry = ".output/server/index.mjs";
     if (app === "customer-identity-ui") {
