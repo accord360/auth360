@@ -13,6 +13,7 @@
     "@auth360/customer-identity-api-client": "workspace:*",
     "@auth360/customer-identity-console": "workspace:*",
     "@auth360/identity-core-ui": "workspace:*",
+    "@auth360/ui-localization": "workspace:*",
     "@tanstack/react-form": "1.33.5",
     "@tanstack/react-query": "5.104.5",
     "@tanstack/react-router": "1.170.45",
@@ -28,8 +29,7 @@
     "sonner": "2.0.8",
     "tailwind-merge": "3.7.0",
     "zod": "4.6.7",
-    "zustand": "5.0.15",
-    "@auth360/ui-localization": "workspace:*"
+    "zustand": "5.0.15"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",

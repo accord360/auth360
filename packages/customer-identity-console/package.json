@@ -10,10 +10,10 @@
   },
   "dependencies": {
     "@auth360/identity-core-ui": "workspace:*",
+    "@auth360/ui-localization": "workspace:*",
     "@tanstack/react-form": "1.33.5",
     "lucide-react": "1.60.0",
-    "zod": "4.6.7",
-    "@auth360/ui-localization": "workspace:*"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/react": "19.3.0",
