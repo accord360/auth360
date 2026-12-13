@@ -178,7 +178,7 @@ const en = load(root + "/packages/auth360-ui-localization/src/en.json"),
     await new Promise((r) => reserve.listen(0, "127.0.0.1", r));
     const port = reserve.address().port;
     await new Promise((r) => reserve.close(r));
-    const origin = `http://localhost:${port}`;
+    const origin = `http://127.0.0.1:${port}`;
     const log = fs.openSync(join(tmpdir(), "auth360-hindi-browser-" + app + ".log"), "w");
     logs.push(log);
     let entry = ".output/server/index.mjs";
@@ -202,8 +202,9 @@ const en = load(root + "/packages/auth360-ui-localization/src/en.json"),
     children.push(child);
     for (let i = 0; i < 100; i++) {
       try {
-        await fetch(origin);
-        return origin;
+        const page = await fetch(origin);
+        if (page.ok && (await page.text()).includes("a360-product-landing")) return origin;
+        throw new Error("Landing unavailable");
       } catch {}
       await new Promise((r) => setTimeout(r, 100));
     }

@@ -17,6 +17,13 @@ For host development, set `AUTH360_PLATFORM_UI_ENVIRONMENT=local`,
 `AUTH360_PLATFORM_BFF_KEYS_FILE`. Run `vp run --filter @auth360/platform-ui dev`.
 Production origins require HTTPS. Never place BFF keys in client-exposed variables.
 
+Open the exact configured origin when previewing a production build locally.
+For example, with `HOST=127.0.0.1` and `PORT=45211`, set
+`AUTH360_PLATFORM_UI_ORIGIN=http://127.0.0.1:45211` and open that URL.
+Using `localhost` instead produces HTTP 400 even on the public homepage.
+Likewise, match `CUSTOMER_UI_PUBLIC_ORIGIN` to the Customer Identity preview
+URL so same-origin preference submissions work.
+
 Checks: `vp run --filter @auth360/platform-ui typecheck`, `vp run --filter
 @auth360/platform-ui build`, and `vp run platform:contracts:check`.
 See [infrastructure](../../infra/platform/README.md) and the

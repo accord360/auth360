@@ -29,6 +29,25 @@ describe("platform BFF boundary", () => {
       ),
     ).toEqual({ signedIn: false });
   });
+  it("serves the configured loopback landing when the API is offline and rejects host aliases", async () => {
+    const origin = "http://127.0.0.1:3000";
+    vi.stubEnv("AUTH360_PLATFORM_UI_ORIGIN", origin);
+    const fetch = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetch);
+    const render = vi.fn(async () => {
+      const state = await landingSession(
+        new Request(origin, { headers: { cookie: "auth360_platform_session=expired" } }),
+      );
+      return Response.json(state);
+    });
+    expect((await secureRequest(new Request("http://localhost:3000/"), render)).status).toBe(400);
+    expect(render).not.toHaveBeenCalled();
+    const page = await secureRequest(new Request(origin), render);
+    expect(page.status).toBe(200);
+    expect(await page.json()).toEqual({ signedIn: false });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("projects only validated session status onto the public landing", async () => {
     vi.stubGlobal(
       "fetch",
