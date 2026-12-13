@@ -1652,8 +1652,3 @@
 .console-shell .console-topbar {
   padding-inline: max(var(--a360-console-gutter), (100% - var(--a360-content-max)) / 2);
 }
-.a360-product-landing header > a:last-child, .a360-product-landing nav > a {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 8px 14px;
-}

@@ -9,15 +9,24 @@ import { ArrowRight } from "lucide-react";
 export const Route = createFileRoute("/")({
   component: () => (
     <div className="a360-product-landing bg-background text-foreground">
-      <header className="flex flex-wrap justify-between">
+      <header className="auth-header">
         <a href={publicPath("/")} className="flex items-center gap-3 text-xl font-semibold">
           <AuthMark src={publicPath("/favicon.svg")} />
-          Auth360
+          <span>
+            Auth360<small>{msg("accord360Product")}</small>
+          </span>
         </a>
-        <div className="flex items-center gap-2 flex-wrap">
-          <PublicAppearance action={publicPath("/appearance")} />
-          <LocaleControls action={publicPath("/locale")} returnTo={publicPath("/")} />
-        </div>
+        <nav className="contents" aria-label={msg("mainNavigation")}>
+          <PublicAppearance
+            action={publicPath("/appearance")}
+            language={<LocaleControls action={publicPath("/locale")} returnTo={publicPath("/")} />}
+            accountAction={
+              <a href={publicPath("/admin/login")} aria-label={msg("inlineAdministratorSignIn")}>
+                {msg("signIn")}
+              </a>
+            }
+          />
+        </nav>
       </header>
       <main>
         <section className="a360-product-hero">

@@ -6,10 +6,10 @@
   --a360-muted: var(--muted-foreground);
   --a360-surface: var(--background);
   --a360-canvas: var(--background);
-  --a360-border: var(--input);
+  --a360-border: var(--border);
   --a360-control-border: var(--input);
   --a360-focus: var(--ring);
-  --a360-radius-sm: var(--radius);
+  --a360-radius-sm: var(--radius-sm);
   color-scheme: inherit;
   color: inherit;
   background: transparent;
@@ -20,4 +20,113 @@
    Tailwind's translate utility must not apply a second translation. */
 .auth360-locale [data-slot="native-select-icon"] {
   translate: none;
+}
+
+.auth-header {
+  display: flex;
+  flex-wrap: wrap;
+}
+.auth-header > a:first-child {
+  margin-right: auto;
+  line-height: 1.5;
+}
+.auth-header small {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.35px;
+}
+.auth360-locale .a360-language-switcher {
+  width: 100%;
+}
+/* The shared compact header hides the language glyph. Collapse its grid track too. */
+@media (max-width: 370px) {
+  .a360-header-language .auth360-locale .a360-language-switcher {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+[data-native-appearance] .a360-header-appearance {
+  margin-inline-start: auto;
+}
+.a360-header-appearance {
+  position: relative;
+}
+.a360-header-appearance :is(.appearance-trigger, .system-trigger) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  font: 500 14px/20px var(--a360-font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.a360-header-appearance .system-trigger {
+  padding-inline: 9px;
+}
+.a360-header-appearance .system-trigger:hover {
+  background: var(--surface-muted);
+}
+.a360-header-appearance .appearance-trigger:is(:hover, [data-state="open"]),
+.a360-header-appearance details[open] summary {
+  background: var(--accent);
+  color: var(--primary-foreground);
+}
+.a360-header-appearance .appearance-trigger svg:first-child {
+  width: 15px;
+  height: 15px;
+}
+.a360-header-appearance .appearance-trigger svg:last-child {
+  width: 13px;
+  height: 13px;
+}
+.topbar-actions {
+  flex-wrap: wrap;
+}
+[data-native-appearance]:not([data-enhanced]) .a360-header-appearance {
+  display: none;
+}
+.a360-header-appearance summary::-webkit-details-marker {
+  display: none;
+}
+.native-theme-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(240px, 80vw);
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-size: 14px;
+}
+.native-theme-panel button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 16px;
+  cursor: pointer;
+}
+.native-theme-panel [aria-checked="true"] .theme-switch {
+  background: var(--accent);
+}
+.native-theme-panel [aria-checked="true"] .theme-switch span {
+  transform: translateX(14px);
+  background: var(--surface);
+}
+.native-theme-panel select {
+  display: block;
+  width: 100%;
+  padding: 6px;
+  margin-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
 }

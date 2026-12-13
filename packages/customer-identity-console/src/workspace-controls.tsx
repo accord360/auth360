@@ -1,9 +1,10 @@
+import type { ReactNode } from "react";
 import { msg } from "@auth360/ui-localization";
 import { AppearanceControls as SharedAppearanceControls } from "@auth360/identity-core-ui/components/appearance-controls";
 import { ContextSwitcher } from "@auth360/identity-core-ui/components/context-switcher";
 import type { Page } from "./models";
 
-export function AppearanceControls({ page }: { page: Page }) {
+export function AppearanceControls({ page, language }: { page: Page; language: ReactNode }) {
   const { mode, palette } = page.appearance ?? { mode: "light", palette: "accord360" };
   const returnTo =
     page.path + (page.query.action ? `?action=${encodeURIComponent(page.query.action)}` : "");
@@ -16,6 +17,7 @@ export function AppearanceControls({ page }: { page: Page }) {
   );
   return (
     <SharedAppearanceControls
+      language={language}
       appearance={{ mode, palette }}
       action={page.themePath ?? "/theme"}
       hidden={hidden}

@@ -10,7 +10,7 @@ COPY packages/identity-core-ui/package.json packages/identity-core-ui/package.js
 COPY packages/customer-identity-console/package.json packages/customer-identity-console/package.json
 COPY packages/auth360-platform-api-client/package.json packages/auth360-platform-api-client/package.json
 COPY packages/auth360-ui-localization/package.json packages/auth360-ui-localization/package.json
-COPY vendor/accord360-ui-0.7.0.tgz vendor/accord360-ui-0.7.0.tgz
+COPY vendor/accord360-ui-0.7.0-833854b318cd.tgz vendor/accord360-ui-0.7.0-833854b318cd.tgz
 RUN vp install --frozen-lockfile
 COPY packages/auth360-ui-localization packages/auth360-ui-localization
 COPY vite.config.ts tsconfig.json ./

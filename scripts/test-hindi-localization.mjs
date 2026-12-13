@@ -321,6 +321,11 @@ const en = load(root + "/packages/auth360-ui-localization/src/en.json"),
             await expect(arrow).toHaveCSS("right", "12px");
             const selectBox = await selector.boundingBox(),
               arrowBox = await arrow.boundingBox();
+            if (await page.locator(".a360-header-actions").count()) {
+              expect(selectBox.width).toBeGreaterThanOrEqual(96);
+              expect(arrowBox.x).toBeGreaterThan(selectBox.x + 50);
+              await expect(page.locator(".a360-header-system button")).toBeVisible();
+            }
             expect(
               Math.abs(selectBox.y + selectBox.height / 2 - arrowBox.y - arrowBox.height / 2),
             ).toBeLessThanOrEqual(1);

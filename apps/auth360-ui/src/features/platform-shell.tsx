@@ -1,6 +1,4 @@
 import { msg } from "@auth360/ui-localization";
-import { currentPath } from "@auth360/ui-localization";
-import { LocaleControls } from "@auth360/ui-localization/controls";
 import { SignOutDialog } from "./sign-out-dialog";
 import { WorkspaceSelector } from "./workspace-selector";
 import type { Workspace } from "../server/platform.server";
@@ -126,12 +124,7 @@ export function PlatformShell({
       productName={msg("platform")}
       audience={msg("platformWorkspace")}
       breadcrumb={title}
-      headerActions={
-        <>
-          <LocaleControls returnTo={currentPath()} />
-          <PlatformAppearance />
-        </>
-      }
+      headerActions={<PlatformAppearance />}
       sidebar={
         <PlatformNavigation
           workspaceId={workspaceId}

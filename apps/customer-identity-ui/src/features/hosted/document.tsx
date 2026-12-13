@@ -1,3 +1,4 @@
+import { NativeAppearance, nativeAppearanceScript } from "./native-appearance";
 import { AuthMark } from "@auth360/identity-core-ui/components/auth-mark";
 import { msg, translateKnown, currentLocale, currentPath } from "@auth360/ui-localization";
 import { UIStrings } from "@auth360/identity-core-ui";
@@ -141,14 +142,16 @@ export function Document({
                 </section>
               ) : (
                 <>
-                  <header className="flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex min-w-0 items-center gap-2 font-semibold text-primary">
+                  <header className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex basis-full items-center gap-2 font-semibold text-primary">
                       <AuthMark src={publicPath("/favicon.svg")} size={28} />
                       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{brand}</span>
                     </div>
-                    <div className="ml-auto">
-                      <LocaleControls action={publicPath("/locale")} returnTo={currentPath()} />
-                    </div>
+                    <NativeAppearance
+                      language={
+                        <LocaleControls action={publicPath("/locale")} returnTo={currentPath()} />
+                      }
+                    />
                   </header>
                   <h1 className="mt-8 mb-3 break-words text-2xl font-semibold [overflow-wrap:anywhere] sm:text-3xl">
                     {title}
@@ -195,6 +198,7 @@ export function document(
     );
   const hasSecrets = html.includes("data-secret-field");
   const scripts = [
+    ...(html.includes("data-native-appearance") ? [nativeAppearanceScript] : []),
     ...(html.includes("data-locale-auto-submit") ? [nativeLocaleScript] : []),
     ...(html.includes("data-required-message") ? [signInPreferencesScript] : []),
     ...(hasSecrets ? [secretVisibilityScript] : []),

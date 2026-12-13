@@ -1,4 +1,5 @@
 {
+  "useSystemAppearance": "Use system appearance",
   "systemMode": "System",
   "lightMode": "Light mode",
   "workspaceExamples": "From workspace to deployment",

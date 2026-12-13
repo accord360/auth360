@@ -182,13 +182,15 @@ export function CustomerWorkspace({
   return (
     <ConsoleShell
       headerActions={
-        <>
-          <LocaleControls
-            action={`${routes.native.replace(/\/native$/, "")}/locale`}
-            returnTo={page.path}
-          />
-          <AppearanceControls page={page} />
-        </>
+        <AppearanceControls
+          page={page}
+          language={
+            <LocaleControls
+              action={`${routes.native.replace(/\/native$/, "")}/locale`}
+              returnTo={page.path}
+            />
+          }
+        />
       }
       productName={msg("customerIdentity")}
       sidebar={sidebar}

@@ -72,7 +72,12 @@ describe("hosted document audience", () => {
       expect(html).toContain("<title>Sign in to Auth360 platform</title>");
       expect(html).not.toContain("Customer Identity");
       expect(html).not.toMatch(/<a\b/);
-      expect(html.match(/<button\b/g)).toHaveLength(1);
+      expect(html.match(/<button\b/g)).toHaveLength(kind === "ordinary" ? 3 : 1);
+      if (kind === "ordinary") {
+        expect(html).toContain("a360-header-actions");
+        expect(html).toContain('aria-label="Use system appearance"');
+        expect(html).toContain('role="switch"');
+      }
       expect(html).toContain("Change language");
       expect(html.match(/data-slot="language-switcher"/g)).toHaveLength(1);
       expect(html).toMatch(/<header[^>]*>[\s\S]*data-slot="language-switcher"[\s\S]*?<\/header>/);

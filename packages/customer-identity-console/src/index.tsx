@@ -244,13 +244,22 @@ export function ManagementConsole({
   return (
     <ConsoleShell
       headerActions={
-        <>
+        readOnlyShell ? (
           <LocaleControls
             action={`${routes.native.replace(/\/native$/, "")}/locale`}
             returnTo={page.path}
           />
-          {!readOnlyShell && <AppearanceControls page={page} />}
-        </>
+        ) : (
+          <AppearanceControls
+            page={page}
+            language={
+              <LocaleControls
+                action={`${routes.native.replace(/\/native$/, "")}/locale`}
+                returnTo={page.path}
+              />
+            }
+          />
+        )
       }
       productName={msg("customerIdentity")}
       brandIcon={routes.native.replace(/\/native$/, "") + "/favicon.svg"}

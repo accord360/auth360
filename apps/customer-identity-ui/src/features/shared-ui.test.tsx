@@ -45,7 +45,7 @@ it("renders theme controls as native forms with host-owned context", () => {
   expect(html).toContain('action="/preferences"');
   expect(html).toContain('method="post"');
   expect(html).toContain('value="system"');
-  expect(html).toContain('aria-pressed="true"');
+  expect(html).toContain('aria-checked="true"');
   expect(html).toContain('value="light"');
   expect(html).toContain("<noscript>");
   expect(html).not.toContain("<script");

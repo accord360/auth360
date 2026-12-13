@@ -1,7 +1,6 @@
 import { Verification, UseCases } from "@auth360/ui-localization/verification";
 import { AuthMark } from "@auth360/identity-core-ui/components/auth-mark";
 import { msg } from "@auth360/ui-localization";
-import { LocaleControls } from "@auth360/ui-localization/controls";
 import { motion } from "motion/react";
 import { AnimatedContent } from "../features/motion";
 import { createFileRoute } from "@tanstack/react-router";
@@ -20,23 +19,23 @@ function Landing() {
   const destination = signedIn ? "/workspaces" : "/auth/start";
   return (
     <div className="a360-product-landing bg-background text-foreground">
-      <header className="grid grid-cols-[1fr_auto] sm:flex">
+      <header className="auth-header">
         <a
           href="/"
           className="flex items-center gap-3 text-xl font-semibold"
           aria-label={msg("auth360Home")}
         >
           <AuthMark size={36} />
-          Auth360
+          <span>
+            Auth360<small>{msg("accord360Product")}</small>
+          </span>
         </a>
         <nav className="contents" aria-label={msg("mainNavigation")}>
-          <div className="col-span-2 row-start-2 flex items-center justify-end gap-3 sm:ml-auto">
-            <LocaleControls />
-            <PlatformAppearance />
-          </div>
-          <a href={destination} className="col-start-2 row-start-1 text-sm font-medium sm:ml-2">
-            {signedIn ? msg("openConsole") : msg("signIn")} <span aria-hidden="true">↗</span>
-          </a>
+          <PlatformAppearance
+            accountAction={
+              <a href={destination}>{signedIn ? msg("openConsole") : msg("signIn")}</a>
+            }
+          />
         </nav>
       </header>
       <main>

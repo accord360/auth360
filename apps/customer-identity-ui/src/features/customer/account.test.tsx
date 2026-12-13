@@ -61,7 +61,7 @@ describe("customer workspace", () => {
     expect(html).toContain("console-shell");
     expect(html).toContain("Personal information");
     expect(html).toContain('name="context" value="' + directory + '"');
-    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('aria-checked="true"');
     expect(html).not.toContain('href="/admin');
     expect(html).not.toContain("Management console");
   });
