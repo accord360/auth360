@@ -1,6 +1,5 @@
 import { msg } from "@auth360/ui-localization";
 import type { ReactNode } from "react";
-import { ShieldCheck } from "lucide-react";
 /** Static shell for credential-bearing documents: no hydration or client state. */
 export function NativePlatformShell({
   children,
@@ -29,9 +28,9 @@ export function NativePlatformShell({
     <div className="native-platform-shell">
       <aside className="native-platform-sidebar">
         <a href="/workspaces" className="console-brand">
-          <ShieldCheck className="text-primary" />
+          <img src="/favicon.svg" alt="" width="28" height="28" className="shrink-0 rounded-lg" />
           <span>
-            Auth360<small>{msg("platform")}</small>
+            Auth360<small>{msg("accord360Product")}</small>
           </span>
         </a>
         {navigation}

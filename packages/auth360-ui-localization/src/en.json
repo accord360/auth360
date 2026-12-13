@@ -199,6 +199,7 @@
   "auditPlaneFederation": "Federation",
   "auditPlaneProtocol": "Protocol",
   "auth360AccessTokenIssuedForBackendProvider": "Auth360 access token issued for this backend's provider authorization.",
+  "accord360Product": "An Accord360 product",
   "auth360Home": "Auth360 home",
   "auth360Platform": "Auth360 Platform",
   "auth360PlatformDescription": "The Auth360 platform",

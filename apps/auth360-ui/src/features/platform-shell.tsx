@@ -123,7 +123,7 @@ export function PlatformShell({
   return (
     <ConsoleShell
       brandHref="/workspaces"
-      productName="Auth360"
+      productName={msg("platform")}
       audience={msg("platformWorkspace")}
       breadcrumb={title}
       headerActions={

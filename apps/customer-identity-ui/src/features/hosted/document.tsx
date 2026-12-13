@@ -4,7 +4,7 @@ import { LocaleControls, nativeLocaleScript } from "@auth360/ui-localization/con
 import { nativeInstantScript } from "@auth360/ui-localization/instant";
 import { passkeyController } from "./passkey-controller";
 import { signInPreferencesScript } from "./sign-in-preferences";
-import { LoaderCircle, ShieldCheck } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
 import { publicPath } from "../../lib/base-path";
 import { createHash } from "node:crypto";
 import { SecretInput, secretVisibilityScript, Textarea } from "@auth360/identity-core-ui";
@@ -95,7 +95,13 @@ export function Document({
                 >
                   <header className="mb-6 flex flex-wrap items-center justify-between gap-3 text-left">
                     <div className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                      <ShieldCheck aria-hidden="true" className="size-5 shrink-0 text-primary" />
+                      <img
+                        src={publicPath("/favicon.svg")}
+                        alt=""
+                        width="28"
+                        height="28"
+                        className="shrink-0 rounded-lg"
+                      />
                       Auth360
                     </div>
                     <LocaleControls action={publicPath("/locale")} returnTo={currentPath()} />
@@ -119,7 +125,13 @@ export function Document({
                   >
                     <div className="inline-flex min-w-0 items-center gap-3 font-semibold">
                       <span className="rounded-xl bg-primary/10 p-2 text-primary">
-                        <ShieldCheck aria-hidden="true" className="size-6" />
+                        <img
+                          src={publicPath("/favicon.svg")}
+                          alt=""
+                          width="28"
+                          height="28"
+                          className="shrink-0 rounded-lg"
+                        />
                       </span>
                       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{brand}</span>
                     </div>
@@ -142,7 +154,13 @@ export function Document({
                 <>
                   <header className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex min-w-0 items-center gap-2 font-semibold text-primary">
-                      <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
+                      <img
+                        src={publicPath("/favicon.svg")}
+                        alt=""
+                        width="28"
+                        height="28"
+                        className="shrink-0 rounded-lg"
+                      />
                       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{brand}</span>
                     </div>
                     <div className="ml-auto">
@@ -154,6 +172,11 @@ export function Document({
                   </h1>
                   {children}
                 </>
+              )}
+              {!navigation && (
+                <footer className="mt-8 text-center text-xs text-muted-foreground">
+                  {msg("accord360Product")}
+                </footer>
               )}
             </main>
           )}

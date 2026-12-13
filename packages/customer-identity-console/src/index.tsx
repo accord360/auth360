@@ -253,6 +253,7 @@ export function ManagementConsole({
         </>
       }
       productName={msg("customerIdentity")}
+      brandIcon={routes.native.replace(/\/native$/, "") + "/favicon.svg"}
       brandHref={`${routes.admin}/identity-directories`}
       sidebar={sidebar}
       breadcrumb={<span>{page.directoryName ?? msg("workspace")}</span>}

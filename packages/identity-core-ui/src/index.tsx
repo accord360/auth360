@@ -3,12 +3,13 @@ export { UIStrings } from "./lib/ui-text";
 import type { ReactNode } from "react";
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from "./components/resizable";
 import { Dialog } from "radix-ui";
-import { ShieldCheck, X, Menu, ChevronRight } from "lucide-react";
+import { X, Menu, ChevronRight } from "lucide-react";
 
 /** A transport-free shell shared by independently authenticated product apps. */
 export function ConsoleShell({
   sidebar,
   brandHref,
+  brandIcon = "/favicon.svg",
   breadcrumb,
   headerActions,
   children,
@@ -20,6 +21,7 @@ export function ConsoleShell({
   productName?: string;
   sidebar: ReactNode;
   brandHref: string;
+  brandIcon?: string;
   breadcrumb: ReactNode;
   children: ReactNode;
 }) {
@@ -40,11 +42,10 @@ export function ConsoleShell({
         >
           <aside className="console-sidebar">
             <a href={brandHref} className="console-brand">
-              <span className="brand-icon">
-                <ShieldCheck size={21} />
-              </span>
+              <img className="brand-icon" src={brandIcon} alt="" width="37" height="37" />
               <span>
                 Auth360<small>{productName}</small>
+                <small>{ui("An Accord360 product")}</small>
               </span>
             </a>
             {sidebar}

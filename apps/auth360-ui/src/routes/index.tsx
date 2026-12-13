@@ -3,7 +3,7 @@ import { LocaleControls } from "@auth360/ui-localization/controls";
 import { motion } from "motion/react";
 import { AnimatedContent } from "../features/motion";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowRight, Fingerprint, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Fingerprint, Users } from "lucide-react";
 import { PlatformAppearance } from "../features/appearance";
 
 import { getLandingSession } from "../server/platform.functions";
@@ -24,7 +24,7 @@ function Landing() {
           className="flex items-center gap-3 text-xl font-semibold"
           aria-label={msg("auth360Home")}
         >
-          <ShieldCheck className="text-primary" size={30} aria-hidden="true" />
+          <img src="/favicon.svg" alt="" width="36" height="36" className="shrink-0 rounded-lg" />
           Auth360
         </a>
         <nav className="contents" aria-label={msg("mainNavigation")}>
@@ -107,7 +107,7 @@ function Landing() {
         </section>
       </main>
       <footer className="mx-auto flex max-w-6xl flex-wrap justify-between gap-3 border-t px-6 py-6 text-sm text-muted-foreground">
-        <span>Auth360</span>
+        <span>{msg("accord360Product")}</span>
         <span>{msg("customerIdentityWorkforceIdentityOnePlatform")}</span>
       </footer>
     </div>

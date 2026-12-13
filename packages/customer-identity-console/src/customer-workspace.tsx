@@ -192,6 +192,7 @@ export function CustomerWorkspace({
       }
       productName={msg("customerIdentity")}
       sidebar={sidebar}
+      brandIcon={routes.native.replace(/\/native$/, "") + "/favicon.svg"}
       brandHref={base + "/account"}
       audience={msg("myAccount")}
       breadcrumb={<span>{page.directoryName ?? msg("personalWorkspace")}</span>}

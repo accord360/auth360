@@ -3,7 +3,6 @@ import { UIStrings } from "@auth360/identity-core-ui";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Appearance } from "@auth360/identity-core-ui/lib/theme";
 import { Button } from "@auth360/identity-core-ui/components/button";
-import { ShieldCheck } from "lucide-react";
 import css from "../styles/app.css?url";
 
 export function statusPage(appearance: Appearance, cancelled = false) {
@@ -26,7 +25,13 @@ export function statusPage(appearance: Appearance, cancelled = false) {
           <UIStrings translate={translateKnown}>
             <main className="min-h-dvh grid place-items-center p-4">
               <section className="w-full max-w-md rounded-xl border bg-card p-6 space-y-5">
-                <ShieldCheck className="text-primary" size={28} aria-hidden="true" />
+                <img
+                  src="/favicon.svg"
+                  alt=""
+                  width="28"
+                  height="28"
+                  className="shrink-0 rounded-lg"
+                />
                 <h1 className="text-xl font-semibold">{title}</h1>
                 <p className="text-muted-foreground">
                   {cancelled
@@ -41,6 +46,7 @@ export function statusPage(appearance: Appearance, cancelled = false) {
                     <a href="/">{msg("returnToAuth360")}</a>
                   </Button>
                 </div>
+                <footer className="text-xs text-muted-foreground">{msg("accord360Product")}</footer>
               </section>
             </main>
           </UIStrings>
