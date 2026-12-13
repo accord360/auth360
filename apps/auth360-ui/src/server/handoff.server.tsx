@@ -1,3 +1,4 @@
+import { favicon } from "@auth360/identity-core-ui/lib/theme";
 import { translateKnown, msg, currentLocale } from "@auth360/ui-localization";
 import { UIStrings } from "@auth360/identity-core-ui";
 import { NativePlatformShell } from "../features/native-platform-shell";
@@ -27,7 +28,7 @@ export function administratorBase(origin: string, basePath: string): string | un
 export function handoffPage(
   workspace: string,
   password?: string,
-  appearance: Appearance = { mode: "light", palette: "emerald" },
+  appearance: Appearance = { mode: "light", palette: "accord360" },
   administratorUrl?: string,
 ) {
   return (
@@ -39,7 +40,11 @@ export function handoffPage(
           <meta name="viewport" content="width=device-width" />
           <title>{msg("initialAdministratorHandoffAuth360")}</title>
           <link rel="stylesheet" href={css} />
-          <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+          <link
+            rel="icon"
+            type="image/svg+xml"
+            href={favicon(appearance.mode)}
+          />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>

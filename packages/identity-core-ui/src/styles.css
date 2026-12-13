@@ -34,10 +34,12 @@
   font-weight: 500;
   margin-top: 1px;
 }
-.brand-icon {
-  flex-shrink: 0;
-  border-radius: 9px;
-}
+.auth-mark { display: inline-grid; flex-shrink: 0; }
+.auth-mark img { grid-area: 1 / 1; }
+.auth-mark img:last-child, [data-theme="dark"] .auth-mark img:first-child { display: none; }
+[data-theme="dark"] .auth-mark img:last-child { display: block; }
+.a360-product-art .auth-mark { display: contents; }
+
 .console-workspace {
   min-width: 0;
   display: flex;
@@ -67,7 +69,6 @@
 }
 .console-main {
   width: 100%;
-  max-width: 1440px;
   margin: 0 auto;
   padding: 36px 40px 60px;
   flex: 1;
@@ -1641,4 +1642,18 @@
     flex-basis: 100%;
     justify-content: flex-end;
   }
+}
+
+.console-shell .console-main {
+  max-width: calc(var(--a360-content-max) + 2 * var(--a360-console-gutter));
+  padding-inline: var(--a360-console-gutter);
+  padding-top: clamp(22px, 2.5vw, 32px);
+}
+.console-shell .console-topbar {
+  padding-inline: max(var(--a360-console-gutter), (100% - var(--a360-content-max)) / 2);
+}
+.a360-product-landing header > a:last-child, .a360-product-landing nav > a {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 14px;
 }

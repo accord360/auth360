@@ -1,3 +1,5 @@
+import { Verification, UseCases } from "@auth360/ui-localization/verification";
+import { AuthMark } from "@auth360/identity-core-ui/components/auth-mark";
 import { msg } from "@auth360/ui-localization";
 import { LocaleControls } from "@auth360/ui-localization/controls";
 import { motion } from "motion/react";
@@ -17,14 +19,14 @@ function Landing() {
   const { signedIn } = Route.useLoaderData();
   const destination = signedIn ? "/workspaces" : "/auth/start";
   return (
-    <div className="min-h-full bg-background text-foreground">
-      <header className="mx-auto grid max-w-6xl grid-cols-[1fr_auto] items-center gap-4 px-6 py-6 sm:flex">
+    <div className="a360-product-landing bg-background text-foreground">
+      <header className="grid grid-cols-[1fr_auto] sm:flex">
         <a
           href="/"
           className="flex items-center gap-3 text-xl font-semibold"
           aria-label={msg("auth360Home")}
         >
-          <img src="/favicon.svg" alt="" width="36" height="36" className="shrink-0 rounded-lg" />
+          <AuthMark size={36} />
           Auth360
         </a>
         <nav className="contents" aria-label={msg("mainNavigation")}>
@@ -37,28 +39,29 @@ function Landing() {
           </a>
         </nav>
       </header>
-      <main className="mx-auto max-w-6xl px-6 pb-16">
-        <AnimatedContent className="max-w-3xl py-16 md:py-24">
-          <p className="text-sm font-medium uppercase tracking-widest text-primary">
-            {msg("auth360PlatformDescription")}
-          </p>
-          <h1 className="mt-6 text-5xl font-semibold leading-tight tracking-tight md:text-7xl">
-            {msg("identityForEvery")}
-            <br />
-            {msg("sideOfYourBusiness")}
-          </h1>
-          <p className="mt-7 max-w-xl text-lg leading-relaxed text-muted-foreground">
-            {msg("bringYourIdentityProductsTogetherStartWithCustomer")}
-          </p>
-          <motion.a
-            whileHover={{ y: -2 }}
-            whileTap={{ scale: 0.98 }}
-            href={destination}
-            className="mt-9 inline-flex items-center gap-3 rounded-lg bg-primary px-6 py-3 font-medium text-primary-foreground"
-          >
-            {signedIn ? msg("goToYourWorkspace") : msg("getStarted")}{" "}
-            <ArrowRight size={18} aria-hidden="true" />
-          </motion.a>
+      <main>
+        <AnimatedContent className="a360-product-hero">
+          <div>
+            <div className="text-sm font-medium uppercase tracking-widest text-primary">
+              {msg("auth360PlatformDescription")}
+            </div>
+            <h1>
+              {msg("identityForEvery")}
+              <br />
+              <span>{msg("sideOfYourBusiness")}</span>
+            </h1>
+            <p>{msg("bringYourIdentityProductsTogetherStartWithCustomer")}</p>
+            <motion.a
+              whileHover={{ y: -2 }}
+              whileTap={{ scale: 0.98 }}
+              href={destination}
+              className="mt-9 inline-flex items-center gap-3 rounded-lg bg-primary px-6 py-3 font-medium text-primary-foreground"
+            >
+              {signedIn ? msg("goToYourWorkspace") : msg("getStarted")}{" "}
+              <ArrowRight size={18} aria-hidden="true" />
+            </motion.a>
+          </div>
+          <Verification />
         </AnimatedContent>
         <section aria-labelledby="products-heading">
           <h2 id="products-heading" className="text-2xl font-semibold">
@@ -105,8 +108,9 @@ function Landing() {
             </motion.article>
           </div>
         </section>
+        <UseCases platform />
       </main>
-      <footer className="mx-auto flex max-w-6xl flex-wrap justify-between gap-3 border-t px-6 py-6 text-sm text-muted-foreground">
+      <footer className="flex flex-wrap justify-between gap-3">
         <span>{msg("accord360Product")}</span>
         <span>{msg("customerIdentityWorkforceIdentityOnePlatform")}</span>
       </footer>

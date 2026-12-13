@@ -276,9 +276,11 @@ export async function secureRequest(
       if (`${value.mode}.${value.palette}` !== raw) throw new Error(msg("invalidAppearance"));
       const referer = request.headers.get("referer");
       const back = referer ? new URL(referer) : null;
-      response = redirect(back?.origin === c.origin ? back.pathname : "/", [
-        setCookie(appearanceCookieName, raw, 31536000),
-      ]);
+      const cookie = setCookie(appearanceCookieName, raw, 31536000);
+      response =
+        request.headers.get("X-Appearance") === "inline"
+          ? new Response(null, { status: 204, headers: { "Set-Cookie": cookie } })
+          : redirect(back?.origin === c.origin ? back.pathname : "/", [cookie]);
     } else if (url.pathname === "/auth/logout" && request.method === "GET") {
       response = new Response(logoutPage(appearance(request)), {
         headers: { "content-type": "text/html; charset=utf-8" },

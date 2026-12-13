@@ -1,3 +1,4 @@
+import { AuthMark } from "./components/auth-mark";
 import { useUIStrings } from "./lib/ui-text";
 export { UIStrings } from "./lib/ui-text";
 import type { ReactNode } from "react";
@@ -27,7 +28,7 @@ export function ConsoleShell({
 }) {
   const ui = useUIStrings();
   return (
-    <div className="console-shell">
+    <div className="console-shell a360-dashboard">
       <a className="skip-link" href="#main-content">
         {ui("Skip to content")}
       </a>
@@ -42,7 +43,7 @@ export function ConsoleShell({
         >
           <aside className="console-sidebar">
             <a href={brandHref} className="console-brand">
-              <img className="brand-icon" src={brandIcon} alt="" width="37" height="37" />
+              <AuthMark src={brandIcon} size={37} />
               <span>
                 Auth360<small>{productName}</small>
                 <small>{ui("An Accord360 product")}</small>
@@ -63,7 +64,10 @@ export function ConsoleShell({
                   <Dialog.Portal>
                     <Dialog.Overlay className="console-overlay" />
                     <Dialog.Content className="console-mobile-menu">
-                      <Dialog.Title className="font-semibold mb-5">{productName}</Dialog.Title>
+                      <Dialog.Title className="font-semibold mb-5 flex items-center gap-2">
+                        <AuthMark src={brandIcon} size={28} />
+                        {productName}
+                      </Dialog.Title>
                       <Dialog.Description className="sr-only">
                         Navigate your identity workspace.
                       </Dialog.Description>
@@ -87,7 +91,7 @@ export function ConsoleShell({
               {children}
             </main>
             <footer className="console-footer">
-              Auth360 <span>{ui("Customer identity management")}</span>
+              Auth360 <span>{ui("An Accord360 product")}</span>
             </footer>
           </div>
         </ResizablePanel>

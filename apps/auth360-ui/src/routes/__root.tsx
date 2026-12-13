@@ -1,3 +1,4 @@
+import { favicon } from "@auth360/identity-core-ui/lib/theme";
 import { msg, translateKnown, currentLocale } from "@auth360/ui-localization";
 import { UIStrings } from "@auth360/identity-core-ui";
 import { PlatformShell } from "../features/platform-shell";
@@ -23,7 +24,7 @@ export const Route = createRootRoute({
     ]);
     return { appearance, me };
   },
-  head: () => ({
+  head: ({ loaderData }) => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -31,7 +32,11 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: css },
-      { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" },
+      {
+        rel: "icon",
+        type: "image/svg+xml",
+        href: favicon(loaderData?.appearance.mode),
+      },
     ],
   }),
   shellComponent: Document,
@@ -53,7 +58,7 @@ export const Route = createRootRoute({
 function Document({ children }: { children: React.ReactNode }) {
   const appearance = Route.useLoaderData()?.appearance ?? {
     mode: "light" as const,
-    palette: "emerald" as const,
+    palette: "accord360" as const,
   };
   return (
     <html

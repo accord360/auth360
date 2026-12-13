@@ -1,3 +1,5 @@
+import { favicon } from "@auth360/identity-core-ui/lib/theme";
+import { AuthMark } from "@auth360/identity-core-ui/components/auth-mark";
 import { msg, translateKnown, currentLocale } from "@auth360/ui-localization";
 import { UIStrings } from "@auth360/identity-core-ui";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -19,19 +21,17 @@ export function statusPage(appearance: Appearance, cancelled = false) {
             {msg("auth360TitleSuffix")}
           </title>
           <link rel="stylesheet" href={css} />
-          <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+          <link
+            rel="icon"
+            href={favicon(appearance.mode)}
+            type="image/svg+xml"
+          />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>
             <main className="min-h-dvh grid place-items-center p-4">
               <section className="w-full max-w-md rounded-xl border bg-card p-6 space-y-5">
-                <img
-                  src="/favicon.svg"
-                  alt=""
-                  width="28"
-                  height="28"
-                  className="shrink-0 rounded-lg"
-                />
+                <AuthMark size={28} />
                 <h1 className="text-xl font-semibold">{title}</h1>
                 <p className="text-muted-foreground">
                   {cancelled

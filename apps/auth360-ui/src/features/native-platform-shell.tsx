@@ -1,3 +1,4 @@
+import { AuthMark } from "@auth360/identity-core-ui/components/auth-mark";
 import { msg } from "@auth360/ui-localization";
 import type { ReactNode } from "react";
 /** Static shell for credential-bearing documents: no hydration or client state. */
@@ -28,7 +29,7 @@ export function NativePlatformShell({
     <div className="native-platform-shell">
       <aside className="native-platform-sidebar">
         <a href="/workspaces" className="console-brand">
-          <img src="/favicon.svg" alt="" width="28" height="28" className="shrink-0 rounded-lg" />
+          <AuthMark size={28} />
           <span>
             Auth360<small>{msg("accord360Product")}</small>
           </span>

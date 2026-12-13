@@ -6,11 +6,12 @@
     ".": "./src/index.ts",
     "./server": "./src/server.ts",
     "./instant": "./src/instant.tsx",
+    "./verification": "./src/verification.tsx",
     "./controls": "./src/locale-controls.tsx",
     "./styles.css": "./src/styles.css"
   },
   "dependencies": {
-    "@accord360/ui": "file:../../vendor/accord360-ui-0.5.0.tgz",
+    "@accord360/ui": "file:../../vendor/accord360-ui-0.7.0.tgz",
     "@auth360/identity-core-ui": "workspace:*",
     "lucide-react": "1.60.0"
   },

@@ -1,7 +1,7 @@
 /** Supported palettes shared by all identity UI hosts. */
-export const palettes = ["emerald", "indigo", "amber", "slate"] as const;
+export const palettes = ["accord360", "emerald", "indigo", "amber", "slate"] as const;
 /** Supported explicit color schemes. */
-export const modes = ["light", "dark"] as const;
+export const modes = ["light", "dark", "system"] as const;
 export type Palette = (typeof palettes)[number];
 export type ThemeMode = (typeof modes)[number];
 /** Safe preference projection; storage and pre-paint application remain host-owned. */
@@ -16,7 +16,7 @@ export function parseAppearance(value: string | undefined | null): Appearance {
     modes.includes(mode as ThemeMode) &&
     palettes.includes(palette as Palette)
     ? { mode: mode as ThemeMode, palette: palette as Palette }
-    : { mode: "light", palette: "emerald" };
+    : { mode: "light", palette: "accord360" };
 }
 
 /** Public presentation preference shared by platform and product UIs on one host. */
@@ -28,4 +28,12 @@ export function readAppearance(read: (name: string) => string | undefined | null
   return parseAppearance(
     read(appearanceCookieName) ?? read("auth360_platform_appearance") ?? read("customer_ui_theme"),
   );
+}
+
+export function favicon(mode?: ThemeMode) {
+  return mode === "dark"
+    ? "/favicon-dark.svg"
+    : mode === "system"
+      ? "/favicon-system.svg"
+      : "/favicon.svg";
 }

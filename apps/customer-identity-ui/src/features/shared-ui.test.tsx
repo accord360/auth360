@@ -31,7 +31,7 @@ it("validates shared palettes without trusting stored HTML or unknown modes", ()
     'dark.indigo" onload="x',
     undefined,
   ])
-    expect(parseAppearance(invalid)).toEqual({ mode: "light", palette: "emerald" });
+    expect(parseAppearance(invalid)).toEqual({ mode: "light", palette: "accord360" });
 });
 
 it("renders theme controls as native forms with host-owned context", () => {
@@ -44,8 +44,8 @@ it("renders theme controls as native forms with host-owned context", () => {
   );
   expect(html).toContain('action="/preferences"');
   expect(html).toContain('method="post"');
-  expect(html).toContain('role="switch"');
-  expect(html).toContain('aria-checked="true"');
+  expect(html).toContain('value="system"');
+  expect(html).toContain('aria-pressed="true"');
   expect(html).toContain('value="light"');
   expect(html).toContain("<noscript>");
   expect(html).not.toContain("<script");
@@ -65,6 +65,6 @@ it("shares appearance across product hosts and preserves legacy preferences", ()
   expect(read({ customer_ui_theme: "light.amber" })).toEqual({ mode: "light", palette: "amber" });
   expect(read({ auth360_appearance: 'dark.indigo" onload=bad' })).toEqual({
     mode: "light",
-    palette: "emerald",
+    palette: "accord360",
   });
 });

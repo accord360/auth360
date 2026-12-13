@@ -158,12 +158,12 @@ describe("platform BFF boundary", () => {
   });
 });
 
-it.each(["light", "dark"])(
+it.each(["light", "dark", "system"])(
   "themes cancelled and failed callbacks in %s mode without reflecting callback data",
   async (mode) => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    for (const palette of ["emerald", "indigo", "amber", "slate"]) {
+    for (const palette of ["accord360", "emerald", "indigo", "amber", "slate"]) {
       for (const cancelled of [true, false]) {
         const response = await secureRequest(
           new Request(

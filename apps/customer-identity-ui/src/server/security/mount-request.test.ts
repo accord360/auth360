@@ -30,27 +30,30 @@ it("keeps readiness available outside the public mount", async () => {
   }
 });
 
-it.each(["light", "dark"])("preserves %s appearance and mount assets on errors", async (mode) => {
-  vi.stubEnv("CUSTOMER_UI_ENVIRONMENT", "local");
-  vi.stubEnv("CUSTOMER_UI_PUBLIC_ORIGIN", "http://localhost:3000");
-  vi.stubEnv("CUSTOMER_UI_BASE_PATH", "/customer-identity/platform-auth");
-  vi.stubEnv("CUSTOMER_UI_SESSION_KEYS", Buffer.alloc(32, 1).toString("base64url"));
-  vi.stubEnv("API_URL", "http://api:3002");
-  for (const palette of ["emerald", "indigo", "amber", "slate"]) {
-    const response = await secureRequest(
-      new Request(
-        "http://localhost:3000/customer-identity/platform-auth/identity-directories/816da5da-72b7-498c-abcd-f1785106934b/authorize",
-        { headers: { cookie: `auth360_appearance=${mode}.${palette}` } },
-      ),
-      () => new Response("unexpected"),
-    );
-    const html = await response.text();
-    expect(response.status).toBe(400);
-    expect(html).toContain(`data-theme="${mode}"`);
-    expect(html).toContain(`data-palette="${palette}"`);
-    expect(html).toContain("/customer-identity/platform-auth/assets/");
-  }
-});
+it.each(["light", "dark", "system"])(
+  "preserves %s appearance and mount assets on errors",
+  async (mode) => {
+    vi.stubEnv("CUSTOMER_UI_ENVIRONMENT", "local");
+    vi.stubEnv("CUSTOMER_UI_PUBLIC_ORIGIN", "http://localhost:3000");
+    vi.stubEnv("CUSTOMER_UI_BASE_PATH", "/customer-identity/platform-auth");
+    vi.stubEnv("CUSTOMER_UI_SESSION_KEYS", Buffer.alloc(32, 1).toString("base64url"));
+    vi.stubEnv("API_URL", "http://api:3002");
+    for (const palette of ["accord360", "emerald", "indigo", "amber", "slate"]) {
+      const response = await secureRequest(
+        new Request(
+          "http://localhost:3000/customer-identity/platform-auth/identity-directories/816da5da-72b7-498c-abcd-f1785106934b/authorize",
+          { headers: { cookie: `auth360_appearance=${mode}.${palette}` } },
+        ),
+        () => new Response("unexpected"),
+      );
+      const html = await response.text();
+      expect(response.status).toBe(400);
+      expect(html).toContain(`data-theme="${mode}"`);
+      expect(html).toContain(`data-palette="${palette}"`);
+      expect(html).toContain("/customer-identity/platform-auth/assets/");
+    }
+  },
+);
 
 it("persists the shared language preference through a managed mount without forwarding platform authority", async () => {
   vi.stubEnv("CUSTOMER_UI_ENVIRONMENT", "local");
@@ -83,4 +86,30 @@ it("persists the shared language preference through a managed mount without forw
   const html = await response.text();
   expect(html).toContain('lang="hi"');
   expect(html).toContain("भाषा");
+});
+
+it("saves only valid same-origin public preferences and keeps console context protected", async () => {
+  const origin = "http://localhost:3000";
+  vi.stubEnv("CUSTOMER_UI_ENVIRONMENT", "local");
+  vi.stubEnv("CUSTOMER_UI_PUBLIC_ORIGIN", origin);
+  vi.stubEnv("CUSTOMER_UI_BASE_PATH", "/customer-identity/platform-auth");
+  vi.stubEnv("CUSTOMER_UI_SESSION_KEYS", Buffer.alloc(32, 1).toString("base64url"));
+  vi.stubEnv("API_URL", "http://api:3002");
+  const post = (path: string, mode: string, source = origin) =>
+    secureRequest(
+      new Request(origin + "/customer-identity/platform-auth/" + path, {
+        method: "POST",
+        headers: { origin: source, "X-Appearance": "inline" },
+        body: new URLSearchParams({ mode, palette: "accord360", context: "admin" }),
+      }),
+      () => new Response("unexpected"),
+    );
+  const result = await post("appearance", "system");
+  expect(result.status).toBe(204);
+  expect(result.headers.get("set-cookie")).toContain(
+    "auth360_appearance=system.accord360; Path=/;",
+  );
+  expect((await post("appearance", "invalid")).status).toBe(400);
+  expect((await post("appearance", "dark", "https://other.example.test")).status).toBe(403);
+  expect((await post("theme", "dark")).status).toBe(403);
 });

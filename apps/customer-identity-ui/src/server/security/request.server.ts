@@ -4,6 +4,7 @@ import { passkeyRoute } from "../passkeys.server";
 import { createElement } from "react";
 import { assetResponse } from "../assets.server";
 import {
+  favicon,
   modes,
   palettes,
   readAppearance,
@@ -119,6 +120,22 @@ export async function secureRequest(
       response = new Response(upstream.ok ? "ready" : "unavailable", {
         status: upstream.ok ? 200 : 503,
       });
+    } else if (url.pathname === "/appearance") {
+      // Public preference only. The console's contextual /theme form stays session-bound.
+      if (request.method !== "POST") throw new ApiError(405);
+      const form = await request.formData();
+      const mode = formText(form, "mode"),
+        palette = formText(form, "palette");
+      if (!modes.some((value) => value === mode) || !palettes.some((value) => value === palette))
+        throw new ApiError(400);
+      response =
+        request.headers.get("X-Appearance") === "inline"
+          ? new Response(null, { status: 204 })
+          : redirect("/");
+      response.headers.append(
+        "Set-Cookie",
+        setCookie(config, appearanceCookieName, `${mode}.${palette}`, 31536000),
+      );
     } else if (url.pathname === "/theme") {
       if (request.method !== "POST") throw new ApiError(405);
       const form = await request.formData(),
@@ -143,7 +160,10 @@ export async function secureRequest(
         !destination.pathname.startsWith(prefix)
       )
         throw new ApiError(400);
-      response = redirect(destination.pathname + destination.search);
+      response =
+        request.headers.get("X-Appearance") === "inline"
+          ? new Response(null, { status: 204 })
+          : redirect(destination.pathname + destination.search);
       response.headers.append(
         "Set-Cookie",
         setCookie(config, appearanceCookieName, `${mode}.${palette}`, 31536000),
@@ -190,10 +210,15 @@ export async function secureRequest(
         mount && !path.startsWith(mount + "/") ? `${name}="${mount}${path}"` : attribute,
     );
     response = new Response(
-      html.replace(
-        /<html\b[^>]*>/,
-        `<html lang="${currentLocale()}" data-theme="${mode}" data-palette="${palette}">`,
-      ),
+      html
+        .replace(
+          /(<link\b[^>]*\brel="icon"[^>]*href="[^"]*\/)favicon\.svg"/,
+          `$1${favicon(mode).slice(1)}"`,
+        )
+        .replace(
+          /<html\b[^>]*>/,
+          `<html lang="${currentLocale()}" data-theme="${mode}" data-palette="${palette}">`,
+        ),
       { status: response.status, headers: response.headers },
     );
   }

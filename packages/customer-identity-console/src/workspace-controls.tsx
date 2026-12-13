@@ -4,7 +4,7 @@ import { ContextSwitcher } from "@auth360/identity-core-ui/components/context-sw
 import type { Page } from "./models";
 
 export function AppearanceControls({ page }: { page: Page }) {
-  const { mode, palette } = page.appearance ?? { mode: "light", palette: "emerald" };
+  const { mode, palette } = page.appearance ?? { mode: "light", palette: "accord360" };
   const returnTo =
     page.path + (page.query.action ? `?action=${encodeURIComponent(page.query.action)}` : "");
   const hidden = (

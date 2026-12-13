@@ -1,19 +1,16 @@
 # Local shared UI artifact
 
-Auth360 consumes `accord360-ui-0.5.0.tgz` as a file dependency of
+Auth360 consumes `accord360-ui-0.7.0.tgz` as a file dependency of
 `packages/auth360-ui-localization`. Both UI Dockerfiles copy this archive before
 their frozen dependency install. Builds require no sibling checkout or publication.
 
-Source: the local `/Users/akshaypc/Developer/accord360-ui` checkout's verified
-`artifacts/accord360-ui-0.5.0.tgz`, supplied by the separate shared UI change on
-2026-12-10. SHA-256:
+Source: sibling `accord360-ui` local release build, SHA-256
 
 ```text
-c37f85907c685e53b596e761371aa171a94b9f35717e1164b1440bb8a9f5577b
+d2ec4e153ccf0de7352420a08a3a2d135296c7146a2766ea202b0f93771fd824
 ```
 
-The archive contains the MIT LICENSE and THIRD_PARTY_NOTICES.md. Only its
-LanguageSwitcher and shared stylesheet are adopted here. Auth360 owns language
+The archive contains the MIT LICENSE and THIRD_PARTY_NOTICES.md. The web apps use its language switcher, Motion sequence, fonts, responsive layout and palette. Auth360 owns language
 catalogs, preference handling, cookies, origins and authorization.
 
 When updating the library, copy its newly verified versioned archive here, update

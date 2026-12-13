@@ -1,3 +1,4 @@
+import { favicon } from "@auth360/identity-core-ui/lib/theme";
 import { enumLabel, msg, translateKnown, currentLocale } from "@auth360/ui-localization";
 import { UIStrings } from "@auth360/identity-core-ui";
 import { NativePlatformShell } from "../features/native-platform-shell";
@@ -7,7 +8,7 @@ import { Button } from "@auth360/identity-core-ui";
 import css from "../styles/app.css?url";
 export function invitationPage(
   preview?: { workspace_name: string; role: string },
-  appearance: Appearance = { mode: "light", palette: "emerald" },
+  appearance: Appearance = { mode: "light", palette: "accord360" },
 ) {
   return (
     "<!doctype html>" +
@@ -18,7 +19,11 @@ export function invitationPage(
           <meta name="viewport" content="width=device-width" />
           <title>{msg("workspaceInvitationAuth360")}</title>
           <link rel="stylesheet" href={css} />
-          <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+          <link
+            rel="icon"
+            type="image/svg+xml"
+            href={favicon(appearance.mode)}
+          />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>

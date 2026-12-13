@@ -1,10 +1,10 @@
 import { useUIStrings } from "../lib/ui-text";
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Palette, ChevronDown } from "lucide-react";
 import { Field, FieldLabel } from "./field";
 import { Button } from "./button";
 import { Popover, PopoverTrigger, PopoverContent } from "./popover";
-import { palettes, type Appearance } from "../lib/theme";
+import { favicon, modes, parseAppearance, palettes, type Appearance } from "../lib/theme";
 const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 /** Native preference forms; hosts supply endpoint and CSRF/context fields. */
 export function AppearanceControls({
@@ -18,26 +18,61 @@ export function AppearanceControls({
 }) {
   const ui = useUIStrings();
   const id = useId();
-  const { mode, palette } = appearance;
+  const [selection, setSelection] = useState(appearance);
+  const [saving, setSaving] = useState(false);
+  const { mode, palette } = selection;
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const form = event.currentTarget;
+    const data = new FormData(form, (event.nativeEvent as SubmitEvent).submitter);
+    const body = new URLSearchParams();
+    data.forEach((value, key) => body.append(key, String(value)));
+    setSaving(true);
+    try {
+      const result = await fetch(form.action, {
+        method: "POST",
+        body,
+        headers: { "X-Appearance": "inline" },
+        mode: "same-origin",
+        redirect: "error",
+      });
+      if (result.status !== 204) return;
+      const next = { mode: body.get("mode"), palette: body.get("palette") } as Appearance;
+      Object.assign(document.documentElement.dataset, { theme: next.mode, palette: next.palette });
+      const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (icon)
+        icon.href = icon.href.replace(/\/favicon(?:-dark|-system)?\.svg$/, favicon(next.mode));
+      setSelection(next);
+    } catch {
+      // Retain the current preference if the request cannot be saved.
+    } finally {
+      setSaving(false);
+    }
+  }
   const forms = (nativeFallback = false) => (
     <>
-      <form action={action} method="post" className="appearance-toggle">
+      <form onSubmit={save} action={action} method="post" className="appearance-toggle">
         {hidden}
         <input type="hidden" name="palette" value={palette} />
-        <span id={id + "-mode"}>{ui("Dark mode")}</span>
-        <button
-          className="theme-switch"
-          type="submit"
-          role="switch"
-          aria-labelledby={id + "-mode"}
-          aria-checked={mode === "dark"}
-          name="mode"
-          value={mode === "dark" ? "light" : "dark"}
-        >
-          <span />
-        </button>
+        <div className="flex flex-wrap gap-1">
+          {modes.map((value) => (
+            <Button
+              key={value}
+              type="submit"
+              variant={mode === value ? "default" : "outline"}
+              size="sm"
+              name="mode"
+              value={value}
+              aria-pressed={mode === value}
+              disabled={saving}
+            >
+              {ui(value === "system" ? "System" : value === "light" ? "Light mode" : "Dark mode")}
+            </Button>
+          ))}
+        </div>
       </form>
-      <form action={action} method="post" className="appearance-accent">
+      <form onSubmit={save} action={action} method="post" className="appearance-accent">
         {hidden}
         <input type="hidden" name="mode" value={mode} />
         <Field>
@@ -46,7 +81,8 @@ export function AppearanceControls({
             <select
               id={id + "-palette"}
               name="palette"
-              defaultValue={palette}
+              disabled={saving}
+              value={palette}
               onChange={(event) => event.currentTarget.form?.requestSubmit()}
             >
               {palettes.map((value) => (
@@ -90,5 +126,21 @@ export function AppearanceControls({
         </details>
       </noscript>
     </>
+  );
+}
+
+// The public shell receives its validated preference on the server-rendered html element.
+export function PublicAppearance({ action }: { action: string }) {
+  const [appearance, setAppearance] = useState<Appearance>();
+  useEffect(() => {
+    const { theme, palette } = document.documentElement.dataset;
+    setAppearance(parseAppearance(`${theme}.${palette}`));
+  }, []);
+  return (
+    <AppearanceControls
+      key={appearance?.mode ?? "initial"}
+      appearance={appearance ?? parseAppearance(null)}
+      action={action}
+    />
   );
 }

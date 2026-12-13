@@ -30,6 +30,9 @@ importers:
 
   apps/auth360-ui:
     dependencies:
+      '@accord360/ui':
+        specifier: file:../../vendor/accord360-ui-0.7.0.tgz
+        version: file:vendor/accord360-ui-0.7.0.tgz(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@auth360/identity-core-ui':
         specifier: workspace:*
         version: link:../../packages/identity-core-ui
@@ -130,6 +133,9 @@ importers:
 
   apps/customer-identity-ui:
     dependencies:
+      '@accord360/ui':
+        specifier: file:../../vendor/accord360-ui-0.7.0.tgz
+        version: file:vendor/accord360-ui-0.7.0.tgz(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@auth360/customer-identity-api-client':
         specifier: workspace:*
         version: link:../../packages/customer-identity/customer-identity-api-client
@@ -235,8 +241,8 @@ importers:
   packages/auth360-ui-localization:
     dependencies:
       '@accord360/ui':
-        specifier: file:../../vendor/accord360-ui-0.5.0.tgz
-        version: file:vendor/accord360-ui-0.5.0.tgz(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: file:../../vendor/accord360-ui-0.7.0.tgz
+        version: file:vendor/accord360-ui-0.7.0.tgz(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@auth360/identity-core-ui':
         specifier: workspace:*
         version: link:../identity-core-ui
@@ -335,9 +341,9 @@ importers:
 
 packages:
 
-  '@accord360/ui@file:vendor/accord360-ui-0.5.0.tgz':
-    resolution: {integrity: sha512-d1QydLCPNJ/AxYgxIZiebLBYWunR65IXRZ044luDr9v9UbvfT1dehP/rojy2c3VeDpcjz1Z8JAkgMv4ESAoKxA==, tarball: file:vendor/accord360-ui-0.5.0.tgz}
-    version: 0.5.0
+  '@accord360/ui@file:vendor/accord360-ui-0.7.0.tgz':
+    resolution: {integrity: sha512-gpIPfur2UNs8O/rHo2L7261E/x+7taML+0Tcystofjb1e2Gvlaea9KgdBO1GDifUH6q3oHGVASm2H7cw/L2YyQ==, tarball: file:vendor/accord360-ui-0.7.0.tgz}
+    version: 0.7.0
     engines: {node: '>=20'}
     peerDependencies:
       react: ^18.2.0 || ^19.0.0
@@ -3995,13 +4001,14 @@ packages:
 
 snapshots:
 
-  '@accord360/ui@file:vendor/accord360-ui-0.5.0.tgz(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@accord360/ui@file:vendor/accord360-ui-0.7.0.tgz(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@tanstack/react-form': 1.33.5(@tanstack/react-start@1.169.3(@voidzero-dev/vite-plus-core@1.3.0(@types/node@24.19.2)(jiti@2.7.0)(typescript@5.9.3))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(rolldown@1.2.14))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-table': 8.21.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1
       clsx: 2.1.1
       lucide-react: 1.60.0(@types/react@19.3.0)(react@19.3.1)
+      motion: 14.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       next-themes: 0.4.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       radix-ui: 1.8.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react: 19.3.1

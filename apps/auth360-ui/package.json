@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@accord360/ui": "file:../../vendor/accord360-ui-0.7.0.tgz",
     "@auth360/identity-core-ui": "workspace:*",
     "@auth360/platform-api-client": "workspace:*",
     "@auth360/ui-localization": "workspace:*",

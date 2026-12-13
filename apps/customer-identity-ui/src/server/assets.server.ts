@@ -12,7 +12,9 @@ const types: Record<string, string> = {
 export async function assetResponse(path: string, method: string): Promise<Response | undefined> {
   if (
     !process.env.CUSTOMER_UI_ASSET_ROOT ||
-    !/^(?:\/assets\/[A-Za-z0-9_.-]+|\/providers\/[A-Za-z0-9_.-]+|\/favicon\.svg)$/.test(path)
+    !/^(?:\/assets\/[A-Za-z0-9_.-]+|\/providers\/[A-Za-z0-9_.-]+|\/favicon(?:-dark|-system)?\.svg)$/.test(
+      path,
+    )
   )
     return;
   if (method !== "GET" && method !== "HEAD") return new Response(null, { status: 405 });

@@ -1,3 +1,4 @@
+import { AuthMark } from "@auth360/identity-core-ui/components/auth-mark";
 import { msg, translateKnown, currentLocale, currentPath } from "@auth360/ui-localization";
 import { UIStrings } from "@auth360/identity-core-ui";
 import { LocaleControls, nativeLocaleScript } from "@auth360/ui-localization/controls";
@@ -66,7 +67,7 @@ export function Document({
       ? msg("separatedTextParts", { v0: title, v1: product })
       : title;
   return (
-    <html lang={currentLocale()} data-theme="light" data-palette="emerald">
+    <html lang={currentLocale()} data-theme="light" data-palette="accord360">
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -95,13 +96,7 @@ export function Document({
                 >
                   <header className="mb-6 flex flex-wrap items-center justify-between gap-3 text-left">
                     <div className="inline-flex items-center gap-2 text-sm font-semibold text-muted-foreground">
-                      <img
-                        src={publicPath("/favicon.svg")}
-                        alt=""
-                        width="28"
-                        height="28"
-                        className="shrink-0 rounded-lg"
-                      />
+                      <AuthMark src={publicPath("/favicon.svg")} size={28} />
                       Auth360
                     </div>
                     <LocaleControls action={publicPath("/locale")} returnTo={currentPath()} />
@@ -125,13 +120,7 @@ export function Document({
                   >
                     <div className="inline-flex min-w-0 items-center gap-3 font-semibold">
                       <span className="rounded-xl bg-primary/10 p-2 text-primary">
-                        <img
-                          src={publicPath("/favicon.svg")}
-                          alt=""
-                          width="28"
-                          height="28"
-                          className="shrink-0 rounded-lg"
-                        />
+                        <AuthMark src={publicPath("/favicon.svg")} size={28} />
                       </span>
                       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{brand}</span>
                     </div>
@@ -154,13 +143,7 @@ export function Document({
                 <>
                   <header className="flex flex-wrap items-center justify-between gap-4">
                     <div className="flex min-w-0 items-center gap-2 font-semibold text-primary">
-                      <img
-                        src={publicPath("/favicon.svg")}
-                        alt=""
-                        width="28"
-                        height="28"
-                        className="shrink-0 rounded-lg"
-                      />
+                      <AuthMark src={publicPath("/favicon.svg")} size={28} />
                       <span className="min-w-0 break-words [overflow-wrap:anywhere]">{brand}</span>
                     </div>
                     <div className="ml-auto">

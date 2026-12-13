@@ -10,6 +10,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@accord360/ui": "file:../../vendor/accord360-ui-0.7.0.tgz",
     "@auth360/customer-identity-api-client": "workspace:*",
     "@auth360/customer-identity-console": "workspace:*",
     "@auth360/identity-core-ui": "workspace:*",
