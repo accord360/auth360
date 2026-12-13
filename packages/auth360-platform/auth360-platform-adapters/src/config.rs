@@ -116,6 +116,11 @@ impl Config {
             &envelope_key,
         )
         .map_err(|_| "invalid platform authentication configuration")?;
+        if let Some(origin) = setting("AUTH360_PLATFORM_HOSTED_ORIGIN")? {
+            authentication
+                .set_hosted_origin(origin)
+                .map_err(|_| "invalid hosted login origin")?;
+        }
         authentication
             .set_encryption_keys(&envelope_keys)
             .map_err(|_| "invalid platform encryption keyring")?;

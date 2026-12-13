@@ -78,3 +78,12 @@ configuration/mapping/assignment/no-effect release, never browser claims. See th
 [cutover and recovery runbook](../../docs/platform-server-entitlements.md) before
 activation. No production policy, Paid allowance, upgrade destination or billing
 provider is supplied by the implementation.
+
+## Hosted login
+
+Set `AUTH360_PLATFORM_HOSTED_ORIGIN` to the canonical HTTPS origin without a
+trailing slash (production `https://auth.accord360cloud.com`). The API starts
+authorization through `AUTH360_ISSUER_INTERNAL_ORIGIN` and returns only the
+validated hosted interaction redirect. A missing or unexpected redirect fails
+closed. Leave the setting unset for deployments using browser authorization
+through the public issuer. Keep the issuer and callback registration unchanged.

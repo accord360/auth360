@@ -45,6 +45,7 @@ pub struct OidcConfig {
 pub struct Authentication {
     pool: PgPool,
     config: OidcConfig,
+    hosted_origin: Option<String>,
     http: reqwest::Client,
     protector: HmacTokenProtector,
     envelope: LocalSecretEnvelope,
@@ -141,6 +142,7 @@ impl Authentication {
             installation,
             protector: HmacTokenProtector::new(verifier_key),
             envelope: LocalSecretEnvelope::new(encryption_key).map_err(|_| Error::Unavailable)?,
+            hosted_origin: None,
             http: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(Duration::from_secs(10))
@@ -176,6 +178,68 @@ impl Authentication {
             self.config.internal_origin.trim_end_matches('/'),
             issuer.path()
         ))
+    }
+    pub(crate) fn set_hosted_origin(&mut self, origin: String) -> Result<(), Error> {
+        let url = url::Url::parse(&origin).map_err(|_| Error::Unavailable)?;
+        if url.scheme() != "https" || url.origin().ascii_serialization() != origin {
+            return Err(Error::Unavailable);
+        }
+        self.hosted_origin = Some(origin);
+        Ok(())
+    }
+
+    // Keep the public issuer for token validation. Only the initial request
+    // travels internally, without browser headers or client credentials.
+    async fn browser_destination(&self, authorization: url::Url) -> Result<String, Error> {
+        let Some(origin) = &self.hosted_origin else {
+            return Ok(authorization.into());
+        };
+        let mut internal =
+            url::Url::parse(&self.endpoint("/oauth/authorize")?).map_err(|_| Error::Unavailable)?;
+        internal.set_query(authorization.query());
+        let response = self
+            .http
+            .get(internal)
+            .send()
+            .await
+            .map_err(|_| Error::Unavailable)?;
+        if response.status() != reqwest::StatusCode::SEE_OTHER {
+            return Err(Error::Unavailable);
+        }
+        let location = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|h| h.to_str().ok())
+            .ok_or(Error::Unavailable)?;
+        let directory = authorization
+            .path()
+            .strip_prefix("/directories/")
+            .and_then(|p| p.strip_suffix("/oauth/authorize"))
+            .ok_or(Error::Unavailable)?;
+        Self::hosted_destination(location, origin, directory)
+    }
+
+    fn hosted_destination(location: &str, origin: &str, directory: &str) -> Result<String, Error> {
+        let url = url::Url::parse(location).map_err(|_| Error::Unavailable)?;
+        if url.origin().ascii_serialization() != origin
+            || url.path() != "/authorize"
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+        {
+            return Err(Error::Unavailable);
+        }
+        let mut params = url.query_pairs().collect::<Vec<_>>();
+        params.sort_unstable();
+        if !matches!(params.as_slice(), [(a,id),(b,handle),(c,prompt)]
+            if a == "identity_directory_id" && id == directory && b == "interaction"
+            && handle.len() <= 1024 && handle.split('.').count() == 3
+            && handle.split('.').all(|part| !part.is_empty())
+            && c == "prompt" && prompt == "login")
+        {
+            return Err(Error::Unavailable);
+        }
+        Ok(url.into())
     }
     async fn json(&self, mut response: reqwest::Response) -> Result<serde_json::Value, Error> {
         if !response.status().is_success() {
@@ -251,8 +315,20 @@ impl Authentication {
                 &B64.encode(Sha256::digest(verifier.expose_secret().as_bytes())),
             ),
         ]);
+        let authorization_url = match self.browser_destination(authorization).await {
+            Ok(url) => url,
+            Err(error) => {
+                // A failed upstream must not exhaust pending login capacity.
+                sqlx::query("DELETE FROM platform_login_transactions WHERE id=$1")
+                    .bind(id)
+                    .execute(&self.pool)
+                    .await
+                    .map_err(|_| Error::Unavailable)?;
+                return Err(error);
+            }
+        };
         Ok(LoginStart {
-            authorization_url: authorization.into(),
+            authorization_url,
             binding: binding.expose_secret().into(),
         })
     }
@@ -634,6 +710,78 @@ impl Authentication {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn internal_authorization_returns_only_the_hosted_handoff() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let internal_origin = format!("http://{}", listener.local_addr().unwrap());
+        let app = axum::Router::new().route("/directories/dir/oauth/authorize",
+            axum::routing::get(|uri: axum::http::Uri| async move {
+                match uri.query() {
+                    Some("state=test&code_challenge=a%2Bb") => axum::response::Redirect::to(
+                        "https://auth.example.test/authorize?identity_directory_id=dir&interaction=a.b.c&prompt=login"),
+                    _ => axum::response::Redirect::to("https://untrusted.example.test/authorize"),
+                }
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/fixture")
+            .unwrap();
+        let mut auth = Authentication::new(
+            pool,
+            OidcConfig {
+                issuer: "https://issuer.example.test/directories/dir".into(),
+                internal_origin,
+                client_id: "fixture".into(),
+                client_secret: "fixture".into(),
+                redirect_uri: "https://platform.example.test/auth/callback".into(),
+            },
+            Uuid::new_v4(),
+            &[1; 32],
+            &[2; 32],
+        )
+        .unwrap();
+        let mut url = url::Url::parse("https://issuer.example.test/directories/dir/oauth/authorize?state=test&code_challenge=a%2Bb").unwrap();
+        assert_eq!(
+            auth.browser_destination(url.clone()).await.unwrap(),
+            url.as_str()
+        );
+        assert!(
+            auth.set_hosted_origin("http://auth.example.test".into())
+                .is_err()
+        );
+        auth.set_hosted_origin("https://auth.example.test".into())
+            .unwrap();
+        assert_eq!(
+            auth.browser_destination(url.clone()).await.unwrap(),
+            "https://auth.example.test/authorize?identity_directory_id=dir&interaction=a.b.c&prompt=login"
+        );
+        url.set_query(None);
+        assert!(auth.browser_destination(url).await.is_err());
+        server.abort();
+    }
+
+    #[test]
+    fn hosted_destination_is_bound_to_origin_directory_and_login() {
+        let origin = "https://auth.example.test";
+        let valid =
+            format!("{origin}/authorize?identity_directory_id=dir&interaction=a.b.c&prompt=login");
+        let check = |value: &str| Authentication::hosted_destination(value, origin, "dir");
+        assert_eq!(check(&valid).unwrap(), valid);
+        for bad in [
+            valid.replace("https:", "http:"),
+            valid.replace(".test", ".test.evil"),
+            valid.replace("auth.", "user@auth."),
+            valid.replace("/authorize", "/other"),
+            valid.replace("=dir", "=other"),
+            valid.replace("a.b.c", ""),
+            valid.replace("login", "none"),
+            format!("{valid}&prompt=login"),
+            format!("{valid}#extra"),
+        ] {
+            assert!(check(&bad).is_err());
+        }
+    }
 
     #[tokio::test]
     async fn production_internal_transport_does_not_relax_public_origins() {
