@@ -19,11 +19,7 @@ export function invitationPage(
           <meta name="viewport" content="width=device-width" />
           <title>{msg("workspaceInvitationAuth360")}</title>
           <link rel="stylesheet" href={css} />
-          <link
-            rel="icon"
-            type="image/svg+xml"
-            href={favicon(appearance.mode)}
-          />
+          <link rel="icon" type="image/svg+xml" href={favicon(appearance.mode)} />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>

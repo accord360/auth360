@@ -34,11 +34,23 @@
   font-weight: 500;
   margin-top: 1px;
 }
-.auth-mark { display: inline-grid; flex-shrink: 0; }
-.auth-mark img { grid-area: 1 / 1; }
-.auth-mark img:last-child, [data-theme="dark"] .auth-mark img:first-child { display: none; }
-[data-theme="dark"] .auth-mark img:last-child { display: block; }
-.a360-product-art .auth-mark { display: contents; }
+.auth-mark {
+  display: inline-grid;
+  flex-shrink: 0;
+}
+.auth-mark img {
+  grid-area: 1 / 1;
+}
+.auth-mark img:last-child,
+[data-theme="dark"] .auth-mark img:first-child {
+  display: none;
+}
+[data-theme="dark"] .auth-mark img:last-child {
+  display: block;
+}
+.a360-product-art .auth-mark {
+  display: contents;
+}
 
 .console-workspace {
   min-width: 0;

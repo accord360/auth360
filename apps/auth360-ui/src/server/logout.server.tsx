@@ -17,11 +17,7 @@ export function logoutPage(appearance: Appearance) {
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{msg("signOutAuth360")}</title>
           <link rel="stylesheet" href={css} />
-          <link
-            rel="icon"
-            href={favicon(appearance.mode)}
-            type="image/svg+xml"
-          />
+          <link rel="icon" href={favicon(appearance.mode)} type="image/svg+xml" />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>

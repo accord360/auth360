@@ -40,11 +40,7 @@ export function handoffPage(
           <meta name="viewport" content="width=device-width" />
           <title>{msg("initialAdministratorHandoffAuth360")}</title>
           <link rel="stylesheet" href={css} />
-          <link
-            rel="icon"
-            type="image/svg+xml"
-            href={favicon(appearance.mode)}
-          />
+          <link rel="icon" type="image/svg+xml" href={favicon(appearance.mode)} />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>

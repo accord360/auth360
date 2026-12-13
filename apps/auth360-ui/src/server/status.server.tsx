@@ -21,11 +21,7 @@ export function statusPage(appearance: Appearance, cancelled = false) {
             {msg("auth360TitleSuffix")}
           </title>
           <link rel="stylesheet" href={css} />
-          <link
-            rel="icon"
-            href={favicon(appearance.mode)}
-            type="image/svg+xml"
-          />
+          <link rel="icon" href={favicon(appearance.mode)} type="image/svg+xml" />
         </head>
         <body className="bg-background text-foreground">
           <UIStrings translate={translateKnown}>
