@@ -76,10 +76,20 @@ pub(super) fn render(
     }
     // The application role is not a PostgreSQL superuser. CNPG owns bootstrap/rotation.
     let db_data = json!({"username":STANDARD.encode("customer"),"password":STANDARD.encode(get("database-password")?)});
+    // With a supplied initdb secret CNPG does not generate a -db-app URI.
+    // Keep the existing API reference and immutable bootstrap credentials stable.
+    let password: String =
+        url::form_urlencoded::byte_serialize(get("database-password")?.as_bytes())
+            .collect::<String>()
+            .replace('+', "%20")
+            .replace("%7E", "~");
+    let uri =
+        format!("postgresql://customer:{password}@{prefix}-db-rw:5432/customer?sslmode=require");
     let secret = |name: &str, data: Value, kind: &str| json!({"apiVersion":"v1","kind":"Secret","metadata":metadata(name),"type":kind,"immutable":true,"data":data});
     let mut out = vec![
         secret("material", Value::Object(data), "Opaque"),
         secret("database", db_data, "kubernetes.io/basic-auth"),
+        secret("db-app", json!({"uri": STANDARD.encode(uri)}), "Opaque"),
     ];
     let mut db = resource(
         "postgresql.cnpg.io/v1",
