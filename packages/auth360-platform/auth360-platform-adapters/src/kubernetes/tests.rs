@@ -242,7 +242,7 @@ async fn render_retains_isolation_identity_and_least_privilege() {
     config.validate().unwrap();
     let lease = lease();
     let installation = Uuid::new_v4();
-    let material = [
+    let mut material: std::collections::BTreeMap<_, _> = [
         "database-password",
         "admin-session-key",
         "user-session-key",
@@ -255,6 +255,7 @@ async fn render_retains_isolation_identity_and_least_privilege() {
     .map(|s| (s.to_owned(), format!("fixture-{s}")))
     .into_iter()
     .collect();
+    material.insert("database-password".into(), "a-_/+:@ ?#%".into());
     let resources = manifests::render(
         &config,
         installation,
@@ -334,6 +335,23 @@ async fn render_retains_isolation_identity_and_least_privilege() {
     let api_environment = api_deployment["spec"]["template"]["spec"]["containers"][0]["env"]
         .as_array()
         .unwrap();
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let connection = api_environment
+        .iter()
+        .find(|e| e["name"] == "CUSTOMER_DATABASE_URL")
+        .unwrap();
+    let reference = &connection["valueFrom"]["secretKeyRef"];
+    let app_secret = resources
+        .iter()
+        .find(|r| r["kind"] == "Secret" && r["metadata"]["name"] == reference["name"])
+        .unwrap();
+    assert_eq!(app_secret["immutable"], true);
+    let encoded = app_secret["data"][reference["key"].as_str().unwrap()]
+        .as_str()
+        .unwrap();
+    assert_eq!(STANDARD.decode(encoded).unwrap(), format!("postgresql://customer:a-_%2F%2B%3A%40%20%3F%23%25@ci-{}-db-rw:5432/customer?sslmode=require",lease.deployment_id).as_bytes());
+    assert!(!resources.iter().any(|r| r.to_string().contains("a-_/+:@")));
+    assert!(!ui_deployment.to_string().contains("-db-app"));
     assert!(api_environment.iter().any(
         |entry| entry["name"] == "CUSTOMER_PASSKEY_RP_ID" && entry["value"] == expected_ui_host
     ));
@@ -563,7 +581,7 @@ async fn partial_create_retry_stop_start_retire_and_expired_lease() {
         .filter(|(_, v)| v["kind"] == "Secret")
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    assert_eq!(secrets.len(), 2);
+    assert_eq!(secrets.len(), 3);
     for command in [Command::Stop, Command::Start, Command::Retire] {
         let revision = deployments::list(&pool, workspace, actor, None)
             .await
